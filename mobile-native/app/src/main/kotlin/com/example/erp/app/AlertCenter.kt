@@ -362,6 +362,8 @@ object AlertCenter {
     fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
+        // P323: nor one whose sign-out is not finished: a wipe that hangs still has the key's record.
+        if (Account.wipeDue(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = if (once) Alerts.repeatKey(data) else null
         val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
@@ -615,7 +617,7 @@ object AlertCenter {
         if (noReminders(context)) return
         val waiting = state(context)
         val alert = Alerts.remind(waiting, asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(REMIND_ASKED, false))
-        if (!PhoneLock.hasKey(context) || alert !is AlertAction.Show) return stopReminding(context)
+        if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
@@ -718,7 +720,8 @@ open class ErpApp : Application() {
         AlertCenter.connect(this)
         // P323 (owner's condition 2): a sign-out wipe stopped half-way, or a sign-out the app was closed in (P331), is finished
         // here, before any screen, the send job, an alert or a receiver of this process runs (Android starts none of them
-        // before this returns).
+        // before this returns). From the fourth start on a wipe that hangs may still run when this returns: whatever can run
+        // without a screen asks `wipeDue` first.
         Account.finishWipe(this)
     }
 }
@@ -746,6 +749,7 @@ class AlertService : FirebaseMessagingService() {
             }
             return
         }
+        if (Account.wipeDue(this)) return // P323: nobody's alert, and the account may be held by the wipe
         // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
         // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
         AlertCenter.receive(this, message.data, once = true)
@@ -764,7 +768,9 @@ class AlertService : FirebaseMessagingService() {
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */
-    override fun onNewToken(token: String) = Account.of(this).alertsAt(token)
+    override fun onNewToken(token: String) {
+        if (!Account.wipeDue(this)) Account.of(this).alertsAt(token) // P323: nobody is signed in while a wipe is due
+    }
 }
 
 /**

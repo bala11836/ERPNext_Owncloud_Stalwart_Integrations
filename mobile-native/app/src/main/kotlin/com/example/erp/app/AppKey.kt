@@ -175,7 +175,7 @@ sealed interface LateAnswer {
  * | PK20 | sign in after a fingerprint was added (the chip says the key is destroyed) | key and record deleted, Gone |
  * | PK21 | the chip fails at making or signing for another reason | Trouble; a key already made is kept |
  * | PK22 | two keys of the same relying party, and the server names none | Trouble, nothing signed |
- * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here |
+ * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here. P323: while a wipe is due, a key that stayed keeps its record for the rerun, and no record is given out ([stored]) |
  * | PK24 | a damaged record | Trouble, nothing signed; cleared when a new key is confirmed |
  * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
  * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
@@ -576,20 +576,25 @@ class AppKey internal constructor(
     }
 
     /**
-     * PK23: every sign-in key of this app and every record go, also a key whose record was lost. A key the chip does
-     * not let go of now is logged; it is unusable without its record and goes at the next wipe. P323: false when a
-     * record, a counter or a key could not be removed, or the chip still lists a key or does not answer; each is tried all the same.
+     * PK23: every sign-in key of this app and every record go, also a key whose record was lost. P323: false when a
+     * record, a counter or a key could not be removed, or the chip still lists a key or does not answer; each is tried all
+     * the same. While a wipe is due ([Account.wipeDue]) the keys go first and the records only when every key is gone (the
+     * owner's agent's re-review of 7bf1241f1): the rerun then deletes a key that stayed by its name (Android's list is empty
+     * also when it cannot list), and [stored] gives no record out meanwhile. The lock's erase is not run again: there
+     * the records go first, whatever becomes of the keys, so a key that stayed is unusable.
      */
     internal fun forget(): Boolean {
         val inChip = listed().orEmpty()
         val named = records.all.keys.map { PREFIX + it }
-        // A wipe deletes the keys whatever happens to the records: without its key a record names nothing usable.
-        val cleared = records.edit().clear().commit()
-        if (!cleared) Log.e(TAG, "the sign-in key records could not be cleared")
+        fun clear() = records.edit().clear().commit()
+        val early = !Account.wipeDue(app) && clear()
         val counted = synchronized(Counters) { counters.clear() }
         if (!counted) Log.e(TAG, "the sign-in counters could not be cleared")
         val deleted = (inChip + named).toSet().map(::deleteKey)
-        return cleared && counted && deleted.all { it } && listed()?.isEmpty() == true
+        val gone = deleted.all { it } && listed()?.isEmpty() == true
+        val cleared = early || (gone && clear())
+        if (!cleared) Log.e(TAG, "the sign-in key records stay")
+        return gone && counted && cleared
     }
 
     /** The sign-in keys the chip lists; null when it does not answer. */
@@ -618,8 +623,9 @@ class AppKey internal constructor(
         chip.delete(alias)
         true
     } catch (e: Exception) {
-        // Callers remove the record too, so no route can reach this key again, and forget() retries every `passkey-` key
-        // the chip still lists at the next wipe (P323: which stays unfinished until they are gone).
+        // No route can reach this key again: callers remove the record too, and while a wipe is due, when forget() keeps it,
+        // stored() gives none out. The next wipe tries every key again that has a record or that the chip lists (P323: it
+        // stays unfinished until they are gone).
         Log.e(TAG, "a sign-in key could not be deleted", e)
         false
     }
@@ -636,8 +642,11 @@ class AppKey internal constructor(
         val name: String, val credentialId: ByteArray, val rpId: String, val userHandle: ByteArray, val fresh: Boolean, val madeAt: Long, val damaged: Boolean,
     )
 
-    /** `<credential ID>` -> `<relying party> <user handle>`, and ` new <made at, ms>` until [confirmed]. */
-    private fun stored(): List<Stored> = records.all.map { (name, value) ->
+    /**
+     * `<credential ID>` -> `<relying party> <user handle>`, and ` new <made at, ms>` until [confirmed]. P323: none while a
+     * wipe is due: a record it kept is the signed-out person's, and only [forget] may use it, to delete its key.
+     */
+    private fun stored(): List<Stored> = if (Account.wipeDue(app)) emptyList() else records.all.map { (name, value) ->
         val parts = (value as? String)?.split(' ')
         val id = decode(name)
         val handle = parts?.getOrNull(1)?.let(::decode)

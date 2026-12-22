@@ -4658,8 +4658,8 @@ class AccountTest {
             assertEquals(Reply.Answer(401), upload(Speed.KIND))
             assertTrue("no batch reached the server", sentReports(server).isEmpty())
             upload("crash")
-            assertEquals("the reports' last try still goes", 1, sentReports(server).size)
             signOutAsked(false)
+            assertEquals("the reports' last try still goes", 1, sentReports(server).size)
         }
     }
 

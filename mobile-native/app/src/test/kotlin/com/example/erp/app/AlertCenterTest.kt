@@ -135,6 +135,19 @@ class AlertCenterTest {
         assertEquals(null, shown()[AlertCenter.MISSED_ID])
     }
 
+    /** P321: the first check after a Several alert is quiet, kept across a restart; a later check rings for anything new. */
+    @Test
+    fun theFirstCheckAfterASeveralAlertIsQuietAndOnlyThatOne() {
+        holdToken()
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "approve_on_phone", "about" to "approvals", "mark" to "%032x".format(8)))
+        // A restart: everything is read again from the saved state (nothing is held in memory).
+        AlertCenter.prepare(app)
+        AlertCenter.checked(app, setOf("%032x".format(1), "%032x".format(2)))
+        assertEquals(null, shown()[AlertCenter.MISSED_ID])
+        AlertCenter.checked(app, setOf("%032x".format(1), "%032x".format(2), "%032x".format(3)))
+        assertEquals("3 waiting for you", shown()[AlertCenter.MISSED_ID])
+    }
+
     /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
     @Test
     fun clearForgetsArrivalsAndTheLastList() {

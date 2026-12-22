@@ -148,6 +148,7 @@ object AlertCenter {
 
     /** A1: the phone's number for the quiet backup alert of the background check ([checked]). */
     const val MISSED_ID = 300
+    private const val SEVERAL_UNCHECKED = "several_unchecked"
 
     private fun kind(slot: Slot) = when (slot) {
         Slot.DECIDE -> AlertKind.APPROVALS_LIST
@@ -241,7 +242,7 @@ object AlertCenter {
             val mark = entry.substringBefore('=')
             (Alerts.seq(mapOf("seq" to entry.substringAfter('=', "")) ) as? Alerts.Seq.Of)?.takeIf { MARK.matches(mark) }?.let { mark to it.value }
         }.toMap()
-        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"), seqs, prefs.getString("several", null)?.takeIf { MARK.matches(it) })
+        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"), seqs, prefs.getString("several", null)?.takeIf { MARK.matches(it) }, prefs.getBoolean(SEVERAL_UNCHECKED, false))
     }
 
     /**
@@ -315,7 +316,8 @@ object AlertCenter {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val words = Alerts.missed(listed, state(context), prefs.getStringSet(LISTED, emptySet()).orEmpty())
         // The whole list is kept (marks are small): a cut list would ring for the same cut marks at every check.
-        prefs.edit(commit = true) { putStringSet(LISTED, listed) }
+        // Only the first check after a Several alert stays quiet; the next ones ring for anything new.
+        prefs.edit(commit = true) { putStringSet(LISTED, listed); putBoolean(SEVERAL_UNCHECKED, false) }
         // Nothing waits any more: a count left from an earlier check goes (its removals may have been lost too).
         if (listed.isEmpty()) NotificationManagerCompat.from(context).cancel(MISSED_ID)
         // The app opened meanwhile (its Inbox is in charge then): nothing rings.
@@ -364,6 +366,7 @@ object AlertCenter {
             putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
             putStringSet("seqs", after.seqs.map { (mark, seq) -> "$mark=$seq" }.toSet())
             putString("several", after.several)
+            putBoolean(SEVERAL_UNCHECKED, after.severalUnchecked)
         }
         val manager = NotificationManagerCompat.from(context)
         when (action) {

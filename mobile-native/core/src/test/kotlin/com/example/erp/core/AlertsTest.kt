@@ -445,15 +445,21 @@ class AlertsTest {
         assertEquals(null, Alerts.missed(emptySet(), AlertState(), emptySet()))
     }
 
-    /** P321: while the "Several approvals" alert (P183, no documents) is shown, the check never rings for the same documents. */
+    /** P321: the first check after a "Several approvals" alert (P183, no documents) stays quiet; later ones ring for anything new. */
     @Test
-    fun p321_noSecondRingWhileTheSeveralAlertIsShown() {
+    fun p321_theFirstCheckAfterASeveralAlertIsQuiet() {
         val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
         val (shown, rang) = Alerts.handle(several, AlertState())
         assertEquals(Strength.RING, (rang as AlertAction.Show).strength)
-        assertEquals(null, Alerts.missed(setOf(mark(1), mark(2)), shown, emptySet()))
-        // Gone (its removal came): a document that is new since then rings again.
-        assertEquals("2 waiting for you", Alerts.missed(setOf(mark(1), mark(3)), AlertState(), setOf(mark(1), mark(2))))
+        assertTrue(shown.severalUnchecked)
+        val first = setOf(mark(1), mark(2))
+        assertEquals("the Several alert rang for these", null, Alerts.missed(first, shown, emptySet()))
+        // The check cleared the flag and kept the list; the Several alert is still shown (not swiped, never removed).
+        val checked = shown.copy(severalUnchecked = false)
+        assertEquals("nothing new", null, Alerts.missed(first, checked, first))
+        assertEquals("a new document rings", "3 waiting for you", Alerts.missed(first + mark(3), checked, first))
+        // The same Several alert again never rings, so it does not hold the check back again.
+        assertEquals(checked to AlertAction.Ignore, Alerts.handle(several, checked))
     }
 
     /** P321: a late Google alert for something the check or Inbox already counted makes no second sound. */

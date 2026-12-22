@@ -101,6 +101,12 @@ data class AlertState(
      * when `phone_pending` reads empty.
      */
     val several: String? = null,
+    /**
+     * P321: the Several alert rang and the background check has not read `waiting` since. That first check stays quiet
+     * (the alert already rang for those documents); later checks ring for anything new. Set by each Several alert that
+     * rings, cleared by the check, so a Several alert left shown never silences the check for long.
+     */
+    val severalUnchecked: Boolean = false,
 )
 
 object Alerts {
@@ -177,12 +183,12 @@ object Alerts {
     /**
      * A1: the background check read [listed] ("what waits for me", by mark). Something in it that no shown alert stands
      * for and that was not in the last list read ([seen], by this check or by Inbox) was missed: the words for one
-     * alert, with the count of all that waits; null when nothing new is there. While the "Several approvals" alert
-     * (P183) is shown it stands for everything waiting (it carries no documents), so nothing rings: the list read is
+     * alert, with the count of all that waits; null when nothing new is there. The first check after a "Several
+     * approvals" alert (P183, it carries no documents) rang stays quiet ([AlertState.severalUnchecked]): the list read is
      * still kept, so those documents never ring later either.
      */
     fun missed(listed: Set<String>, state: AlertState, seen: Set<String>): String? =
-        if (state.several != null || (listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
+        if ((state.several != null && state.severalUnchecked) || (listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
 
     /**
      * P321: the marks of the background check's answer. Under the send-only token the server answers only
@@ -338,7 +344,7 @@ object Alerts {
                     val mark = mark(data)
                     // The same alert sent twice rings once.
                     if (mark != null && mark == state.several) return state to AlertAction.Ignore
-                    return state.copy(several = mark ?: NO_ITEM) to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
+                    return state.copy(several = mark ?: NO_ITEM, severalUnchecked = true) to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
                 }
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark

@@ -70,6 +70,7 @@ class OwnFaceKeepTest {
     }
 
     private val checksAsBuilt = FaceKit.checks
+    private val wipeStoredAsBuilt = FaceKit.wipeStored
 
     @Before
     fun setUp() {
@@ -90,7 +91,7 @@ class OwnFaceKeepTest {
         OwnFaceKeep.photoFace = { _, _ -> null }
         OwnFaceKeep.engineFor = { FaceKit.engineOnly(it) }
         FaceKit.build = { c -> if (!FaceKit.available(c)) null else Engine(c) }
-        FaceKit.wipeStored = { c -> Store.wipe(c.applicationContext); PhoneFaces.wipe(c, files = true) }
+        FaceKit.wipeStored = wipeStoredAsBuilt
         FaceKit.forgetMemory = { FaceKit.store.forgetInMemory(); FaceKit.trialStore.forgetInMemory(); FaceKit.voice.sayAs = emptyMap() }
         FaceKit.closeVoice = { FaceKit.voice.close() }
         FaceKit.checks = checksAsBuilt
@@ -326,7 +327,7 @@ class OwnFaceKeepTest {
         // The engine is dropped only after the files are gone: a build that ends during the file wipe is not kept.
         FaceKit.build = { standIn() }
         val real = FaceKit.wipeStored
-        FaceKit.wipeStored = { c -> real(c); assertNotNull(FaceKit.engineOnly(c)) }
+        FaceKit.wipeStored = { c -> real(c).also { assertNotNull(FaceKit.engineOnly(c)) } }
         FaceKit.forget(app)
         assertNull(FaceKit.made)
     }
@@ -419,6 +420,38 @@ class OwnFaceKeepTest {
         keptCopy(); FaceKit.forget(app); assertFalse(kept.exists())
         keptCopy(); FaceKit.withdraw(app); assertFalse(kept.exists())
         keptCopy(); Safe.wipe(app); assertFalse(kept.exists())
+    }
+
+    @Test fun theFullWipeSaysWhenAPartStayed() {
+        FaceKit.wipeStored = { true }
+        assertTrue("all went", FaceKit.forget(app))
+        FaceKit.wipeStored = { false }
+        FaceKit.made = standIn()
+        assertFalse("P323: a part that stayed is told, so the sign-out is not called done", FaceKit.forget(app))
+        assertNull("and the engine is dropped all the same", FaceKit.made)
+    }
+
+    /**
+     * The lock ([Session.lock], also on the main thread) never waits for a wipe: a wipe holds the face monitors and then
+     * takes Session's, so Session's holder may ask for none of them.
+     */
+    @Test fun theLockNeedsNoneOfTheFaceMonitorsAWipeHolds() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val wiper = Thread {
+            synchronized(FaceKit) { synchronized(PhoneFaces) { synchronized(OwnFaceKeep) {
+                held.countDown()
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            } } }
+        }.apply { isDaemon = true; start() }
+        assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val locker = Thread { Session.lock() }.apply { isDaemon = true; start() }
+        locker.join(5_000)
+        val waited = locker.isAlive
+        release.countDown()
+        wiper.join(5_000)
+        assertFalse("the lock waited for a face monitor", waited)
+        assertFalse(Session.isOpen)
     }
 
     @Test fun deletedWhenAnotherPersonSignsIn() {

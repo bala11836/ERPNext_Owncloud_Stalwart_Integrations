@@ -460,6 +460,8 @@ object SignIn {
         "bfb2db5c9d8d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): 0286ab0788c0, P352/P353: `register_device` answers `waiting` (a count); the app reads its Inbox again.
+        "0286ab0788c0",
         // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
         "cf96263c3e3f", "98e28489cc68",
         // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
@@ -470,6 +472,10 @@ object SignIn {
         "cbed8e6f3223",
         // 22 Dec 2026 (additive): a425e6c41bbe, P349 (cbed8e6f3223) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
         "a425e6c41bbe",
+        // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "38d2e50222a1",
+        // 22 Dec 2026 (additive): dd07727b38fe, P349 (a425e6c41bbe) merged with the owner's main cca79145 (P352/P353, 38d2e50222a1); both sides kept.
+        "dd07727b38fe",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

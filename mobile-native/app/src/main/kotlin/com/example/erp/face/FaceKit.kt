@@ -126,12 +126,13 @@ object FaceKit {
         }
     }
 
-    /** The full wipe's stored part: the face stores and the downloaded faces and face files (a seam for the tests). */
-    internal var wipeStored: (Context) -> Unit = { c ->
-        Store.wipe(c.applicationContext)
+    /** The full wipe's stored part: the face stores and the downloaded faces and face files; false: a part stayed (P323). A seam for the tests. */
+    internal var wipeStored: (Context) -> Boolean = { c ->
+        val folders = Store.wipe(c.applicationContext)
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded
         // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
-        PhoneFaces.wipe(c, files = true)
+        val phone = PhoneFaces.wipe(c, files = true)
+        folders && phone
     }
     /** What a start holds in memory: the people and the spellings (a seam for the tests). */
     internal var forgetMemory: () -> Unit = { store.forgetInMemory(); trialStore.forgetInMemory(); voice.sayAs = emptyMap() }
@@ -202,10 +203,10 @@ object FaceKit {
      * downloaded faces, key and registration, and the downloaded face files (MD, 2 Dec). Works while locked.
      */
     @Synchronized
-    fun forget(context: Context) {
+    fun forget(context: Context): Boolean {
         // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
-        OwnFaceKeep.forgetWork(context)
-        try {
+        val role = OwnFaceKeep.forgetWork(context)
+        val stored = try {
             wipeStored(context)
         } finally {
             // P349: after the files are gone (a build or start that began before is thrown away), even if a wipe above
@@ -224,6 +225,7 @@ object FaceKit {
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
+        return role && stored // P323: false when a face folder, the face wipe's last step or P349's own copy or role answer was not done
     }
 
     /**

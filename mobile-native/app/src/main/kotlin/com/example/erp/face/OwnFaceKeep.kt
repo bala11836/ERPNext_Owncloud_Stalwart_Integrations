@@ -152,8 +152,9 @@ object OwnFaceKeep {
 
     private fun work(c: Context) = c.applicationContext.getSharedPreferences(WORK_PREFS, Context.MODE_PRIVATE)
 
-    /** At the full wipe (FaceKit.forget): the role answer goes too, so the next person starts with the face check. */
-    fun forgetWork(context: Context) = work(context).edit(commit = true) { clear() }
+    /** At the full wipe (FaceKit.forget): the role answer goes too, so the next person starts with the face check. False: it stays (P323). */
+    @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun forgetWork(context: Context): Boolean = work(context).edit().clear().commit()
 
     /**
      * "Remove my face from this phone": the copy goes and the answer is forgotten, so the card asks again at the next
@@ -214,7 +215,10 @@ object OwnFaceKeep {
         val app = context.applicationContext
         val o = offer ?: return
         Safe(app).put(CONSENT, (if (yes) "yes" else "no") + "\n" + o.consentText)
-        if (!yes) return wipe(app)
+        if (!yes) {
+            wipe(app)
+            return
+        }
         val l = line
         worker.execute {
             refreshNow(app)
@@ -354,16 +358,20 @@ object OwnFaceKeep {
     fun looksLikeYou(context: Context, employee: String, face: FloatArray?): Boolean =
         offer != null && filesHere(context) && OwnFace.hint(face, usable(context), employee)
 
-    /** The copy and its times go. Works while locked. The consent answer stays in the safe (it goes with the safe). */
+    /**
+     * The copy and its times go. Works while locked. The consent answer stays in the safe (it goes with the safe).
+     * False when the copy's folder or its times could not be deleted: the full wipe is then not finished (P323).
+     */
     @Synchronized
-    fun wipe(context: Context) {
+    @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun wipe(context: Context): Boolean {
         val app = context.applicationContext
         wipes++
         upAtAnswer = null
         shown.value = false
         hasCopy.value = false
-        File(app.noBackupFilesDir, DIR).deleteRecursively()
-        prefs(app).edit(commit = true) { clear() }
+        val folder = File(app.noBackupFilesDir, DIR).deleteRecursively()
+        return prefs(app).edit().clear().commit() && folder
     }
 }
 

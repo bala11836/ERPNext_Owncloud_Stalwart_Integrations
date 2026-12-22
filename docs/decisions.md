@@ -13771,7 +13771,9 @@ check themselves in keep their existing workflows.
   `start`), so a lost last answer is still repaired by `status`. The background send job (`SendJob.runOnce`) and the
   send wake (`AlertService`) send nothing while a wipe is unfinished.
 - **Unchanged:** what is wiped and when; no server change, no contract change.
-- **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
+- **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
+  blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is stopped before the later
   try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
   person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
   user ID, lock numbers) can stay. Not reported, only logged or tried again by the next wipe: the key chip's deletes

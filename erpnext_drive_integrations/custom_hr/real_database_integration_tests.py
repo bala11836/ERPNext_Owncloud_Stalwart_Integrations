@@ -7,10 +7,11 @@ Run on a marked test site only, naming it:
 
 Unlike the other live checks (`integration_tests` and its two neighbours, which roll everything back on one
 connection) these need committed rows: a second connection sees nothing else. Every row is made up, every document
-the run inserts is written down in a file of the site first, and all of them are deleted at the end, also after a failure. A run
-that was killed is cleaned up by the next one, or by `clean`.
+the run inserts is written down in a file of the site first, with the moment it was made, and all of them are deleted at
+the end, also after a failure. A run that was killed is cleaned up by the next one, or by `clean`. One run at a time.
+Nobody else hears of it: no notice, mail, push or background job leaves the run (`nobody_told`).
 
-Each request goes through Frappe's own web application (`frappe.app.application`) in its own thread, so it has its own
+Each request (`own_row` makes none) goes through Frappe's own web application (`frappe.app.application`) in its own thread, so it has its own
 database connection, its own transaction, the real sign-in checks, and Frappe's real commit, rollback and error answer.
 The sign-in is made as the sign-in service's verified answer makes it, then the app's OAuth sign-in runs for real.
 Only the sign-in service itself is played (`SignInService`), as the test site has no key phone.
@@ -21,10 +22,11 @@ Only the sign-in service itself is played (`SignInService`), as the test site ha
 * `block`: a person with a live session, app token, send-only token and phone key is blocked; every call is refused.
 * `block_lock_error`: the database breaks the block's transaction half way, also at the resend; the answer must say
   what is true.
-* `own_row`: what the request log's look for its own row finds after such an error, read by read, twice in a row; and
+* `own_row`: calls `request_log.once` itself, each time on a connection of its own, not through the web application:
+  what the request log's look for its own row finds after such an error, read by read, twice in a row; and
   that a check-in's cue and a face phone's challenge are there again for the resend.
 
-Over all of them `undone` notes every call the request log answered as undone: none that was carried out is among them.
+Over all of them `undone` counts the calls the request log answered as undone: just those a lock error undid.
 """
 import base64
 import contextvars
@@ -35,12 +37,13 @@ import secrets
 import sys
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import frappe
-from frappe.utils import add_days, now_datetime, nowdate
+from frappe.utils import add_days, get_datetime, now_datetime, nowdate
 
 from erpnext_drive_integrations.custom_hr import admin_tools, app_settings, face_crypto, face_phone, presence
 from erpnext_drive_integrations.custom_hr import presence_rules, request_log
@@ -65,39 +68,91 @@ def require_test_site(site):
 # ---------- every row made is written down, and deleted at the end ----------
 
 @contextmanager
-def journal():
+def only_run():
+    """The journal, held by this process: a second run, or `clean` beside a run, would delete rows still in use."""
+    import fcntl
+    app_settings.require_test_tier()
+    with open(frappe.get_site_path(JOURNAL), 'a+', encoding='utf-8') as file:  # emptied, never removed: the lock is on it
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            frappe.throw('Another run of this check holds the journal. Nothing was done.')
+        yield file
+
+
+@contextmanager
+def journal(file):
     """Every document inserted by this process, in any thread, is written down before its transaction can commit."""
     from frappe.model.base_document import BaseDocument
     real, one_at_a_time = BaseDocument.db_insert, threading.Lock()
-    with open(frappe.get_site_path(JOURNAL), 'a', encoding='utf-8') as file:
-        def db_insert(self, *args, **kwargs):
-            answer = real(self, *args, **kwargs)
-            with one_at_a_time:
-                file.write(json.dumps([self.doctype, str(self.name)]) + '\n')
-                file.flush()
-            return answer
-        with patch.object(BaseDocument, 'db_insert', db_insert):
-            yield
+
+    def db_insert(self, *args, **kwargs):
+        answer = real(self, *args, **kwargs)
+        with one_at_a_time:
+            file.write(json.dumps([self.doctype, str(self.name), str(self.creation)]) + '\n')
+            file.flush()
+        return answer
+    with patch.object(BaseDocument, 'db_insert', db_insert):
+        yield
+
+
+@contextmanager
+def nobody_told():
+    """Nothing of the run reaches a person. The HR Heads are told of a worker's first team and of a site's project
+    managers, and the admins of a blocked person: those rows are not written, except for the run's own people. Theirs
+    are marked as dealt with, so the minute's sweep mails nobody. No background job and no mail is queued either."""
+    from frappe.email.doctype.email_queue.email_queue import QueueBuilder
+    from frappe.model.document import Document
+    from frappe.utils.background_jobs import Queue
+    from erpnext_drive_integrations.notifications import rules
+    kept_back, real = Counter(), Document.insert
+
+    def insert(self, *args, **kwargs):
+        if self.doctype in ('Notification Log', 'Notification Record', 'System Alert'):
+            if not ours(self.get('for_user') or self.get('user')):
+                kept_back[self.doctype] += 1
+                return self
+            if self.doctype == 'Notification Record' and not self.channel:
+                self.channel, self.sent_at = rules.NO_MAIL, now_datetime()
+        return real(self, *args, **kwargs)
+
+    def none(what):
+        def instead(*args, **kwargs):
+            kept_back[what] += 1
+        return instead
+    with patch.object(Document, 'insert', insert), patch.object(Queue, 'enqueue_call', none('background job')), \
+            patch.object(QueueBuilder, 'process', none('mail')):
+        yield kept_back
+
+
+def ours(user):
+    return str(user or '').startswith('rdb') and str(user).endswith('@' + DOMAIN)
 
 
 def clean():
     """Delete what a run left: the documents in the journal, and every sign-in row of its made-up people."""
-    app_settings.require_test_tier()
+    with only_run() as file:
+        return _clean(file)
+
+
+def _clean(file):
     frappe.db.rollback()
-    path = frappe.get_site_path(JOURNAL)
-    if not os.path.exists(path):
+    file.seek(0)
+    text = file.read()
+    text = text[:text.rfind('\n') + 1]  # a row cut off by a kill was never committed
+    file.truncate(len(text))
+    if not text:
         return []
-    with open(path, encoding='utf-8') as file:
-        rows = [json.loads(row) for row in file if row.endswith('\n')]
-    people = sorted({name for doctype, name in rows if doctype == 'User'})
-    if any(not (user.startswith('rdb') and user.endswith('@' + DOMAIN)) for user in people):
+    rows = [json.loads(row) for row in text.splitlines()]
+    people = sorted({name for doctype, name, _made in rows if doctype == 'User'})
+    if not all(map(ours, people)):
         frappe.throw('The journal names an account this check did not make. Nothing was deleted.')
     by_type = {}
-    for doctype, name in rows:
-        by_type.setdefault(doctype, set()).add(name)
+    for doctype, name, made in rows:
+        by_type.setdefault(doctype, set()).add((name, get_datetime(made)))
     for left in reversed(range(10)):
         try:
-            _delete(by_type, people)
+            others = _delete(by_type, people)
             break
         except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):  # a background job wrote at that moment
             frappe.db.rollback()
@@ -112,8 +167,8 @@ def clean():
     for user in people:
         signin_service.forget_key(user)
         frappe.clear_cache(user=user)
-    # What the journal does not hold: rows a background worker wrote for these people (a mail that waits) and the
-    # error log, which Frappe keeps in its cache first. The owner's address says whose they are.
+    # What the journal does not hold: rows a background worker wrote for these people and the error log, which Frappe
+    # keeps in its cache first. The owner's address says whose they are.
     from frappe.deferred_insert import save_to_db
     save_to_db()
     for wait in (5, 0):
@@ -125,22 +180,30 @@ def clean():
                 frappe.db.sql(f'DELETE FROM `{table}` WHERE owner LIKE %s', (f'rdb%@{DOMAIN}',))
             frappe.db.commit()
             time.sleep(wait)
-    os.remove(path)
-    print('REAL_DATABASE_TEST_DATA_REMOVED', len(rows), 'rows,', 'left:', left or 'nothing')
+    if not left:
+        file.truncate(0)
+    print('REAL_DATABASE_TEST_DATA_REMOVED', len(rows), 'rows,', 'left:', left or 'nothing', '(the journal is kept),' if left
+          else '-', 'not touched under a name used again:', others or 'none')
     return left
 
 
 def _delete(by_type, people):
-    since = min(frappe.get_all('User', filters={'name': ['in', people or ['']]}, pluck='creation'), default=None)
-    for doctype, names in by_type.items():
-        # `since`: a name given back by a rollback may be somebody else's older row; that one is never touched.
-        frappe.db.delete(doctype, {'name': ['in', sorted(names)],
-                                   **({'creation': ['>=', since]} if since and doctype != 'User' else {})})
-        frappe.db.sql('DELETE FROM `__global_search` WHERE doctype=%s AND name IN %s', (doctype, tuple(sorted(names))))
+    """Only a row with the name and the moment of the journal: a rollback gives a numbered name back to its series, and
+    the next record, a tester's, gets it. Answers those records."""
+    others = []
+    for doctype, rows in by_type.items():
+        for name, made in frappe.db.sql(f'SELECT name, creation FROM `tab{doctype}` WHERE name IN %s',
+                                        (tuple(sorted({name for name, _made in rows})),)):
+            if (str(name), made) not in rows:
+                others.append(f'{doctype} {name}')
+                continue
+            frappe.db.delete(doctype, {'name': name, 'creation': made})
+            frappe.db.sql('DELETE FROM `__global_search` WHERE doctype=%s AND name=%s', (doctype, name))
     if people:
         frappe.db.sql('DELETE FROM `tabSessions` WHERE user IN %s', (tuple(people),))
         frappe.db.sql('DELETE FROM `__Auth` WHERE doctype=%s AND name IN %s', ('User', tuple(people)))
     frappe.db.commit()
+    return others
 
 
 # ---------- the sign-in service, played ----------
@@ -369,13 +432,31 @@ class Other:
                      (f'rdb-weight-{number}',))
 
 
+@contextmanager
+def own_connections():
+    """The database's number of every connection this process opens from now on, in any thread."""
+    from frappe.database.database import Database
+    real = Database.connect
+
+    def connect(self):
+        real(self)
+        OWN.add(self._conn.thread_id())
+    OWN.clear()
+    with patch.object(Database, 'connect', connect):
+        yield
+
+
+OWN = set()
+
+
 def wait_for_waiters(count):
-    """Until `count` other connections of this site stand at a database lock: the same statement for 0.3 seconds."""
+    """Until `count` connections of this run stand at a database lock: the same statement for 0.3 seconds. Those of
+    other people and of the site's own jobs, which may be slow or wait as well, do not count."""
     watch, seen = Other(), {}
     try:
         for _ in range(200):
             running = {row[0]: row[7] for row in watch.sql('SHOW FULL PROCESSLIST')
-                       if row[4] == 'Query' and row[7] and 'PROCESSLIST' not in str(row[7])}
+                       if row[0] in OWN and row[4] == 'Query' and row[7] and 'PROCESSLIST' not in str(row[7])}
             seen = {key: seen.get(key, 0) + 1 for key in running.items()}
             if sum(times >= 6 for times in seen.values()) >= count:
                 return
@@ -406,14 +487,14 @@ def lock_errors():
 
 @contextmanager
 def undone():
-    """The rows' names of the calls that `request_log.once` answers `in_progress` after their action, because the row is
-    gone (not those that wait for a first call)."""
+    """The calls that `request_log.once` answers `in_progress` after their action, because their row is gone (not those
+    that wait for a first call)."""
     found, real = [], request_log.in_progress
 
     def in_progress():
         caller = sys._getframe(1)
         if caller.f_code.co_name == 'once' and 'result' in caller.f_locals:
-            found.append(caller.f_locals['row'].name)
+            found.append(caller.f_locals['request_id'])
         return real()
     with patch.object(request_log, 'in_progress', in_progress):
         yield found
@@ -962,31 +1043,33 @@ class Run:
                        used == [(True, True)] * 3 and left == [False, False], f'{used} {left}')
 
 
-PARTS = ('approvals', 'marks', 'block', 'block_lock_error', 'own_row')
+# Each part, and how many of its calls a lock error undoes.
+PARTS = {'approvals': 0, 'marks': 0, 'block': 0, 'block_lock_error': 7, 'own_row': 4}
 
 
 def run(site=None, only=None):
     """All parts, or the one of `PARTS` that `only` names."""
     require_test_site(site)
-    clean()  # what a run that was killed left
     frappe.set_user('Administrator')
-    this = Run()
-    try:
-        with journal(), patch.object(signin_service, 'client', lambda: this.service):
-            this.make()
-            for part in PARTS:
-                if only in (None, part):
-                    with undone() as answered:
-                        getattr(this, part)()
-                    frappe.db.commit()
-                    there = frappe.get_all(request_log.LOG, filters={'name': ['in', answered or ['']]}, pluck='name')
-                    this.check(f'{part}: no call that was carried out was answered as undone', not there and (
-                        bool(answered) == (part in ('block_lock_error', 'own_row'))),
-                        f'{len(answered)} answered as undone, {len(there)} of them kept')
-    finally:
-        Other.end_all()
-        frappe.set_user('Administrator')
-        left = clean()
+    with only_run() as file:
+        _clean(file)  # what a run that was killed left
+        this = Run()
+        try:
+            with journal(file), nobody_told() as kept_back, own_connections(), \
+                    patch.object(signin_service, 'client', lambda: this.service):
+                this.make()
+                for part, expected in PARTS.items():
+                    if only in (None, part):
+                        with undone() as answered:
+                            getattr(this, part)()
+                        frappe.db.commit()  # a new snapshot for the next part
+                        this.check(f'{part}: a call is answered as undone just where a lock error undid it',
+                                   len(answered) == expected, f'{len(answered)} of {expected}')
+            print('      not sent to anyone:', dict(kept_back))
+        finally:
+            Other.end_all()
+            frappe.set_user('Administrator')
+            left = _clean(file)
     this.check('nothing of the run is left', not left, left)
     print('REAL_DATABASE_' + ('FAULTS' if this.faults else 'PASS'), len(this.checks), 'passed,', len(this.faults), 'failed')
     if this.faults:

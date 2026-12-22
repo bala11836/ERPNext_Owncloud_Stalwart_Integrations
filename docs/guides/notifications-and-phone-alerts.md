@@ -99,12 +99,18 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   (P183) may be followed by one more ring from the check:** that alert does not say which documents it stands for, so a
   document whose own alert was lost rings once all the same (one ring too many rather than a silent approval).
   A document's next step (decided by someone else, now waiting for the same person again) rings as a new alert, also when
-  the first step's removal is late. **Known gaps, all for one document that waits for the same person at two steps:**
-  (1) the first step's own alert was lost, so only the check rang for it: the phone cannot tell the next step from a late
-  alert, and if the removal is late or lost as well, the next step's alert makes no sound (the entry is shown).
-  (2) The phone still holds the first step's alert, because its removal was lost or because Approve was pressed on a
-  computer (a removal of the older record is then ignored until Inbox is read): the check leaves out what the phone holds,
-  so if the next step's own alert is lost too, the check stays quiet. In both the server's reminder rings later.
+  the first step's alert and its removal were both lost. The phone tells the two apart by the server's time: with each
+  thing listed it keeps when the check first read it (the answer's `Date`, in the site's time zone, never the phone's
+  clock) or, after Inbox was read, since when that row waits; an alert made later is a new step and rings. When that time
+  is not known (after an update of the app, no usable `Date`, no time zone), the alert rings: one ring too many rather
+  than a silent approval. For the same reason something made in the very second of the check, or while its call was under
+  way, may ring twice.
+  **Known gap, for one document that waits for the same person at two steps:** the check reads marks only, and both steps
+  have the same one. When the first step's removal **and** the next step's own alert are both lost, the check cannot tell
+  that a new step waits and stays quiet until Inbox is read or the server's reminder rings. (The same when Approve was
+  pressed on a computer: a removal of the older record is then ignored until Inbox is read.) A site time zone whose clock
+  steps back (daylight saving), or that was changed while the app was not opened, can hide a next step made within that
+  shift.
   An alert from Google that arrives while the app's alerts are switched off is kept in the list and not rung later.
   **The check does not run** while the app is open (its Inbox shows what waits), signed out, without the app's lock key,
   and in two cases that need the person to open the app: **not opened online for longer than the offline hours**

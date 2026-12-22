@@ -389,7 +389,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
-- **A backup for a lost approval alert** (P321 = b127, A1, A2, A4; the owner's field `alert_id`, P299; `core` `Alerts.missed`, `counted`, `unlisted`, `listedMarks`, `repeatKey`; app
+- **A backup for a lost approval alert** (P321 = b127, A1, A2, A4; the owner's field `alert_id`, P299; `core` `Alerts.missed`, `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; app
   `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
   for me" (`waiting`) with the send-only token every 15 minutes (5-minute flex, no early retry) with a validated network
   (one missed while offline runs when the network is back), and once after Google threw this phone's pushes away
@@ -397,8 +397,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
   opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
   alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
-  now), which always rings, and a document's next step (the same mark with a higher `seq` than the alert kept for it),
-  which rings also before the first step's removal came; what is new while the app just opened or its alerts are off is
+  now), which always rings, and a document's next step (the same mark, a higher `seq`), which rings also when the first
+  step's alert and removal were both lost. "Higher" is measured against the alert kept for the mark and against the time
+  kept with the list, in `seq`'s own unit (microseconds of the **site's wall clock**, not UTC): for the check the FIRST
+  reading that listed the mark (the answer's `Date` less the call's duration, in `bootstrap`'s `time_zone`; a later
+  reading never raises it), for Inbox the row's own `waiting_since`. Not known (a list from an earlier version, no
+  `Date` or one more than 2 minutes from the server time the phone expects, no zone, another zone since): it rings. What is new while the app just opened or its alerts are off is
   not kept as seen, so a later check rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
   alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
   followed by one more ring.

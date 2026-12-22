@@ -39,7 +39,16 @@ class WaitCheckTest {
     /** `waiting`'s answer under the send-only token (P297): the count and each mark, nothing else. */
     private fun listing(vararg marks: Int) = Reply.Answer(200, fields = mapOf("count" to marks.size.toString(), "items" to marks.joinToString(",", "[", "]") {
         """{"mark":"${mark(it)}"}"""
-    }))
+    }), serverMs = serverAt)
+
+    /** The server's `Date` of the check's answer: 09:30 on the site's clock (UTC+05:30). */
+    private var serverAt = java.time.Instant.parse("2026-12-22T04:00:00Z").toEpochMilli()
+
+    /** `seq` as the server makes it (`rules.sequence`): the site's wall clock on 22 December 2026, in microseconds since 1970. */
+    private fun siteSeq(time: String) =
+        (java.time.Duration.between(java.time.LocalDateTime.of(1970, 1, 1, 0, 0), java.time.LocalDateTime.parse("2026-12-22T$time")).toNanos() / 1000).toString()
+
+    private fun approval(time: String, id: String) = mapOf("v" to "2", "kind" to "approval", "mark" to mark(1), "seq" to siteSeq(time), "alert_id" to id.repeat(24))
 
     private fun shown(): Map<Int, String?> =
         shadowOf(app.getSystemService(NotificationManager::class.java)).activeNotifications.associate { it.id to it.notification.extras.getString(Notification.EXTRA_TITLE) }
@@ -60,6 +69,8 @@ class WaitCheckTest {
         SendJob.connect = { _ -> Transport { method, _, _ -> calls += method; reply() } }
         WaitCheck.person = { me }
         WaitCheck.hidden = { false }
+        WaitCheck.zone = { java.time.ZoneId.of("Asia/Kolkata") }
+        WaitCheck.expected = { serverAt }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { putString(PhoneLock.WRAPPED, "AAAA") }
         Session.lock()
         AlertCenter.clear(app)
@@ -111,7 +122,7 @@ class WaitCheckTest {
     @Test
     fun theInboxReadingCountsAsSeen_andTakesTheCountAway() {
         WaitCheck.runOnce(app)
-        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2), mark(3))))
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = listOf(mark(1), mark(2), mark(3)).associateWith { null }))
         // The count goes; the ring's own entry ends by its timeout, as every ring does.
         assertNull(shown()[AlertCenter.MISSED_ID])
         app.getSystemService(NotificationManager::class.java).cancelAll()
@@ -223,7 +234,7 @@ class WaitCheckTest {
     fun googleAfterTheCheck_noSecondRing() {
         WaitCheck.runOnce(app)
         app.getSystemService(NotificationManager::class.java).cancelAll()
-        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "approval", "mark" to mark(1), "alert_id" to "a".repeat(24)), once = true)
+        AlertCenter.receive(app, approval("09:29:00.000000", "a"), once = true)
         assertNull("no ringing entry", shown()[ringing])
         assertNotNull("the entry in the list is kept", shown()[com.example.erp.core.Slot.DECIDE.id])
         // Something the check has not counted still rings.
@@ -258,7 +269,7 @@ class WaitCheckTest {
     @Test
     fun inboxReadAfterASeveralAlert_onlyALaterLostOneRings() {
         AlertCenter.receive(app, several)
-        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2))))
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = listOf(mark(1), mark(2)).associateWith { null }))
         app.getSystemService(NotificationManager::class.java).cancelAll()
         WaitCheck.runOnce(app)
         assertEquals("seen in Inbox", emptyMap<Int, String?>(), shown())
@@ -366,7 +377,7 @@ class WaitCheckTest {
     fun inboxReadDuringTheCall_itsReadingStands() {
         reply = {
             Session.open(ByteArray(32))
-            AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2), mark(3))))
+            AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = listOf(mark(1), mark(2), mark(3)).associateWith { null }))
             listing(1, 2)
         }
         try {
@@ -426,6 +437,142 @@ class WaitCheckTest {
         assertTrue(mark(1) in AlertCenter.waitingMarks(app).marks)
         WaitCheck.runOnce(app)
         assertEquals("nor does the check ring again", before, shown())
+    }
+
+    /**
+     * #473 (owner's review of b069bf63), his four steps: step 1's alert is lost and the check rings for it; step 1 is
+     * decided on a computer and its removal is lost too; step 2 of the same document (the same mark) arrives and rings.
+     */
+    @Test
+    fun theNextStepRings_afterTheFirstStepsAlertAndRemovalWereBothLost() {
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        assertEquals(rung("1 waiting for you"), shown())
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        AlertCenter.receive(app, approval("09:45:00.000001", "b"), once = true)
+        assertEquals("step 2 rings", "Approval waiting", shown()[ringing])
+        manager.cancelAll()
+        AlertCenter.receive(app, approval("09:45:00.000001", "b"), once = true)
+        assertEquals("Google's repeat", emptyMap<Int, String?>(), shown())
+        AlertCenter.receive(app, approval("09:45:00.000001", "c"), once = true)
+        assertNull("the same record again: quiet", shown()[ringing])
+    }
+
+    /** A later reading never moves the first one's time: step 2, made between them and pushed late, still rings. */
+    @Test
+    fun aLaterReadingDoesNotHideTheNextStep() {
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        serverAt += 30 * 60_000 // 10:00 there
+        WaitCheck.runOnce(app)
+        assertEquals("marks only: the check itself cannot tell", emptyMap<Int, String?>(), shown())
+        AlertCenter.receive(app, approval("09:45:00.000000", "b"), once = true)
+        assertNotNull(shown()[ringing])
+    }
+
+    /** Gone from the list and back: a new first time, so what the check rang for stays single and a newer record rings. */
+    @Test
+    fun aMarkThatComesBack_startsWithANewTime() {
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        reply = { listing() }
+        WaitCheck.runOnce(app)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        serverAt += 30 * 60_000 // 10:00 there
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        assertEquals("waits anew: rings", rung("1 waiting for you"), shown())
+        manager.cancelAll()
+        AlertCenter.receive(app, approval("09:45:00.000000", "b"), once = true)
+        assertNull("the one it rang for, late", shown()[ringing])
+        AlertCenter.receive(app, approval("10:01:00.000000", "c"), once = true)
+        assertNotNull(shown()[ringing])
+    }
+
+    /** The same when step 1 was only seen in Inbox: its row's own `waiting_since` counts, so a late alert for it is quiet. */
+    @Test
+    fun theNextStepRings_afterTheFirstWasOnlySeenInInbox() {
+        val seen = com.example.erp.core.Alerts.seqOf(java.time.LocalDateTime.of(2026, 12, 22, 9, 29, 0))
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = mapOf(mark(1) to seen)))
+        AlertCenter.receive(app, approval("09:29:00.654321", "a"), once = true)
+        assertNull("the one the person saw, late", shown()[ringing])
+        AlertCenter.clear(app)
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = mapOf(mark(1) to seen)))
+        AlertCenter.receive(app, approval("09:29:01.000000", "b"), once = true)
+        assertNotNull("the next step", shown()[ringing])
+    }
+
+    /** A record made while the check's call was under way may not be in its answer: it rings. */
+    @Test
+    fun aRecordMadeDuringTheCall_rings() {
+        reply = { listing(1).copy(tookMs = 20_000) }
+        WaitCheck.runOnce(app)
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        AlertCenter.receive(app, approval("09:29:50.000000", "b"), once = true)
+        assertNotNull(shown()[ringing])
+    }
+
+    /** The reading's time is not known (no `Date`, an absurd one, no zone, or another zone since): the alert rings, once. */
+    @Test
+    fun aReadingWithoutATime_theAlertRingsOnce() {
+        val doubts = listOf<Pair<String, () -> Unit>>(
+            "no Date" to { reply = { listing(1).copy(serverMs = null) } },
+            "an absurd Date" to { reply = { listing(1).copy(serverMs = serverAt + 86_400_000L) } },
+            "no zone" to { WaitCheck.zone = { null } },
+        )
+        for ((why, doubt) in doubts + ("another zone since" to {})) {
+            AlertCenter.clear(app)
+            reply = { listing(1) }
+            WaitCheck.zone = { java.time.ZoneId.of("Asia/Kolkata") }
+            doubt()
+            WaitCheck.runOnce(app)
+            if (why == "another zone since") AlertCenter.forgetTimes(app)
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+            WaitCheck.runOnce(app)
+            assertEquals("$why: the check does not ring again", emptyMap<Int, String?>(), shown())
+            AlertCenter.receive(app, approval("09:29:00.000000", "a"), once = true)
+            assertNotNull(why, shown()[ringing])
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+            AlertCenter.receive(app, approval("09:29:00.000000", "c"), once = true)
+            assertNull("$why: once", shown()[ringing])
+        }
+    }
+
+    /** After an update of the app the kept list has marks and no times: the check stays quiet for them, an alert rings once. */
+    @Test
+    fun aListFromAnEarlierVersion_theAlertRingsOnce() {
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit(commit = true) { putStringSet("listed", setOf(mark(1))) }
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        assertEquals("listed already", emptyMap<Int, String?>(), shown())
+        AlertCenter.receive(app, approval("09:45:00.000000", "b"), once = true)
+        assertNotNull(shown()[ringing])
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        AlertCenter.receive(app, approval("09:45:00.000000", "c"), once = true)
+        assertNull("once", shown()[ringing])
+    }
+
+    /** A removal and a sign-out take the kept time with the mark: nothing is quiet because of it any more. */
+    @Test
+    fun aRemovalAndASignOut_takeTheKeptTime() {
+        val prefs = app.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        val ends = listOf<() -> Unit>(
+            { AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to mark(1), "seq" to siteSeq("09:29:00.000000")), once = true) },
+            { AlertCenter.clear(app) },
+        )
+        for (end in ends) {
+            AlertCenter.clear(app)
+            WaitCheck.runOnce(app)
+            assertTrue("a time is kept", prefs.getStringSet("listed", null)!!.all { '=' in it })
+            app.getSystemService(NotificationManager::class.java).cancelAll()
+            end()
+            assertFalse(prefs.getStringSet("listed", null).orEmpty().any { it.startsWith(mark(1)) })
+            AlertCenter.receive(app, approval("09:29:30.000000", "a"), once = true)
+            assertNotNull("made before the reading, and rings all the same", shown()[ringing])
+        }
     }
 
     /** Recheck of 190015033: a check that ends after a sign-out keeps no list, so the next sign-in still gets its ring. */

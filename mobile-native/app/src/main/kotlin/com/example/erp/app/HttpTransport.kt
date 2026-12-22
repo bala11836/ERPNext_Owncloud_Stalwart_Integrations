@@ -310,7 +310,8 @@ open class HttpTransport(
             val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, if (document) cap + 1 else cap) } ?: ByteArray(0)
             if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
             val text = String(bytes, Charsets.UTF_8)
-            val got = answer(status, text, took(), wrapped)
+            // P321: the server's own time, for a reading that must not trust the phone's clock (0: no `Date` header).
+            val got = answer(status, text, took(), wrapped).let { if (it is Reply.Answer) it.copy(serverMs = connection.date.takeIf { ms -> ms > 0 }) else it }
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
             val header = if (status == 401 && wrapped) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null

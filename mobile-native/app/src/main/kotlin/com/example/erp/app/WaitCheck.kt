@@ -94,6 +94,12 @@ class WaitCheck : JobService() {
         /** Whose data this phone holds. */
         internal var person: (Context) -> String? = { Account.of(it).user }
 
+        /** The site's time zone, in which the server counts `seq` (P321). */
+        internal var zone: (Context) -> java.time.ZoneId? = { Account.of(it).siteZone() }
+
+        /** The server's time as this phone expects it (P321): counted on from the last start answer; after a restart the phone's clock. */
+        internal var expected: (Context) -> Long = { Account.of(it).serverNow() }
+
         /** One check. True: try again later (no answer, the server busy or asking to wait, the key store silent). */
         internal fun runOnce(context: Context): Boolean {
             if (Session.isOpen || !PhoneLock.hasKey(context)) return false
@@ -119,7 +125,7 @@ class WaitCheck : JobService() {
             // A damaged answer shows nothing and keeps nothing (fail closed); the next check reads again.
             // P321: under the token only the marks come (P297), so they are read alone, not as Inbox rows.
             val listed = Alerts.listedMarks(ServerAttendance.nested(reply.fields["items"])) ?: return false
-            AlertCenter.checked(context, listed)
+            AlertCenter.checked(context, listed, Alerts.readAt(reply.serverMs, reply.tookMs, expected(context), zone(context)))
             return false
         }
     }

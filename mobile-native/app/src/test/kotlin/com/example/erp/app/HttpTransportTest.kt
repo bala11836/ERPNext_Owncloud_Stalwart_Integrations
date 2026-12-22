@@ -79,6 +79,17 @@ class HttpTransportTest {
         assertFalse("bare JSON", answer(409, """{"message": "Conflict"}""").frappe)
     }
 
+    /** P321: the server's own time comes from the answer's `Date` header; without one, or a damaged one, there is none. */
+    @Test
+    fun anAnswersDateHeaderIsTheServersTime() {
+        fun answer(header: String) = Pretend(200, "{\"message\": {\"count\": 0}}", header).use { server ->
+            HttpTransport(server.base).callWithSendToken("T".repeat(43), "frappe.ping", emptyMap(), id, read = true) as Reply.Answer
+        }
+        assertEquals(java.time.Instant.parse("2026-12-22T04:00:00Z").toEpochMilli(), answer("Date: Tue, 22 Dec 2026 04:00:00 GMT\r\n").serverMs)
+        assertNull(answer("").serverMs)
+        assertNull(answer("Date: soon\r\n").serverMs)
+    }
+
     /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
     @Test
     fun aRefusalsCodeIsReadFromItsHeaders() {

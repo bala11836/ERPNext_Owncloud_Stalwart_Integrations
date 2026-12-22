@@ -706,6 +706,9 @@ class Account(
         return if (server != null && SignIn.sameStart(answer, now)) server + (now.sinceBootMs - answer.sinceBootMs) else now.wallMs
     }
 
+    /** P321: the site's time zone as the last start answer named it; null when it named none this phone knows. */
+    fun siteZone(): java.time.ZoneId? = prefs.getString(SITE_ZONE, null)?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+
     /** S34: keep [use] as the last use. */
     private fun keepUse(use: UseMark) {
         prefs.edit(commit = true) {
@@ -930,11 +933,14 @@ class Account(
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
         // API.md "A time": an offline check-in sends the server's clock minus the phone's at the last connection.
         if (firstHand && who != null) Attendance.clockOffset(answer, LocalDateTime.now())?.let(outbox::keepClock)
+        // P321: times kept with the last list are the site's own clock; another zone makes them unknown.
+        if (firstHand && who != null && answer["time_zone"] as? String != prefs.getString(SITE_ZONE, null)) AlertCenter.forgetTimes(app)
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
             now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
             putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
             putInt(ANSWER_BOOT, now.boot)
+            (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
@@ -1198,7 +1204,8 @@ class Account(
         internal const val ANSWER_SERVER = "last-answer-server"
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
-        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
+        internal const val SITE_ZONE = "last-answer-time-zone"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT, SITE_ZONE)
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

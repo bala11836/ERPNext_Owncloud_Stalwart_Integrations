@@ -135,6 +135,21 @@ class AlertCenterTest {
         assertEquals(null, shown()[AlertCenter.MISSED_ID])
     }
 
+    /** #473: "Remind" on the backup ring is not dead: the phone holds no alert for what waits, so it rings once more and ends. */
+    @Test
+    fun remindOnTheBackupRing_ringsOnceMore() {
+        holdToken()
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val ring = app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.id == 101 }.notification
+        val button = ring.actions.single { it.title == AlertCenter.remindShort() }
+        AlertReceiver().onReceive(app, shadowOf(button.actionIntent).savedIntent)
+        assertEquals("the ringing stops", null, shown()[101])
+        assertEquals(1, reminders())
+        AlertReceiver().onReceive(app, android.content.Intent(AlertCenter.ACTION_REMIND_DUE))
+        assertEquals("Reminder: an approval is still waiting", shown()[101])
+        assertEquals("once: the phone cannot learn when it is decided", 0, reminders())
+    }
+
     /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
     @Test
     fun clearForgetsArrivalsAndTheLastList() {

@@ -1749,6 +1749,7 @@ class AccountTest {
         server.boot = bootAt1dd261c8(mailbox = true)
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
+        assertEquals("P321: the zone `seq` is counted in", java.time.ZoneId.of("Asia/Kolkata"), account.siteZone())
         val door = account.door as Door.In
         val person = door.person
         assertEquals("Worker A (Supervisor)", person.label)

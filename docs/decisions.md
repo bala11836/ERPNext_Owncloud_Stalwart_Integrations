@@ -4,6 +4,24 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: native libraries compressed in the APK — P324 P1 (MD and owner, 21 December 2026)
+
+- **Decision (the MD, 21 December 2026: "ok start the app size proposal"; the owner, 21 December 2026: "ya, push this
+  idea and you both work it out. optimization is always good"):** the release APK keeps its native libraries
+  compressed (`packaging.jniLibs.useLegacyPackaging = true`). The release check's rule changes with it: ~~every library
+  stored uncompressed at a 16 KB boundary of the APK~~ becomes "every library compressed", and the merged manifest
+  never says `extractNativeLibs="false"`. The ELF rule stays: each 64-bit library's segments are aligned for 16 KB
+  pages, which is what Android 15+ phones need once the library is unpacked.
+- **Why:** the APK goes from about 162 MB to 81.0 MB (measured), for the first install and every update alike (the
+  phone takes the whole file from the download page). Mobile data costs our people money; storage costs less (about
+  23 MB more, unpacked at install).
+- **Checked:** `checkReleaseContents` proves both rules on every build (a copy with one library stored is refused, and
+  so is a made-up manifest with `extractNativeLibs="false"`). Before merging, an install, a cold start, the face
+  scores and liveness, key attestation, signing and the install size on a test phone.
+- **Where:** `mobile-native/app/build.gradle.kts` (`packaging`, `checkApk`, `checkLibsUnpacked`, `checkReleaseContents`),
+  `mobile-native/README.md`; guide [the phone app](guides/phone-app.md); SOP [app signing](sop/app-signing.md)
+  (`checkSignedApk` runs the same `checkApk`).
+
 ### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
 
 - **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same

@@ -149,8 +149,43 @@ class AdminPhoneTest {
         val list = setting("value" to listOf("A"), "default" to null)
         assertEquals("A\nB", AdminPhone.settingArgs(list, "A\n\n B \n", "Add role B")!!["value"])
         assertTrue(AdminPhone.settingRefusal("setting_invalid", "Grace minutes must be 0 to 120.")!!.endsWith("Grace minutes must be 0 to 120."))
-        assertEquals(true, AdminPhone.settingResult(mapOf("code" to "done")).first)
-        assertEquals(false, AdminPhone.settingResult(emptyMap()).first)
+        assertEquals(true to "Saved. Grace minutes: 15 -> 20.", AdminPhone.settingResult(one, " 20 ", mapOf("code" to "done")))
+        assertEquals("back to the default", "Saved. Grace minutes: 15 -> Default (10).", AdminPhone.settingResult(one, "", mapOf("code" to "done")).second)
+        assertEquals(false, AdminPhone.settingResult(one, "20", emptyMap()).first)
+        assertNull("another value: only the reason is missing", AdminPhone.valueProblem(one, "20"))
+        assertEquals(AdminPhone.OWNER_ONLY, AdminPhone.valueProblem(owners, "20"))
+    }
+
+    @Test
+    fun ap14TheSettingsFound() {
+        assertTrue(setting().changed)
+        assertFalse("the default applies", setting("value" to null).changed)
+        assertFalse("the same number", setting("value" to "10.0").changed)
+        assertTrue("no default known", setting("default" to null).changed)
+        val pages = AdminPhone.settings(listOf(
+            mapOf("page" to "app", "items" to listOf(item(), item("key" to "lock", "label" to "Away lock", "value" to null, "owner_only" to true, "may_change" to false))),
+            mapOf("page" to "face", "items" to listOf(item("key" to "line", "label" to "Match line", "why" to "How alike two photos must be"))),
+        ))!!
+        assertEquals(mapOf("Phone app" to listOf("grace_minutes", "lock"), "Face check" to listOf("line")), AdminPhone.found(pages).mapValues { (_, items) -> items.map { it.key } })
+        assertEquals(listOf("lock"), AdminPhone.found(pages, "LOCK").values.flatten().map { it.key })
+        assertEquals("by its meaning", listOf("line"), AdminPhone.found(pages, "photos alike").values.flatten().map { it.key })
+        assertEquals("by its page", listOf("line"), AdminPhone.found(pages, "face").values.flatten().map { it.key })
+        assertEquals(listOf("lock"), AdminPhone.found(pages, filters = setOf(SettingFilter.OWNER)).values.flatten().map { it.key })
+        assertTrue("both filters", AdminPhone.found(pages, filters = setOf(SettingFilter.OWNER, SettingFilter.CHANGED)).isEmpty())
+        // By site only once the server says what a setting affects.
+        assertEquals(listOf(SettingFilter.CHANGED, SettingFilter.OWNER), AdminPhone.filters(pages.flatMap { it.items }))
+        assertEquals(SettingFilter.entries, AdminPhone.filters(listOf(setting("scope_type" to "company"))))
+        assertNull("no text: not shown, nothing spoiled", setting("why" to mapOf("a" to 1)).why)
+    }
+
+    @Test
+    fun ap15TheServersTopicBeforeItsPage() {
+        val pages = AdminPhone.settings(listOf(mapOf("page" to "app", "items" to listOf(item("topic" to "Check-ins"), item("key" to "b")))))!!
+        assertEquals(listOf("Check-ins", "Phone app"), AdminPhone.found(pages).keys.toList())
+        // The approvers are chosen, never typed; any other setting is typed.
+        val approver = AdminPhone.settings(listOf(mapOf("page" to "approvals", "items" to listOf(item("range" to "Project manager, HR Head, Either")))))!!.single().items.single()
+        assertEquals(listOf("Project manager", "HR Head", "Either"), approver.choices)
+        assertEquals(emptyList<String>(), setting("range" to "a, b").choices)
     }
 
     @Test

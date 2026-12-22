@@ -697,8 +697,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks **in a row** mean
   "mark by hand" (P155: of a capture session, see below; the worker's own count in a row, since their last recorded
   recognition, last hand mark or last confirmed registration, with no time window, only informs), and the project
-  manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
-  re-registration too.
+  manager is told. `hand_marks_before_reregistration` marks by hand within the rolling `face_count_window_days`
+  (7 by default) open re-registration too.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
   added as a self-update template, up to `adaptive_templates`, the oldest replaced first. The registration's templates
@@ -827,14 +827,16 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `match_margin` (owner) | 0.05 | 0.02 to 0.20 | how far the best worker must lead the next one |
 | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the match line | a picked name from here up to the line is accepted and counted as a failed attempt |
 | `adaptive_templates` (owner) | 3 | 0 to 10 | self-update templates per worker; 0 switches the self-update off |
+| `report_close_margin` (owner) | 0.05 | 0.01 to 0.20 | P355: the face check report shows a failed check as "Close" when its best score lies within this much under the match line, else "Far"; the score itself is never shown. Not in `settings`. |
 | `reregistration_attempts` | 3 | 2 to 10 | failed attempts that open re-registration |
 | `reregistration_days` | 7 | 1 to 30 | the days they are counted over |
 | `reregistration_min_hours` | 1 | 0 to 48 | hours between the first and the last attempt |
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
 | `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and a picked name); P155 |
-| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
-| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
+| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker within `face_count_window_days` that open re-registration; P155 |
+| `face_count_window_days` | 7 | 7 to 30 | **Owner only.** The rolling days hand marks are counted over (re-registration, on the phone too, and the supervisor review); P310 |
+| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) within `face_count_window_days`, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone hides and locks its face data (no wipe for days alone; owner, 6 December 2026) |
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
@@ -900,6 +902,7 @@ list.
 | `payslips` | yes | yes or no | Payslips in the app. |
 | `tasks_small_step_fingerprint` | no | yes or no | Fingerprint for a small task step. |
 | `tasks_count` | overdue, today, to_confirm | overdue, today, to_confirm | What the Tasks number counts. |
+| `tasks_soon_days` | 7 | 1 to 30 | Days that count as "due soon" and "this week" for tasks: the server's task numbers and groups and the app's lists; also the due date the app suggests for a new task. |
 | `chat_one_to_one` | no | yes or no | One-to-one chats: a display choice the app applies; no server of ours enforces it. |
 | `chat_announcement_posters` | HR User | roles that exist | Roles that post announcements: a role that does not exist on the site is left out. |
 | `chat_pin_announcements` | yes | yes or no | Pin announcements. |
@@ -960,6 +963,7 @@ list.
 | `decision_web_view_unsigned` (owner) | no | yes or no | P217, O3 (the owner, 11 December 2026: keep no): a web page on the key phone (a cookie session, not the app's token) cannot sign. `no`: only the app's own screens verify, approve and pay; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. `yes`: a web page on the key phone still may, unsigned. An Apple-exception sign-in follows `apple_signin_approvals` instead (O2). Not in `settings`. |
 | `late_signature_kinds` (owner) | correction, check_out, tasks | correction, check_out, tasks | P217 (S10), BG-S11: the saves kept on the phone that may go out on the signature the phone key made when they were saved (with the send-only token while the phone is locked, and a correction without its own check-in signature). One left out is refused `late_signature_off` and waits for the open app; with the open app's session and its own signature, late fields are ignored as before (BG-S12). Empty means all three. |
 | `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager only if the owner adds it; Administrator, Guest, All and Desk User never, whatever the list says. Not sent to the phone (`admin_users` answers `assignable`). |
+| `face_report_roles` (owner) | System Manager, HR Manager | System Manager, HR Manager | P355: the roles that may open the face check report (Desk report **Face Check Results**); the owner may narrow it to one, never add another role; the server refuses everyone else (`not_allowed`). Not sent to the phone. |
 | `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
 | `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
 | `private_network_roles` | empty | roles that exist | P241: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |

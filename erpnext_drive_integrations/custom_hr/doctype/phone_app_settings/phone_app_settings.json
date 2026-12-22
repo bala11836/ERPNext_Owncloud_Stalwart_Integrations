@@ -29,6 +29,7 @@
   "section_5",
   "tasks_small_step_fingerprint",
   "tasks_count",
+  "tasks_soon_days",
   "section_6",
   "chat_one_to_one",
   "chat_announcement_posters",
@@ -87,6 +88,7 @@
   "decision_web_view_unsigned",
   "late_signature_kinds",
   "phone_admin_roles",
+  "face_report_roles",
   "signout_on_unauthorized_client",
   "section_12",
   "private_network",
@@ -270,6 +272,13 @@
    "fieldtype": "Small Text",
    "default": "overdue\ntoday\nto_confirm",
    "description": "Default overdue, today, to_confirm; allowed overdue, today, to_confirm."
+  },
+  {
+   "fieldname": "tasks_soon_days",
+   "label": "Days that count as \"due soon\" and \"this week\" for tasks",
+   "fieldtype": "Int",
+   "default": "7",
+   "description": "Default 7; allowed 1 to 30. The server's task numbers and groups and the app's lists; also the due date the app suggests for a new task."
   },
   {
    "fieldname": "section_6",
@@ -703,6 +712,14 @@
    "permlevel": 1,
    "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User",
    "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
+  },
+  {
+   "fieldname": "face_report_roles",
+   "label": "Roles that may open the face check report",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "default": "System Manager\nHR Manager",
+   "description": "Default System Manager, HR Manager; allowed System Manager, HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
   },
   {
    "fieldname": "signout_on_unauthorized_client",

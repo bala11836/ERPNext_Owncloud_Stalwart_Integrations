@@ -1,5 +1,6 @@
 package com.example.erp.face
 
+import com.example.erp.core.FaceNumbers
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -39,16 +40,17 @@ class Failure(val label: String, val aura: FloatArray, val at: Long)
 const val WRONG_FACE = "Wrong face found"
 val DELETE_REASONS = listOf("Employment ended", WRONG_FACE)
 
-const val FAILS_NEEDED = 3 // failed checks that open re-registration (MD, 30 Nov)
-const val FAIL_DAYS = 7L // within this many days (MD, 30 Nov)
+// P310: the stored face download's re-registration numbers (core FaceNumbers), never looser than the MD's of 30 Nov.
+val FAILS_NEEDED: Int get() = FaceNumbers.reregistrationAttempts // failed checks that open re-registration (3 or more)
+val FAIL_DAYS: Long get() = FaceNumbers.reregistrationDays.toLong() // within this many days (7 or fewer)
 // From the first to the last failed check at least this long (MD, 30 Nov): a check again after about an hour, so
 // three failures cannot be gathered in two minutes (a mask, then "Again" twice).
-const val FAIL_SPREAD_MS = 60 * 60_000L
+val FAIL_SPREAD_MS: Long get() = FaceNumbers.reregistrationMinHours * 3_600_000L // `reregistration_min_hours` (1 or more)
 // Failed tries closer than this to the one before are one attendance attempt (MD, 30 Nov: "Again" pressed three times
 // is one attempt). 10 minutes: the MD, 30 Nov.
-const val ATTEMPT_GAP_MS = 10 * 60_000L
+val ATTEMPT_GAP_MS: Long get() = FaceNumbers.attemptWindowMinutes * 60_000L // `attempt_window_minutes` (10 or more)
 // The new face against the faces that failed: the same person on other days (the match line; MD, 30 Nov).
-const val FAIL_MATCH = MATCH_AURA
+val FAIL_MATCH: Double get() = MATCH_AURA
 
 /** Waiting for the PM. [ownScore]: a re-registration, the new face against the person's current (or deleted) one.
  *  [lookAlike]: a new name whose face is close to another person (from the floor to the match line). */
@@ -76,7 +78,10 @@ object Rules {
         return out
     }
 
-    /** Re-registration may be asked for: enough failed attempts, the last starting an hour or more after the first. */
+    /** P310: "an hour" or "2 hours": the stored `reregistration_min_hours`, as the sentences say it. */
+    fun spreadWords(): String = FaceNumbers.reregistrationMinHours.let { if (it == 1) "an hour" else "$it hours" }
+
+    /** Re-registration may be asked for: enough failed attempts, the last starting [FAIL_SPREAD_MS] or more after the first. */
     fun reregistrationOpen(fails: List<Failure>): Boolean {
         val a = attempts(fails)
         return a.size >= FAILS_NEEDED && a.last().first().at - a.first().first().at >= FAIL_SPREAD_MS
@@ -92,7 +97,7 @@ object Rules {
 
     /** The face found wrong for this name, when the new face is that face again. */
     fun wrongFaceAgain(a: FloatArray, k: String, removed: List<Person>) =
-        removed.firstOrNull { key(it.label) == k && it.deleted == WRONG_FACE && usable(it) && score(a, it) >= MATCH_AURA }
+        removed.firstOrNull { key(it.label) == k && it.deleted == WRONG_FACE && usable(it) && score(a, it) >= SAME_FACE_AURA }
 
     /** When an attempt can open re-registration: "in about N minutes", or "now". */
     fun whenToTry(fails: List<Failure>, now: Long) = minutesToWait(fails, now).let { if (it > 0) "in about $it minutes" else "now" }
@@ -105,7 +110,7 @@ object Rules {
         return when {
             reregistrationOpen(fails) -> "Re-register: open ($n failed attendance attempts). You ask by hand; the PM approves."
             n >= FAILS_NEEDED -> "Re-register opens if an attempt ${whenToTry(fails, now)} fails too (now $n failed attempts)."
-            else -> "Re-register opens after $FAILS_NEEDED failed attendance attempts, the last an hour after the first (now $n of $FAILS_NEEDED)."
+            else -> "Re-register opens after $FAILS_NEEDED failed attendance attempts, the last ${spreadWords()} after the first (now $n of $FAILS_NEEDED)."
         }
     }
 
@@ -125,7 +130,7 @@ object Rules {
         val own = merged(people).firstOrNull { key(it.label) == key(label) } ?: return "$label is not registered"
         if (!usable(own)) return "$label's record is not one face"
         val s = score(aura, own)
-        return if (s < REREG_FLOOR) "this face is not $label's (AuraFace %.3f; the same person scores %.2f or more)".format(s, REREG_FLOOR) else null
+        return if (s < SAME_PERSON_FLOOR) "this face is not $label's (AuraFace %.3f; the same person scores %.2f or more)".format(s, SAME_PERSON_FLOOR) else null
     }
 
     /** Counts towards re-registration: a live face that passed every step (good light and position) and was not
@@ -223,16 +228,16 @@ object Rules {
         val fails = if (own != null) recentFailures(own.label, failures, at) else emptyList()
         if (own != null && !reregistrationOpen(fails)) return Reg.Refuse(
             "Re-registration is not open yet. Not saved.",
-            listOf("${own.label} is registered. A new face is taken only after ${own.label}'s face failed $FAILS_NEEDED attendance attempts in $FAIL_DAYS days, the last at least an hour after the first (now ${attempts(fails).size} of $FAILS_NEEDED).",
+            listOf("${own.label} is registered. A new face is taken only after ${own.label}'s face failed $FAILS_NEEDED attendance attempts in $FAIL_DAYS days, the last at least ${spreadWords()} after the first (now ${attempts(fails).size} of $FAILS_NEEDED).",
                 if (attempts(fails).size >= FAILS_NEEDED) "Try a check of ${own.label} again ${whenToTry(fails, at)}; if it fails again, you may ask for re-registration."
                 else "After a check that was not recognised, choose \"This was ${own.label}\" on the result."),
             "Re-registration not open (${attempts(fails).size} of $FAILS_NEEDED failed attempts)", mapOf("failed_attempts" to attempts(fails).size),
         )
         val earlier = own ?: earlierFace(k, removed)
         val ownScore = earlier?.let { score(a, it) }
-        if (ownScore != null && ownScore < REREG_FLOOR) return Reg.Refuse(
+        if (ownScore != null && ownScore < SAME_PERSON_FLOOR) return Reg.Refuse(
             "This is not the same person as $label. Not saved.",
-            listOf("AuraFace %.3f against $label's ${if (own == null) "deleted" else "current"} face (the same person scores %.2f or more)".format(ownScore, REREG_FLOOR),
+            listOf("AuraFace %.3f against $label's ${if (own == null) "deleted" else "current"} face (the same person scores %.2f or more)".format(ownScore, SAME_PERSON_FLOOR),
                 "Re-registration is only for the same person whose face changed (a beard, a shaved head).",
                 "If it really is $label after a very big change, HR checks $label's identity document and registers $label afresh."),
             "Not the same person as $label", mapOf("own_score" to ownScore),
@@ -245,9 +250,9 @@ object Rules {
             "Not the face that failed", mapOf("fail_score" to failScore),
         )
         val near = closest(a, k, people, removed, pending)
-        if (near != null && near.score >= MATCH_AURA) return Reg.Refuse(
+        if (near != null && near.score >= SAME_FACE_AURA) return Reg.Refuse(
             "Already registered as ${near.label}. Not saved.",
-            listOf("Same face as ${near.label} (${near.where}): AuraFace %.3f (match from %.2f)".format(near.score, MATCH_AURA),
+            listOf("Same face as ${near.label} (${near.where}): AuraFace %.3f (match from %.2f)".format(near.score, SAME_FACE_AURA),
                 if (near.where == "deleted") "To register this person again, use the name ${near.label}: the PM approves it."
                 else "One person is never registered under two names."),
             "Same face as ${near.label}", mapOf("same_face_as" to near.label, "same_face_score" to near.score, "same_face_where" to near.where),
@@ -315,10 +320,10 @@ object Rules {
         wrongFaceAgain(r.aura, k, removed)?.let { return "This is the face that was found wrong for ${it.label}: reject it." }
         if (earlier != null) {
             val s = score(r.aura, earlier)
-            if (s < REREG_FLOOR) return "NOT the same person as ${r.label} (%.3f): reject it.".format(s)
+            if (s < SAME_PERSON_FLOOR) return "NOT the same person as ${r.label} (%.3f): reject it.".format(s)
         }
         val near = closest(r.aura, k, people, removed, pending)
-        if (near != null && near.score >= MATCH_AURA) return "This face is ${near.label}'s (${near.where}, %.3f): reject it.".format(near.score)
+        if (near != null && near.score >= SAME_FACE_AURA) return "This face is ${near.label}'s (${near.where}, %.3f): reject it.".format(near.score)
         if (own != null) {
             // Recognised again since the request (the failed checks were cleared): the old face works, nothing to replace.
             val fails = recentFailures(own.label, failures, now)

@@ -13821,18 +13821,18 @@ check themselves in keep their existing workflows.
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
 - **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
   blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
-  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is stopped before the later
-  try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
-  person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
-  user ID, lock numbers) can stay. A sign-in key is deleted by its name only by the first run of a wipe, which clears
-  the records; a rerun finds one that stayed only in the chip's list, and Android gives an empty list when its key store
-  cannot list (read in its source for 9, 11, 12 and 16). So a rerun can miss such a key, but only when the list fails
-  while the deletions work; it has no record and signs nothing. A phone being registered for face work at the very moment
-  of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this
-  change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe`
-  the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
-  network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
-  runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
+  stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
+  deleted stays until another person signs in. The old safe cannot be read then (its fingerprint key is deleted); the
+  plain account file (name, user ID, lock numbers) can stay. A sign-in key that was not deleted keeps its record while
+  the wipe is due, and every rerun deletes it by its name (in the change of the entry of 22 December 2026 below),
+  because Android gives an empty list when its key store cannot list (read in its source for 9, 11, 12 and 16). Only a
+  key that has no record is found in the chip's list alone; it signs nothing. A phone being registered for face work at
+  the very moment of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as
+  before this change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside
+  `PhoneFaces.wipe` the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the
+  private network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The
+  start-up wipe runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
   `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
   `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
@@ -13871,6 +13871,11 @@ check themselves in keep their existing workflows.
   that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
   reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
   nothing; the send job did already.
+- **A sign-in key that stays keeps its record for the rerun (the owner's agent's re-review of the wipe, 22 December
+  2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
+  gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
+  came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
 - **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing, and the server hears
   of a sign-out only after the wipe: with a wipe that hangs it was never told, even with a network. The old sign-in ends
   there by its own time limits. The phone also stays registered there for the earlier person's alerts, until that person
@@ -13889,10 +13894,10 @@ check themselves in keep their existing workflows.
   take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
   that screen lives; the next one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
-  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`; guide
-  `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AlertCenterTest`, `FenceWatchTest`,
-  `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted
-  by Claude Code.
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`,
+  `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

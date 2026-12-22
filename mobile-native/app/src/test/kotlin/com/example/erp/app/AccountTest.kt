@@ -4104,6 +4104,29 @@ class AccountTest {
     @Test
     fun p323_theFaceKeyLeftInTheChipKeepsTheNote() = leftInTheChip(com.example.erp.face.ChipKey.ALIAS)
 
+    /**
+     * P323 (the owner's agent's re-review of 7bf1241f1): a sign-in key that was not deleted, and a chip whose list is empty
+     * (Android's is, when it cannot list): the next start does not call the wipe done; one with a working chip does.
+     */
+    @Test
+    fun p323_aSignInKeyTheChipDoesNotListIsStillDeletedByItsName() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val records = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        records.edit().putString("x", "y").commit()
+        PlayedKeys.names += AppKey.PREFIX + "x"
+        PlayedKeys.silent = setOf(AppKey.PREFIX + "x")
+        PlayedKeys.blind = true
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        startAgain()
+        assertTrue("the key is still in the chip", Account.wipeDue(app))
+        PlayedKeys.silent = emptySet()
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        assertTrue("the key went", PlayedKeys.names.isEmpty())
+        assertTrue("then its record", records.all.isEmpty())
+    }
+
     /** P323: a chip that never lets the lock's key go is a wipe that keeps failing: the erase button is the way out. */
     @Test
     fun p323_aChipThatNeverLetsAKeyGoIsOfferedTheErase() = Pretend().use { server ->

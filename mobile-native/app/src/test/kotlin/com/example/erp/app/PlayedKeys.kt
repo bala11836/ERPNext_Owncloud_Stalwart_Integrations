@@ -15,18 +15,21 @@ import java.util.Enumeration
 /**
  * P323: the test computer has no Android key store, and a wipe now asks it whether the keys are gone. This one only
  * deletes and lists names ([names]); everything else it refuses, as the missing key store did before, so no other test
- * changes. Played: [silent] (the chip does not answer for these names) and [stays] (it says yes, but keeps them).
+ * changes. Played: [silent] (the chip does not answer for these names), [stays] (it says yes, but keeps them)
+ * and [blind] (its list is empty whatever it holds, as Android's when it cannot list).
  */
 internal object PlayedKeys {
     val names: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     @Volatile var silent: Set<String> = emptySet()
     @Volatile var stays: Set<String> = emptySet()
+    @Volatile var blind = false
 
     /** A new phone for every test ([TestErpApp]). */
     fun fresh() {
         names.clear()
         silent = emptySet()
         stays = emptySet()
+        blind = false
         Security.removeProvider(PhoneLock.STORE)
         Security.addProvider(Played)
     }
@@ -48,7 +51,7 @@ internal object PlayedKeys {
             if (alias in silent) throw KeyStoreException("the chip did not answer")
             if (alias !in stays) names -= alias
         }
-        override fun engineAliases(): Enumeration<String> = Collections.enumeration(names.toList())
+        override fun engineAliases(): Enumeration<String> = Collections.enumeration(if (blind) emptyList() else names.toList())
 
         override fun engineContainsAlias(alias: String?): Boolean = no()
         override fun engineGetKey(alias: String?, password: CharArray?): Key = no()

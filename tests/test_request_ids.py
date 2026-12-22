@@ -392,7 +392,8 @@ class Surface(unittest.TestCase):
         self.assertIn('cint(revision) != doc.revision', check)
         self.assertIn('frappe.TimestampMismatchError', check)
         self.assertIn("if revision is None or revision == '':\n        return", check, 'older apps send none')
-        for name, allowed in (('review_entry', 'A different approver must review'), ('verify_entry', 'Only the assigned engineer')):
+        self.assertIn('A different approver must review', self.body(self.SERVICE, 'may_review'))  # P332: review_entry's check
+        for name, allowed in (('review_entry', 'may_review(doc,user)'), ('verify_entry', 'Only the assigned engineer')):
             body = self.body(self.SERVICE, name)
             self.assertIn('check_revision(doc, revision)', body, name)
             self.assertLess(body.index(allowed), body.index('check_revision(doc, revision)'),

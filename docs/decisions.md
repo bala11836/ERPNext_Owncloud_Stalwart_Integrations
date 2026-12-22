@@ -13752,9 +13752,11 @@ check themselves in keep their existing workflows.
 - **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
   any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
   `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
-  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
-  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
-  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`; the
+  words are replaced by `domain.OWN_MARK` since the entry "Earlier verifiers are kept" below, 22 December 2026). The
+  people the exception itself names stay refused; since that entry the one who marked it gets `own_record` too, the
+  others `not_allowed`. An HR Head, or another HR Exec of the site, who marked and verified nothing for that worker
+  that day records it. Not covered: closing an exception (it creates no
   attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
   saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
@@ -13811,7 +13813,8 @@ check themselves in keep their existing workflows.
 - **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
   whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
   on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
-  entry's own review keeps its words.
+  entry's own review keeps its words. The person who marked the very entry the exception is about reads it too, when
+  they are HR for that site (before: `not_allowed`); they were refused before and still are.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It
@@ -13819,7 +13822,9 @@ check themselves in keep their existing workflows.
 - **Before the migrate** the new DocType is missing: reading it says "nobody" (Frappe's `exists` answers a missing
   table with nothing), so the new rule is off, and the answer may carry Frappe's message that the DocType is not found;
   a save that clears or replaces a verifier fails. The promotion plan therefore migrates in a one-off container before
-  the new image serves anyone, and checks after it that the table exists.
+  the new image serves anyone, and checks after it that the table exists. Between that migrate and the deploy the old
+  image can still clear a verifier without keeping them, so the patch runs once more after the deploy (it writes
+  only what is missing).
 - **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
   is still told that it waits: the admin adds a second project manager to the site.
 - **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
@@ -13839,7 +13844,7 @@ check themselves in keep their existing workflows.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register
-  HRMS-3 and FRAPPE-40; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
+  HRMS-3 and FRAPPE-41; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
   `tests/test_notification_service.py` (`NoticeMail`). No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)

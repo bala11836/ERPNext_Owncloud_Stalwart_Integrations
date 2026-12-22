@@ -1691,13 +1691,52 @@ class RecordDay(Base):
         self.assertEqual(record()['attendance_record'], 'ATT-NEW1', 'and on the phone')
 
     def test_record_day_asks_about_its_own_exception_when_another_site_matches(self):
-        # hr@x marked the worker in SITE-1's exception: refused there as one it is about (`not_allowed`), although
+        # hr@x marked the worker in SITE-1's exception: refused there (`own_record`), although
         # SITE-2's exception matches them. Fails when record_day stops passing `exception=`.
         self.second_site()
         self.exceptions[self.name]['captured_by'] = 'hr@x'
         self.frappe.session.user = 'hr@x'
         self.assertTrue(self.m.exc.allows_hr_attendance('EMP-1', date(2026, 11, 30), 'hr@x'), "SITE-2's matches")
-        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'own_record')
+        self.assertEqual(self.made, [])
+
+    def test_hr_who_marked_or_checked_the_rejected_entry_itself_reads_the_owners_sentence(self):
+        # Second review, 22 December 2026: the exception names its capturer, so they got `not_allowed` and never the
+        # owner's words. Whoever is not HR for the site, a project manager and the worker keep `not_allowed`.
+        doc, x, day = self.exceptions[self.name], self.m.exc, date(2026, 11, 30)
+        guards = self.real_guards()
+        desk = lambda: guards.validate_attendance(Row(employee='EMP-1', attendance_date=day, status='Present',
+                                                      is_new=lambda: True, flags=types.SimpleNamespace(field_service=False)))
+        words = '^You marked or checked this worker on that day, so you cannot record the day yourself. '
+        for field in ('captured_by', 'verified_by'):
+            for user in ('hrx@x', 'hr@x'):
+                with self.subTest(field, user=user):
+                    self.entries['FAE-1'].update(captured_by='sup@x', verified_by=None)
+                    self.entries['FAE-1'][field] = user
+                    doc['captured_by'] = self.entries['FAE-1']['captured_by']
+                    self.frappe.session.user = user
+                    for act in (self.record, desk):
+                        self.assertEqual(self.code(act), 'own_record')
+                        with self.assertRaisesRegex(PermissionError, words):
+                            act()
+                    self.assertFalse(x.read(self.name)['can_record_day'])
+        for user in ('pmhr@x', 'sup@x', 'clerk@x'):
+            doc['captured_by'] = user
+            self.assertEqual(x.hr_attendance_refusal('EMP-1', day, user), 'not_allowed', user)
+        self.assertEqual(self.made, [])
+
+    def test_hrs_own_rejected_face_capture_never_lets_them_record_their_own_day(self):
+        # Their own face check-in: they are the worker and the one who marked. The Desk says why; the phone records
+        # no rejected face capture's day for anybody.
+        doc = self.exceptions[self.name]
+        doc.update(entry=None, face_capture='FFC-1', captured_by='hrx@x')
+        self.entries.clear()
+        self.patch(self.m.exc, 'concerned', lambda d: (d.get('captured_by'), 'hrx@x', None))
+        refusal = lambda: self.m.exc.hr_attendance_refusal('EMP-1', date(2026, 11, 30), 'hrx@x')
+        self.assertEqual(refusal(), 'own_record')
+        self.assertEqual(self.code(self.record), 'not_allowed', 'the phone')
+        doc['captured_by'] = 'sup@x'
+        self.assertEqual(refusal(), 'not_allowed', 'the worker, marked by someone else')
         self.assertEqual(self.made, [])
 
     def test_everyone_told_of_a_day_closed_as_the_supervisors_mistake_can_record_it(self):
@@ -1784,7 +1823,7 @@ class RecordDay(Base):
     def test_concerned_hr_another_kind_or_a_capture_exception_is_refused(self):
         doc = self.exceptions[self.name]
         doc['captured_by'] = 'hrx@x'
-        self.assertEqual(self.code(self.record), 'not_allowed', 'the HR Exec who marked it')
+        self.assertEqual(self.code(self.record), 'own_record', 'the HR Exec who marked it')
         doc['captured_by'] = 'sup@x'
         doc['kind'] = 'Supervisor review'
         self.assertEqual(self.code(self.record), 'not_allowed', 'not a rejection')

@@ -58,8 +58,10 @@ internal class KeptCopies(
     val hidden: () -> Boolean,
     private val serverNow: () -> Long,
 ) {
-    private val safe = Safe(context, Safe.COPIES)
     private val app = context.applicationContext
+
+    /** P323: asked anew for every use (under [LOCK]): [wipe] deletes the file, and an older view of it would write the copies back. */
+    private val safe get() = Safe(app, Safe.COPIES)
 
     /**
      * [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back.
@@ -210,9 +212,12 @@ internal class KeptCopies(
          * OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. With it the lanes'
          * busy hold and the background answers just read (b58 L9): every sign-out, ending and key erase comes here.
          */
-        fun wipe(context: Context) {
-            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+        fun wipe(context: Context): Boolean {
+            // P323 (Opus review of cfa697fe8, 5): the file itself is deleted: emptying it is a write, which a full phone refuses,
+            // and frees nothing. Emptied only where it could not be deleted; false when neither was done.
+            val emptied = synchronized(LOCK) { context.applicationContext.deleteSharedPreferences(Safe.COPIES) || Safe.clear(context, Safe.COPIES) }
             APP_LANES.clear()
+            return emptied
         }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context

@@ -14,7 +14,7 @@ fixed safety limit, so a run stays short.
 Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
 else (`not_allowed`). Every view is written in Frappe's Access Log (who, this report and its filters, when). There is
 no export: Field Face Attempt gives no role the export right, and "Export in background" runs as a job, which is
-refused. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+refused ("This report opens on screen only."). No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
 """
 import json
 
@@ -31,6 +31,7 @@ REASONS = (('none', 'No one close enough'), ('uncertain', 'Not sure who it is'),
 WORDS = dict(REASONS)
 CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'No face came close', 'Not known'
 REFUSED = 'You are not allowed to see this report.'  # role-neutral: true however the owner sets face_report_roles
+ON_SCREEN_ONLY = 'This report opens on screen only.'  # a background run: prepared report, "Export in background"
 PHOTO_OF_PHOTO = 'photo_of_photo'
 MAX_DAYS = 92  # a fixed safety limit (about a quarter), not a setting: it keeps a run short
 
@@ -99,7 +100,7 @@ def execute(filters=None):
     if getattr(frappe.local, 'job', None):
         # Frappe's prepared report runs this in a background job and stores the result: never for this report.
         frappe.local.response['code'] = 'not_allowed'
-        raise frappe.PermissionError(REFUSED)
+        raise frappe.PermissionError(ON_SCREEN_ONLY)
     start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))
     if start > end:
         frappe.throw('"From" must not be after "To".')

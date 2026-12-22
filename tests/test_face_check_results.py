@@ -195,7 +195,7 @@ class Report(unittest.TestCase):
     def test_never_as_a_background_job_and_at_most_92_days(self):
         frappe.local.job = {'method': 'prepared_report'}
         try:
-            with self.assertRaises(PermissionError):
+            with self.assertRaisesRegex(PermissionError, '^This report opens on screen only.$'):
                 self.run_report()
         finally:
             frappe.local.job = None

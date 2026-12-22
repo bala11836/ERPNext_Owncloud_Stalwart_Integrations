@@ -69,7 +69,8 @@ the online face checks went, by day and site or one failed check at a time:
    filters, when). Frappe queues that row rather than writing it at once, so a view is refused only when the queueing
    itself fails; a row can be lost if the server stops before the queue is written.
 5. **There is no export.** Field Face Attempt gives no role (not the HR Head, not the admin) the export right, and
-   "Export in background" is always refused, because it runs as a background job, which this report never does.
+   "Export in background" is always refused ("This report opens on screen only."), because it runs as a background
+   job, which this report never does.
 6. The report is never a prepared (background) report: its record keeps `prepared_report` off and
    `disable_prepared_report_automation` on. Each run reads every check of the period; the site column has no index.
    That is fine at today's numbers; a database count and an index come if the rows grow large.

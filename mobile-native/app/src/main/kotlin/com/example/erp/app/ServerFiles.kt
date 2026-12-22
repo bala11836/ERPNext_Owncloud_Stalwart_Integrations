@@ -347,9 +347,9 @@ private fun freeSpace(folder: File, why: String): Long {
 }
 
 /** Sign-out, and a different person signing in: the request IDs of links go, and every file opened (DF14). */
-internal fun forgetServerFiles(context: android.content.Context) {
+internal fun forgetServerFiles(context: android.content.Context): Boolean {
     DriveIds.clear()
-    DriveOpen.sweep(context)
+    return DriveOpen.sweep(context) // P323: false when an opened file could not be deleted
 }
 
 /** One page of Files: the places, a folder, a file, My links. */

@@ -58,9 +58,7 @@ object DriveOpen {
     fun root(context: Context) = File(context.filesDir, FOLDER)
 
     /** DF14, DF15: every opened file goes (start, lock, sign-out, another person, key erase). */
-    fun sweep(context: Context) {
-        root(context).deleteRecursively()
-    }
+    fun sweep(context: Context): Boolean = root(context).deleteRecursively() // P323: false when something could not be deleted
 
     /**
      * DF14: every opened file goes whenever the app locks, also while it is out of sight (the timer of B44), and at

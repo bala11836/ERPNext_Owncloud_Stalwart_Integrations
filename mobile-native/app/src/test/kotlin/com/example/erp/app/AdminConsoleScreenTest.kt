@@ -461,11 +461,11 @@ class AdminConsoleScreenTest {
         back()
         shown(AdminConsole.NEEDS_YOU)
         tap(AdminQueue.EXCEPTIONS.title)
-        absent(AdminConsole.NEEDS_YOU)
+        absent(AdminConsole.NOT_COUNTED)
         back()
-        shown(AdminConsole.NEEDS_YOU)
+        shown(AdminConsole.NOT_COUNTED)
         back()
-        absent(AdminConsole.NEEDS_YOU)
+        absent(AdminConsole.NOT_COUNTED)
     }
 
     /** Why a list was not read is the server's own reason, so a busy or failing server is asked again and a refusal is not. */

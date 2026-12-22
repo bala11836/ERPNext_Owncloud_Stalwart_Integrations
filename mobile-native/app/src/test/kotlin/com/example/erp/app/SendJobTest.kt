@@ -32,6 +32,7 @@ class SendJobTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val me = "a@example.com"
     private val token = "T".repeat(43)
+    private val chipBefore = SendSafe.chip
     private val calls = mutableListOf<Triple<String, String, Map<String, String?>>>()
     private var reply: (String) -> Reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
 
@@ -68,8 +69,7 @@ class SendJobTest {
     fun tearDown() {
         SettingsInUse.windows = windowsBefore
         SendJob.clock = phoneClock
-        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
-        // (Opus reviews of 798c37461 and dadb92dd3).
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes.
         try {
             SendSafe.wipe(app)
         } finally {

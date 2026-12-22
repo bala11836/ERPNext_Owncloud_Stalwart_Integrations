@@ -70,8 +70,7 @@ class SendSafeTest {
 
     @After
     fun tearDown() {
-        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
-        // (Opus reviews of 798c37461 and dadb92dd3).
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes.
         try {
             SendSafe.wipe(app)
         } finally {

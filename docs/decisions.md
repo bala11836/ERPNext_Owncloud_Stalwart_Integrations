@@ -13616,6 +13616,34 @@ check themselves in keep their existing workflows.
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
 
+### The QR computer sign-in is a per-build switch: on in test builds, refused in production (P322, 20 December 2026)
+
+- **Decided (the owner's agent's K11 review of the QR route, 17 December 2026):** a per-build switch instead of a
+  hard-coded value, a negative handshake test with an independent vector, and a QR code that does not ask for a
+  sign-in refused at scan time. Beyond those three, this change also opens the one-at-a-time gate again after a start
+  that fails. **Owner, 20 December 2026:** P322 is this switch, and switching it on in production stays the owner's
+  decision; "QR stays off in production until it works end to end on test". **The owner's agent's review of this
+  change (22 December 2026):** a build with the switch on must talk to the test site, and the sign-in itself checks
+  the switch too.
+- **What:** the Gradle property `erpQrRoute` (`on` or `off`, default `off`; anything else stops the build) sets
+  `BuildConfig.QR_ROUTE`, which `HybridRoute.ON` reads. A test build is made with `-PerpQrRoute=on`; `checkAll` runs
+  without it and the tests check the default is off. The production guard (RC5) refuses a release with it on, and
+  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its host
+  is `erpTestServer`'s) and, when `erpTestSignInHost` is set, `erpSignInHost` is that host; `checkProductionGuard`
+  runs those cases too. Limit: with no test sign-in host set, the build cannot tell the sign-in service apart; the
+  test site shares it. `HybridRun.start` itself refuses while the switch is off, not only the screen. H24: every kind
+  other than "ga" is refused when scanned (a code without a kind counts as a sign-in), before the relay or the advert:
+  "mc" (make a key) with its own sentence, any other kind as "not a sign-in code". A fault after the gate is entered
+  abandons the run, wipes the code and opens the gate. New tests: a computer without the QR code's private key never
+  gets a frame accepted; one fixed-key handshake vector from an independent Noise library (noiseprotocol 0.3.1), made
+  again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
+- **Why:** the test site needs a phone build with the route on to prove the QR sign-in end to end, while every
+  production build stays off.
+- **Server:** no change; the app contract and its fingerprint are unchanged.
+- **Where:** guide `docs/guides/sign-in.md` (P322 note under "Decided, not built (P82)"), SOP
+  `docs/sop/second-devices.md` (The rules); `mobile-native/README.md`; `mobile-native/app/build.gradle.kts`;
+  `app/hybrid/HybridRun.kt`, `core/hybrid/Hybrid.kt` and their tests. AI-assisted by Claude Code.
+
 ### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
 
 - **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the

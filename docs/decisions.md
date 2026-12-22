@@ -13492,9 +13492,10 @@ check themselves in keep their existing workflows.
   Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
   closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
   admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the
-  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing,
-  and reading the notification also reads the person's `inform` records about that thing, so no 4-hour mail follows
-  a notice already read (this also closes the same gap of the project manager change notice).
+  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing.
+- **Small fix outside P325, in the same change:** reading a notification in the Inbox (`team_tasks.inbox.read`) also
+  reads the person's `inform` records about that thing, so no 4-hour notice mail follows a notice already read. This
+  also fixes the project manager change notice, which had the same gap.
   The app's Inbox shows "For my information" under "Waiting for me" (`team_tasks.inbox.items`): such notices of one
   day fold into one row ("3 rejected days were closed as the supervisor's mistake. Record the days the workers
   worked, before payroll."), one opens its attendance problem ("Open the problem"); opening or "Mark all as read"

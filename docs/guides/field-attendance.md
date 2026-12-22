@@ -148,7 +148,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   may still record that worked day, get one silent notice "A rejected day was closed as the supervisor's mistake. If
   the worker worked that day, record it before payroll." (P325; owner and MD, 21 December 2026): bell, Inbox "For my
   information" (web and app), the 4-hour notice mail; none after that day's payroll, and a failure to tell never
-  fails the rejection. The other three open it **Under review** until
+  fails the rejection. Known gap (P325, the owner's call): `allows_hr_attendance` takes the worker's first open
+  exception of the day, so another site's open problem for that worker and day keeps this site's HR Execs from being
+  told and from recording the day (the HR Heads are told and may record it); the proposal in the P325 pull request
+  (pass the exception from `record_day`, accept any matching exception in the Desk guard) would close it. The other
+  three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

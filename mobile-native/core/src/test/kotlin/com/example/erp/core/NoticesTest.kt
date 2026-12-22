@@ -38,6 +38,7 @@ class NoticesTest {
         ))!!
         val rows = Notices.fold(read)
         assertEquals(listOf(3, 1, 1), rows.map { it.size })
+        assertEquals("the heading counts the rows shown, not the 5 notices", 3, Notices.count(read))
         assertEquals("3 rejected days were closed as the supervisor's mistake. Record the days the workers worked, before payroll.", Notices.title(rows[0]))
         assertEquals(Notices.EACH, Notices.line(rows[0], null, now))
         assertEquals("A rejected day was closed as the supervisor's mistake", Notices.title(rows[1]))

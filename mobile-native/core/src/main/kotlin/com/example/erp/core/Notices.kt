@@ -46,6 +46,9 @@ object Notices {
     /** The rows: the supervisor's-mistake notices of one day together, every other notice alone, in the server's order. */
     fun fold(notices: List<InfoNotice>): List<List<InfoNotice>> = notices.groupBy { if (it.reason == SUPERVISOR_MISTAKE) SUPERVISOR_MISTAKE to it.at?.toLocalDate() else it.key }.values.toList()
 
+    /** The heading's number: the rows the person sees, not the notices folded into them. */
+    fun count(notices: List<InfoNotice>): Int = fold(notices).size
+
     private fun closed(row: List<InfoNotice>) = row.first().reason == SUPERVISOR_MISTAKE
 
     fun title(row: List<InfoNotice>): String = when {

@@ -1930,4 +1930,51 @@ class SignUpTest {
         assertNull("no key written", SignupStore(app).keyId)
         assertTrue(Account.wipeDue(app))
     }
+
+    /** P323 (Opus re-review of 798c37461, 2): a wipe that finishes on its rerun lets the same tap go on, with no wrong sentence. */
+    @Test
+    fun p323_aWipeFinishedOnItsRerunLetsTheInvitationGoOn() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        desk.poll(keys)
+        assertFalse("finished on the rerun", Account.wipeDue(app))
+        assertTrue("the key was made and taken", desk.hasKey)
+        assertFalse(desk.trouble == Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** P323 (Opus re-review of 798c37461, 2): no request is sent while a wipe cannot finish; once it can, the same tap sends. */
+    @Test
+    fun p323_aRequestIsSentOnlyOnceNoWipeIsLeft() {
+        wipeCannotFinish()
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REQUEST).isEmpty())
+        assertEquals("no fingerprint asked", 0, keys.asked)
+        Account.wipeStepFault = {}
+        desk.send(form, keys, size = 640 to 480)
+        assertFalse("finished on the rerun", Account.wipeDue(app))
+        assertEquals("sent once the wipe finished", 1, sent(Signup.REQUEST).size)
+        assertFalse(desk.trouble == Account.SIGNOUT_UNFINISHED)
+    }
+
+    /**
+     * P323 (Opus re-review of 798c37461, 3): "Make my key" after a lost answer opens the invitation again (not the key
+     * step): while a wipe cannot finish, it is not opened.
+     */
+    @Test
+    fun p323_makeMyKeyDoesNotOpenTheInvitationAgainWhileAWipeCannotFinish() {
+        promptFails = 1
+        approve()
+        assertTrue(desk.enrolling)
+        val step = SignupDesk::class.java.getDeclaredField("step").apply { isAccessible = true }.get(desk)
+        assertFalse("the invitation branch, not the key step: $step", step is KeyFlow.Step.MakeKey)
+        val before = sso.requests.size
+        wipeCannotFinish()
+        desk.makeAgain(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertEquals("no call to the sign-in service", before, sso.requests.size)
+        assertFalse(desk.hasKey)
+    }
 }

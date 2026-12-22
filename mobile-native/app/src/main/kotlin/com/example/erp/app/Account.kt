@@ -1223,16 +1223,11 @@ class Account(
     }
 
     /**
-     * P323 (Opus re-review of 8d02ee56a, 1): for the sign-up's key making ([SignupDesk]): true when a wipe was due. It is
-     * run again here; either way nothing may go to the sign-in service in this call, so no invitation is spent on a
-     * phone that still holds what a wipe should take (the rerun also takes the sign-up's own memory).
+     * P323 (Opus re-reviews of 8d02ee56a and 798c37461): for the sign-up ([SignupDesk]): a wipe left unfinished is run
+     * again; true only while it is still unfinished (the door says so), and then nothing may go to the sign-in service
+     * or the server, so no invitation is spent and no request is sent only to be erased. Finished: the tap goes on.
      */
-    @Synchronized
-    fun wipeHolds(): Boolean {
-        if (!wipeDue(app)) return false
-        wipeCleared()
-        return true
-    }
+    fun wipeHolds(): Boolean = !wipeCleared()
 
     companion object {
         /**

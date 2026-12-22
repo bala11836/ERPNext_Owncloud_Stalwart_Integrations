@@ -310,6 +310,7 @@ class SignupDesk internal constructor(
     /** SU2, SU3, SU4, SU6: the form, checked, confirmed with the fingerprint, sent once per request ID. */
     fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {
         if (busy != null || http == null) return
+        if (wipeHolds()) return
         val (w, h) = size
         problems = Signup.problems(given, w, h)
         if (problems.isNotEmpty()) return
@@ -332,6 +333,7 @@ class SignupDesk internal constructor(
      */
     fun rekey(given: RekeyForm, keys: KeyAsk) {
         if (busy != null || http == null) return
+        if (wipeHolds()) return
         problems = Signup.rekeyProblems(given)
         if (problems.isNotEmpty()) return
         trouble = null
@@ -829,8 +831,9 @@ class SignupDesk internal constructor(
     }
 
     /**
-     * P323 (Opus re-review of 8d02ee56a, 1): a sign-out's wipe not finished: nothing goes to the sign-in service, so the
-     * single-use invitation is never spent; the person reads the sign-out's own sentence.
+     * P323 (Opus re-reviews of 8d02ee56a and 798c37461): a sign-out's wipe not finished even when run again: nothing goes
+     * to the sign-in service or the server, so the single-use invitation is never spent and no request is sent only to be
+     * erased; the person reads the sign-out's own sentence. Finished on the rerun: false, and the tap goes on.
      */
     private fun wipeHolds(): Boolean {
         if (!account.wipeHolds()) return false

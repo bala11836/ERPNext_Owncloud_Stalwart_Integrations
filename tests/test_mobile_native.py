@@ -912,11 +912,13 @@ class MobileNativeTests(unittest.TestCase):
         for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
             self.assertIn(step, account)
         self.assertIn('if (!wipeDue(app) || wipe()) return true\n        show(Door.Out(SIGNOUT_UNFINISHED))', account)
+        self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.wipeDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
         self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
-        # P323 (Opus re-review of 8d02ee56a): no invitation is spent while a wipe is due (start, Make my key, the key itself).
+        # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
         signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
-        for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {'):
+        for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
+                     '    fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {', '    fun rekey(given: RekeyForm, keys: KeyAsk) {'):
             self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
         self.assertIn('wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log

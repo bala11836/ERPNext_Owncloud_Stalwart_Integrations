@@ -45,8 +45,11 @@ package com.example.erp.core
  * | S20 | a rejected entry is no longer in the list               | someone else decided it: the worker's name and               |
  * |     |                                                         | [Approvals.CHANGED]; not said when the person's own decision |
  * |     |                                                         | settled it or may have (kept, no clear answer; a refused one |
- * |     |                                                         | settled nothing), nor under a full answer (S15), where it    |
- * |     |                                                         | may wait                                                     |
+ * |     |                                                         | settled nothing), at any later reading, nor under a full     |
+ * |     |                                                         | answer (S15), where it may wait                              |
+ * | S21 | a rejected worker decided on the own page ([ON_OWN_PAGE]), | the Reject chosen before no longer counts and is never an  |
+ * |     | still in the list                                       | approval: decided alone again or rejected again; not in the  |
+ * |     |                                                         | step at all while the outbox keeps that decision (the sheet) |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -157,11 +160,17 @@ object SheetReview {
     fun warnings(row: Row, sites: List<TeamSite>): List<String> = Approvals.cautions(row.page, sites) + listOfNotNull(WARNINGS_NOT_KNOWN.takeUnless { row.warningsKnown })
 
     /**
+     * S21: stands for a Reject's revision once the worker was decided on the own page (done, kept, or perhaps done): no
+     * entry has it, so the row is neither rejected nor approved in the step, and it is not told as changed.
+     */
+    const val ON_OWN_PAGE = -1
+
+    /**
      * S18: a Reject was chosen for this row and no longer counts: the entry changed since ([rejected]: entry name to the
      * revision it was chosen on), or it can no longer be rejected here. Said on the row, never dropped without a word.
      */
     fun changed(row: Row, sites: List<TeamSite>, rejected: Map<String, Int>): Boolean =
-        rejected[row.name]?.let { it != row.revision || group(row, sites) in setOf(Group.OWN_PAGE, Group.NOT_MINE) } ?: false
+        rejected[row.name]?.takeIf { it != ON_OWN_PAGE }?.let { it != row.revision || group(row, sites) in setOf(Group.OWN_PAGE, Group.NOT_MINE) } ?: false
 
     /**
      * S20: the Rejects ([waiting]: entry name to the worker's name) whose entry the sheet no longer has, so it no longer

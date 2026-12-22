@@ -1074,8 +1074,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Look at these first" and says "This changed after you opened it." After the step it counts as not decided, with its
   Open button, never as one to approve. A rejected worker whose entry left the list (someone else decided it) is named
   with the same sentence until the next step was answered or another site is chosen; not after the person's own
-  decision settled it or may have (kept on the phone, or no clear answer; a refused one settled nothing), and not under a full
-  answer of 200, where the entry may stand further down. The Rejects are in memory only: the app locking, leaving Inbox or
+  decision settled it or may have (kept on the phone, or no clear answer; a refused one settled nothing), at any later
+  reading, and not under a full answer of 200, where the entry may stand further down. While the phone still keeps that
+  decision, the worker is shown with "Approval saved on the phone. It will send by itself." and the step sends nothing for
+  this worker. Decided on the own page and still in the list otherwise, the Reject chosen before no longer counts and the
+  step never approves the worker: that worker is decided alone again or rejected again. The Rejects are in memory only: the app locking, leaving Inbox or
   the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
   worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,
   which says how many are approved. A photo check of "No clear face", and any value of

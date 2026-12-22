@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -59,6 +60,7 @@ import com.example.erp.core.Outcome
 import com.example.erp.core.Recovery
 import com.example.erp.core.Said
 import com.example.erp.core.SheetReview
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.TeamSite
 import com.example.erp.core.Verdict
 import java.util.concurrent.atomic.AtomicBoolean
@@ -93,9 +95,18 @@ internal class SheetHeld {
         waiting.remove(name)
     }
 
-    /** A new reading (never an old one shown again): a Reject still in the list is waited for (again). */
+    /**
+     * S20, S21: decided on the own page (done, kept on the phone, or perhaps done): gone from the list later, that is the
+     * person's own work. The Reject no longer counts, but is not forgotten: a row without a warning would be approved.
+     */
+    fun onOwnPage(name: String) {
+        if (name in rejected) rejected[name] = SheetReview.ON_OWN_PAGE
+        waiting.remove(name)
+    }
+
+    /** A new reading (never an old one shown again): a Reject still in the list is waited for (again), not one decided on the own page. */
     fun seen(rows: List<SheetReview.Row>) {
-        for (r in rows) if (r.name in rejected) waiting[r.name] = r.page.employeeName
+        for (r in rows) if ((rejected[r.name] ?: SheetReview.ON_OWN_PAGE) != SheetReview.ON_OWN_PAGE) waiting[r.name] = r.page.employeeName
     }
 
     /** Another site: nothing chosen there yet. */
@@ -105,6 +116,9 @@ internal class SheetHeld {
         site = next
     }
 }
+
+/** The signed decisions on one attendance entry, made on its own page. */
+internal val ENTRY_DECISIONS = setOf(Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM)
 
 private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
 
@@ -122,6 +136,9 @@ internal fun SheetPage(
     onOne: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // S21 (SD13): the outbox still keeps the decision made on this entry's own page; read anew at each use.
+    val outbox = OutboxStore.of(LocalContext.current)
+    val kept = { name: String -> SignedDecision.holds(outbox.waiting, ENTRY_DECISIONS, name) }
     val sites = held.sites
     val site = held.site
     var sitesCount by remember { mutableIntStateOf(0) }
@@ -196,7 +213,7 @@ internal fun SheetPage(
                             // S20: who was gone was said above the button; said once.
                             for (name in SheetReview.gone(before, held.waiting).keys) held.drop(name)
                             // S19: the workers left for their own page are said too.
-                            SheetAnswer(each + SheetReview.leftAlone(before, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
+                            SheetAnswer(each + SheetReview.leftAlone(before.filterNot { kept(it.name) }, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
                         } else {
                             SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
                         }
@@ -239,7 +256,7 @@ internal fun SheetPage(
             val got = answer
             val rows = read?.rows
             if (got == null && chosen != null && loaded && rows != null) {
-                Sheet(chosen, rows, list, held, sending, trouble, load, { if (!busy) onOne(it) }, { send(chosen, it) }, otherSite.takeIf { list.size > 1 && !busy })
+                Sheet(chosen, rows, list, held, kept, sending, trouble, load, { if (!busy) onOne(it) }, { send(chosen, it) }, otherSite.takeIf { list.size > 1 && !busy })
                 return@Column
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -328,19 +345,21 @@ private fun Answer(
 
 @Composable
 private fun ColumnScope.Sheet(
-    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, held: SheetHeld, sending: Boolean, trouble: String?,
+    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, held: SheetHeld, kept: (String) -> Boolean, sending: Boolean, trouble: String?,
     load: PhotoLoad, onOne: (String) -> Unit, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit, other: (() -> Unit)?,
 ) {
     val rejected = held.rejected
     val gone = SheetReview.gone(rows, held.waiting)
-    val groups = rows.distinctBy { it.name }.groupBy { SheetReview.group(it, sites, rejected) }
+    // S21: a worker whose own decision still waits in the outbox is shown and not decided here.
+    val (waits, open) = rows.partition { kept(it.name) }
+    val groups = open.distinctBy { it.name }.groupBy { SheetReview.group(it, sites, rejected) }
     val warned = groups[SheetReview.Group.WARNED].orEmpty()
     val ready = groups[SheetReview.Group.READY].orEmpty()
     val own = groups[SheetReview.Group.OWN_PAGE].orEmpty()
-    val notMine = groups[SheetReview.Group.NOT_MINE].orEmpty()
-    val decided = SheetReview.decided(rows, sites, rejected)
-    val choiceOf = { r: SheetReview.Row -> SheetReview.choice(r, sites, rejected) }
-    val changed = { r: SheetReview.Row -> SheetReview.changed(r, sites, rejected) }
+    val notMine = groups[SheetReview.Group.NOT_MINE].orEmpty() + waits.distinctBy { it.name }
+    val decided = SheetReview.decided(open, sites, rejected)
+    val choiceOf = { r: SheetReview.Row -> if (r in waits) null else SheetReview.choice(r, sites, rejected) }
+    val changed = { r: SheetReview.Row -> r !in waits && SheetReview.changed(r, sites, rejected) }
     // S16: the list counts as seen once it could not scroll further (also when it fits). Each reading brings its own
     // scroll state, so the short "Getting the sheet…" page never counts.
     val scroll = remember(rows) { ScrollState(0) }
@@ -364,7 +383,7 @@ private fun ColumnScope.Sheet(
             }
             1 -> rejectOrUndo(r)
             2 -> OutlineButton("Open ${Inbox.short(r.page.employeeName)}", { onOne(r.name) })
-            else -> Status(StatusKind.NONE, "You cannot decide this one here.")
+            else -> if (r in waits) Status(StatusKind.WAIT, SignedDecision.KEPT) else Status(StatusKind.NONE, "You cannot decide this one here.")
         }
     }
     val list: @Composable (Modifier) -> Unit = { modifier ->

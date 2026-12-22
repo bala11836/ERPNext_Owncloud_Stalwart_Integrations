@@ -345,6 +345,21 @@ class SheetReviewTest {
     }
 
     /** S18: a Reject counts for the revision it was chosen on; the entry changed since is never approved in the step, and says so. */
+    /** S21: decided on the own page, still listed: no Reject, never an approval, not told as changed; decided alone or rejected again. */
+    @Test
+    fun s21_aWorkerDecidedOnTheOwnPageIsNeitherRejectedNorApprovedInTheStep() {
+        val none = emptyList<TeamSite>()
+        val own = mapOf("A" to SheetReview.ON_OWN_PAGE)
+        for (revision in listOf(0, 2, 3)) for (extra in listOf(emptyMap(), mapOf<String, Any?>("location_missing" to 1))) {
+            val rows = SheetReview.rows(listOf(row("A", true, revision, extra)))!!
+            assertEquals(SheetReview.Group.WARNED, SheetReview.group(rows.single(), none, own))
+            assertEquals(0, SheetReview.decided(rows, none, own).size)
+            assertFalse(SheetReview.changed(rows.single(), none, own))
+            assertEquals(SheetReview.ON_ITS_OWN_PLAIN, SheetReview.leftAlone(rows, emptyList(), none, own).single().sentence)
+            assertEquals(Verdict.REJECT, SheetReview.decided(rows, none, mapOf("A" to revision)).single().second)
+        }
+    }
+
     @Test
     fun s18_aRejectStaysOnItsRevisionAndNeverTurnsIntoAnApproval() {
         val none = emptyList<TeamSite>()

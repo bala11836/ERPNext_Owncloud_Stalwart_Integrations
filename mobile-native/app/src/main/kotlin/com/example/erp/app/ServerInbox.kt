@@ -465,7 +465,7 @@ fun ServerInboxScreen(
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
         // S20: a decision made on the worker's own page is told there; the sheet never calls it someone else's.
-        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onMine = { sheet?.waiting?.remove(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onMine = { sheet?.onOwnPage(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
@@ -662,8 +662,10 @@ private fun ItemView(
                     val answer = Approvals.said(verdict, result, code, cause)
                     if (!answer.keepId) InboxIds.forget(key)
                     // S20: done; or kept on the phone (it goes by itself); or no clear answer, so perhaps done. A refusal, an
-                    // unsafe connection (nothing was sent) and a sign-in that ended (nothing was saved) decided nothing.
-                    if (answer.done || (answer.keepId && !result.unsafe && result.outcome != Outcome.NOT_SIGNED_IN)) onMine()
+                    // unsafe connection (nothing was sent) and a sign-in that ended (nothing was saved) decided nothing. The
+                    // phone's own `phone_not_kept` (0 hours) and `signature_used` read as refusals, but it may be done too.
+                    if (answer.done || code == SignedDecision.NOT_KEPT_CODE || code == SignedDecision.USED ||
+                        (answer.keepId && !result.unsafe && result.outcome != Outcome.NOT_SIGNED_IN)) onMine()
                     // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                     if (answer.reason) {
                         whyStep = false
@@ -732,7 +734,7 @@ private fun ItemView(
                 val why = Approvals.notHere(item, entry)
                 val asked = rejecting
                 // SD13 (cleanup 3.62 a): the outbox still keeps this entry's signed decision: said so, no button.
-                val held = heldDecision(setOf(Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM), entry.name)
+                val held = heldDecision(ENTRY_DECISIONS, entry.name)
                 when {
                     // The decision is on its way: no button, and the line says why Back waits.
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")

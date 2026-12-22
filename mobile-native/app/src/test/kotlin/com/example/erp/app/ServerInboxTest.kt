@@ -162,6 +162,7 @@ class ServerInboxTest {
                 "FAE-2" -> entry("FAE-2", "Worker Two", review = true, verifies = false, revision = revision)
                 "FAE-3" -> entry("FAE-3", "Worker Three", review = false, verifies = true, revision = 5)
                 "FAE-4" -> entry("FAE-4", "Worker Four", review = true, verifies = false, revision = 1)
+                "FAE-5" -> entry("FAE-5", "Worker Five", review = true, verifies = false, revision = 1)
                 "FAE-8" -> Reply.Answer(200, fields = entry("FAE-8", "PM Eight", review = false, verifies = false, revision = 6).fields +
                     mapOf("state" to "Approved", "checkout_outside_fence" to "1", "check_out_time" to "2026-12-01 18:00:00"))
                 "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
@@ -211,11 +212,11 @@ class ServerInboxTest {
     @Volatile
     private var sheetRows: String? = null
 
-    /** Worker Two, ready at [revision], and Worker Four, who has a warning. */
-    private fun readyAndWarned(revision: Int, without: String = "") = listOf(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1)).filter { it.first != without }.joinToString(",", "[", "]") { (name, worker, rev) ->
+    /** Worker Two, ready at [revision], and Worker Four, who has a warning; [five]: Worker Five too, with one, to open for another reading. */
+    private fun readyAndWarned(revision: Int, without: String = "", five: Boolean = false) = listOfNotNull(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1), Triple("FAE-5", "Worker Five", 1).takeIf { five }).filter { it.first != without }.joinToString(",", "[", "]") { (name, worker, rev) ->
         """{"name": "$name", "employee_name": "$worker", "site": "SITE-A", "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY",
             "attendance_status": "Present", "revision": $rev, "can_review": true""" +
-            com.example.erp.core.SheetReview.WARNING_FIELDS.joinToString("") { """, "$it": ${if (name == "FAE-4" && it == "location_missing") 1 else 0}""" }.replace(""""face_chosen_by": 0""", """"face_chosen_by": null""").replace(""""hand_photo_check": 0""", """"hand_photo_check": null""") + "}"
+            com.example.erp.core.SheetReview.WARNING_FIELDS.joinToString("") { """, "$it": ${if (name != "FAE-2" && it == "location_missing") 1 else 0}""" }.replace(""""face_chosen_by": 0""", """"face_chosen_by": null""").replace(""""hand_photo_check": 0""", """"hand_photo_check": null""") + "}"
     }
 
     /** S16: the sheet's list scrolled to its end, so its button may be used. */
@@ -285,10 +286,10 @@ class ServerInboxTest {
         absent("with your fingerprint")
     }
 
-    /** Worker Four rejected in the sheet, then approved on the own page, answered with [answer]; back on the sheet the entry is gone. */
-    private fun rejectThenDecideOnTheOwnPage(answer: Reply) {
+    /** Worker Four rejected in the sheet, then approved on the own page, answered with [answer]; back on the sheet with [then], where the entry is gone. */
+    private fun rejectThenDecideOnTheOwnPage(answer: Reply, then: String = readyAndWarned(3, without = "FAE-4")) {
         signedContract = "0d1b73eaf3e8"
-        sheetRows = readyAndWarned(3)
+        sheetRows = readyAndWarned(3, five = "FAE-5" in then)
         answers += answer
         show()
         goTo = Place.INBOX
@@ -304,9 +305,89 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         waitFor("Back to the list")
-        sheetRows = readyAndWarned(3, without = "FAE-4")
+        sheetRows = then
         tap("Back to the list")
         waitFor("Ready to approve")
+    }
+
+    /** Another reading of the sheet, now with [rows]: Worker Five's own page opened and left. */
+    private fun readAgainWith(rows: String) {
+        tap("Open Worker Five")
+        waitFor("I have looked at everything above")
+        sheetRows = rows
+        val reads = read.count { it.method == com.example.erp.core.SheetReview.APPROVALS }
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.SheetReview.APPROVALS } > reads }
+        waitFor("Ready to approve")
+    }
+
+    /**
+     * S21 (the Opus review of f9a3780f): the approval kept on the phone, the worker still in the list: shown as kept, not
+     * rejected by the step; sent by the outbox and gone at the next reading, it is not called someone else's work.
+     */
+    @Test
+    fun s21_aWorkerWithAKeptDecisionStaysOutOfTheStep() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+            onSent = { if (it.method == Approvals.REVIEW) box.keepDecision(it.method, it.args, it.args["request_id"]!!, "eyJ1Ijoi.MEUCIQ") }
+            rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true), then = readyAndWarned(3, five = true))
+            shown("Worker Four")
+            shown(com.example.erp.core.SignedDecision.KEPT)
+            absent("Will be rejected")
+            absent("Open Worker Four")
+            absent(Approvals.CHANGED)
+            box.forget()
+            readAgainWith(readyAndWarned(3, without = "FAE-4", five = true))
+            absent("Worker Four")
+            absent(Approvals.CHANGED)
+            toEnd()
+            tap("Approve 1 with your fingerprint")
+            waitSent(2)
+            assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Approve"}]""", sent.last().args["names"])
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** S21: no clear answer and nothing kept, the worker still in the list: the Reject from before does not come back by itself. */
+    @Test
+    fun s21_aWorkerPerhapsDecidedIsNotRejectedByTheStep() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true), then = readyAndWarned(3, five = true))
+        shown("Open Worker Four")
+        absent("Will be rejected")
+        absent(Approvals.CHANGED)
+        shown("Approve 1 with your fingerprint")
+        readAgainWith(readyAndWarned(3, without = "FAE-4", five = true))
+        absent("Worker Four")
+        absent(Approvals.CHANGED)
+    }
+
+    /** S20: a lost answer that is not kept: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aLostAnswerOnTheOwnPageIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = false))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20, SD15: 0 hours: a lost answer comes as the phone's own `phone_not_kept`: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aDecisionThatMayNotBeKeptIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(com.example.erp.core.SignedDecision.onlyWithSignal(Reply.NoConnection("timeout", sent = true), 0))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20: the sign-in had ended, nothing was saved: gone, the worker is named. */
+    @Test
+    fun s20_aDecisionWithoutASignInStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(401))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
     }
 
     /** S20: the person decided the rejected worker on the own page: the sheet does not call it someone else's. */
@@ -382,8 +463,12 @@ class ServerInboxTest {
     /** The top of the row that carries [text], so the order of the rows can be checked. */
     private fun top(text: String) = compose.onNode(hasText(text, substring = true) and hasClickAction()).fetchSemanticsNode().positionInRoot.y
 
+    /** What the phone does as a decision is sent (the outbox keeping it). */
+    @Volatile
+    private var onSent: (Call) -> Unit = {}
+
     private val writer = Transport { method, args, _ ->
-        sent += Call(method, args)
+        sent += Call(method, args).also { onSent(it) }
         gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to args["name"], "state" to "Approved"))
     }

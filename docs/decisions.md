@@ -29,6 +29,131 @@ discussion that led to a decision is not repeated here.
   `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).
 
+### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
+
+- **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
+  sorting changes the order for everyone, and the texts say so. Then, the same day, "actually, lets build that sort
+  warning feature / let the warning be a little serious", and "go" to this table (it replaced a one-time notice after
+  the first sort, which was never released):
+
+  | Situation | What the person sees | What they can do |
+  |---|---|---|
+  | Sorts for the first time since opening the file | "This file may be used by other people, and sorting can't be kept private: it changes the row order for everyone. Sort only if this is your own file. Do you still want to sort?" | Sort / Cancel |
+  | Pressed Cancel | Nothing changes, no other message | Keep working |
+  | Pressed Sort | The sort runs; no more questions until the file is opened again | Keep working |
+  | The sort itself fails | ONLYOFFICE's own message, as today | As today |
+ **Replaces in part** "Private sheet views isolate
+  filters; every person is kept in their own view (P61)" (owner, 23 November 2026), and the sentence "their filters
+  and sorting still never reach other people" of "A private sheet view only from the first filter or sort" (22 December
+  2026): their filters never reach other people; their sorting does.
+- **Why (evidence):** in a private sheet view, one person's sort reordered the rows for a second person in the normal
+  view on the test site (round of 22 December 2026, two made-up accounts). ONLYOFFICE sdkjs at tag `v10.0.0.169` (the
+  editor we run, 10.0.0 build 169): `cell/view/WorksheetView.js` line 21755, `WorksheetView.prototype.sortRange`,
+  calls `_doSort` after its lock checks; `cell/model/Workbook.js` line 14261, `_doSort`, sorts the range by rewriting
+  the cells themselves. Neither checks the active sheet view, so a sort is a change to the shared data, in every view.
+  Keeping sorting private would mean changing ONLYOFFICE's sort itself, carried at every upgrade.
+- **What:**
+  - The first sort after a spreadsheet is opened asks the question above, in our own dialog over the editor, before
+    anything else (before a view is made or the sort waits for it). Cancel has the focus, Tab moves between the two
+    buttons, Esc is Cancel, and no key reaches the sheet while it is open: the keys are taken at the editor frame's
+    window, because the editor takes the focus back after its filter menu closes (found on the test site the same
+    day: Esc went to the sheet and the question stayed). Sort runs the sort with what the person chose;
+    it then waits for the person's own view, as a filter does. Cancel drops it. A sort answered after the person
+    moved to another sheet is dropped. Filters never ask.
+  - Outside one's own view: "You are in "<view name>", another person’s view: filters you change here change it for
+    them." and "You are in the shared Default view: filters you change here change it for everyone." (sorting no
+    longer named there).
+  - The guide says: "each person works in their own sheet view, so their filters don't change what others see.
+    Sorting changes the row order for everyone. Before a person's first sort in a file, the editor asks whether to go
+    ahead."
+- **Alternative (not taken):** patch ONLYOFFICE's sort so it reorders only the view (a change in its compiled engine,
+  re-applied and re-tested at every upgrade).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
+  `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
+  tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
+### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, "yes" to these four, as recommended):**
+  1. **USB cameras (video class `0e`) are allowed on the PC itself.** `0e` is in the default `usb.allow_classes`. They
+     still never pass to desks (`tcusb.DESK_CLASSES` has no `0e`, so a desk is never given a webcam whole).
+  2. **Our own hosts get the camera and the microphone without asking** (`VideoCaptureAllowedUrls`,
+     `AudioCaptureAllowedUrls`: the Desk's host and the allowed hosts), as built on the Desk bar's change below. Any
+     other page still asks; the Web window and Personal have neither.
+  3. **The calculator stays a window inside the Desk page** (a dialog in the page, in the Desk's Alt+Tab), not a
+     separate kiosk window.
+  4. **The calendar's week starts on Monday**, with the day letters M T W T F S S; **the calculator's copy button says
+     "Copy"** (its tooltip and its screen-reader name); **the starting volume is 70** on a PC with no stored level.
+- **Replaces:** (1) the line of the USB table of 20 December 2026 (P309/P327) that blocked video class `0e` ("camera
+  ... blocked"; "anything else (video 0e: cameras, ...): blocked"); still cameras and phones (class `06`) stay blocked.
+  (2) It changes P235's "ask first" ("no page gets the camera without the person's yes") for our own hosts. (4) The
+  proposed Sunday start with Su Mo Tu We Th Fr Sa, and `TEXT_PENDING_OWNER` on the copy button.
+- ~~**Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
+  and the calendar's month title ("December 2026").~~ Agreed later the same day (owner, 22 December 2026): after a
+  division by 0 the calculator shows **"Cannot divide by 0"** instead of "E"; a result too large to show (beyond what a
+  number holds, about 1.8 × 10^308) shows **"Too large"**; the calendar's month title is the **full month and year**,
+  for example "December 2026" (as built). Neither message is copied, and it is painted smaller so it fits the window.
+  Where: `place_holder.html` (`trayModel().calc`, `paintCalc`, `#ph-calc-value[data-msg]`); guide
+  `docs/guides/desk-portal.md`; test `tests/test_desk_tray.py`.
+- **Narrowed in review (22 December 2026, a review fix within (2)'s "our own" hosts; for the owner to see):** the camera
+  and microphone list is the Desk's host and the hosts in a new setting, `media.hosts` (the chat's host), each exactly
+  (`https://<host>`, no `[*.]`), and each must be the Desk's host or under `allowed_hosts`. Before, every allowed host
+  with all its subdomains was listed, which reached any site under our domains. Default `[]`: the Desk's host only, so
+  a deployment whose chat is on another host sets `media.hosts` for calls to work without the question.
+- **Where:** `tcsettings.py` (`usb.allow_classes`), `tcusb.py` (its table and rule text), the module README;
+  `erpnext_drive_integrations/www/place_holder.html` (`trayModel().month`, `#ph-calc-copy`); `tcsound.DEFAULT_LEVEL`
+  (70, unchanged). Guides: `docs/guides/thin-clients.md` sections 19 and 23, `docs/guides/desk-portal.md` ("The Desk
+  bar's clock, volume and calculator"). Tests: `tests/test_thinclient_usb.py`, `tests/test_desk_tray.py`. AI-assisted
+  by Claude Code.
+
+### The Desk bar's clock, volume and calculator; speaker, microphone and camera on thin clients (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small
+  calendar / make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give
+  speaker icon to left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker /
+  bring it in Alt+tab rotation along with other apps". On thin clients the Desk bar shows, before the person's icon,
+  the calculator, the speaker and the date and time; the thin client gets its sound drivers back, a sound-level service,
+  and the camera and microphone for our own sites.
+- **Why each choice:**
+  - The calculator is the Desk's own window (a dialog in the page), listed in the Desk's Alt+Tab (P277) like the Web
+    window, not a second kiosk window: the Desk already owns Alt+Tab on thin clients, a second Chromium window would
+    need sway rules and focus handling in the thin client (sway gives no window the focus by itself), and no package
+    is needed. It is our own small calculator (no new tool to choose).
+  - The volume goes page → consent extension → its native helper → a new root service, `thinclient-sound`, which owns
+    the card and keeps the level on `TC_DATA` (the kiosk user cannot write there). ALSA is called through its library
+    with `ctypes`: `alsa-utils` would be a new package. In a desk the level is the desk's own card's; QEMU scales the
+    desk's sound by it.
+  - The default profile left out all of `kernel/sound` and `kernel/drivers/media/usb`, so no thin client had sound or a
+    webcam driver. Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out.
+  - `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list our own hosts, so a call works without Chromium's
+    question on a kiosk. This changes P235's "ask first" ("no page gets the camera without the person's yes"); the
+    owner kept it on 22 December 2026 (see the entry above). The Web window and Personal still have neither.
+  - ~~The camera stays blocked at the USB port by default (the owner's USB table of 20 December 2026); `0e` in
+    `usb.allow_classes` turns webcams on.~~ (replaced 22 December 2026: USB cameras are allowed on the PC itself, see
+    the entry above.) Desks never get a webcam (a desk takes a device whole only when every interface is sound, HID,
+    smart card or Bluetooth).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (`trayModel`, `#ph-tray`, `dialog#ph-calc`,
+  `calcForSwitch`); `integrations/thinclient`: `tcsound.py`, `thinclient-sound` and its unit, `thinclient-consent-host`,
+  the consent extension, `tcsettings.chromium_policy`, `thinclient.py` (`drop_module_dirs`), `customize.sh` (the kiosk
+  user in `audio`). Guides: `docs/guides/desk-portal.md` ("The Desk bar's clock, volume and calculator"),
+  `docs/guides/thin-clients.md` (section 23). Tests: `tests/test_desk_tray.py`, `tests/test_thinclient_sound.py`.
+- **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a USB
+  webcam, newer Intel laptops that need the SOF driver.
+
+### The thin client's locale, India by default; dates as dd-MMM-yy (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible". A new setting `locale` (`india`, the default: en-IN and Asia/Kolkata;
+  or `uk`: en-GB and Europe/London) gives the browsers' language and the PC's time zone; `language` and `timezone` now
+  default to "" (the locale's) and win when set. Replaces the defaults en-US and UTC.
+- **Why:** one switch per company instead of two values that must agree; a short list checked in code so a setting
+  cannot break the PC. The system locale stays C.UTF-8: locale data would be a new package and nothing on the thin
+  client prints dates through it. The only date the thin client shows people (the Desk bar) is dd-MMM-yy; logs stay
+  ISO. Pages format their own dates; no browser setting forces dd-MMM-yy there.
+- **Where:** `tcsettings.py` (`LOCALES`, `language`, `timezone`, `point_localtime`), `thinclient.py`,
+  `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
+  `tests/test_thinclient_locale.py`.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -8020,7 +8145,8 @@ own policies, hosts and mail transport.
   exact values: `integrations/onlyoffice/README.md`.
 - **Private sheet views by default:** every person works in their own view
   per sheet ("Private - <name>", reused), shown without the green sheet-view
-  headers, so filters and sorting do not change what others see.
+  headers, so filters and sorting do not change what others see. (Sorting: replaced 22 December 2026, "Sorting
+  is shared (ONLYOFFICE limit)".)
 - **How:** ONLYOFFICE Community ignores layout options, so a patched copy of
   its WOPI start page (Apache-2.0) applies the layout in the editor frame,
   using only official API calls and theme tokens, pinned to the image by
@@ -8422,6 +8548,12 @@ the biometric and the location fence, no selfie" above).
 *Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Private sheet views isolate filters; every person is kept in their own view (P61)
+
+**Replaced in part (owner, 22 December 2026):** the view is made at the person's first filter or sort on a sheet,
+not at every visit; see "A private sheet view only from the first filter or sort" below.
+**Replaced in part (owner, 22 December 2026):** sorting is not kept out of other people's work: ONLYOFFICE's sort
+rewrites the cells in every view; see "Sorting is shared (ONLYOFFICE limit), owner 22 December 2026" above.
+
 - **Decision:** a private sheet view exists only to keep each person's filters and sorting out of everyone
   else's work. Others may see the views, and other people's cursors stay visible (they only show where someone
   is working; data is shared, the last value entered in a cell wins). The editor keeps every person in their own
@@ -13752,6 +13884,262 @@ check themselves in keep their existing workflows.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
 
+### The site's locale: India by default, for the ERP and the office editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible / give thousand separator in indian style (lakhs and crores, not in
+  millions) xx,xx,xx,xxx / add few more locale parameters specific to india / let all this captured and configured in
+  onlyoffice / as default"; then "yes, you build erp and onlyoffice".
+- **What:** one setting, `locale` on Desk Web Settings (System Manager), default India, choices India and United
+  Kingdom (refusal `locale_not_offered`). It sets:
+  - **ERP (System Settings):** date format dd-mm-yyyy (the pinned Frappe v16 offers no dd-MMM-yy; dd-mm-yyyy is the
+    nearest), number format `#,##,###.##` (and with it amounts in words in lakhs and crores), first day of the week
+    Monday; country India, currency INR and time zone Asia/Kolkata only when empty (a new time zone on a live site
+    would shift how stored times read). Time stays 24-hour (Frappe offers only 24-hour formats).
+  - **Only untouched values are written:** empty, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous
+    locale's value. An admin's own choice is kept. Applied once at install, once through a patch at the update that
+    brings it, and when the setting changes; never at every migrate, so a choice is not written again.
+  - **Our own pages and mails:** dates dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05", for every locale.
+  - **ONLYOFFICE:** `editorConfig.region` from the locale (India en-IN), carried Desk -> Drive -> the editor's start
+    page with the existing look and "mode?" messages; en-IN when Drive does not answer. Before, the region was empty
+    because oCIS never sends one, and the editor used the language's region (en-US: m/d/yyyy, groups of three).
+- **Not done, and why:** the financial year (April to March) lives in ERPNext's Fiscal Year records, made with the
+  company; the locale does not create company data. dd-MMM-yy in Frappe's own Desk and in ONLYOFFICE's default date
+  would need changes to their code; not done. (ONLYOFFICE's part changed the same day: see "India: a typed date
+  shows as dd-mmm-yy in the editor" below.) A file's own cell formats stay as saved. The phone app's own
+  `date_format` (Phone App Settings) is the colleague's to change.
+- **Alternatives:** a deployment-profile value for the editor's region only (an admin could not change it without a
+  deploy); patching ONLYOFFICE's code to force dd-MMM-yy (more upkeep at every upgrade).
+- **Where:** `portal/site_locale.py`, `portal/patches/locale_defaults.py`, Desk Web Settings, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/onlyoffice/editor-wopi.ejs`, `onboarding/respond.py` and our page
+  scripts; register FRAPPE-40 and OFFICE-10; guide `docs/guides/office-editor.md`; tests `tests/test_site_locale.py`.
+  AI-assisted by Claude Code.
+
+### A private sheet view only from the first filter or sort (P61 change, owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "yes" to the recommended change. Replaces P61's "every person is kept in
+  their own view" (owner, 23 November 2026) with "own view from the first filter or sort".
+- **What:** opening a spreadsheet or moving between sheets makes no view; a person who already has their own view on
+  the sheet is moved into it. The first filter or sort a person asks for outside their own view is held: their view
+  is made (or named), and the filter or sort is applied in it. Their filters still never reach other
+  people. ~~Their sorting never reaches other people~~ (replaced the same day: "Sorting is shared (ONLYOFFICE
+  limit), owner 22 December 2026"). When the view cannot be made within 20 seconds (another person has View manager open), the filter or sort
+  is not applied and the notice says "Your filter did not work just now. Try again." (owner, 22 December 2026, "as recommended";
+  ~~"Your filter or sort was not applied: your own view could not be made just now. Try again in a moment."~~). At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
+  person works in the normal view. The notice about working outside one's own view shows only after the person
+  filtered or sorted on that sheet.
+- **Why:** a view for every sheet anyone opened filled workbooks with views nobody used, showed ONLYOFFICE's Sheet
+  View tip on every first visit, and with a date filter on a sheet made the save fail (OFFICE-8) just by opening it.
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`makePrivateViewKeeper`, `FILTER_CALLS`, `makeViewNotice`),
+  register OFFICE-1, guide `docs/guides/office-editor.md`, tests `tests/test_onlyoffice_private_views.py`.
+  AI-assisted by Claude Code.
+
+### ONLYOFFICE's "Sheet View mode" tip is off for everyone (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "when we open a file first time in editor, it shows a dialogue on private
+  views and it repeats if not clicked on it. if possible make this goaway. we dont need it first time neither want
+  it to annoy users"; then "yes" to the recommended fix.
+- **What:** the editor's start page sets ONLYOFFICE's own switch for that tip (`sse-hide-sheet-view-tip`, the one its
+  ✕ sets for a visit) before the person's view is entered, so the tip never shows. Nothing else of the editor's
+  messages changes.
+- **Alternatives:** hide the tip with CSS (it would still take the focus); keep it and set it once per browser
+  (it would still show to everyone once).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs`, register OFFICE-1, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_editor.py`. AI-assisted by Claude Code.
+
+### Drive's recent files: names only, no time (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "the time is showing against recent file list. i didn't ask for this.";
+  then "yes" to the recommended fix.
+- **What:** the Recent list in Drive's left pane (P268) shows each file's name only. The time it changed still orders
+  the list (newest first) and the search; it is no longer shown. Replaces P268's "each with name and time"
+  (20 December 2026), which the owner's table had not asked for.
+- **Also:** Drive's page script gets a new name, `workspace-20261222-erp.js`, so browsers load the changed script
+  (this change and the locale region of the same day).
+- **Where:** `integrations/drive/workspace.js` (block P268), `integrations/drive/config/web-with-picker.json`, guide
+  `docs/guides/drive-and-work-photos.md`, register (Drive), tests `tests/test_drive_recent.py`. AI-assisted by Claude
+  Code.
+
+### India: a typed date shows as dd-mmm-yy in the editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "i want dd-mmm-yy to be default date format in spreadsheet", then "go, add
+  22-Dec-26 to this release". Replaces, for the editor, the locale entry's "dd-MMM-yy ... in ONLYOFFICE's default date
+  would need changes to their code; not done" (same day).
+- **What:** with the India region (en-IN), a date typed into a cell as numbers (22-12-26, 22/12/2026, 2026-12-22)
+  is stored as a date and shown as 22-Dec-26 (`dd-mmm-yy`); 22-Dec-26 typed with the month name shows the same.
+  `dd-mmm-yy` is first in English (India)'s own list of date formats. Day first stays: 05-01-27 is 5 January 2027.
+  Other regions are unchanged.
+- **What stays, and why:** ONLYOFFICE's "short date" for India stays dd-mm-yyyy. It is also the text shown while
+  editing a date (the formula bar) and the format of TODAY(), DATE() and Excel's built-in short-date cells. Making it
+  dd-mmm-yy would show two-digit years while editing, so retyping a 2045 date would turn it into 1945, and files
+  would carry it as Excel's "system short date". A TODAY() cell therefore shows 22-12-2026 unless formatted.
+  A cell or column already formatted in a file keeps its format.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` changes two statements of ONLYOFFICE's built spreadsheet script at
+  the editor's start, only when each is found exactly once; otherwise it logs "NOT applied (register OFFICE-11)" and
+  the editor starts unpatched. It now also writes the compressed copy browsers receive (`sdk-all.js.gz`) again when it
+  no longer matches, which a correction applied at a later start (OFFICE-8 too) otherwise missed.
+- **Alternatives:** change en-IN's short date (breaks editing of years, above); a deployment setting for the format
+  (ONLYOFFICE has none: the date given to typed text comes from its code).
+- **Where:** `integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-11, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_sdk_correction.py`. AI-assisted by Claude Code.
+
+### Desks: desk 2 from 16 GB, swap, a faster start, the PC's own touchpad, desk 2 plugged in later (P281, owner, 21 December 2026)
+
+- **What:** (1) an 8 GB PC is a host with desk 1 alone, desk 2 only from `host.second_desk_memory_gb` (16) as sold
+  (owner: "if 8gb, one desk and one buildvm with the desk priority rule, if 16gb, second desk is available"; "i dont
+  want the need for configuration chnage when i add more ram"); `host.min_memory_gb` stays 8, the host's own floor.
+  (2) The desks' memory split takes off what the PC already holds (its shared memory, and next to Windows the desks'
+  system copy). (3) On a PC that runs desks: compressed memory (`host.zram_percent`, 50) and a swap file on TC_DESKS
+  (`host.swap_gb`, 32: "keep swap at 32gb") encrypted with a new random key at every start; TC_DESKS is made 1 GB +
+  the swap when the free space holds it. (4) The desk's kernel line loses `live-media-timeout=30`: live-boot waited
+  that long before looking for the desk's system (the 32 s measured before a desk's log began). (5) The PC's own
+  touchpad goes whole to the desk with the PC's own keyboard (`virtio-input-host-pci`; "on lenovo v15 trackpad isn't
+  working"). (6) `host.min_monitors` 2 -> 1 and desk 2 follows its monitor to any free port, so it starts when a
+  monitor is plugged in later (owner: "it needs to be connected at startup? if yes, its not acceptable", then "yes" to
+  plugging in a monitor and pressing a key in place of a user-menu button).
+- **Replaces:** "we'll always have 8gb min. so give 2 desks and a builvm by default" (16 December 2026) for desk 2;
+  "desks only with ... two or more monitors connected at the start" (P281 iii/iv, 19 December 2026) for the monitors.
+- **Not in this change (owner's tables first):** ~~the Windows installer's desks room of 33 GB (its agreed texts say
+  1 GB), the text on a second monitor under 16 GB (`tchost.TEXT_NO_SECOND_DESK`, pending: nothing is shown), and the
+  plug-in flow's "no keyboard", "could not start" and "PC cannot run desks" texts (the agreed texts of 17-18 December
+  stay until then).~~ (done 22 December 2026: see "The texts of the next thin-client update" below.)
+- **Where:** `tchost.py`, `thinclient-host`, `thinclient-check-pc`, `tcsettings.py`; the module README's settings
+  table; guide `docs/guides/thin-clients.md` section 14.1; tests `tests/test_thinclient_desks_1221.py`. AI-assisted by
+  Claude Code.
+
+### Thin clients: the build VM never on laptops, by choice next to Windows, the PC kept on, memory following sign-in — P279, P251 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026):** "i) buildvm not available on laptops / ii) on desktops, it gives us choice
+  and if opted, it makes space / iii) its default on TC only systems subject to processor /memory compatibility
+  ofcourse / iv) when enabled, buildvm should always be available even before anyone signsin / v) suspend is set to off
+  on systems with buildvm enabled. only screen off."; then "At night, with nobody working, it isn't competing with
+  anyone", and "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB, measured first), and is stopped if
+  a person signs in mid-build"; "ok" to keeping it out of swap and zram.
+- **Replaces** the agreement of 16 December 2026 (the build VM only on thin clients installed on their own disk) with:
+  also on desktops next to Windows by choice, never on laptops; and the fixed memory ceiling (`builds.memory_percent`
+  from the VM's start) with one that follows sign-in.
+- **What:** the check refuses a laptop (the firmware's chassis type); next to Windows it finds the PC's disk from
+  `tc_data=` (as the desks do) and runs only where the Windows installer's question was answered yes (its mark
+  `build-vm` on TC_DATA; the installer leaves `-BuildVmGB`, 60 GB, unallocated for `TC_BUILD` and the removal deletes
+  it). A PC that offers the build VM never powers itself off (the screen still goes off). Nobody signed in and no
+  desks: the ceiling is the PC's memory less `builds.host_reserve_mb` (1792, provisional until measured on a real 8 GB
+  desktop); someone signs in: stopped if working, else the balloon gives memory back within
+  `builds.give_back_minutes` (3) or it is stopped. `MemorySwapMax=0` at every change.
+- **Not yet:** ~~the installer's question and its "no room" line are `TEXT_PENDING_OWNER` until the owner agrees them
+  as a table;~~ (agreed 22 December 2026, see below) the stick's own install and upgrade never shrink Windows and do
+  not ask.
+- **Where:** `tcbuildvm.py`, `thinclient-buildvm`, `tcpower.py`, `tcsettings.py`, `thinclient-buildvm-check.service`,
+  `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`; guide `docs/guides/thin-clients.md` (section
+  14); tests in `tests/test_thinclient_buildvm.py`. AI-assisted by Claude Code.
+
+### The texts of the next thin-client update: desks' room 33 GB, the build machine's question, a second monitor, the sign-in page (P281, P279, owner, 22 December 2026)
+
+- **Decided:** the owner agreed the screen tables of the next thin-client update on 22 December 2026 ("agree all eight
+  screens and option a"). Table 3 is option B (a short text on a second monitor, no mirrored picture, no new package);
+  Table 4 keeps the texts of 17 to 19 December ("Desk 2 could not start. The other desks keep working. Restart the PC,
+  or tell IT."); Decision 3 option a: only `install.cmd` takes the 33 GB and the 60 GB from Windows.
+- **What:** (1) the Windows installer's desks room is 33 GB (1 GB for the desks' disks + `-SwapGB` 32, as TC_DESKS'
+  `tchost.desks_part_mb` with `host.swap_gb`), asked only on a PC that can run desks (4 cores, virtualization on,
+  8 GB as sold), and at the same version too when the room is missing ("Done. Restart the PC: the desks are set up at
+  its next start."); (2) the build machine's 60 GB question after it, on desktops that pass the same checks, with its
+  "cannot give" and "Done" lines; at the same version only C: shrinks, once, the desks' room first; (3) a second
+  monitor: "A second desk needs 16 GB of memory in this PC. Ask IT." (a host under `host.second_desk_memory_gb`),
+  "This PC already runs all the desks it can." (a host at its most desks), "This PC can run one desk only." (a PC that
+  runs one desk directly, through a kiosk bar that gets the other monitors at run time); (4) the sign-in page, after
+  its one silent reload, shows "The sign-in page did not load. Check the network, then press Try again." with a "Try
+  again" button. No `TEXT_PENDING_OWNER` is left.
+- **Replaces:** the 1 GB desks texts agreed on 20 December 2026; "a second monitor shows the same picture" (21 December
+  2026, next-build list); "This PC already has version <v>: nothing to do." as the only answer at the same version;
+  the sign-in reload's "no text of its own" for a second failure.
+- **Memory compression (Decision 9):** with `zramctl` from `util-linux` (essential in Debian 13) and the tools already
+  in the image; no package added.
+- **Not tried on a real PC yet:** the installer's checks on real hardware (`Win32_Processor`, `Win32_PhysicalMemory`),
+  the kiosk's run-time `bar onedesk output` on sway 1.10, the sign-in page's text over a real failed load.
+- **Where:** `windows/install-thinclient.ps1`, `tchost.py`, `thinclient-host`, `sway/config`,
+  `consent-extension/signin-reload.js`; guide `docs/guides/thin-clients.md` (sections 14.1, 17, 18.4, 18.9, 20.4,
+  20.6); the module README; tests `tests/test_thinclient_desktop.py`, `tests/test_thinclient_desks_windows.py`,
+  `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_desks_1221.py`, `tests/test_thinclient_sway.py`,
+  `tests/test_thinclient_consent.py`. AI-assisted by Claude Code.
+
+### Thin clients: the hardware clock read as local time where Windows is present, and the time from our server (22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "detect and correct time to local in next update", after a laptop with the
+  thin client next to Windows stamped its reports about 5.5 hours ahead; the approach agreed 22 December 2026, with
+  "1=keep the clock left to the user icon" for the visible clock (that screen is not part of this change).
+- **What:** on a PC where Windows is present (a Microsoft reserved or Windows recovery partition, NTFS or BitLocker on
+  the PC's own disks), the thin client reads the hardware clock as local time (the image's time zone) and never writes
+  it: `/etc/adjtime` says `LOCAL` before systemd-timesyncd starts, which keeps the kernel from copying the time into the
+  hardware clock. On a PC with the thin client only, UTC as before. Then, at every start, the usual internet time; when
+  it has not arrived within `clock.server_wait_seconds` (default 30, 5 to 600, signed settings), the Date of an HTTPS
+  answer from our own server (settings file, Desk or updates address; certificate checked). No screen text.
+- **Why:** Windows keeps the hardware clock in local time and expects to find it so; reading it as UTC put the thin
+  client hours off, and writing UTC into it would put Windows off. Offices that block the internet time still reach
+  our server over HTTPS.
+- **Alternatives:** keeping the hardware clock in UTC and letting the thin client write it (Windows' clock would be
+  off after every thin-client start); chrony instead of systemd-timesyncd (a new tool for the same job; timesyncd
+  already never writes the clock in LOCAL mode); asking Windows to keep UTC (`RealTimeIsUniversal`, a change inside
+  Windows, not ours to make).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
+  `thinclient-clock-rtc.service`, `thinclient-clock-net.service`, `tcsettings.py`, `thinclient.py`, `thinclient-settings`,
+  `thinclient-support-report`, `customize.sh`; guide `docs/guides/thin-clients.md`, section 22; register
+  THINCLIENT-18; tests `tests/test_thinclient_clock.py`. AI-assisted by Claude Code.
+
+### Thin clients: the stick's start screen from power-on, and desk room made by the stick (owner, 21-22 December 2026)
+
+- **What:** (1) A stick shows "Starting the thin client… Press Space for the start menu" from the start-up image's
+  first step, through the image check, and reads the keyboard as soon as it is ready; the running system keeps it for
+  `boot_menu.stick_seconds` after the check, then shows "Starting the thin client…" until the next page. The image
+  check's own line goes to the log, no longer to the screen. (2) On a PC installed next to Windows before v1.13 that
+  can run desks but has no room for them, the stick's "Update the installed thin client from this stick", and its new
+  line "Set up desks on this PC" at the same version, make `TC_DESKS` (1 GB) from TC_DATA's last 1 GB (TC_DATA's
+  FAT32 made smaller in place, every file checked; the partition table changed last); Windows is untouched. New
+  setting `host.desk_room_margin_mb` (512, 256 to 2048).
+- **Why:** (1) owner, 21 December 2026, "ok" to the proposal after the Lenovo V15 G4's stick journal showed ~25 s of
+  blank screen and a 3 s window nobody could hit; replaces the 3 s window of 20 December 2026 (P330). (2) owner,
+  21 December 2026: "no. add this functionality to stick updates instead", then "A it is"; replaces "the desks' 1 GB
+  comes from free space or from shrinking Windows" (20 December 2026) for PCs without free space. Screens agreed
+  22 December 2026 ("agree all eight screens and option a": Tables 5 and 7, Decision 4). "Set up desks on this PC"
+  ends with its own texts (owner, 22 December 2026, "yes, agree all four texts"): "Done. The desks are set up at the
+  next restart. Press Enter to restart." or "Desks could not be set up on this PC; it runs one desk. Press Enter to
+  restart."; the update's path keeps Table 7's.
+- **Where:** `init-top/` and `init-bottom/thinclient-start-key`, `0031-thinclient-verify`, `thinclient-start-key`;
+  `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
+  `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
+  `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
+
+- **Decision (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again";
+  "setup win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off
+  time and switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say
+  1hr?"; screens agreed 22 December 2026, "agree all eight screens and option a", with the first name shown and no
+  sign-out button):** Win+L locks at once; the screen locks by itself after `lock.idle_minutes` (15, 1 to 120) without
+  input while someone is signed in; nobody signed in: Win+L does nothing. The lock shows the organization's logo,
+  "Locked. <first name> is signed in." and "Unlock"; only the same person's passkey unlocks. With no name known: "Locked."
+  and, for another person's passkey, "Only the person who is signed in can unlock this screen. To use this PC now,
+  restart it." (owner, 22 December 2026: "yes, agree all four texts"). The session ends after
+  `web.idle_minutes` without input, now 60 (was 15; range 5 to 240 kept). Screen off and power off unchanged. Each
+  desk locks on its own.
+- **How "same person" is checked:** the lock window (a second Chromium, empty profile in memory) runs the sign-in
+  service's own passkey flow and ends on its "who am I"; the root service takes that browser's cookies and asks the
+  sign-in service itself; its e-mail must equal the session's user (the business system's user, made from that e-mail at
+  sign-in), case ignored. Why this way: the business system's own sign-in from a second browser would end the person's
+  Desk (one second device at a time, P172), and a check inside the page could be changed by the page. The control pipe
+  is browser level only (Chromium refuses page access under the kiosk's DevTools policy; checked with Chromium 156).
+- **Never unlocked by a failure:** the lock window ending or missing, or the lock service restarting while locked, ends
+  the session (the kiosk starts again on the sign-in page). While locked, sway is on an empty workspace in a binding
+  mode with no acting binding, the lock is full screen over every monitor, and other services' sway commands leave out
+  focus, full screen and workspace switches.
+- **Phone-app unlock (Decision 2, owner, 22 December 2026: "build but dont apply until mobile app is ready"):** only the
+  thin-client hook, switched off (`lock.phone_unlock`, default false); its texts are not agreed
+  (`tclock.TEXT_PENDING_OWNER`); no server part.
+- **Alternatives considered:** the compositor's own lock protocol (ext-session-lock: the safest for showing nothing, but
+  its client cannot run the browser's passkey check); a lock drawn inside the kiosk browser by its extension (the page
+  and the Web window are other windows, and the lock would share the Desk's sign-in session).
+- **Where:** `thinclient-lock`, `tclock.py`, `pages/lock.html`, `thinclient-lock.service`, sway config, `tcwindow.py`,
+  the consent extension and helper (`tc-name`), `tcsettings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`
+  (section 25, "The session lock"); tests in `tests/test_thinclient_lock.py`. AI-assisted by Claude Code.
+
 ### Every warned entry is approved on its own, checked on the server; every batch locks in one order (P332, 21 December 2026)
 
 - **Decided (owner and MD, 21 December 2026):** M1 and M2 of the plan; the owner's agent agreed B1, B2, C1 (a), C3
@@ -13831,3 +14219,49 @@ check themselves in keep their existing workflows.
 - **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
 - **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
   `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### The phone runs at most 6 server calls at once; decisions and sign-ins have 2 of them (P333, 22 December 2026)
+
+- **Decided:** at most 6 of the app's server calls at once, fixed, as agreed with the owner (no setting, no text). Two
+  of the 6 are kept for decisions and sign-ins, as proposed in the owner's agent's review on #478 and taken in the same
+  pull request (developer, 22 December 2026). One exception stays as it was: the pages of the workers' face numbers
+  (`face_download`), one at a time and only on a phone with face work, have no total limit and run outside both pools,
+  so there can be a 7th call.
+- **What:** the phone app's ordinary server calls run on a pool of 4 threads; the others wait their turn in a queue and
+  are never refused, so no outbox send is lost. A decision (every signed decision method) and every step of a sign-in
+  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in, and the start call `bootstrap`
+  when it finishes a sign-in or follows an unlock) run on a lane of the other 2 threads, so they start at once even
+  when the 4 are full. So does the start call that reads why a write's token was refused, before its renewal: a signed
+  decision answered 401 has its whole path in the lane, so four transfers never push it past its signature's life (120 s
+  by default). A call's own limit (20 s a read, 60 s a save, 40 s a mail
+  request, a file by its size) starts when its turn comes; the wait for the turn has its own allowance (the call's
+  limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
+  The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
+  limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The first is every
+  start of the app: after a sign-in or an unlock, "Try again", the recovery's own tries and a re-read of stale settings.
+  Those after an unlock run one at a time; only the start that ends a sign-in can briefly overlap one of them. A
+  refused write asks one read. Each ends within 20 s, and a decision waits at least 60 s for its turn: it would lose it
+  only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+  read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
+  hold both threads of the lane.
+- **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone
+  calls to the server.
+- **Why:** before, there was no cap at all: a busy moment could start any number of connections at once on a field
+  phone. And without the lane, photo saves or file downloads could hold every thread for up to a minute (a file:
+  longer), so an approval or a token renewal behind them waited about 60 s and could fail with nothing sent.
+- **Residual risk:** a call can now take its own limit plus its wait, up to 2 minutes for a save (60 s wait + 60 s
+  limit) and 80 s for a read, when all 4 ordinary threads hold long calls. Ordinary saves and reads can still wait
+  behind four long file transfers; they then end as "no answer" and the outbox and screens try again by themselves.
+  Decisions and sign-ins wait only behind 2 others of their kind (another decision or a renewal: up to 60 s each).
+  A name lookup that hangs cannot be ended: its caller is answered at the limit, but the lookup keeps its thread of the
+  pool until the phone's system gives it up, so several at once can hold a pool or the lane for longer than the limits.
+  A server that trickles bytes can hold the face pages' own call for as long as it trickles; it takes no thread of the pools.
+- **Alternatives:** a pool of 2 of their own for file transfers (it leaves photo saves, which are ordinary saves with a
+  60 s limit, with the approvals, so a decision could still wait a minute behind them); a lane of 2 beside 6 ordinary
+  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect); the start call in the
+  lane by its name, every screen's own read with it (a decision could wait behind those reads).
+- **Where:** `mobile-native/app/.../HttpTransport.kt` (`CALLS`, `FIRST`, `ENDS`, `bounded`, `queueMs`), README "The connection";
+  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
+  limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.

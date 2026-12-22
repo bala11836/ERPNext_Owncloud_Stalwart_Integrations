@@ -179,8 +179,10 @@ DEFAULTS = {
         'remind_hours': 4,
         # Windows jobs (owner, 21 December 2026; tcwinjob, thinclient-winjob): on a PC next to Windows, a restart into
         # Windows for a job it needs happens only with nobody signed in and no input for this long; 0 = never. Read at
-        # every look (nothing restarts). Left out of the signed file at its default, as remind_hours.
-        'windows_job_idle_minutes': 10,
+        # every look (nothing restarts). Left out of the signed file at its default, as remind_hours. Shipped off
+        # (owner, 22 December 2026: "go, ship windows jobs off by default"): the admin turns it on in the signed
+        # settings (10 suggested) after one check on a real PC with Windows (firmware one-time start, BitLocker).
+        'windows_job_idle_minutes': 0,
     },
     # The PC's clock (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
     # 22 December 2026): at every start the usual internet time is waited for this long; when it has not arrived, the

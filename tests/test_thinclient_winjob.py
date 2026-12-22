@@ -212,7 +212,7 @@ class SafeMoment(unittest.TestCase):
 
 class Setting(unittest.TestCase):
     def test_the_idle_time_is_a_setting_with_a_default_and_a_range(self):
-        self.assertEqual(tcsettings.DEFAULTS['update']['windows_job_idle_minutes'], 10)
+        self.assertEqual(tcsettings.DEFAULTS['update']['windows_job_idle_minutes'], 0, 'shipped off (owner, 22 December 2026)')
         self.assertEqual(tcsettings.LIMITS['update.windows_job_idle_minutes'], (0, 240))
         self.assertEqual(tcsettings.check({'update': {'windows_job_idle_minutes': 0}})['update']
                          ['windows_job_idle_minutes'], 0)
@@ -221,7 +221,7 @@ class Setting(unittest.TestCase):
                 tcsettings.check({'update': {'windows_job_idle_minutes': bad}})
             with self.assertRaises(tc.ProfileError, msg=bad):
                 tc.check_profile({'update': {'windows_job_idle_minutes': bad}})
-        self.assertNotIn('update', tc.settings_file(tc.check_profile({'update': {'windows_job_idle_minutes': 10}}), 3),
+        self.assertNotIn('update', tc.settings_file(tc.check_profile({'update': {'windows_job_idle_minutes': 0}}), 3),
                          'left out at its default, so older images still take the file')
 
 
@@ -396,9 +396,10 @@ class Round(unittest.TestCase):
 
     def test_the_setting_is_read_within_its_range(self):
         path = self.tmp / 'update-notice.json'
-        self.assertEqual(self.mod.idle_minutes(str(path)), 10)
+        self.assertEqual(self.mod.idle_minutes(str(path)), 0, 'off by default')
         for raw, want in (({'windows_job_idle_minutes': 0}, 0), ({'windows_job_idle_minutes': 999}, 240),
-                          ({'windows_job_idle_minutes': True}, 10), ({'remind_hours': 4}, 10)):
+                          ({'windows_job_idle_minutes': True}, 0), ({'remind_hours': 4}, 0),
+                          ({'windows_job_idle_minutes': 10}, 10)):
             path.write_text(json.dumps(raw), encoding='utf-8')
             self.assertEqual(self.mod.idle_minutes(str(path)), want, raw)
 

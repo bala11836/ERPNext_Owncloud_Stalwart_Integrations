@@ -4676,11 +4676,14 @@ the screen: a person sees the PC restart, Windows' own start screen, Windows' ow
 
 ### Workflow
 
-- **Day one (the company's administrator):** nothing to do. A PC set up with `install.cmd` from this bundle (or brought
-  up to date by running `install.cmd` again, which renews Windows' task) can take jobs. The default waits for nobody
-  signed in and 10 minutes without input; another time goes into the company's settings profile
-  (`"update": {"windows_job_idle_minutes": 30}`, 0 to 240; 0 turns the restarts off) and is signed with
-  `sign_settings.py` as any other setting.
+- **Day one (the company's administrator):** nothing to do while the jobs stay off. A PC set up with `install.cmd` from this bundle (or brought
+  up to date by running `install.cmd` again, which renews Windows' task) can take jobs once they are switched on.
+  **Shipped off** (owner, 22 December 2026: "go, ship windows jobs off by default"): the default is 0, so no PC restarts
+  into Windows by itself. The administrator switches it on in the company's settings profile
+  (`"update": {"windows_job_idle_minutes": 10}`, 1 to 240 minutes without input; 0 turns the restarts off again) and
+  signs it with `sign_settings.py` as any other setting, only after one check on a real PC with Windows: the
+  firmware's one-time start (BootNext) reaches Windows and comes back, and BitLocker does not ask for its recovery key
+  on that restart.
 - **When a job is needed (nobody does anything):** every 3 minutes the thin client looks whether the PC needs a job of
   a kind on its list (below) and whether Windows' task said it can do that kind. At a safe moment it writes the job
   note on TC_DATA (`windows-job.json`), sets the firmware's one-time start (BootNext) to Windows Boot Manager, and
@@ -4726,11 +4729,15 @@ the screen: a person sees the PC restart, Windows' own start screen, Windows' ow
 
   | Setting | Default | Range | Who may change it |
   |:--|:--|:--|:--|
-  | `update.windows_job_idle_minutes` | 10 | 0 to 240 (0 = no job restarts) | the company's administrator, in the signed settings |
+  | `update.windows_job_idle_minutes` | 0 (off) | 0 to 240 (0 = no job restarts) | the company's administrator, in the signed settings |
 
-  10 minutes: long enough that a person who just walked away or is about to sign in is not caught by the restart.
-- **This changes the restart notice's rule of 15 December 2026 (P258) for these jobs only:** "The PC never restarts by
-  itself" stays true for updates; a Windows job restarts the PC by itself, at the sign-in page with nobody signed in
+  Shipped off (owner, 22 December 2026: "go, ship windows jobs off by default"), switched on by the administrator's signed
+  setting after one check on a real PC with Windows (the firmware's one-time start, BitLocker). 10 minutes is the
+  suggested value when it is switched on: long enough that a person who just walked away or is about to sign in is not
+  caught by the restart.
+- **While the setting is 0 (the default), P258's "The PC never restarts by itself" holds unchanged.** Once the
+  administrator switches it on, **this changes the restart notice's rule of 15 December 2026 (P258) for these jobs
+  only:** "The PC never restarts by itself" stays true for updates; a Windows job restarts the PC by itself, at the sign-in page with nobody signed in
   and no input for the set time (owner's yes to the proposal, 21 December 2026).
 - **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
 - **What it replaced:** a job only Windows could do waited until someone started Windows (the boot order) or ran

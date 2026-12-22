@@ -14287,7 +14287,7 @@ check themselves in keep their existing workflows.
 - **What:** on a PC with the thin client installed next to Windows (set up with `install.cmd`), the thin client looks
   every 3 minutes whether the PC needs a job of a kind on a fixed list and whether Windows' task said it can do that
   kind (`windows-jobs-ready.json` on TC_DATA). At a safe moment (nobody signed in, no input for
-  `update.windows_job_idle_minutes`, default 10, 0 to 240, 0 = off, signed settings; nothing being written; not a
+  `update.windows_job_idle_minutes`, default 0 = off, 0 to 240, signed settings; nothing being written; not a
   version on trial; never a host for desk VMs) it writes `windows-job.json` on TC_DATA, sets BootNext to Windows Boot
   Manager and restarts. The task does that kind only, writes the result into the note, and, when nobody is signed in to
   Windows, sets Windows' one-time start to the thin client and restarts. The next start logs the result to
@@ -14300,8 +14300,12 @@ check themselves in keep their existing workflows.
   "done" each count as a try); then given up, logged and the support report sent at once; no job while it is given up
   and still needed; a new job only 7 days after the last began; a note that cannot be read stops every job. Windows
   refuses a kind not on its list and runs nothing from the note (the boot entry comes from its own record).
-- **Changes an earlier rule for these jobs only:** P258 (15 December 2026) says "the PC never restarts by itself" for
-  updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
+- **Shipped off by default** (owner, 22 December 2026: "go, ship windows jobs off by default"): `update.windows_job_idle_minutes`
+  defaults to 0. The administrator switches it on in the signed settings (10 suggested) after one check on a real PC
+  with Windows: the firmware's one-time start (BootNext) into Windows and back, and BitLocker not asking for its
+  recovery key on that restart. While it is off, P258's "The PC never restarts by itself" holds unchanged.
+- **Changes an earlier rule for these jobs only, once switched on:** P258 (15 December 2026) says "the PC never restarts
+  by itself" for updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
 - **Why:** these jobs otherwise waited for someone to start Windows or run `install.cmd`; the restart happens only when
   nobody uses the PC, and only kinds both sides know.
 - **Alternatives:** the thin client changing Windows-managed firmware entries itself (`efibootmgr`; set aside since

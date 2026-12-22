@@ -632,12 +632,14 @@ object AlertCenter {
 
     /** Sign-out and a lost key: every alert goes, and what was remembered about them. */
     @Synchronized // with receive(), so a signal being handled cannot write back what is cleared here
-    fun clear(context: Context) {
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun clear(context: Context): Boolean {
         RingActivity.close(null)
         context.getSystemService(AlarmManager::class.java).cancel(reminder(context))
         NotificationManagerCompat.from(context).cancelAll()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        val emptied = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit() // P323
         changedAt.clear()
+        return emptied
     }
 
     /**
@@ -700,7 +702,7 @@ object AlertCenter {
 }
 
 /** Starts with the app's process, also when Google wakes the closed app for a signal. */
-class ErpApp : Application() {
+open class ErpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // First: a crash anywhere after this is written down for the next start (P150, `Crashes`).
@@ -714,9 +716,10 @@ class ErpApp : Application() {
         DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
-        // P331: a sign-out the app was closed in is done here, before any screen, the send job, an alert or a receiver of
-        // this process runs (Android starts none of them before this returns).
-        Account.finishSignOut(this)
+        // P323 (owner's condition 2): a sign-out wipe stopped half-way, or a sign-out the app was closed in (P331), is finished
+        // here, before any screen, the send job, an alert or a receiver of this process runs (Android starts none of them
+        // before this returns).
+        Account.finishWipe(this)
     }
 }
 
@@ -738,7 +741,8 @@ class AlertService : FirebaseMessagingService() {
                 AlertCenter.sendWake?.invoke()
                 // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
                 // network is there. Without Google's services this never comes; the job still runs at a network's return.
-                SendJob.plan(this)
+                // P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished.
+                if (!Account.wipeDue(this)) SendJob.plan(this)
             }
             return
         }

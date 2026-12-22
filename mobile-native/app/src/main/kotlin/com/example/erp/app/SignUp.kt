@@ -91,7 +91,9 @@ class SignupStore(context: Context) {
     /** The key cannot sign in (refused, gone): the person asks for access again. */
     fun forgetKey() = prefs.edit(commit = true) { remove(NAME); remove(KEY); remove(ENROLLED) }
 
-    fun forget() = prefs.edit(commit = true) { clear() }
+    /** P323: false when the file could not be emptied. */
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun forget(): Boolean = prefs.edit().clear().commit()
 
     private fun decodeId(text: String): ByteArray? = try {
         java.util.Base64.getUrlDecoder().decode(text).takeIf { WebAuthn.b64url(it) == text }
@@ -180,7 +182,7 @@ class SignupDesk internal constructor(
     /** The re-key's form is open (P172), with the reason the phone knows; null: closed. */
     var rekeyForm by mutableStateOf<Welcome.ReKey?>(null)
 
-    var record by mutableStateOf(store.record)
+    var record by mutableStateOf(ownRecord())
         private set
 
     /**
@@ -308,6 +310,8 @@ class SignupDesk internal constructor(
     /** SU2, SU3, SU4, SU6: the form, checked, confirmed with the fingerprint, sent once per request ID. */
     fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {
         if (busy != null || http == null) return
+        if (wipeHolds()) return
+        trouble = null // P323: no earlier "Sign-out is not finished" left next to the form's problems
         val (w, h) = size
         problems = Signup.problems(given, w, h)
         if (problems.isNotEmpty()) return
@@ -330,6 +334,8 @@ class SignupDesk internal constructor(
      */
     fun rekey(given: RekeyForm, keys: KeyAsk) {
         if (busy != null || http == null) return
+        if (wipeHolds()) return
+        trouble = null // P323: no earlier "Sign-out is not finished" left next to the form's problems
         problems = Signup.rekeyProblems(given)
         if (problems.isNotEmpty()) return
         trouble = null
@@ -613,6 +619,14 @@ class SignupDesk internal constructor(
     }
 
     private fun start(given: Invitation, keys: KeyAsk) {
+        val asked = record
+        if (wipeHolds()) return
+        // P323 (the owner's agent's review, 22 December 2026): a wipe that finished on its rerun took the open request this
+        // invitation belongs to. It was the earlier person's, so it is never stored again and its invitation is not used.
+        if (asked?.state?.closed == false && store.record == null) {
+            trouble = NOT_ASKED
+            return
+        }
         invitation = given
         making = false
         attempt++ // a question still open answers into nothing
@@ -655,13 +669,15 @@ class SignupDesk internal constructor(
         val now = step
         val given = invitation
         if (busy != null || flow == null) return
+        if (wipeHolds()) return
         when {
             now is KeyFlow.Step.MakeKey -> {
                 // The person saw whose data goes and tapped: the earlier person's data is wiped (Account S24), the
                 // request kept, and only then the key made (the wipe takes every sign-in key of the phone).
                 if (erases != null) {
                     val asked = record // the wipe clears it here too ([wiped])
-                    account.forgetEarlier(now.userName)
+                    // P323: an earlier person's wipe that cannot finish now: no key is made (the door says so).
+                    if (!account.forgetEarlier(now.userName)) return
                     // Only a request still open is this person's own; a closed one of the earlier person goes with the wipe.
                     asked?.takeIf { !it.state.closed }?.let {
                         store.keep(it)
@@ -823,6 +839,17 @@ class SignupDesk internal constructor(
         }
     }
 
+    /**
+     * P323 (Opus re-reviews of 8d02ee56a and 798c37461): a sign-out's wipe not finished even when run again: nothing goes
+     * to the sign-in service or the server, so the single-use invitation is never spent and no request is sent only to be
+     * erased; the person reads the sign-out's own sentence. Finished on the rerun: false, and the tap goes on.
+     */
+    private fun wipeHolds(): Boolean {
+        if (!account.wipeHolds()) return false
+        trouble = Account.SIGNOUT_UNFINISHED
+        return true
+    }
+
     /** The key of an attempt the service never took (made, not confirmed): deleted, and its record with it. */
     private fun dropUnsent(keys: KeyAsk) {
         val id = store.keyId ?: return
@@ -833,6 +860,7 @@ class SignupDesk internal constructor(
     }
 
     private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {
+        if (wipeHolds()) return
         // b122: one key at a time. A tap while its fingerprint question is open makes no second key (a second question
         // would take over the first one's answer).
         if (making && clock() - madeAt < DOUBLE_TAP_MS) return KeyFlow.note("make-key: second tap ignored")
@@ -946,9 +974,12 @@ class SignupDesk internal constructor(
         trouble = why
     }
 
+    /** P323: the stored request; none while a wipe is unfinished: what the wipe could not delete is the earlier person's. */
+    private fun ownRecord() = store.record.takeUnless { Account.wipeDue(app) }
+
     /**
      * [Account.wipe] ran (sign-out, another person): what this desk still held in memory of the sign-up goes too, the
-     * form's copy with the photo at once, the request as the wiped store now says.
+     * form's copy with the photo at once, the request as the wiped store now says ([ownRecord]).
      */
     private fun wiped() {
         wipes++
@@ -956,7 +987,7 @@ class SignupDesk internal constructor(
         rekeySent = null
         shot = null // RK24: the photos at once
         main {
-            record = store.record
+            record = ownRecord()
             offered = null // b102: a link the earlier person opened is not offered to the next
             newKey = false
             drop()

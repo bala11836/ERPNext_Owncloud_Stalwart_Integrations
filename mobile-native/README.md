@@ -524,6 +524,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
     leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+  - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
+    the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
+    any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
+    finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
+    sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

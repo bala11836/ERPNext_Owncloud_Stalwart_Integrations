@@ -448,8 +448,9 @@ object PrivateLink {
     /**
      * Every wipe (sign-out, the safety sign-out, the key's erase), through [Safe.wipe]: the node is told to leave (best
      * effort, on its own thread: a wipe never waits for the network), its sealed state and its folder go.
+     * P323: false when the folder could not be deleted.
      */
-    fun wipe(context: Context) {
+    fun wipe(context: Context): Boolean {
         // The joins begun so far, read before the generation changes (review of b98): a join that reads the old
         // generation is counted here or makes the cleanup below stand aside; either way it never loses its state.
         val joinsBefore = started
@@ -464,7 +465,7 @@ object PrivateLink {
         asks = false
         set(PrivateNetwork.Status.OFF)
         forgetState(context)
-        dir(context).deleteRecursively()
+        val gone = dir(context).deleteRecursively()
         if (was != null) {
             Thread({
                 leave(was.node)
@@ -479,6 +480,7 @@ object PrivateLink {
                 }
             }, "pn-leave").start()
         }
+        return gone
     }
 
     /** Logged, never thrown: a stop runs on its own thread too, where a throw would end the app. */

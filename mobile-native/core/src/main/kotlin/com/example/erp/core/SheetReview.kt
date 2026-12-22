@@ -47,9 +47,11 @@ package com.example.erp.core
  * |     |                                                         | settled it or may have (kept, no clear answer; a refused one |
  * |     |                                                         | settled nothing), at any later reading, nor under a full     |
  * |     |                                                         | answer (S15), where it may wait                              |
- * | S21 | a rejected worker decided on the own page ([ON_OWN_PAGE]), | the Reject chosen before no longer counts and is never an  |
- * |     | still in the list                                       | approval: decided alone again or rejected again; not in the  |
- * |     |                                                         | step at all while the outbox keeps that decision (the sheet) |
+ * | S21 | a worker decided, or perhaps, on the own page            | with or without a Reject chosen before: that no longer       |
+ * |     | ([ON_OWN_PAGE]), still in the list                      | counts, and the step never approves the worker: decided alone |
+ * |     |                                                         | again or rejected again; not in the step at all while the    |
+ * |     |                                                         | outbox keeps that decision, nor any worker of the site while |
+ * |     |                                                         | it keeps the site's whole step (the sheet)                   |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"

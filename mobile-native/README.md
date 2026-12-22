@@ -1062,7 +1062,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
-  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S20, `SheetScreen.kt`):
+  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S21, `SheetScreen.kt`):
   "Approve a site's attendance" under a live list with an attendance entry to approve, from a server that takes it; one
   site's `approvals` read live (never kept), each worker with the entry page's own warnings. "Ready to approve": the
   workers without a warning, approved unless rejected in their row. "Look at these first": the workers with a warning;
@@ -1081,8 +1081,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   decision settled it or may have (kept on the phone, or no clear answer; a refused one settled nothing), at any later
   reading, and not under a full answer of 200, where the entry may stand further down. While the phone still keeps that
   decision, the worker is shown with "Approval saved on the phone. It will send by itself." and the step sends nothing for
-  this worker. Decided on the own page and still in the list otherwise, the Reject chosen before no longer counts and the
-  step never approves the worker: that worker is decided alone again or rejected again. The Rejects are in memory only: the app locking, leaving Inbox or
+  this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
+  sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
+  and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's
+  whole step (sent, its answer lost), the page shows the same sentence and no button; when it ended, the list is read again. With large text or
+  on a low screen the headline and the button's bar scroll with the list, the bar after the last worker. The Rejects are in memory only: the app locking, leaving Inbox or
   the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
   worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,
   which says how many are approved. A photo check of "No clear face", and any value of

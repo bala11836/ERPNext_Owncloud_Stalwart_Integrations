@@ -661,11 +661,7 @@ private fun ItemView(
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                     val answer = Approvals.said(verdict, result, code, cause)
                     if (!answer.keepId) InboxIds.forget(key)
-                    // S20: done; or kept on the phone (it goes by itself); or no clear answer, so perhaps done. A refusal, an
-                    // unsafe connection (nothing was sent) and a sign-in that ended (nothing was saved) decided nothing. The
-                    // phone's own `phone_not_kept` (0 hours) and `signature_used` read as refusals, but it may be done too.
-                    if (answer.done || code == SignedDecision.NOT_KEPT_CODE || code == SignedDecision.USED ||
-                        (answer.keepId && !result.unsafe && result.outcome != Outcome.NOT_SIGNED_IN)) onMine()
+                    if (perhapsDone(answer, result, code)) onMine()
                     // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                     if (answer.reason) {
                         whyStep = false

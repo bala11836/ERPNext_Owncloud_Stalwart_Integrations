@@ -80,6 +80,10 @@ class SheetScreenTest {
     @Volatile
     private var gateA: java.util.concurrent.CountDownLatch? = null
 
+    /** Holds the step's answer until it opens. */
+    @Volatile
+    private var gateSent: java.util.concurrent.CountDownLatch? = null
+
     private val sheet get() = sheetValue ?: "[" + listOf(
         row("FAE-1", "Worker One", true),
         row("FAE-2", "Worker Two", true, 5),
@@ -106,6 +110,7 @@ class SheetScreenTest {
 
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
+        gateSent?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("results" to "[]", "request_id" to args["request_id"]))
     }
 
@@ -520,6 +525,96 @@ class SheetScreenTest {
         tap("Read the sheet again")
         waitFor("Look at these first")
         none(Approvals.CHANGED)
+    }
+
+    /** S20: an alert opened its page while the step was on its way: its answer is not seen, and its own Reject is never "nothing was decided". */
+    @Test
+    fun aRejectWhoseAnswerWasNotSeenIsNotCalledSomeoneElses() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        gateSent = gate
+        show()
+        press("Reject", 1)
+        toEnd()
+        tap("Approve 1, reject 1, with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+        // The first reading comes before the server is through: still listed. The next one no longer has the worker.
+        for (left in listOf(sheet, sheet.replace(row("FAE-1", "Worker One", true) + ",", ""))) {
+            open = false
+            sheetValue = left
+            backToTheSheet()
+            none(Approvals.CHANGED)
+            gate.countDown()
+        }
+        none("Worker One")
+    }
+
+    /** S20: the step was refused whole, so nothing was decided: a rejected worker gone from the list later is still named. */
+    @Test
+    fun aRejectOfARefusedStepIsStillNamed() {
+        answers += Reply.Answer(417, "This list has workers from another site.", mapOf("code" to "mixed_sites"))
+        show()
+        press("Reject", 1)
+        toEnd()
+        tap("Approve 1, reject 1, with your fingerprint")
+        waitFor(SheetReview.MIXED_SITES)
+        sheetValue = sheet.replace(row("FAE-1", "Worker One", true) + ",", "")
+        press("Read the sheet again")
+        waitFor("Ready to approve")
+        shown("Worker One")
+        shown(Approvals.CHANGED)
+    }
+
+    /** The phone's own outbox for one test, open and empty. */
+    private fun withOutbox(block: (OutboxStore) -> Unit) {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            block(box)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /**
+     * S21: Worker One, who has no warning, rejected from the Inbox's list without signal; the sheet is open and was seen
+     * to its end; then the server refuses for good and the phone stops keeping it. Never "Will be approved".
+     */
+    @Test
+    fun aKeptRejectOfACleanWorkerThatEndsIsNotApprovedByTheStep() = withOutbox { box ->
+        assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-1", "decision" to "Reject", "revision" to "2", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+        show()
+        shown(com.example.erp.core.SignedDecision.KEPT)
+        toEnd()
+        button("Approve 1 with your fingerprint").assertIsEnabled()
+        box.forget() // no new reading of the sheet
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT).fetchSemanticsNodes().isEmpty() }
+        assertEquals(1, compose.onAllNodesWithText("Will be approved").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText(SheetReview.ON_ITS_OWN_PLAIN).fetchSemanticsNodes().size)
+        toEnd()
+        tap("Approve 1 with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+        assertEquals("""[{"name":"FAE-2","revision":5,"decision":"Approve"}]""", sent.single().args["names"])
+    }
+
+    /** S21: this site's whole step is still kept: said, nothing to decide; once it ended the list is read again and its Reject is no approval. */
+    @Test
+    fun aStepKeptOnThePhoneOffersNoButtonUntilItEnded() = withOutbox { box ->
+        val names = """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"}]"""
+        assertTrue(box.keepDecision(SheetReview.METHOD, mapOf("names" to names, "site" to "SITE-A", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+        show(until = com.example.erp.core.SignedDecision.KEPT)
+        compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS } == 1 }
+        compose.waitForIdle()
+        none("Will be")
+        none("with your fingerprint")
+        shown("Back to the Inbox")
+        box.forget()
+        waitFor("Ready to approve")
+        assertEquals(2, read.count { it.method == SheetReview.APPROVALS })
+        assertEquals(1, compose.onAllNodesWithText("Will be approved").fetchSemanticsNodes().size)
+        toEnd()
+        button("Approve 1 with your fingerprint").assertIsEnabled()
     }
 
     @Test

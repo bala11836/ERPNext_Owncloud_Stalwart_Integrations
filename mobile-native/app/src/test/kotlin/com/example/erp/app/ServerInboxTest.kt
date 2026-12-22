@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -331,6 +333,8 @@ class ServerInboxTest {
         Session.open(ByteArray(32) { 7 })
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
         try {
+            // Another decision kept already: its line at the bottom takes room on this small screen.
+            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
             onSent = { if (it.method == Approvals.REVIEW) box.keepDecision(it.method, it.args, it.args["request_id"]!!, "eyJ1Ijoi.MEUCIQ") }
             rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true), then = readyAndWarned(3, five = true))
             shown("Worker Four")
@@ -379,6 +383,122 @@ class ServerInboxTest {
         rejectThenDecideOnTheOwnPage(com.example.erp.core.SignedDecision.onlyWithSignal(Reply.NoConnection("timeout", sent = true), 0))
         absent(Approvals.CHANGED)
         absent("Worker Four")
+    }
+
+    /** S20: `signature_used` says the decision is still being carried out: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aDecisionStillBeingCarriedOutIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(409, "Used", mapOf("code" to com.example.erp.core.SignedDecision.USED)))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** The sheet open and seen to its end; Worker Two, who has no warning, rejected on the page an alert opened, answered with [answer]; back on the sheet. */
+    private fun rejectTheCleanOneFromAnAlert(answer: Reply) {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3)
+        answers += answer
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Will be approved")
+        toEnd()
+        tapAlert(approve)
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Back to the list")
+        tap("Back to the list")
+        waitFor("Look at these first")
+        toEnd()
+        // Still listed: decided alone again or rejected again; the step has nothing to approve.
+        shown("Open Worker Two")
+        absent("Will be approved")
+        absent("with your fingerprint")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        // Undone, the worker is decided alone again, not approved.
+        tap("Undo")
+        compose.waitForIdle()
+        absent("Will be rejected")
+        absent("Will be approved")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(2)
+        assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Reject"}]""", sent.last().args["names"])
+    }
+
+    /** S21: rejected on an alert's page, never in the sheet; no answer came: the step does not approve the worker. */
+    @Test
+    fun s21_aCleanWorkerPerhapsRejectedFromAnAlertIsNotApprovedByTheStep() = rejectTheCleanOneFromAnAlert(Reply.NoConnection("timeout", sent = true))
+
+    /** S21, SD15: the same where the phone may not keep the decision. */
+    @Test
+    fun s21_aCleanWorkerRejectedFromAnAlertAndNotKeptIsNotApprovedByTheStep() =
+        rejectTheCleanOneFromAnAlert(com.example.erp.core.SignedDecision.onlyWithSignal(Reply.NoConnection("timeout", sent = true), 0))
+
+    /** Large text or a low screen, with the outbox's line at the bottom: a Reject can be undone, the end reached and the button used. */
+    private fun rejectUndoAndSend() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+            signedContract = "0d1b73eaf3e8"
+            sheetRows = readyAndWarned(3)
+            show()
+            goTo = Place.INBOX
+            compose.waitForIdle()
+            waitFor("Approve a site's attendance")
+            tap("Approve a site's attendance")
+            waitFor("Ready to approve")
+            shown("Saved on this phone, 1 waiting to send.")
+            reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+            waitFor(com.example.erp.core.SheetReview.REJECT_FINAL)
+            reach(compose.onNode(hasText("Undo") and hasClickAction())).assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            absent("Will be rejected")
+            reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+            waitFor("Will be rejected")
+            compose.onNode(hasText("Approve 1, reject 1, with your fingerprint") and hasClickAction()).assertIsNotEnabled()
+            toEnd()
+            reach(compose.onNode(hasText("Approve 1, reject 1, with your fingerprint") and hasClickAction())).assertIsDisplayed().assertIsEnabled().performClick()
+            waitSent(1)
+            assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Approve"},{"name":"FAE-4","revision":1,"decision":"Reject"}]""", sent.single().args["names"])
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun s16_theStepWorksOnALowPhoneAtDoubleFontSize() = rejectUndoAndSend()
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h800dp", fontScale = 2.0f) fun s16_theStepWorksOnAPhoneAtDoubleFontSize() = rejectUndoAndSend()
+
+    @Test @Config(sdk = [35], qualifiers = "w915dp-h412dp-land") fun s16_theStepWorksOnAPhoneHeldSideways() = rejectUndoAndSend()
+
+    /** A normal phone keeps the designer's look: the headline and the bar stay in view, whatever the list shows. */
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp")
+    fun s16_onANormalPhoneTheHeadlineAndTheBarStayInView() {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3, five = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        for (scrolled in listOf(false, true)) {
+            if (scrolled) toEnd()
+            compose.onNodeWithText("Approve a site's attendance").assertIsDisplayed()
+            compose.onNode(hasText("Approve 1 with your fingerprint") and hasClickAction()).assertIsDisplayed()
+        }
     }
 
     /** S20: the sign-in had ended, nothing was saved: gone, the worker is named. */

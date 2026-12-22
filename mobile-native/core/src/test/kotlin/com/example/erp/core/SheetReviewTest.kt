@@ -344,7 +344,6 @@ class SheetReviewTest {
         assertEquals(0, SheetReview.decided(allWarned, emptyList(), emptyMap()).size)
     }
 
-    /** S18: a Reject counts for the revision it was chosen on; the entry changed since is never approved in the step, and says so. */
     /** S21: decided on the own page, still listed: no Reject, never an approval, not told as changed; decided alone or rejected again. */
     @Test
     fun s21_aWorkerDecidedOnTheOwnPageIsNeitherRejectedNorApprovedInTheStep() {
@@ -360,6 +359,7 @@ class SheetReviewTest {
         }
     }
 
+    /** S18: a Reject counts for the revision it was chosen on; the entry changed since is never approved in the step, and says so. */
     @Test
     fun s18_aRejectStaysOnItsRevisionAndNeverTurnsIntoAnApproval() {
         val none = emptyList<TeamSite>()

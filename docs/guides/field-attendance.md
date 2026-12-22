@@ -285,7 +285,8 @@ the online face checks went, by day and site or one failed check at a time:
   per entry, `[{name, revision, decision}]`, the old form unchanged; with the optional `site`, an entry of another site
   refuses the whole call before any change, `mixed_sites`; an entry decided by someone else first answers `changed`
   with `decided_by_name` from `refusal()`, which only `review_many` uses: the one-entry `review` refusal does not carry
-  it); HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
+  it; an Approve of an entry with a warning is skipped, P332, so in the app's site list a worker with a warning can
+  only be rejected, and is approved on the single review page); HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch
   S-D), `attendance_exception_record_day` (HR records the worked day from the key phone, only while the owner's setting

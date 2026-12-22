@@ -291,7 +291,7 @@ class SheetReviewTest {
     }
 
     @Test
-    fun s12_warnedNeedAChoiceReadyAreApprovedUnlessRejectedAndSomeGoToTheirOwnPage() {
+    fun s12_readyAreApprovedUnlessRejectedWarnedOnlyRejectedAndSomeGoToTheirOwnPage() {
         val sheet = SheetReview.rows(listOf(
             row("R1"), row("R2"),
             row("W1", extra = mapOf("verification_flagged" to 1)),
@@ -310,21 +310,48 @@ class SheetReviewTest {
         assertEquals(SheetReview.Group.NOT_MINE, g["C"])
         // Nothing chosen: the ready ones are approved, the warned one is not sent.
         assertEquals(listOf("R1" to Verdict.APPROVE, "R2" to Verdict.APPROVE), SheetReview.decided(sheet, emptyList(), emptyMap()).map { it.first.name to it.second })
-        assertEquals(1, SheetReview.unchosen(sheet, emptyList(), emptyMap()))
-        val chosen = mapOf("R2" to Verdict.REJECT, "W1" to Verdict.APPROVE, "Z1" to Verdict.APPROVE, "C" to Verdict.APPROVE)
+        val chosen = mapOf("R2" to Verdict.REJECT, "W1" to Verdict.REJECT, "Z1" to Verdict.REJECT, "C" to Verdict.REJECT)
         assertEquals(
-            listOf("R1" to Verdict.APPROVE, "R2" to Verdict.REJECT, "W1" to Verdict.APPROVE),
+            listOf("R1" to Verdict.APPROVE, "R2" to Verdict.REJECT, "W1" to Verdict.REJECT),
             SheetReview.decided(sheet, emptyList(), chosen).map { it.first.name to it.second },
         )
-        assertEquals(0, SheetReview.unchosen(sheet, emptyList(), chosen))
     }
 
-    /** S16 (owner, 20 Dec 2026): the reasons the button waits, in words. */
+    /** S12 (MD, 9 Dec 2026, option A; the server's rule since P332): nothing with a warning is ever sent as an approval. */
     @Test
-    fun s16_theButtonWaitsForEveryWarnedChoiceAndTheEndOfTheList() {
-        assertEquals(emptyList<String>(), SheetReview.waits(0, true))
-        assertEquals(listOf(SheetReview.SCROLL_FIRST), SheetReview.waits(0, false))
-        assertEquals(listOf("Choose Approve or Reject for the 2 at the top first.", SheetReview.SCROLL_FIRST), SheetReview.waits(2, false))
+    fun s12_warnedEntriesAreNeverInApproveAllAndAreDecidedOneByOne() {
+        val forty = SheetReview.rows(List(40) { i ->
+            when (i) {
+                3 -> row("W$i", extra = mapOf("verification_flagged" to 1))
+                17 -> row("W$i", extra = mapOf("location_missing" to 1))
+                29 -> row("W$i", warnings = mapOf("location_missing" to 0)) // warnings not known
+                else -> row("W$i")
+            }
+        })!!
+        val warned = setOf("W3", "W17", "W29")
+        // Whatever is chosen, also an Approve for every one of them.
+        for (choices in listOf(emptyMap(), forty.associate { it.name to Verdict.APPROVE })) {
+            val sent = SheetReview.decided(forty, emptyList(), choices)
+            assertEquals(37, sent.size)
+            assertTrue(sent.none { it.first.name in warned })
+            assertEquals(37, SheetReview.args(sent, "req-0000000000000001", "SITE-A")["names"]!!.count { it == '{' })
+        }
+        // Each warning field by itself, with the value that warns.
+        for (field in SheetReview.WARNING_FIELDS) {
+            val value = when (field) { "face_chosen_by" -> "by_hand"; "hand_photo_check" -> "Does not match"; else -> 1 }
+            val one = SheetReview.rows(listOf(row("E", extra = mapOf(field to value))))!!
+            assertTrue(field, SheetReview.warnings(one.single(), emptyList()).isNotEmpty())
+            assertEquals(field, emptyList<Pair<SheetReview.Row, Verdict>>(), SheetReview.decided(one, emptyList(), mapOf("E" to Verdict.APPROVE)))
+        }
+        val allWarned = SheetReview.rows(listOf(row("X", warnings = emptyMap()), row("Y", extra = mapOf("other_team_mark" to 1))))!!
+        assertEquals(0, SheetReview.decided(allWarned, emptyList(), allWarned.associate { it.name to Verdict.APPROVE }).size)
+    }
+
+    /** S16 (owner, 20 Dec 2026): the reason the button waits, in words. */
+    @Test
+    fun s16_theButtonWaitsForTheEndOfTheList() {
+        assertNull(SheetReview.waits(true))
+        assertEquals(SheetReview.SCROLL_FIRST, SheetReview.waits(false))
         assertEquals("Approve 19, reject 1, with your fingerprint", SheetReview.button(19, 1))
         assertEquals("Approve 3 with your fingerprint", SheetReview.button(3, 0))
         assertEquals("Reject 2 with your fingerprint", SheetReview.button(0, 2))

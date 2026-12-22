@@ -82,7 +82,7 @@ class SheetScreenTest {
     private val sheet get() = sheetValue ?: "[" + listOf(
         row("FAE-1", "Worker One", true),
         row("FAE-2", "Worker Two", true, 5),
-        // P315: a warned entry needs an explicit choice in the sheet.
+        // P332: a warned entry is rejected here or approved on its own page, never approved in the step.
         row("FAE-4", "Worker Four", true, 3, """, "verification_flagged": 1, "verification_remarks": "Wrong helmet""""),
         // What this repo's `approvals` sends today: some warning fields are missing.
         row("FAE-3", "Worker Three", false, warnings = """, "location_missing": 0, "face_chosen_by": null"""),
@@ -153,11 +153,10 @@ class SheetScreenTest {
 
     private fun button(label: String) = compose.onNode(hasText(label) and hasClickAction())
 
-    /** The usual sheet: Worker Four (warned) approved, the end seen, then the main button. */
+    /** The usual sheet: the end seen, then the main button; Worker Four (warned) is left alone and not sent. */
     private fun approveAll() {
-        press("Approve")
         toEnd()
-        tap("Approve 3 with your fingerprint")
+        tap("Approve 2 with your fingerprint")
     }
 
     private fun none(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
@@ -165,7 +164,7 @@ class SheetScreenTest {
     @Test
     fun allDoneSendsEachWithItsDecisionAndOneRequestId() {
         answers += results(
-            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
+            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""",
         )
         show()
         shown("2 ready")
@@ -174,14 +173,18 @@ class SheetScreenTest {
         // The entry page's own warnings; a row I may not decide says so.
         shown("Flagged by the engineer: Wrong helmet")
         shown("You cannot decide this one here.")
-        shown("Not chosen yet")
+        // P332: why there is no Approve, and the way to the worker's own page.
+        shown(SheetReview.ON_ITS_OWN_PLAIN)
+        shown("Open Worker Four")
+        none("Not chosen yet")
+        assertEquals(0, compose.onAllNodes(hasText("Approve") and hasClickAction()).fetchSemanticsNodes().size)
         approveAll()
-        waitFor("Done: 3 approved.")
-        assertEquals(listOf("Site A: approve 3"), signed)
+        waitFor("Done: 2 approved.")
+        assertEquals(listOf("Site A: approve 2"), signed)
         val call = sent.single()
         assertEquals(SheetReview.METHOD, call.method)
         assertEquals(
-            """[{"name":"FAE-1","revision":2,"decision":"Approve"},{"name":"FAE-2","revision":5,"decision":"Approve"},{"name":"FAE-4","revision":3,"decision":"Approve"}]""",
+            """[{"name":"FAE-1","revision":2,"decision":"Approve"},{"name":"FAE-2","revision":5,"decision":"Approve"}]""",
             call.args["names"],
         )
         assertFalse("decision" in call.args)
@@ -219,7 +222,7 @@ class SheetScreenTest {
         shown("Already decided by Lead One on")
     }
 
-    /** S16 (owner, 20 Dec 2026): the button waits, saying why, until every warned one is chosen and the end was seen. */
+    /** S12, S16 (owner, 20 Dec 2026): the button waits, saying why, until the end was seen; no warned one is ever sent as approved. */
     @Test
     fun fortyEntriesTheButtonWaitsWithItsReasonsInWords() {
         sheetValue = "[" + List(40) { i ->
@@ -233,24 +236,19 @@ class SheetScreenTest {
         show()
         shown("37 ready")
         shown("2 to look at")
-        shown("Choose Approve or Reject for the 2 at the top first.")
-        shown(SheetReview.SCROLL_FIRST)
-        button("Approve 37 with your fingerprint").assertIsNotEnabled()
-        press("Approve")
-        press("Approve")
         shown(SheetReview.SCROLL_FIRST)
         none("Choose Approve or Reject")
-        button("Approve 39 with your fingerprint").assertIsNotEnabled()
+        button("Approve 37 with your fingerprint").assertIsNotEnabled()
         toEnd()
         none(SheetReview.SCROLL_FIRST)
-        button("Approve 39 with your fingerprint").assertIsEnabled()
-        tap("Approve 39 with your fingerprint")
+        button("Approve 37 with your fingerprint").assertIsEnabled()
+        tap("Approve 37 with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }
-        assertEquals(listOf("Site A: approve 39"), signed)
+        assertEquals(listOf("Site A: approve 37"), signed)
         val names = sent.single().args["names"].orEmpty()
-        assertEquals(39, names.count { it == '{' })
-        // Its warnings could not all be read: opened on its own page, never sent here.
-        assertFalse("FAE-29\"" in names)
+        assertEquals(37, names.count { it == '{' })
+        // Two with a warning, and one whose warnings could not all be read: approved on their own page, never sent here.
+        for (n in listOf(3, 17, 29)) assertFalse("FAE-$n", "\"FAE-$n\"" in names)
     }
 
     @Test
@@ -258,14 +256,13 @@ class SheetScreenTest {
         answers += results(
             """{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""",
             """{"name": "FAE-2", "ok": false, "code": "refused", "rule": "attendance_exists", "error": "Attendance exists."}""",
-            """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
         )
         show()
         approveAll()
-        waitFor("Done: 2 approved.")
+        waitFor("Done: 1 approved.")
         shown("1 not decided: see why below.")
         shown("HR attendance for this worker, day and shift already exists.")
-        assertEquals(2, compose.onAllNodesWithText("Approved.").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Approved.").fetchSemanticsNodes().size)
     }
 
     @Test
@@ -273,14 +270,13 @@ class SheetScreenTest {
         answers += results(
             """{"name": "FAE-1", "ok": false, "code": "changed", "rule": "changed", "error": "Approved."}""",
             """{"name": "FAE-2", "ok": false, "code": "not_allowed", "error": "Approved."}""",
-            """{"name": "FAE-4", "ok": false, "code": "not_allowed", "error": "Approved."}""",
         )
         show()
         approveAll()
-        waitFor("3 not decided: see why below.")
+        waitFor("2 not decided: see why below.")
         none("Done:")
         shown("This changed after you opened it.")
-        assertEquals(2, compose.onAllNodesWithText("You may not decide this one.", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("You may not decide this one.", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Approved.").fetchSemanticsNodes().size)
     }
 
@@ -311,12 +307,12 @@ class SheetScreenTest {
     @Test
     fun aLostAnswerIsSentAgainWithTheSameRequestId() {
         answers += Reply.NoConnection("lost", sent = true)
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         approveAll()
         waitFor("Try again")
         tap("Try again")
-        waitFor("Done: 3 approved.")
+        waitFor("Done: 2 approved.")
         // Signed again for the resend; the same request.
         assertEquals(2, signed.size)
         assertEquals(2, sent.size)
@@ -328,17 +324,16 @@ class SheetScreenTest {
     fun aDoubleTapSignsAndSendsOnce() {
         hold = true
         show()
-        press("Approve")
         toEnd()
-        tap("Approve 3 with your fingerprint")
-        tap("Approve 3 with your fingerprint")
+        tap("Approve 2 with your fingerprint")
+        tap("Approve 2 with your fingerprint")
         compose.waitForIdle()
         assertEquals(1, signed.size)
         compose.runOnIdle { held!!(true, null) }
         compose.waitUntil(30_000) { sent.isNotEmpty() }
         compose.waitForIdle()
         assertEquals(1, sent.size)
-        assertFalse(compose.onAllNodesWithText("Approve 3 with your fingerprint").fetchSemanticsNodes().isNotEmpty())
+        assertFalse(compose.onAllNodesWithText("Approve 2 with your fingerprint").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -346,9 +341,8 @@ class SheetScreenTest {
         refuse = "Not recognised. 4 tries left."
         show()
         press("Reject", 1)
-        press("Approve")
         toEnd()
-        tap("Approve 2, reject 1, with your fingerprint")
+        tap("Approve 1, reject 1, with your fingerprint")
         waitFor("Not recognised. 4 tries left.")
         shown(SheetReview.CHOICES_KEPT)
         assertEquals(1, signed.size)
@@ -356,7 +350,7 @@ class SheetScreenTest {
         // The choices stay; the button is offered again.
         shown("Will be rejected")
         refuse = null
-        tap("Approve 2, reject 1, with your fingerprint")
+        tap("Approve 1, reject 1, with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }
     }
 
@@ -381,8 +375,8 @@ class SheetScreenTest {
         answers += Reply.Answer(200, fields = mapOf("results" to "not a list", "request_id" to "x"))
         show()
         approveAll()
-        waitFor("3 with no answer: the app cannot tell whether they were approved. Read the sheet again.")
-        assertEquals(3, compose.onAllNodesWithText(SheetReview.NOT_TOLD, substring = true).fetchSemanticsNodes().size)
+        waitFor("2 with no answer: the app cannot tell whether they were approved. Read the sheet again.")
+        assertEquals(2, compose.onAllNodesWithText(SheetReview.NOT_TOLD, substring = true).fetchSemanticsNodes().size)
         // The list is read again: something may have been done.
         compose.waitUntil(30_000) { decided == 1 }
     }
@@ -399,6 +393,19 @@ class SheetScreenTest {
         sheetReply = Reply.NoConnection("no signal")
         tap("Read the sheet again")
         waitFor(SheetReview.NO_CONNECTION)
+    }
+
+    /** P332: a warned worker is approved on the own page only, opened from the row; opening it decides and sends nothing. */
+    @Test
+    fun aWarnedWorkerOpensOnItsOwnPageAndIsNeverApprovedInTheStep() {
+        show()
+        tap("Open Worker Four")
+        assertEquals(listOf("FAE-4"), opened)
+        assertEquals(0, signed.size)
+        assertEquals(0, sent.size)
+        approveAll()
+        compose.waitUntil(30_000) { sent.size == 1 }
+        assertFalse("FAE-4" in sent.single().args["names"].orEmpty())
     }
 
     /** P215, P313: the server approves these only on their own: their own page, never in the step. */
@@ -421,11 +428,11 @@ class SheetScreenTest {
     }
 
     @Test
-    fun whenEveryEntryIsWarnedTheButtonWaitsForAChoice() {
+    fun whenEveryEntryIsWarnedThereIsNothingToSendUntilOneIsRejected() {
         sheetValue = "[" + row("FAE-1", "Worker One", true, extra = """, "location_missing": 1""") + "," + row("FAE-2", "Worker Two", true, extra = """, "other_team_mark": 1""") + "]"
         show("Look at these first")
         none("ready")
-        shown("Choose Approve or Reject for the 2 at the top first.")
+        none("with your fingerprint")
         press("Reject")
         press("Reject")
         toEnd()
@@ -456,7 +463,7 @@ class SheetScreenTest {
         assertEquals(0, sent.size)
         // Freed: the next tap asks again, and that one is sent once.
         throws = false
-        tap("Approve 3 with your fingerprint")
+        tap("Approve 2 with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }
         assertEquals(2, signed.size)
     }
@@ -525,20 +532,20 @@ class SheetScreenTest {
         answers += Reply.NoConnection("lost", sent = true)
         answers += results(
             """{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""",
-            """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
+            """{"name": "FAE-4", "ok": true, "code": "done", "state": "Rejected"}""",
         )
         show()
         press("Reject", 1) // Worker One, a ready row
-        press("Approve") // Worker Four, the warned row
+        press("Reject", 0) // Worker Four, the warned row
         toEnd()
-        tap("Approve 2, reject 1, with your fingerprint")
+        tap("Approve 1, reject 2, with your fingerprint")
         waitFor("Try again")
         tap("Try again")
-        waitFor("Done: 2 approved, 1 rejected.")
+        waitFor("Done: 1 approved, 2 rejected.")
         assertEquals(2, sent.size)
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
         assertEquals(
-            """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"},{"name":"FAE-4","revision":3,"decision":"Approve"}]""",
+            """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"},{"name":"FAE-4","revision":3,"decision":"Reject"}]""",
             sent[1].args["names"],
         )
         assertEquals(sent[0].args["names"], sent[1].args["names"])
@@ -565,7 +572,7 @@ class SheetScreenTest {
     @Test
     fun afterTheAnswerTheNextSiteOpens() {
         sites = twoSites
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         show(until = "Site B")
         tap("Site A")
         waitFor("Ready to approve")
@@ -596,10 +603,10 @@ class SheetScreenTest {
     /** QC4: after the answer the sheet is read again by itself, once; "Read the sheet again" then shows it at once. */
     @Test
     fun afterTheAnswerTheSheetIsReadAgainByItself() {
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         approveAll()
-        waitFor("Done: 3 approved.")
+        waitFor("Done: 2 approved.")
         compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS } == 2 }
         tap("Read the sheet again")
         waitFor("Ready to approve")
@@ -611,7 +618,7 @@ class SheetScreenTest {
     fun aLateReadingOfTheFirstSiteIsNeverShownForTheNext() {
         sites = twoSites
         siteB = "[" + row("FAE-B1", "Worker Bee", true) + "]"
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         answers += results("""{"name": "FAE-B1", "ok": true, "code": "done", "state": "Approved"}""")
         show(until = "Site B")
         tap("Site A")
@@ -636,19 +643,19 @@ class SheetScreenTest {
         waitFor("Ready to approve")
         shown("Worker Bee")
         none("Worker One")
-        assertEquals(listOf("Site A: approve 3", "Site B: approve 1"), signed)
+        assertEquals(listOf("Site A: approve 2", "Site B: approve 1"), signed)
     }
 
     /** QC4: when that reading fails, the old answer stays and "Read the sheet again" reads. */
     @Test
     fun aFailedReadingAfterTheAnswerLeavesTheButtonToRead() {
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         sheetReply = Reply.NoConnection("no signal")
         approveAll()
-        waitFor("Done: 3 approved.")
+        waitFor("Done: 2 approved.")
         compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS } == 2 }
-        shown("Done: 3 approved.")
+        shown("Done: 2 approved.")
         sheetReply = null
         tap("Read the sheet again")
         waitFor("Ready to approve")
@@ -660,17 +667,18 @@ class SheetScreenTest {
     @Config(sdk = [35], qualifiers = "w1000dp-h800dp")
     fun onATabletTheChosenWorkerShowsAtTheRight() {
         show()
-        // The first worker with a warning is shown at the right, with its buttons, once.
-        assertEquals(1, compose.onAllNodes(hasText("Approve") and hasClickAction()).fetchSemanticsNodes().size)
-        press("Approve")
+        // The first worker with a warning is shown at the right, with its buttons, once: Reject and its own page, no Approve.
+        assertEquals(1, compose.onAllNodes(hasText("Open Worker Four") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodes(hasText("Reject") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText("Approve") and hasClickAction()).fetchSemanticsNodes().size)
         tap("Worker One")
         press("Reject")
         // In the list and at the right.
         assertEquals(2, compose.onAllNodesWithText("Will be rejected").fetchSemanticsNodes().size)
         toEnd()
-        tap("Approve 2, reject 1, with your fingerprint")
+        tap("Approve 1, reject 1, with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }
-        assertEquals(listOf("Site A: approve 2, reject 1 (Worker One)"), signed)
+        assertEquals(listOf("Site A: approve 1, reject 1 (Worker One)"), signed)
     }
 
     @Test

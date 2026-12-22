@@ -74,10 +74,10 @@ private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
 
 /**
  * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, only online, never
- * queued. Warned workers each need an explicit choice; the others are approved unless rejected in their row; the
- * button waits, with its reasons in words, until every warned worker has a choice and the list was seen to its end
- * (owner, 20 Dec 2026). The fingerprint question names the site, both counts and the rejected workers. Workers the
- * server takes only one at a time open on their own page through [onOne].
+ * queued. Workers without a warning are approved unless rejected in their row; a warned one may be rejected in its row
+ * and is approved only on its own page (P332), opened through [onOne] like the others the server takes one at a time.
+ * The button waits, with its reason in words, until the list was seen to its end (owner, 20 Dec 2026). The fingerprint
+ * question names the site, both counts and the rejected workers.
  */
 @Composable
 internal fun SheetPage(
@@ -301,21 +301,19 @@ private fun ColumnScope.Sheet(
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
     var picked by remember(rows) { mutableStateOf((warned + ready + own + notMine).firstOrNull()?.name) }
     val groupOf = { r: SheetReview.Row -> if (r in warned) 0 else if (r in ready) 1 else if (r in own) 2 else 3 }
-    /** The row's decision buttons (warned, ready), its Open button (own page) or why it cannot be decided here. */
+    /** Its own Reject button (then Undo): tapping the row never changes the choice. */
+    val rejectOrUndo: @Composable (SheetReview.Row) -> Unit = { r ->
+        if (choices[r.name] == Verdict.REJECT) SmallAction("Undo", { choices.remove(r.name) }) else RejectButton({ choices[r.name] = Verdict.REJECT })
+    }
+    /** The row's buttons: Reject (ready), Reject and Open (warned), Open (own page), or why it cannot be decided here. */
     val controls: @Composable (SheetReview.Row) -> Unit = { r ->
         when (groupOf(r)) {
-            0 -> if (choices[r.name] == null) {
-                // Reject on the left, Approve on the right, in every place in the app; nothing chosen for him.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RejectButton({ choices[r.name] = Verdict.REJECT }, Modifier.weight(1f))
-                    // Neither looks chosen before the tap (designer: Approve outlined until chosen).
-                    OutlineButton("Approve", { choices[r.name] = Verdict.APPROVE }, Modifier.weight(1f))
-                }
-            } else {
-                SmallAction("Undo", { choices.remove(r.name) })
+            // P332: no Approve here; its own page approves it. One above the other, so a long name keeps its words whole.
+            0 -> {
+                rejectOrUndo(r)
+                OutlineButton("Open ${Inbox.short(r.page.employeeName)}", { onOne(r.name) })
             }
-            // Its own Reject button: tapping the row never changes the choice.
-            1 -> if (choices[r.name] == Verdict.REJECT) SmallAction("Undo", { choices.remove(r.name) }) else RejectButton({ choices[r.name] = Verdict.REJECT })
+            1 -> rejectOrUndo(r)
             2 -> OutlineButton("Open ${Inbox.short(r.page.employeeName)}", { onOne(r.name) })
             else -> Status(StatusKind.NONE, "You cannot decide this one here.")
         }
@@ -352,7 +350,7 @@ private fun ColumnScope.Sheet(
             // The designer's tablet: the list and the fingerprint bar at the left, a line, the worker at the right.
             Column(Modifier.weight(0.4f)) {
                 list(Modifier.weight(1f))
-                Bar(decided, warned.isNotEmpty(), sending, trouble, rows, sites, choices, seenEnd, onSend)
+                Bar(decided, sending, trouble, seenEnd, onSend)
             }
             VerticalDivider(thickness = Look.LineWidth, color = Look.Line)
             Column(Modifier.weight(0.6f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -361,17 +359,17 @@ private fun ColumnScope.Sheet(
         }
     } else {
         list(Modifier.weight(1f))
-        Bar(decided, warned.isNotEmpty(), sending, trouble, rows, sites, choices, seenEnd, onSend)
+        Bar(decided, sending, trouble, seenEnd, onSend)
     }
 }
 
-/** The fixed bar: always in view, with the reasons in words while the button waits (designer: top line, 10 dp, 56 dp button). */
+/** The fixed bar: always in view, with the reason in words while the button waits (designer: top line, 10 dp, 56 dp button). */
 @Composable
 private fun Bar(
-    decided: List<Pair<SheetReview.Row, Verdict>>, anyWarned: Boolean, sending: Boolean, trouble: String?, rows: List<SheetReview.Row>, sites: List<TeamSite>,
-    choices: Map<String, Verdict>, seenEnd: Boolean, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit,
+    decided: List<Pair<SheetReview.Row, Verdict>>, sending: Boolean, trouble: String?, seenEnd: Boolean,
+    onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit,
 ) {
-    if (decided.isEmpty() && !anyWarned) return
+    if (decided.isEmpty()) return
     HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sending) {
@@ -384,13 +382,13 @@ private fun Bar(
         }
         val reject = decided.count { it.second == Verdict.REJECT }
         if (reject > 0) Text(SheetReview.REJECT_FINAL, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
-        val waits = SheetReview.waits(SheetReview.unchosen(rows, sites, choices), seenEnd)
-        for (w in waits) Status(StatusKind.WAIT, w)
+        val waits = SheetReview.waits(seenEnd)
+        waits?.let { Status(StatusKind.WAIT, it) }
         // The bottom bar's words follow the phone's text size up to 1.15 (the bar rule); the fingerprint mark before them.
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
             Button(
-                { onSend(decided) }, Modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = waits.isEmpty() && decided.isNotEmpty(),
+                { onSend(decided) }, Modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = waits == null,
                 shape = RoundedCornerShape(Look.Touch / 2),
                 // While it waits it stays readable (the designer's high-contrast inactive button, never faded words).
                 colors = ButtonDefaults.buttonColors(disabledContainerColor = Look.Soft, disabledContentColor = Look.Ink),
@@ -435,7 +433,7 @@ private fun Worker(
     // P315 (owner): a photo flag per row; the photo itself only on request, in memory only.
     if (r.hasPhoto) EntryPhoto(r.name, true, load)
     if (chosen) when (choice) {
-        null -> Status(StatusKind.WAIT, "Not chosen yet")
+        null -> Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN)
         Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
         else -> Status(StatusKind.OK, "Will be approved")
     }
@@ -474,7 +472,7 @@ private fun ReadyRow(
             )
             for (c in SheetReview.warnings(r, sites)) Status(StatusKind.WARN, c)
             if (chosen) when (choice) {
-                null -> Status(StatusKind.WAIT, "Not chosen yet")
+                null -> Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN)
                 Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
                 else -> Status(StatusKind.OK, "Will be approved")
             }

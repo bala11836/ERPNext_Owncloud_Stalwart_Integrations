@@ -23,10 +23,11 @@ package com.example.erp.core
  * | S9  | a 2xx answer without a readable list, or entries missing | each sent entry without a result: "cannot tell"; never OK   |
  * | S10 | the warnings                                            | the entry page's own list; a field `approvals` lacks: not known |
  * | S11 | the sheet not read                                      | no connection, not allowed, damaged, refused: each its own words |
- * | S12 | the groups (P315)                                       | warned: an explicit choice each; ready: approved unless      |
- * |     |                                                         | rejected; zones, check-out away, warnings not known: own page |
- * | S16 | the look rule (owner, 20 Dec 2026)                      | sent only once every warned one has a choice and the list was |
- * |     |                                                         | seen to its end; the reasons in words while it waits         |
+ * | S12 | the groups (P315, P332)                                 | ready: approved unless rejected; warned: Reject here, approved |
+ * |     |                                                         | only on its own page, never sent as an approval; zones,      |
+ * |     |                                                         | check-out away, warnings not known: own page                 |
+ * | S16 | the look rule (owner, 20 Dec 2026)                      | sent only once the list was seen to its end; the reason in   |
+ * |     |                                                         | words while it waits                                         |
  * | S17 | the fingerprint question                                | the site, both counts, each rejected worker (3, then "and N  |
  * |     |                                                         | more")                                                       |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
@@ -147,9 +148,9 @@ object SheetReview {
     fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }.distinctBy { it.name }.take(MOST)
 
     /**
-     * S12: a warned row needs an explicit choice; a ready row is approved unless rejected. The server approves an entry
-     * outside every zone, or checked out away from the site, only on its own (P215, P313); an entry whose warnings are
-     * not all known is opened alone too, to see them.
+     * S12: a ready row is approved unless rejected. The server approves an entry with any warning only on its own (P215,
+     * P313, P332): a warned row may be rejected here and is approved on its own page; an entry outside every zone, checked
+     * out away from the site, or whose warnings are not all known is only opened there.
      */
     fun group(row: Row, sites: List<TeamSite>): Group = when {
         !row.page.canReview || row.revision == null -> Group.NOT_MINE
@@ -158,24 +159,17 @@ object SheetReview {
         else -> Group.READY
     }
 
-    /** S12: what the step sends: each ready row (Approve unless rejected) and each warned row with a choice. */
+    /** S12: what the step sends: each ready row (Approve unless rejected) and each warned row rejected; a warning is never approved here. */
     fun decided(rows: List<Row>, sites: List<TeamSite>, choices: Map<String, Verdict>): List<Pair<Row, Verdict>> = mine(rows).mapNotNull { r ->
         when (group(r, sites)) {
             Group.READY -> r to (choices[r.name] ?: Verdict.APPROVE)
-            Group.WARNED -> choices[r.name]?.let { r to it }
+            Group.WARNED -> if (choices[r.name] == Verdict.REJECT) r to Verdict.REJECT else null
             else -> null
         }
     }
 
-    /** S16: the warned rows still without a choice. */
-    fun unchosen(rows: List<Row>, sites: List<TeamSite>, choices: Map<String, Verdict>): Int =
-        mine(rows).count { group(it, sites) == Group.WARNED && it.name !in choices }
-
-    /** S16: why the button waits, in words; empty when it may be used. */
-    fun waits(unchosen: Int, seenEnd: Boolean): List<String> = listOfNotNull(
-        "Choose Approve or Reject for the $unchosen at the top first.".takeIf { unchosen > 0 },
-        SCROLL_FIRST.takeIf { !seenEnd },
-    )
+    /** S16: why the button waits, in words; null when it may be used. */
+    fun waits(seenEnd: Boolean): String? = SCROLL_FIRST.takeIf { !seenEnd }
 
     /** The main button's words. */
     fun button(approve: Int, reject: Int): String = when {

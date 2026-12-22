@@ -1031,14 +1031,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
-  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
-  "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
-  (never kept), the entries the person may decide counted ("2 to approve. 1 you cannot decide here; they are left
-  out."), each with the entry page's own warnings (an entry whose warning fields `approvals` does not send says
-  so). MD, 9 Dec (option A): "Approve all" takes only the entries with no warning; every warned entry (also "warnings
-  not known") is listed under "Decide these one by one" and opens the single review page. Then "I have looked at every entry above", then "Approve all N with your fingerprint" (the question says the
-  count and the site); one `review_many` call with each entry's revision and one request ID, only online, never
-  queued (Outbox C15); the answer per entry by its `code` and `rule`. Approve only: a rejection stays per entry.
+  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S17, `SheetScreen.kt`):
+  "Approve a site's attendance" under a live list with an attendance entry to approve, from a server that takes it; one
+  site's `approvals` read live (never kept), each worker with the entry page's own warnings. "Ready to approve": the
+  workers without a warning, approved unless rejected in their row. "Look at these first": the workers with a warning;
+  the list can only reject them, and "Open <Worker>" opens the single review page, the only place that approves them
+  (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
+  out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
+  end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
+  entry's revision and decision and one request ID, only online, never queued (Outbox C15); the answer per entry by its
+  `code` and `rule`. A warned worker left alone is not sent and goes on waiting.
   **Not built:** "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):

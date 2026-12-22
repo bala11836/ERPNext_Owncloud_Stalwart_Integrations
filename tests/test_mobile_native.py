@@ -1297,10 +1297,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fields.all { it in row }', rules)
         self.assertIn('if (zones) WARNING_FIELDS else WARNING_FIELDS - "outside_zones"', rules)
         self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
-        # P315 (owner, 20 Dec 2026): a warned entry is sent only with an explicit choice; the button waits for every
-        # choice and the end of the list, with its reasons in words.
-        self.assertIn('Group.WARNED -> choices[r.name]?.let { r to it }', rules)
-        self.assertIn('enabled = waits.isEmpty() && decided.isNotEmpty(),', page)
+        # P332: a warned entry is sent only as a rejection, never as an approval; the button waits for the end of the
+        # list (P315, owner, 20 Dec 2026), with its reason in words.
+        self.assertIn('Group.WARNED -> if (choices[r.name] == Verdict.REJECT) r to Verdict.REJECT else null', rules)
+        self.assertIn('if (decided.isEmpty()) return', page)
+        self.assertIn('enabled = waits == null,', page)
         self.assertNotIn('SheetReview.mine(', page)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)

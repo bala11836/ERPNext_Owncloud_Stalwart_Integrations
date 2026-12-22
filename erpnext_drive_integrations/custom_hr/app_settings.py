@@ -330,6 +330,22 @@ SETTINGS = (
     Setting('private_network_joins_per_day', 6, 'number', 'Join keys a person may get in a day',
             'a phone asks again only when the control server removed its node; more is refused (too_many_joins)',
             1, 48, phone=False),
+    # P331 (owner and the MD, 21 December 2026): reports from phones (phone_app/test_reports.py), on production too.
+    # The ceilings in phone_app/test_report_rules.py hold whatever these say; 14 days' keeping is fixed there.
+    Setting('test_reports_per_hour', 6, 'number', 'Reports one phone may send in an hour',
+            'refused ones counted too; more wait on the phone (report_rate_limited), so a crash loop cannot fill the '
+            'disk', 1, 60, phone=False),
+    Setting('test_reports_per_day', 20, 'number', 'Reports one phone may send in a day',
+            'more wait on the phone (report_rate_limited)', 1, 100, phone=False),
+    Setting('test_reports_kept_per_phone', 5, 'number', 'Reports kept per phone',
+            'the newest; an older one is deleted when a new one arrives', 1, 10, phone=False),
+    Setting('test_report_store_mb', 1024, 'number', 'Largest store of reports on this site (MB)',
+            'a report that would pass it waits on the phone (report_store_full)', 100, 4096, phone=False),
+    # The owner's agent (21 December 2026): the screen part is the owner's switch; an admin cannot turn it back on, and
+    # every change is in the version history (who, when, old and new value) and a numbered settings version.
+    Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
+            'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
+            owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}

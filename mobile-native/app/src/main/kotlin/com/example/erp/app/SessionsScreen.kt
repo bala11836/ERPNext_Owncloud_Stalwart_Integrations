@@ -93,7 +93,7 @@ private val NO_END = setOf(Why.NOT_ALLOWED, Why.SIGNED_OUT)
  * More, "Sign out other devices": the person's other sign-ins by device in plain words, one button that ends them all
  * (signed with the fingerprint, once per request ID; Try again sends the same request), and for the admin "Allow a
  * tablet again" (user ID, a reason of 5 to 1,000 characters, signed). The phone stays signed in. Every answer is a
- * fixed sentence; nothing the server wrote is shown.
+ * fixed sentence; nothing the server wrote is shown, but its sentence for a phone clock that is ahead.
  */
 @Composable
 fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> Unit) -> Unit, admin: Boolean, onLeave: () -> Unit, now: () -> LocalDateTime = LocalDateTime::now, zone: ZoneId = ZoneId.systemDefault()) {

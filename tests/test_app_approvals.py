@@ -900,7 +900,7 @@ class EntryPoints(unittest.TestCase):
         seen = []  # P325: the root is known to the documents' own hooks while Frappe cancels, and only then
         linked = sys.modules['frappe.desk.form.linked_with']
         with unittest.mock.patch.object(linked, 'cancel_all_linked_docs', lambda **k: seen.append(fake.flags.cancel_all_root)):
-            entry_points.cancel_all_linked_docs(docs='[]', root_doctype='Item', root_name='I1')
+            entry_points.cancel_all_linked_docs(docs=None, root_doctype='Item', root_name='I1')
             entry_points.cancel_all_linked_docs(docs='[]')
         self.assertEqual((seen, fake.flags.cancel_all_root), ([('Item', 'I1'), None], None))
 

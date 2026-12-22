@@ -13832,7 +13832,7 @@ check themselves in keep their existing workflows.
   besides; a request can name the function there too, so both names are replaced (second review).
 - **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
   successfully"); a database trigger (not a supported extension point).
-- **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `validate_attendance`,
+- **Where:** `custom_hr/guards.py` (`_day_refusal`, `validate_attendance`,
   `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
   `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
   `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
@@ -13846,12 +13846,34 @@ check themselves in keep their existing workflows.
   leave type then pays the day.
 - **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
   A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
-  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too
+  (confirmed by the owner, 22 December 2026, on #225). Where there is none, HR reads the agreed sentence "No approved
+  leave covers this day. Apply for the leave and have it approved: the day's attendance is then made by itself."
 - **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
 - **Release step:** the guide's second read-only query now lists such On Leave drafts too.
 - **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
   `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
-  (`DeskDrafts`). No new text, no contract change. AI-assisted by Claude Code.
+  (`DeskDrafts`). No contract change. AI-assisted by Claude Code.
+
+### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
+  and payroll checks apply to cancelling too. A new refusal text comes to the owner first.
+- **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
+  the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
+  stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
+  the others are cancelled, and Frappe names the refused ones as failed.
+- **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
+  `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
+  (`attendance_request.py`, `on_cancel`, after the request is stored as cancelled); the Desk's Cancel All of the
+  request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
+  `notifications/entry_points.py` names it to the guard); and the cancel of a leave, which HRMS writes with
+  `frappe.db.set_value`.
+- **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
+  cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
+- **Where:** `custom_hr/guards.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`HandCancel`, `DeskDrafts`) and `tests/test_app_approvals.py`. No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

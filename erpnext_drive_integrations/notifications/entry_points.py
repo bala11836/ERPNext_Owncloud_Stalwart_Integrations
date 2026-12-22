@@ -307,8 +307,14 @@ def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_d
         if isinstance(doc, dict):
             check_named(doc.get('doctype'), doc.get('name'), 2)
     from frappe.desk.form import linked_with
-    return linked_with.cancel_all_linked_docs(docs=docs, ignore_doctypes_on_cancel_all=ignore_doctypes_on_cancel_all,
-                                              root_doctype=root_doctype, root_name=root_name)
+    # Frappe cancels the root last, with its links: a day cancelled with its request is not one cancelled by hand (P325,
+    # custom_hr/guards.py).
+    frappe.flags.cancel_all_root = (root_doctype, root_name) if root_doctype and root_name else None
+    try:
+        return linked_with.cancel_all_linked_docs(docs=docs, ignore_doctypes_on_cancel_all=ignore_doctypes_on_cancel_all,
+                                                  root_doctype=root_doctype, root_name=root_name)
+    finally:
+        frappe.flags.cancel_all_root = None
 
 
 # Calls that make a document and submit it for the person: the Bank Reconciliation Tool, and ERPNext's and Frappe

@@ -1188,6 +1188,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   path and argument names (`mark_half_day`, `half_day_employee_list`, `half_day_status`, `date`), on the request
   writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
   a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).
+- **Cancelling a day by hand (P325, v16.60.2):** `Attendance` `before_cancel` asks our two rules, except for the cancels
+  HRMS makes itself. Relies on a leave approved over a holiday cancelling with `ignore_permissions`, on
+  `AttendanceRequest.on_cancel` running after the request is stored as cancelled, and on Frappe (v16.63.1)
+  `linked_with.cancel_all_linked_docs` cancelling the root last in the same transaction. **Loud** if one of these
+  changes: that cancel is then refused. Re-check: cancel an attendance request and a leave in the Desk, and approve a leave over a
+  holiday that has attendance.
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.

@@ -2154,6 +2154,29 @@ class DeskDrafts(Base):
         self.leaves = [leave]
         self.assertIsNone(self.desk('hr2@x', **half), 'a leave day needs no problem')
 
+    def test_the_attendance_tool_after_a_cancel_is_asked_like_the_desk(self):
+        """The day is unmarked again, so HRMS's tool inserts and submits a new one (v16.60.2, lines 200 to 218)."""
+        tool = lambda user, status: (self.desk(user, new=True, status=status)
+                                     or self.desk(user, docstatus=1, status=status))
+        for status in ('Present', 'Absent', 'Half Day', 'Work From Home'):
+            with self.subTest(status):
+                self.assertEqual(tool('marker@x', status), 'own_record')
+                self.assertIsNone(tool('hr2@x', status), 'another HR person, while the problem is open')
+        self.exceptions.clear()
+        self.assertEqual(tool('hr2@x', 'Present'), 'uncoded', 'nobody without a problem')
+
+    def test_on_leave_by_hand_without_a_leave_or_a_problem_says_what_to_do(self):
+        said = 'No approved leave covers this day. Apply for the leave and have it approved: the day\'s attendance is then made by itself.'
+        self.exceptions.clear()
+        for status, words in (('On Leave', said), ('Present', 'Approved field attendance must be changed through the '
+                                                              'field attendance review process.')):
+            doc = Row(employee='EMP-1', attendance_date=self.DAY, status=status, leave_type='Casual Leave', docstatus=0,
+                      is_new=lambda: True, flags=Row())
+            self.frappe.session.user = 'hr2@x'
+            with self.assertRaises(PermissionError) as refusal:
+                self.guards.validate_attendance(doc)
+            self.assertEqual(str(refusal.exception), words)
+
     def test_a_half_day_of_leave_made_again_by_hand_follows_the_two_rules(self):
         """Review of P325: cancelled, then made again with its leave type and the other half Present."""
         from erpnext_drive_integrations.custom_hr import hr_writes
@@ -2416,6 +2439,100 @@ class OtherHalf(Base):
                                       leave_application='HR-LAP-1'), "Frappe HR's leave approval")
         self.days['EMP-1'] = self.half('EMP-1', status='Absent', half_day_status=None)
         self.assertIsNone(self.db_set('marker@x', 'EMP-1', status='Half Day', half_day_status='Absent'), 'no Half Day before')
+
+
+class HandCancel(Base):
+    """P325 (owner, 22 December 2026): cancelling a submitted day by hand follows the own-mark and payroll rules; the
+    cancels HRMS makes itself go on. Through our hooks.py, with the calls of HRMS v16.60.2 and Frappe v16.63.1."""
+    DAY = date(2026, 11, 30)
+
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import hooks, hr_writes
+        self.guards, self.paid, self.requests = self.real_guards(), set(), {}
+        self.handler = getattr(self.guards, hooks.doc_events['Attendance']['before_cancel'].rsplit('.', 1)[1])
+        self.entry()
+        self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.frappe.flags = Row()
+        self.addCleanup(delattr, self.frappe, 'flags')
+        base = self.frappe.db.get_value
+        self.patch(self.frappe.db, 'get_value', lambda doctype, name=None, *a, **k:
+                   self.requests.get(name) if doctype == 'Attendance Request' else base(doctype, name, *a, **k))
+        self.day = self.stored()
+
+    def stored(self, employee='EMP-1', **more):
+        return Row(dict(doctype='Attendance', employee=employee, attendance_date=self.DAY, status='Present', docstatus=1), **more)
+
+    def cancel(self, user, day=None, sent=None, **flags):
+        """Frappe's cancel of a stored day, with the values a caller sends: the refusal's code, None when cancelled."""
+        day = self.day if day is None else day
+        doc = Row(dict(day, docstatus=2, **(sent or {})), flags=Row(flags))
+        doc['get_doc_before_save'] = lambda: day
+        self.frappe.session.user = user
+        run = lambda: self.handler(doc, 'before_cancel')
+        refused = self.code(run) or ('uncoded' if self.refused(run) else None)
+        if not refused:
+            day['docstatus'] = 2
+        return refused
+
+    def test_who_marked_the_worker_cancels_no_day_and_another_person_does(self):
+        for status in ('Present', 'Absent', 'Half Day', 'On Leave', 'Work From Home'):
+            with self.subTest(status):
+                day = self.stored(status=status)
+                for user in ('sup@x', 'marker@x'):  # captured, verified
+                    self.assertEqual(self.cancel(user, day), 'own_record')
+                self.assertEqual(day['docstatus'], 1)
+                self.assertIsNone(self.cancel('hr@x', day), 'another HR person, payroll not done')
+
+    def test_nobody_cancels_a_field_workers_day_after_its_payroll(self):
+        self.paid = {'EMP-1'}
+        for user in ('hr@x', 'hrx@x', 'Administrator'):
+            self.assertEqual(self.cancel(user), 'payroll_done')
+        self.patch(self.frappe.db, 'exists', lambda *a, **k: False)  # office staff: the owner's Sunday list
+        self.assertIsNone(self.cancel('hr@x'))
+
+    def test_the_stored_day_decides_not_what_the_caller_sends(self):
+        self.requests['HR-ARQ-9'] = 2  # someone else's cancelled request
+        for sent in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 1, 1)}, {'attendance_request': 'HR-ARQ-9'}):
+            with self.subTest(sent):
+                self.assertEqual(self.cancel('marker@x', sent=sent), 'own_record')
+        approved = self.stored(custom_field_entry='FAE-1')
+        for sent in ({}, {'custom_field_entry': None}):
+            self.assertEqual(self.cancel('hr@x', approved, sent), 'uncoded', 'an approved field entry, as before')
+
+    def test_the_cancel_of_an_attendance_request_goes_on(self):
+        self.paid, day = {'EMP-1'}, self.stored(attendance_request='HR-ARQ-1')
+        self.requests['HR-ARQ-1'] = 1
+        self.assertEqual(self.cancel('marker@x', day), 'own_record', 'the day alone, by hand')
+        self.requests['HR-ARQ-1'] = 2  # HRMS's on_cancel: the request is stored as cancelled first
+        self.assertIsNone(self.cancel('marker@x', day))
+        self.requests['HR-ARQ-1'], day['docstatus'] = 1, 1
+        self.assertIsNone(self.cancel('marker@x', day, ignore_permissions=True), 'approver_role.cancel_own_attendance')
+
+    def test_a_leave_approved_over_a_holiday_goes_on(self):
+        self.paid = {'EMP-1'}  # leave_application.py, lines 308 to 311: ignore_permissions, then cancel
+        self.assertIsNone(self.cancel('marker@x', ignore_permissions=True))
+
+    def test_the_desks_cancel_all_of_the_request_or_leave_goes_on(self):
+        for field, doctype in (('attendance_request', 'Attendance Request'), ('leave_application', 'Leave Application')):
+            with self.subTest(doctype):
+                day = self.stored(**{field: 'SOURCE-1'})
+                self.requests['SOURCE-1'] = 1
+                for root in ((doctype, 'SOURCE-2'), ('Task', 'SOURCE-1'), None):
+                    self.frappe.flags.cancel_all_root = root
+                    self.assertEqual(self.cancel('marker@x', day), 'own_record', root)
+                self.frappe.flags.cancel_all_root = (doctype, 'SOURCE-1')
+                self.assertIsNone(self.cancel('marker@x', day))
+                self.assertEqual(self.cancel('marker@x', self.stored()), 'own_record', 'a day of no request')
+
+    def test_the_lists_bulk_cancel_cancels_the_others_and_names_the_refused(self):
+        """Frappe's `_bulk_action`: each day on its own; one refused is rolled back and answered as failed."""
+        self.paid = {'EMP-3'}
+        days = {e: self.stored(e) for e in ('EMP-1', 'EMP-2', 'EMP-3', 'EMP-4')}
+        failed = [e for e, day in days.items() if self.cancel('marker@x', day)]
+        self.assertEqual(failed, ['EMP-1', 'EMP-3'])
+        self.assertEqual([d['docstatus'] for d in days.values()], [1, 2, 1, 2])
 
 
 class SentAgain(Base):

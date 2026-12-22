@@ -230,7 +230,9 @@ the online face checks went, by day and site or one failed check at a time:
   half of a submitted Half Day** (Frappe HR's **Employee Attendance Tool**, or an approved **Attendance Request**, also
   one that turns the Half Day into a full day) follows
   the same two rules: not by who captured or verified the worker that day, and not once payroll for the day is done. In
-  the tool one refused person refuses the whole list, by name, and nobody is marked (22 December 2026). A problem links only a **submitted** Attendance
+  the tool one refused person refuses the whole list, by name, and nobody is marked (22 December 2026). **Cancelling** a
+  submitted day by hand follows them too, one day at a time in the list's bulk cancel; cancelling the leave or the
+  attendance request that made the day goes on as before. A day made by an approved field entry cannot be cancelled. A problem links only a **submitted** Attendance
   (`attendance_not_submitted`): nobody can submit a draft once its problem is closed by a review. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is

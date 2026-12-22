@@ -197,7 +197,7 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody submit. The other
   half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance
   tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
-  (`guards.before_change_attendance`).
+  (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

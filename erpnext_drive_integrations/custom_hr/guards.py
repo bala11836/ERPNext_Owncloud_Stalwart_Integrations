@@ -195,6 +195,11 @@ def leave_day(doc):
     return bool(leave) and (doc.status=='Half Day' or not half)
 
 
+# Owner, 22 December 2026 (P325): On Leave by hand for a field worker, with no approved leave and no open problem.
+LEAVE_FIRST=('No approved leave covers this day. Apply for the leave and have it approved: the day\'s attendance is then '
+             'made by itself.')
+
+
 def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
     # Asked of whoever creates it, submits a draft (Frappe runs validate at the submit too), or changes whose day,
@@ -204,7 +209,7 @@ def validate_attendance(doc,method=None):
         # Half a day of leave leaves the other half worked: made again by hand (cancelled, then a new one), it follows
         # the two rules too (P325). A leave approval's own insert and submit run no validate.
         if doc.status=='Half Day' and asked and not doc.flags.field_service:
-            _refuse_other_half(doc.employee,doc.attendance_date)
+            _refuse_day(doc.employee,doc.attendance_date)
         return
     managed=asked and (frappe.db.exists('Field Worker Assignment',{'employee':doc.employee})
                        or frappe.db.get_value('Employee',doc.employee,'custom_field_attendance_required'))
@@ -220,6 +225,8 @@ def validate_attendance(doc,method=None):
                 return
             if refusal == 'own_record':  # they captured or verified the worker that day, at any site
                 attendance_exception.refuse_own_mark()
+        if doc.status=='On Leave' and not doc.get('custom_field_entry'):  # no approved leave covers it (leave_day)
+            frappe.throw(LEAVE_FIRST,frappe.PermissionError)
         frappe.throw('Approved field attendance must be changed through the field attendance review process.',frappe.PermissionError)
 
 
@@ -239,8 +246,8 @@ def before_submit_attendance(doc, method=None):
         hr_writes.not_paid(doc.employee, doc.attendance_date)
 
 
-def _other_half_refusal(employee, day):
-    """Why this person may not change the other half of a worker's submitted Half Day (`half_day_status`, a day's pay):
+def _day_refusal(employee, day):
+    """Why this person may not change a worker's submitted day (its other half, `half_day_status`, or by cancelling it):
     `own_record` when they captured or verified the worker that day, at any site; `payroll_done` when a submitted
     salary slip covers a field worker's day (before_submit_attendance's rule); else None (P325, owner, 22 December 2026)."""
     from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes
@@ -251,9 +258,9 @@ def _other_half_refusal(employee, day):
     return None
 
 
-def _refuse_other_half(employee, day):
+def _refuse_day(employee, day):
     from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes
-    refusal = _other_half_refusal(employee, day)
+    refusal = _day_refusal(employee, day)
     if refusal == 'own_record':
         attendance_exception.refuse_own_mark()
     if refusal:
@@ -271,7 +278,7 @@ def before_change_attendance(doc, method=None):
             or (old.status == doc.status and (old.get('half_day_status') or '') == (doc.get('half_day_status') or ''))
             or (old.get('leave_application') or '') != (doc.get('leave_application') or '')):
         return
-    _refuse_other_half(old.employee, old.attendance_date)
+    _refuse_day(old.employee, old.attendance_date)
 
 
 # Shown after the refusal's own sentence (docs/decisions.md, P325): the tool marks many people in one go.
@@ -299,7 +306,7 @@ def _check_other_halves(employees, day, value):
     refused = {}
     for row in rows:
         if (row.get('half_day_status') or '') != (value or ''):
-            why = _other_half_refusal(row.employee, row.attendance_date)
+            why = _day_refusal(row.employee, row.attendance_date)
             refused.setdefault(why, {})[row.employee] = row.employee_name or row.employee
     from frappe.utils import escape_html
     from erpnext_drive_integrations.custom_hr import domain, hr_writes, service
@@ -310,8 +317,26 @@ def _check_other_halves(employees, day, value):
 
 
 def before_cancel_attendance(doc,method=None):
-    if doc.get('custom_field_entry'):
+    # The stored day decides: Frappe takes a cancel with the caller's own values for every field.
+    old=doc.get_doc_before_save() or doc
+    if old.get('custom_field_entry'):
         frappe.throw('This attendance is linked to approved field evidence. Ask the field approver to review it; direct cancellation is blocked.')
+    if not doc.flags.ignore_permissions and not _cancelled_with_its_source(old):
+        _refuse_day(old.employee,old.attendance_date)
+
+
+def _cancelled_with_its_source(old):
+    """Not cancelled by hand (P325, owner, 22 December 2026): the attendance request or leave that made this day is
+    cancelled with it. HRMS cancels a request's days once the request is stored as cancelled (v16.60.2,
+    attendance_request.py `on_cancel`); the Desk's Cancel All cancels them first and the request or leave last, in one
+    transaction (`frappe.flags.cancel_all_root`, set by notifications/entry_points.py). The other way HRMS cancels a day,
+    a leave approved over a holiday, carries `ignore_permissions`, as our own does for a request's decider; no caller can
+    send either flag."""
+    request = old.get('attendance_request')
+    root = getattr(frappe.flags, 'cancel_all_root', None)
+    if root and root in (('Attendance Request', request), ('Leave Application', old.get('leave_application'))):
+        return True
+    return bool(request) and frappe.db.get_value('Attendance Request', request, 'docstatus') == 2
 
 
 def protect_file(doc,method=None):

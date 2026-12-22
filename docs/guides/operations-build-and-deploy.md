@@ -133,7 +133,7 @@ registers again.
 | First site | `tools/initialize_erp.py`, `tools/verify_erp_assets.py`, `tools/migrate_asset_references.py` |
 | Host checks | `tools/host_check.py` (`boot`, `watch`, `network`, `editor`, `editor-restart`, `editor-setup`), `tools/render_host_checks.py`, `deployment/host-checks.example.json` |
 | Logs | `tools/archive_container_logs.py` |
-| Checks | `tools/check_repository.py`, `tools/run_unit_tests.py`, `.github/workflows/check.yml` ("Offline checks", on every push and pull request; a new push cancels the superseded run; `native-app` builds only when a file under `mobile-native/` or the workflow changed, never on a description edit, and keeps Gradle's downloads between runs, P312) |
+| Checks | `tools/check_repository.py`, `tools/run_unit_tests.py`, `.github/workflows/check.yml` ("Offline checks", on every push and pull request; a new push cancels the superseded run; `native-app` builds only when a file under `mobile-native/` or the workflow changed, never on a description edit, and keeps Gradle's downloads between runs; a skipped test fails either job unless `tests/allowed-skips.txt` or `mobile-native/allowed-skips.txt` names it with a reason, P312) |
 
 **Settings** (private profile; defaults in code):
 

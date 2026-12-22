@@ -13783,3 +13783,21 @@ check themselves in keep their existing workflows.
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.
+
+### A skipped test fails the checks unless a short list names it (P312, 22 December 2026)
+
+- **Agreed (owner's agent, 22 December 2026, under P312):** "make a skip that isn't on a short, named allow-list fail
+  the job."
+- **Fact:** a skipped test left both jobs green. The `check` job skipped 37 of about 6,300 tests in a run of 22 December
+  2026 and gave only a number per file; the app's build skipped all 82 cases of the phone's face rules.
+- **What:** `tools/run_unit_tests.py` counts and names every skip. In CI a skip that is not in
+  `tests/allowed-skips.txt` (`test id | reason`) fails the run. The app has the same rule in `checkAll`
+  (`checkSkippedTests`, from the test reports, list `mobile-native/allowed-skips.txt`).
+- **A line that skips nothing any more** gets a warning on the run, not a failure: while GitHub changes its runner
+  image, two images run side by side, and a tool that one has and the other lacks would leave no list that passes.
+- **On a developer's computer** the Python skips are named and never fail: which tools and which system it has differs,
+  and CI's Linux is the one judge. The app's tests do not depend on the system, so its rule holds everywhere.
+- **The face rules' cases** now run in every build on made-up strangers (random numbers from a fixed seed, never a
+  face). The run on the real stranger numbers stays, needs the models folder, and is the app list's one line.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
+  `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.

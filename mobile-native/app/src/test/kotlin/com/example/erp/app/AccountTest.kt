@@ -644,6 +644,49 @@ class AccountTest {
         Unit
     }
 
+    /** P319 with P331: signed out while a `busy` decision waits for its next try: not sent again, nothing written after the wipe. */
+    @Test
+    fun sd17_aSignOutBetweenTheTriesSendsNothingAndWritesNothingBack() = signOutBetweenTheTries { _, _ -> }
+
+    /** The same, and someone is signed in again before the wait ends: the decision never goes under that sign-in (owner's review, 30 Nov). */
+    @Test
+    fun sd17_aDecisionThatWaitedNeverGoesUnderTheNextSignIn() = signOutBetweenTheTries { account, server ->
+        signIn(account, server)
+        open(account)
+        assertTrue("the next one is in", account.door is Door.In)
+    }
+
+    private fun signOutBetweenTheTries(then: (Account, Pretend) -> Unit) = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        busyPauses.clear()
+        onBusyPause = {
+            assertEquals("kept before the wait", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+            assertNotNull("with its reminder", jobs.getPendingJob(DecisionReminder.LATE_ID))
+            account.signOut()
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+            then(account, server)
+        }
+        try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        assertEquals("one wait", 1, busyPauses.size)
+        assertEquals("sent once, before the sign-out", 1, server.requests.count { it.path.endsWith(method) })
+        assertFalse("nor asked about", server.requests.any { it.path.contains(com.example.erp.core.Requests.STATUS) })
+        // Locked, nothing kept can be read: then the safe itself holds no outbox.
+        if (Session.isOpen) assertTrue("the outbox stays empty", OutboxStore.of(app).waiting.isEmpty()) else assertNull("no outbox in the safe", Safe(app).sealed(OutboxStore.NAME))
+        for (job in listOf(DecisionReminder.NETWORK_ID, DecisionReminder.LATE_ID, DecisionReminder.END_ID)) assertNull("no reminder", jobs.getPendingJob(job))
+        assertEquals("nor its times", emptyMap<String, Any?>(), plain("decision-reminder"))
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
     /** Opus b137 recheck: after `busy`, an answer not final by the outbox's rule (unsafe, a gateway's code-less 403) leaves it kept. */
     @Test
     fun sd17_busyThenAnAnswerThatIsNotFinalStaysKept() = Pretend().use { server ->

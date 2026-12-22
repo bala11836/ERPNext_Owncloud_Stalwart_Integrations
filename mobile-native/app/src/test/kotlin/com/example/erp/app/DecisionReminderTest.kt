@@ -131,6 +131,37 @@ class DecisionReminderTest {
         assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
     }
 
+    /**
+     * P323: a sign-out's wipe is not finished (one that hangs runs beside the app), the decision is still kept: neither a job
+     * nor leaving the app says that it waits, and an entry already shown goes. Without the note the same three say it.
+     */
+    @Test
+    fun whileASignOutIsUnfinishedNoReminderComesAndTheShownOneGoes() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        val ways = mapOf<String, () -> Unit>(
+            "a reminder's job" to { DecisionReminder.started.set(0); Session.lock(); DecisionReminder.remind(app, late = true) },
+            "the job at a window's end" to { Session.lock(); DecisionReminder.recount(app) },
+            "the app is left" to { DecisionReminder.left(app) },
+        )
+        for ((way, run) in ways) {
+            Session.open(ByteArray(32) { 7 })
+            DecisionReminder.left(app)
+            assertNotNull("$way: shown before", entry())
+            run()
+            assertEquals("$way, no wipe due", "1 decision is waiting to send. Open the app to send it.", title())
+            Session.open(ByteArray(32) { 7 })
+            note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+            try {
+                run()
+                assertNull("$way: nothing is shown", entry())
+                for (job in listOf(DecisionReminder.NETWORK_ID, DecisionReminder.LATE_ID, DecisionReminder.END_ID)) assertNull("$way: job $job", jobs.getPendingJob(job))
+            } finally {
+                note.edit().clear().commit()
+            }
+        }
+    }
+
     /** P319 (M1): a window's end changes the entry shown by itself, silently; after the last one it says so, and never vanishes. */
     @Test
     fun aWindowThatEndsLeavesTheCountOnTheEntryShown() = twoWindows {

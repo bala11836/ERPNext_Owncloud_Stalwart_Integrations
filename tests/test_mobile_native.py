@@ -1044,6 +1044,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (Account.wipeDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
         self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
         self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
+        # P319: the waiting decisions' entry too, in the one place that shows it, before anything else.
+        self.assertIn('if (Account.wipeDue(app)) return false.also { cancel(app) }\n', kotlin['DecisionReminder.kt'].split('private fun post(')[1].split('SignedDecision.awayWords')[0])
+        self.assertEqual(kotlin['DecisionReminder.kt'].count('.notify('), 1)
         # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
         signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
@@ -1847,6 +1850,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
         self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        # P319: a decision's later tries are bound to the sign-in it began under.
+        self.assertIn('return decided(method, args, trackingId, reply, mine)', account.split('private fun signedCall(')[1].split('\n    }\n')[0])
         transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)

@@ -443,9 +443,11 @@ class Account(
     val signedIn: Boolean get() = door is Door.In
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+        val mine = expect ?: generation
         val reply = signedOnce(method, args, trackingId, read, expect)
         if (read || !SignedDecision.resends(method)) return reply
-        return decided(method, args, trackingId, reply, expect)
+        // P319: its later tries wait seconds: bound to this sign-in, so never sent under one that began meanwhile.
+        return decided(method, args, trackingId, reply, mine)
     }
 
     /**

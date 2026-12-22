@@ -553,7 +553,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
     with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
-    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
     first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person

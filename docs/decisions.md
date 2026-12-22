@@ -13874,7 +13874,9 @@ check themselves in keep their existing workflows.
     P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
     arrived shows its line per entry on the page, read from `request_status`;
   - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
-    team request and sheet pages it is preparation.
+    team request and sheet pages it is preparation;
+  - after a sign-out nothing of this goes on: a decision waiting for its next try is not sent, also not under a sign-in
+    that began meanwhile, and while the sign-out's wipe is not finished (P323) no entry is shown and one already shown goes.
 - **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
   P311, the send-only job (it never sends a decision).
 - **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP

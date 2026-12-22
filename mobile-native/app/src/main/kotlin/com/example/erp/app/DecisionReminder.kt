@@ -205,9 +205,12 @@ class DecisionReminder : JobService() {
             plan(app)
         }
 
-        /** The entry with the kept count; false when none is shown (nothing is kept, no key, alerts blocked). */
+        /** The entry with the kept count; false when none is shown (nothing is kept, no key, alerts blocked, a wipe due). */
         @SuppressLint("MissingPermission") // checked by AlertCenter.allowed()
         private fun post(app: Context, silent: Boolean): Boolean {
+            // P323: a sign-out's wipe is not finished: what waits is being erased, so nothing is said and the entry shown
+            // goes. Every entry passes here. It takes no lock: a wipe that hangs beside the app never holds this up.
+            if (Account.wipeDue(app)) return false.also { cancel(app) }
             // Owner's review of P319: decisions whose own window ended are left out of the count.
             val words = SignedDecision.awayWords(times(app, ENDS), now()) ?: return false.also { cancel(app) }
             if (!PhoneLock.hasKey(app) || !AlertCenter.allowed(app)) return false

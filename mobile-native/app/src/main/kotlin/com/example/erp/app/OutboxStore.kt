@@ -24,6 +24,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.NextStep
 import com.example.erp.core.Saver
 import com.example.erp.core.Settled
+import com.example.erp.core.SheetReview
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.Spread
@@ -264,7 +265,11 @@ class OutboxStore private constructor(private val app: Context) {
             id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
             limitMs = limitMs, tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
         )
-        return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
+        var added = false
+        val kept = change { now -> if (now.items.any { it.id == id }) null else { added = true; now.copy(items = now.items + item) } }
+        // P319 (Opus): kept after the person left the app: the reminder is made now (leaving met an empty outbox).
+        if (kept && added) DecisionReminder.changed(app, this, kept = true)
+        return kept
     }
 
     /** SD5: the kept decision's header for request ID [id], or null. */
@@ -294,7 +299,7 @@ class OutboxStore private constructor(private val app: Context) {
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
         SendBox.remove(app, id)
-        if (gone?.decision != null) DecisionReminder.refresh(app, this) // b137: the reminder's count follows
+        if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
 
     /** The person read what they were told. */
@@ -365,8 +370,12 @@ class OutboxStore private constructor(private val app: Context) {
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
-        if (gone && item.decision != null) DecisionReminder.refresh(app, this) // b137: the reminder's count follows
+        if (gone && item.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
+
+    /** P319 (core SheetReview S16): a kept whole sheet the server took, told by its results per entry ([answer]); any other item: [told]. */
+    private fun toldBy(item: Pending, answer: Any?, told: Told): Told =
+        if (item.method == SheetReview.METHOD) SheetReview.told(item.id, ServerAttendance.nested(item.args["names"]), answer) else told
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
@@ -534,7 +543,7 @@ class OutboxStore private constructor(private val app: Context) {
                 keepDays = status.keepDays
                 when (status.next) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
-                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, toldBy(item, SheetReview.firstAnswer(ServerAttendance.nested((reply as? Reply.Answer)?.fields?.get("found"))), Told(item.id, Outbox.doneWords(item), ok = true))); continue }
                     NextStep.ASK_AGAIN_LATER -> {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
@@ -577,7 +586,8 @@ class OutboxStore private constructor(private val app: Context) {
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
-                Outbox.settle(item, result, codes.take(item.id))
+                val done = Outbox.settle(item, result, codes.take(item.id))
+                if (done is Settled.Done && done.told.ok) Settled.Done(toldBy(item, ServerAttendance.nested(result.fields["results"]), done.told)) else done
             }
             when (settled) {
                 is Settled.Done -> settle(item, settled.told)

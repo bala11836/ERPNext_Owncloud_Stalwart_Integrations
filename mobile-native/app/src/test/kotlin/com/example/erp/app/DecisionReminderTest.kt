@@ -231,8 +231,96 @@ class DecisionReminderTest {
             hoursOn(3.1)
             DecisionReminder.remind(app)
             assertTrue("it sounds by day", sounds())
-            assertEquals("the second one's falls at 02:00, so 19:00 the evening before", 12L, lateInHours())
+            assertEquals("the second one's falls at 02:00, so 20:45 the evening before", 14L, lateInHours())
         }
+    }
+
+    /** Opus P319 (B1): the answer was still awaited as the person left: the decision kept then gets its entry and its reminder too. */
+    @Test
+    fun aDecisionKeptAfterThePersonLeftIsRemindedOfToo() {
+        DecisionReminder.back(app)
+        DecisionReminder.left(app)
+        assertNull("nothing waited yet", entry())
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title())
+        assertFalse("silent: the person just left", sounds())
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        assertNotNull(jobs.getPendingJob(DecisionReminder.NETWORK_ID))
+        assertFalse("the app is still away", DecisionReminder.inFront)
+        // In front nothing is posted: the app sends it itself.
+        DecisionReminder.back(app)
+        val second = "req-0000000000000002"
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args + ("request_id" to second), second, "eyJ1Ijoi.MEUCIQ"))
+        assertNull(entry())
+    }
+
+    /** Opus P319 (N5): one of two decisions settles while the app is away: the entry shown follows, and one swiped away does not return. */
+    @Test
+    fun oneSettledWhileAwayChangesTheCountOnTheEntryShown() {
+        val second = "req-0000000000000002"
+        val third = "req-0000000000000003"
+        for (each in listOf(id, second, third)) assertTrue(box().keepDecision(OtherApprovals.DECIDE, args + ("request_id" to each), each, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        assertEquals("3 decisions are waiting to send. Open the app to send them.", title())
+        box().remove(id)
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
+        assertFalse("silent", sounds())
+        app.getSystemService(NotificationManager::class.java).cancel(DecisionReminder.ENTRY_ID)
+        box().remove(second)
+        assertNull("swiped away: no new one", entry())
+        assertNotNull("its reminder still comes", jobs.getPendingJob(DecisionReminder.LATE_ID))
+        box().remove(third)
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /** Opus P319 (N3): a window of 2 hours or less is due from the start: its reminder still never comes as the person leaves. */
+    @Test
+    fun aShortWindowIsNotRemindedOfAsThePersonLeaves() {
+        val method = OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("purchases" to 1, "other" to 24), "methods" to mapOf(method to "by_document"), "documents" to mapOf("Purchase Order" to "purchases"), "by_document" to "by_document",
+        ))
+        try {
+            assertTrue(box().keepDecision(method, args + ("doctype" to "Purchase Order"), id, "eyJ1Ijoi.MEUCIQ"))
+            DecisionReminder.left(app)
+            assertFalse(sounds())
+            val wait = jobs.getPendingJob(DecisionReminder.LATE_ID)!!.minLatencyMillis
+            assertTrue("15 minutes on: $wait", wait in 14 * 60_000L..15 * 60_000L)
+            hoursOn(0.26)
+            DecisionReminder.remind(app, late = true)
+            assertTrue(sounds())
+            assertNull("only once", jobs.getPendingJob(DecisionReminder.LATE_ID))
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+    }
+
+    /** Opus P319: the phone taken to another zone after the reminder was planned: it is night there, so silent, and owed at 07:00. */
+    @Test
+    fun aReminderPlannedByDayIsSilentWhenThePhoneIsNowInAZoneWhereItIsNight() = twoWindows {
+        DecisionReminder.left(app)
+        Session.lock()
+        // 14:06 where it was planned is 03:06 in the new zone; the first window ends at 05:00 there, the second at 01:00.
+        val noon = (DecisionReminder.zone() as java.time.ZoneOffset).totalSeconds
+        DecisionReminder.zone = { java.time.ZoneOffset.ofTotalSeconds(noon + (if (noon > -7 * 3600) -11 else 13) * 3600) }
+        hoursOn(2.1)
+        DecisionReminder.remind(app, late = true)
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
+        assertFalse("silent at night", sounds())
+        assertEquals("the second one's, at 20:45 there; the first one ends before 07:00", 18L, lateInHours())
+    }
+
+    /** Opus P319: the phone's clock set back after the reminder was planned: the job is that window's one reminder, never a second. */
+    @Test
+    fun aClockSetBackNeverBringsAWindowsReminderTwice() = twoWindows {
+        DecisionReminder.left(app)
+        Session.lock()
+        // The job runs 2 hours on; the clock, set back 3 hours meanwhile, says 11:00: the window is not due by it.
+        hoursOn(-1.0)
+        DecisionReminder.remind(app, late = true)
+        assertTrue(sounds())
+        assertEquals("next is the second window's", 23L, lateInHours())
     }
 
     /** Opus P319: a job that runs while the app is in front but locked is not lost: its sounding entry comes. */

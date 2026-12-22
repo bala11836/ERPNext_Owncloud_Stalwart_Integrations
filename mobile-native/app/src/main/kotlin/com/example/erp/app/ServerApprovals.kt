@@ -353,7 +353,7 @@ internal fun ApprovalPage(
             val answer = said
             if (answer != null && !answer.second.lookAgain) {
                 val (decision, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                DecisionAnswer(words)
                 if (!words.done) then(step)
                 // P319 (owner's review): busy and not kept here: the same request again by itself at the app's passes.
                 if (words.busy && !words.kept) {

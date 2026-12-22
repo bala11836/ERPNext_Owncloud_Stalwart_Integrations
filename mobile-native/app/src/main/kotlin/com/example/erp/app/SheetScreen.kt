@@ -62,6 +62,7 @@ internal fun SheetPage(
     var answer by remember { mutableStateOf<SheetAnswer?>(null) }
     // P319: the sheet last sent, for its `request_status` and the page's own resend of a `busy` one.
     var sent by remember { mutableStateOf<SentDecision?>(null) }
+    var sentNames by remember { mutableStateOf(emptyList<String>()) }
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
@@ -106,6 +107,16 @@ internal fun SheetPage(
         }
     }
 
+    /** S17 (P319): the lost sheet had arrived: its first answer, a line per entry (nothing is sent); one that cannot be read says only that it arrived. */
+    fun arrived(id: String) {
+        scope.launch {
+            val first = withContext(Dispatchers.IO) { server.sheetAnswer(id) }
+            if (!shown.get()) return@launch
+            answer = first?.let { SheetAnswer(SheetReview.results(it, sentNames), null) } ?: SheetAnswer(null, Approvals.HAS_ARRIVED)
+            onDecided()
+        }
+    }
+
     fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
@@ -126,6 +137,7 @@ internal fun SheetPage(
                 val key = SheetReview.idKey(chosen.name, mine)
                 val id = InboxIds.of(key)
                 sent = SentDecision(key, id) { send(mine, key, id) }
+                sentNames = mine.map { it.name }
                 send(mine, key, id)
             }
         } catch (e: RuntimeException) {
@@ -148,8 +160,8 @@ internal fun SheetPage(
                 got != null -> {
                     val said = got.said
                     if (said != null) {
-                        if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
-                        NotSettled(said, sent, sending, server::status, arrived = { answer = SheetAnswer(null, Said(Approvals.ARRIVED, false, reread = true)); onDecided() }) {
+                        DecisionAnswer(said)
+                        NotSettled(said, sent, sending, server::status, arrived = { sent?.let { arrived(it.id) } }) {
                             answer = null
                             if (chosen != null) read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) }
                         }

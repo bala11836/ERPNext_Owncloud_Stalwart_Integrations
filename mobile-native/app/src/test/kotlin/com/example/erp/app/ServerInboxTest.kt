@@ -430,6 +430,46 @@ class ServerInboxTest {
         assertTrue("its request ID is spent", InboxIds.under("").none { it.second == sent[0].args["request_id"] })
     }
 
+    private val busyNotKept get() = Reply.Answer(409, com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, mapOf("code" to com.example.erp.core.SignedDecision.BUSY_NOT_KEPT_CODE))
+
+    /** P319 (Opus): a kind with 0 hours still busy: not kept, never sent again by the page; the person looks again and decides anew. */
+    private fun lookedAtAgainNeverResent() {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT)
+        assertEquals("no such button", 0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        tap("Look at it again")
+        compose.waitForIdle()
+        waitFor("Site A")
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        assertTrue("a new request", sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
     private fun openTeamRequest() {
         teamReply = teamRows(canDecide = true)
         show()

@@ -1862,6 +1862,35 @@ class OutboxStoreTest {
         assertEquals("carried out once: never sent again", 1, server.count(com.example.erp.core.OtherApprovals.DECIDE))
     }
 
+    /** P319 (Opus): a kept whole sheet the server took says how many entries were not approved, never a bare "Approval sent.". */
+    @Test
+    fun s16_aKeptSheetSaysHowManyWereNotApproved() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        val args = mapOf("names" to """[{"name":"FAE-1","revision":2},{"name":"FAE-2","revision":5}]""", "decision" to "Approve", "request_id" to ID)
+        val results = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
+        val words = "Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left."
+        // Sent now by the outbox.
+        val box = store()
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, words, ok = false)), box.told)
+        assertTrue(box.waiting.isEmpty())
+        box.dismiss(ID)
+        // It had arrived: its first answer, from `request_status`; nothing is sent.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val arrived = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "review_many", "answer": $results}]""")))
+        flush(box, arrived)
+        assertEquals(0, arrived.count(sheet))
+        assertEquals(words, box.told.single().sentence)
+        box.dismiss(ID)
+        // Every entry approved: the usual words.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val all = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": true, "code": "done"}]"""
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+    }
+
     /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */
     @Test
     fun sd7_pastItsHoursADecisionIsNotSentAndThePersonApprovesAgain() {

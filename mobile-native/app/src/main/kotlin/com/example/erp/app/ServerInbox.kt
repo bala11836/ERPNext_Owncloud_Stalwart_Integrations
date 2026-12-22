@@ -175,6 +175,10 @@ class ServerInbox(
     /** b137 (G5): `request_status` of a decision whose answer is not known; null when it cannot be read. */
     fun status(id: String): com.example.erp.core.RequestStatus? = com.example.erp.core.Requests.status(reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()))
 
+    /** S17 (P319): the results per entry of the sheet sent with [id], from `request_status`; null: none that can be read. */
+    fun sheetAnswer(id: String): List<*>? =
+        SheetReview.firstAnswer(ServerAttendance.nested((reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()) as? Reply.Answer)?.fields?.get("found")))
+
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "${verdict.word} attendance", verdict.method, args) to codes.take(id)
@@ -640,13 +644,13 @@ private fun ItemView(
         when {
             answer != null -> {
                 val (verdict, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                DecisionAnswer(words)
                 when (step) {
                     ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                NotSettled(words, sent, sending, server::status, arrived = { said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
+                NotSettled(words, sent, sending, server::status, arrived = { said = verdict to Approvals.HAS_ARRIVED; onDecided() }) { said = null; decide(verdict) }
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)

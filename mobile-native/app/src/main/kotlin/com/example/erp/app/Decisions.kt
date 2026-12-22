@@ -198,6 +198,15 @@ internal fun UnknownResult(id: String, sending: Boolean, status: (String) -> com
     }
 }
 
+/** The answer to a decision, on its page: done, kept or arrived (P319: information, no buzz), else a refusal with its buzz. */
+@androidx.compose.runtime.Composable
+internal fun DecisionAnswer(words: com.example.erp.core.Said) = when {
+    words.done -> Notice(StatusKind.OK, words.sentence)
+    words.kept -> Notice(StatusKind.WAIT, words.sentence)
+    words.arrived -> Notice(StatusKind.INFO, words.sentence)
+    else -> RefusalNotice(words.sentence)
+}
+
 /** P319: a decision as a page sent it: its ID's [key], its request [id], and [again], the same request once more (SD5: same ID and header, no new fingerprint). */
 internal class SentDecision(val key: String, val id: String, val again: () -> Unit)
 

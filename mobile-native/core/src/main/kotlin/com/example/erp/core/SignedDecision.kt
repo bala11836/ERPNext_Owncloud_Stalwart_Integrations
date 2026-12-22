@@ -23,7 +23,8 @@ package com.example.erp.core
  * | SD4  | one fingerprint                              | the decision's own fingerprint question signs it; no second touch  |
  * | SD5  | a retry, a renewal, a resend                 | the same request ID and the same signature; never signed again     |
  * | SD6  | lost answer, no signal, 5xx, 429, in progress| kept ([keeps]); told [KEPT]; sent by itself while the app is open; |
- * |      |                                              | told [SENT] once carried out                                       |
+ * |      |                                              | told [SENT] once carried out; a whole sheet by its result per      |
+ * |      |                                              | entry ([SheetReview.told], S16)                                    |
  * | SD7  | past `decision_resend_hours` (default 24) or | not sent again; told [EXPIRED] (the only case a person acts again) |
  * |      | `signature_expired` on a resend              |                                                                    |
  * | SD11 | `decision_too_old` / `stale_decision` on a   | not sent again, not signed again; told [STALE]                     |
@@ -321,25 +322,32 @@ object SignedDecision {
     fun daytime(atMs: Long, zone: java.time.ZoneId): Boolean = java.time.Instant.ofEpochMilli(atMs).atZone(zone).hour in REMIND_FROM_HOUR until REMIND_TO_HOUR
 
     /**
+     * SD19: a reminder comes at the earliest this long after it is planned (the person leaving the app plans it, and is
+     * never met by a sound), and an evening's last one comes this long before [REMIND_TO_HOUR].
+     */
+    const val REMIND_QUIET_MS = 15 * 60_000L
+
+    /**
      * SD19: when the window ending at [end] is reminded of: [REMIND_BEFORE_MS] before it; where that is at night, at
-     * 19:00 the evening before ([REMIND_BEFORE_MS] before [REMIND_TO_HOUR]), while there is still time to act.
+     * 20:45 the evening before ([REMIND_QUIET_MS] before [REMIND_TO_HOUR]).
      */
     private fun remindAt(end: Long, zone: java.time.ZoneId): Long {
         val at = end - REMIND_BEFORE_MS
         if (daytime(at, zone)) return at
         val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
         val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate().minusDays(1) else local.toLocalDate()
-        return day.atTime(REMIND_TO_HOUR, 0).atZone(zone).toInstant().toEpochMilli() - REMIND_BEFORE_MS
+        return day.atTime(REMIND_TO_HOUR, 0).atZone(zone).toInstant().toEpochMilli() - REMIND_QUIET_MS
     }
 
     /**
      * SD19: when the next reminder comes: the earliest of the windows ([ends]) still open at [nowMs] and not yet reminded
-     * of ([reminded]). One already due comes at once, at night at 07:00 when its window is still open then; null: none.
+     * of ([reminded]). One already due (a window of 2 hours or less, one kept late in the evening) comes
+     * [REMIND_QUIET_MS] from now, never as the person leaves; at night at 07:00. None when its window has ended by then.
      */
     fun nextReminder(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId): Long? =
         ends.filter { end -> end > nowMs && reminded.none { kotlin.math.abs(it - end) < SAME_END_MS } }.mapNotNull { end ->
-            val at = maxOf(remindAt(end, zone), nowMs)
-            if (daytime(at, zone)) return@mapNotNull at
+            val at = maxOf(remindAt(end, zone), nowMs + REMIND_QUIET_MS)
+            if (daytime(at, zone)) return@mapNotNull at.takeIf { it < end }
             val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
             val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate() else local.toLocalDate().plusDays(1)
             day.atTime(REMIND_FROM_HOUR, 0).atZone(zone).toInstant().toEpochMilli().takeIf { it < end }

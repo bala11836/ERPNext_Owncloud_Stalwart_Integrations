@@ -399,7 +399,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet by its results per entry: how many were not approved, core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
@@ -414,7 +414,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ("Checking by itself whether it arrived."), with "Try again" only when the server never got it. While kept
   decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
   app to send it."; no document, name or amount), again when a network returns and once for each one 2 hours before its window ends
-  (`DecisionReminder`, SD19; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox); the app still
+  (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox); the app still
   sends them only while open (SD10).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a

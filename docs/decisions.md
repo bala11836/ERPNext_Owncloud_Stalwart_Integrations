@@ -13621,11 +13621,17 @@ check themselves in keep their existing workflows.
     answer, a server failure and `in_progress`;
   - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
     document, name or amount), again when a network returns and once for each decision 2 hours before its window ends
-    (each run plans the next one); it sounds only from 07:00 to 21:00, the server's day window for reminders: one that
-    would fall at night comes at 19:00 the evening before, or at 07:00 when that has passed and the window is still
-    open; a decision whose own window ended is never counted; the app still sends them only while open (SD10);
+    (each run plans the next one), also for a decision kept only after the person left the app; it sounds only from 07:00
+    to 21:00, the server's day window for reminders: one that would fall at night comes at 20:45 the evening before, or
+    at 07:00 when that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15
+    minutes later, never as the person leaves; the count on the entry follows while the app is away; a decision whose own window ended is never counted; the app still sends them only while open (SD10);
     "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
-    in code here; making the 2 hours an admin setting is on the weekly list, and the day's hours belong with them.
+    in code here; making the 2 hours an admin setting is on the weekly list, and the day's hours belong with them;
+  - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
+    P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
+    arrived shows its line per entry on the page, read from `request_status`;
+  - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
+    team request and sheet pages it is preparation.
 - **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
   P311, the send-only job (it never sends a decision).
 - **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP

@@ -123,13 +123,13 @@ internal fun TeamRequestPage(
         when {
             answer != null -> {
                 val (approve, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                DecisionAnswer(words)
                 when (step) {
                     ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                NotSettled(words, sent, sending, server::status, arrived = { said = approve to Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(approve) }
+                NotSettled(words, sent, sending, server::status, arrived = { said = approve to Approvals.HAS_ARRIVED; onDecided() }) { said = null; decide(approve) }
                 if (words.lookAgain || words.reread) MainButton(if (words.lookAgain) "Look at it again" else "Read it again", { said = null; seen = false; trouble = null; readCount++ })
                 OutlineButton("Back to the list", back)
             }

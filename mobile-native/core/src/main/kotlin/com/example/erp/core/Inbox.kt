@@ -363,8 +363,8 @@ enum class Verdict(val word: String, val server: String, val method: String) {
  * [reason]: N26, the server asks a reason for this rejection: it is typed on the page and the rejection goes again.
  */
 /** [kept] (S10, SD6): a signed decision kept on the phone, sent by itself: its ID stays, and no Try again is offered. */
-/** [unknown] (b137): whether it was done is not known yet; the page asks `request_status` by itself, never a button first. [busy] (P319): another approver at that moment; the page sends the same request again by itself. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false, val unknown: Boolean = false, val busy: Boolean = false)
+/** [unknown] (b137): whether it was done is not known yet; the page asks `request_status` by itself, never a button first. [busy] (P319): another approver at that moment; the page sends the same request again by itself. [arrived] (P319): it reached the server; good news, no refusal. */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false, val unknown: Boolean = false, val busy: Boolean = false, val arrived: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -747,4 +747,5 @@ object Approvals {
 
     /** b137 (G5): `request_status` says the decision arrived: the list is read again to show where it stands. */
     const val ARRIVED = "Your decision reached the company system. The list is read again to show where it stands."
+    val HAS_ARRIVED = Said(ARRIVED, false, reread = true, arrived = true)
 }

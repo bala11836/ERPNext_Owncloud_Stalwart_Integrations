@@ -275,15 +275,27 @@ class SignedDecisionTest {
         assertEquals("then the second one's", at(23, 10), next(listOf(second, first), at(22, 14), listOf(first)))
         assertNull("each once", next(listOf(second, first), at(23, 10), listOf(first, second)))
         assertEquals("the same window, its end measured again", at(23, 10), next(listOf(second, first + 2_000), at(22, 14), listOf(first)))
-        assertEquals("already due and not reminded of: at once", at(22, 15), next(listOf(first), at(22, 15)))
+        assertEquals("already due and not reminded of: 15 minutes on, never as the person leaves", at(22, 15, 15), next(listOf(first), at(22, 15)))
+        // A window of 2 hours or less is due from the start.
+        assertEquals("2 hours", at(22, 12, 15), next(listOf(at(22, 14)), at(22, 12)))
+        assertEquals("1 hour", at(22, 12, 15), next(listOf(at(22, 13)), at(22, 12)))
+        assertNull("it ends within the 15 minutes: only the silent entry", next(listOf(at(22, 12, 10)), at(22, 12)))
         assertNull("an ended window: never", next(listOf(first), at(22, 16)))
         assertNull("no end: never", next(listOf(0L), at(22, 12)))
-        // At night: 19:00 the evening before; when that has passed, 07:00 while the window is still open then.
-        for (end in listOf(at(22, 23), at(23, 2), at(23, 8, 59))) assertEquals(at(22, 19), next(listOf(end), at(22, 12)))
+        // At night: 20:45 the evening before; when that has passed, 07:00 while the window is still open then.
+        for (end in listOf(at(22, 23), at(23, 2), at(23, 8, 59))) assertEquals(at(22, 20, 45), next(listOf(end), at(22, 12)))
+        // Kept at 19:05 for 4 hours, the person leaving at once: 20:45, not the moment they leave.
+        assertEquals(at(22, 20, 45), next(listOf(at(22, 23, 5)), at(22, 19, 5)))
+        assertEquals("20:40: 15 minutes on is still day", at(22, 20, 55), next(listOf(at(23, 0, 40)), at(22, 20, 40)))
+        assertNull("20:50: no daytime moment is left before it ends", next(listOf(at(23, 0, 50)), at(22, 20, 50)))
         assertEquals("07:00 is day", at(23, 7), next(listOf(at(23, 9)), at(22, 12)))
         assertEquals("due at night: 07:00", at(23, 7), next(listOf(at(23, 8)), at(22, 22)))
         assertEquals("due before dawn: the same day's 07:00", at(23, 7), next(listOf(at(23, 8)), at(23, 3)))
         assertNull("ended by 07:00: none at night", next(listOf(at(23, 6)), at(22, 22)))
+        // The phone taken to another zone: day and night follow its clock there (22:30 in Kolkata is 20:00 in Riyadh).
+        val riyadh = java.time.ZoneId.of("Asia/Riyadh")
+        assertEquals(at(22, 22, 30), SignedDecision.nextReminder(listOf(at(23, 0, 30)), emptyList(), at(22, 12), riyadh))
+        assertEquals(at(22, 20, 45), next(listOf(at(23, 0, 30)), at(22, 12)))
         assertTrue(SignedDecision.daytime(at(22, 7), zone) && SignedDecision.daytime(at(22, 20, 59), zone))
         assertFalse(SignedDecision.daytime(at(22, 6, 59), zone) || SignedDecision.daytime(at(22, 21), zone))
     }

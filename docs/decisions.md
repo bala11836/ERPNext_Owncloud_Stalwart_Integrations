@@ -129,6 +129,32 @@ discussion that led to a decision is not repeated here.
   `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
   `tests/test_thinclient_locale.py`.
 
+### An approval alert that is tried again reaches the person's current phone; a new phone wakes the waiting alerts (P352, P353, 21 December 2026)
+
+- **Status: decided (owner, 21 December 2026, issue #225: "go" for B and C).**
+- **Why:** a retry (P299) looked for the phone by the record it was first tried on. Registering keeps one phone per
+  person and deletes the older record, so after a reinstall or a new phone the retry found nothing and was dropped:
+  the approval alert was lost. Google's "address gone" (`UNREGISTERED`) deleted the phone record named on the send,
+  and registering did not touch the person's waiting retries, so they waited up to 20 minutes for their next try.
+- **Decision:**
+  1. **P352:** each retry goes to the person's current enabled phone (looked up by the person, not by the first
+     phone). The send keeps a fingerprint (SHA-256) of the push address it last tried, never the address; Google's
+     "address gone" removes only the phone whose address has that fingerprint, so an answer about an old address
+     never removes a newer phone. A person with no enabled phone: the retry is dropped as before (the mail follows).
+  2. **P353:** `register_device` makes the person's waiting retries that were last tried on another address (a new
+     phone) due at once (next try now, and one sweep queued after the registration commits); a cold start of the same
+     phone keeps the growing wait and Google's `Retry-After`, and other people's sends are untouched. The sends are
+     updated before the old phone is removed, the same lock order as a retry (send, then phone). Its answer adds `waiting`, how many of the
+     person's alerts wait for a retry: a count only, never names, amounts or documents. The app reads its Inbox again
+     when the count is above zero, so what waits shows even before the alert arrives.
+- **App:** `Account` reads `waiting` from the registration's answer and tells the open app, which reads the Inbox
+  again (the same path as an arriving alert). Contract fingerprint renewed (additive: one more field in an answer)
+  and added to every app contract set; no minimum raised.
+- **Where:** `mobile_push/sender.py` (`deliver`, `_settle`, `resend`), `mobile_push/api.py` (`register_device`,
+  `_wake`), DocType `Mobile Push Send` (`token_hash`), `custom_hr/contract.py`; guide
+  `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
+  `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -277,6 +303,41 @@ discussion that led to a decision is not repeated here.
 - **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
   `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
+  repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq`), also when the first step's alert and removal were both lost
+  (owner's review of #473, 22 December 2026): the phone keeps the server's time of the first reading that listed each
+  mark (the answer's `Date` in the site's time zone, never the phone's clock), or Inbox's own `waiting_since`, and an
+  alert with a later `seq` rings; a time that is not known rings too. Open: when the first step's removal and the next
+  step's alert are both lost, marks alone cannot tell the steps apart and the check stays quiet. What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
+  cannot be told apart. One ring too many is accepted; a silent approval is not.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS` except the number check's two receiver calls (P184), only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
 
 ### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
 

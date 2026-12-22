@@ -651,7 +651,7 @@ class PhoneReportsTest {
 }
 
 /** An "AndroidKeyStore" in memory for one test: AES keys only, by their alias. */
-internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", "1.0", "a test's own") {
+internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "a test's own") {
     init {
         put("KeyStore.AndroidKeyStore", Store::class.java.name)
         put("KeyGenerator.AES", Maker::class.java.name)
@@ -688,6 +688,6 @@ internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", "1.0",
     }
 
     companion object {
-        val keys = java.util.concurrent.ConcurrentHashMap<String, javax.crypto.SecretKey>()
+        val keys: MutableMap<String, javax.crypto.SecretKey> = java.util.Collections.synchronizedMap(mutableMapOf())
     }
 }

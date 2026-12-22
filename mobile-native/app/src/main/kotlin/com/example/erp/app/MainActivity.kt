@@ -759,6 +759,7 @@ class MainActivity : FragmentActivity() {
         // A re-key's camera and photos never wait in the background.
         desk.left()
         Session.left()
+        Speed.flush() // P336
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

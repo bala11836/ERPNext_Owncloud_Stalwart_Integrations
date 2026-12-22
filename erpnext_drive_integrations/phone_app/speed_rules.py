@@ -36,7 +36,7 @@ OFFSET = re.compile(r'-?\d{1,9}')
 COUNT = re.compile(r'\d{1,9}')
 
 # ---------- one row: every field, its check ----------
-FIXED_CALLS = ('mail', 'mail_file', 'signin:step', 'signin:enrol', 'signin:token', 'signin:revoke', 'other')
+FIXED_CALLS = ('mail', 'mail_file', 'signin:token', 'signin:revoke', 'other')
 METHOD = re.compile(r'(erpnext_drive_integrations|frappe|hrms)\.[a-z0-9_.]{1,110}')
 # The app's request IDs are random UUIDs; nothing looser, so no record name can stand in for one.
 REQUEST_ID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
@@ -154,11 +154,11 @@ def join(rows, traces, offset_s=0):
     one ID can have several rows on both sides: each trace row goes to the nearest row in time, each row gets at most one
     (both in time order, so one pass is enough). A row that got one has `server_ms` (null when the server did not time
     it). Answers the counts over the calls: `matched`; `answer_lost` (the server answered, the phone saw no answer);
-    `not_arrived` (the phone sent it, the server has no row: lost on the way in, or stopped at the gateway);
+    `not_arrived` (the phone sent it, no row and no good answer: lost on the way in, or stopped at the gateway);
     `slow_outside` (on Wi-Fi, more than 3 seconds of it outside the server)."""
     mine = {}
     for row in sorted(rows, key=lambda r: r['at']):
-        if 'id' in row:  # none: mail and sign-in steps, not calls of this server's trace
+        if 'id' in row:  # none: mail, not a call of this server's trace
             mine.setdefault((row['id'], row['call'], row['k']), []).append(row)
     taken = {}
     for request_id, call, at, server_ms in sorted(traces, key=lambda t: t[2]):
@@ -179,7 +179,7 @@ def join(rows, traces, offset_s=0):
     calls = [r for r in rows if r['k'] == 'call' and 'id' in r]
     hit = [r for r in calls if 'server_ms' in r]
     return {'matched': len(hit), 'answer_lost': sum('status' not in r for r in hit),
-            'not_arrived': sum(r['sent'] for r in calls if 'server_ms' not in r),
+            'not_arrived': sum(r['sent'] and r.get('status', 599) >= 400 for r in calls if 'server_ms' not in r),
             'slow_outside': sum(r['net'] == 'wifi' and r['server_ms'] is not None
                                 and r['ms'] - r['server_ms'] > OUTSIDE_SLOW_MS for r in hit)}
 

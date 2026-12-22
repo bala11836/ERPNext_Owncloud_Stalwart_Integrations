@@ -487,15 +487,15 @@ else is dropped whole and counted.
 |:--|:--|
 | `report_id`, `occurred_at` (the first row), `taken_at`, `app_version`, `app_build`, `android_sdk`, `device` | as a report's |
 | `clock_offset_s` | server clock minus phone clock, whole seconds as text, or null |
-| `rows_dropped` | rows the phone dropped (its own caps, a lost buffer), digits |
+| `rows_dropped` | rows the phone dropped (its own caps, a write that failed), digits |
 | `speed` | base64 of gzip (one or more members) of the rows, one JSON object a line: at most 1 MB zipped, 20 MB and 30,000 rows unpacked (never unpacked further), 1,000 characters a row; more than 1 % bad rows refuse the batch |
 
 A server call (`k` = `call`):
 
 | Field | What |
 |:--|:--|
-| `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:step`, `signin:enrol`, `signin:token`, `signin:revoke`, `other` |
-| `id` | the call's `X-Request-ID` (a UUID); left out for mail and sign-in steps |
+| `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:token`, `signin:revoke` (the mail sign-in's own), `other`. The steps of the app's sign-in are never recorded: nobody is signed in yet |
+| `id` | the call's `X-Request-ID` (a UUID); left out for mail and its sign-in |
 | `at` | when it began, the phone's clock, epoch ms |
 | `connect`, `out`, `first`, `ms` | from the beginning, in ms: connected (name lookup and TLS included), the body written, the answer's first byte, the end; the first three left out when not reached. A connection that was still open connects in a few ms |
 | `up`, `down` | bytes of the body sent and of the answer read (after unzipping) |

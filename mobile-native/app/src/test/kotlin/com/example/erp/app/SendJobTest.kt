@@ -568,4 +568,29 @@ class SendJobTest {
         assertTrue(calls.isEmpty())
         assertEquals(1, SendBox.items(app)!!.items.size)
     }
+
+    /** P336 R3: what the job sent leaves one row, how long it waited since the tap; the open app adds none when it tells it. */
+    @Test
+    fun p336_aWaitTheJobEndedIsRecordedOnce() {
+        SpeedCatcher(app).use { speed ->
+            val id = java.util.UUID.randomUUID().toString()
+            val waiting = item(id).copy(mark = steady.copy(sinceBootMs = 20_000), args = mapOf("payload" to "Ramesh"))
+            Session.open(ByteArray(32) { 7 })
+            val box = outbox()
+            assertTrue(box.keep(waiting))
+            Session.lock()
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            Speed.stopped() // its process ended; what it recorded was written before
+            Speed.install(app)
+            Session.open(ByteArray(32) { 7 })
+            val none = Transport { _, _, _ -> Reply.NoConnection("no signal") }
+            box.flush(none, none, com.example.erp.core.Tracer(), pause = {})
+            assertTrue("told now", box.waiting.isEmpty())
+            val row = speed.rows().single { it["k"] == "wait" }
+            assertEquals(listOf(Attendance.CHECK_IN, id, 30_000, "done", 1), listOf("call", "id", "waited", "end", "offline").map(row::get))
+            assertFalse("$row", "Ramesh" in "$row" || "Site" in "$row")
+            box.forget()
+            Session.lock()
+        }
+    }
 }

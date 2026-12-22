@@ -1301,4 +1301,86 @@ class HttpTransportTest {
             assertEquals(10_000, opened[1].connectTimeout)
         }
     }
+
+    private fun uuid() = java.util.UUID.randomUUID().toString()
+
+    /** P336 R1: one row per call, however it ends, with its marks in order, its bytes and its own request ID. */
+    @Test
+    fun p336_everyCallLeavesOneRowOfTimesAndSizes() {
+        SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
+            val name = "erpnext_drive_integrations.custom_hr.api.self_check_in"
+            val saved = uuid()
+            Pretend(200, """{"message": "Ramesh"}""").use { HttpTransport(it.base).call(name, mapOf("site" to "SITE-0001"), saved) }
+            val row = speed.rows().single()
+            assertEquals(listOf("call", name, saved, 200, 1), listOf("k", "call", "id", "status", "sent").map(row::get))
+            assertEquals("""{"site":"SITE-0001"}""".length, row.getInt("up"))
+            assertEquals("""{"message": "Ramesh"}""".length, row.getInt("down"))
+            val marks = listOf("connect", "out", "first", "ms").map(row::getLong)
+            assertEquals("connected, written, first byte, end: $marks", marks.sorted(), marks)
+            assertFalse(row.has("end") || row.has("err"))
+            assertFalse("no value, no address", "Ramesh" in "$row" || "SITE" in "$row" || "127.0.0.1" in "$row")
+
+            // The same ID again (a resend) is a row of its own; a read, a file, a picture, a form, mail and its sign-in too.
+            Pretend(403, "{}").use { HttpTransport(it.base).callAs("t", name, mapOf("x" to "Ramesh"), saved, read = true) }
+            Pretend(200, "JPEG", "Content-Type: image/jpeg\r\n").use { HttpTransport(it.base).picture("t", name, emptyMap(), uuid()) }
+            val part = java.io.File.createTempFile("p336", ".part").apply { delete() }
+            Pretend(200, "0123456789").use { HttpTransport(it.base).fetch("t", name, emptyMap(), part, 10, uuid()) }
+            Pretend(200, "{}").use { HttpTransport(it.base).form(com.example.erp.core.SignIn.TOKEN, "code=secret-code", uuid()) }
+            Pretend(200, "{}").use { HttpTransport(it.base).mail(it.base + "/jmap/secret", mapOf("a" to 1), "bearer") }
+            Pretend(200, "0123").use { part.delete(); HttpTransport(it.base).mailFile(it.base + "/download/secret.pdf", "bearer", part, 4) }
+            Pretend(200, "{}").use { HttpTransport(it.base, signIn = it.base).signInForm(com.example.erp.core.MailSignIn.TOKEN, "code=secret-code") }
+            val rows = speed.rows()
+            assertEquals(listOf(name, name, name, com.example.erp.core.SignIn.TOKEN, "mail", "mail_file", "signin:token"), rows.map { it["call"] })
+            assertEquals(saved, rows.first()["id"])
+            assertEquals(listOf(403, 200, 200, 200, 200, 200, 200), rows.map { it["status"] })
+            assertEquals(listOf(4, 10, 4), listOf(1, 2, 5).map { rows[it].getInt("down") })
+            assertTrue("read, sent without a body", rows.first().getInt("sent") == 1 && !rows.first().has("out"))
+            assertFalse("$rows", Regex("secret|Ramesh|bearer").containsMatchIn("$rows"))
+            part.delete()
+        }
+    }
+
+    @Test
+    fun p336_aCallWithoutAnAnswerSaysHowItEnded() {
+        SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
+            // Its body went out and nothing came: past the limit, and the late thread changes nothing any more.
+            Hang().use { HttpTransport(it.base, limit = short(400)).call("frappe.ping", mapOf("a" to "b"), uuid()) }
+            Hang(trickle = true).use { HttpTransport(it.base, limit = short(400)).callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
+            // Nobody listens there.
+            val gone = Hang().let { server -> server.base.also { server.close() } }
+            HttpTransport(gone).call("frappe.ping", emptyMap(), uuid())
+            // Not opened at all: the private network is not joined.
+            HttpTransport(gone, held = { true }).call("frappe.ping", emptyMap(), uuid())
+            // A certificate this phone does not trust.
+            val untrusted = object : HttpTransport(gone) {
+                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = throw javax.net.ssl.SSLHandshakeException("no").apply { initCause(java.security.cert.CertificateException("CN=a.host")) }
+            }
+            untrusted.call("frappe.ping", emptyMap(), uuid())
+            // The server asked to wait: nothing was asked.
+            val hold = com.example.erp.core.SlowDown { 0L }.apply { note("frappe.ping", 429, "120", 0) }
+            HttpTransport(gone, slowDown = hold).call("frappe.ping", emptyMap(), uuid())
+            // A sign-in step is never recorded.
+            HttpTransport(gone).hop(java.net.CookieManager(), "$gone/start")
+            val rows = speed.rows()
+            assertEquals(listOf("past_limit", "past_limit", "no_answer", "no_answer", "unsafe", "held"), rows.map { it["end"] })
+            assertEquals(listOf(1, 1, 0, 0, 0, 0), rows.map { it["sent"] })
+            assertEquals(listOf("ConnectException", "NotJoined", "SSLHandshakeException"), rows.subList(2, 5).map { it["err"] })
+            assertTrue(rows[0].getLong("ms") in 350..5_000 && !rows[0].has("status") && rows[1].getInt("status") == 200)
+        }
+    }
+
+    /** P336: a recording that cannot keep anything changes no answer of any call. */
+    @Test
+    fun p336_aBrokenRecordingChangesNoCall() {
+        SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
+            speed.lock.during = { throw IllegalStateException("broken") }
+            val http = object : HttpTransport("https" + "://erp.invalid", route = { throw IllegalStateException("broken") }) {
+                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = throw java.io.IOException("no")
+            }
+            assertTrue(http.call("frappe.ping", emptyMap(), uuid()) is Reply.NoConnection)
+            Speed.flush(waitMs = 5_000)
+            Pretend(200, """{"message": "pong"}""").use { assertEquals(mapOf("value" to "pong"), (HttpTransport(it.base).call("frappe.ping", emptyMap(), uuid()) as Reply.Answer).fields) }
+            speed.lock.during = {}
+        }
+    }
 }

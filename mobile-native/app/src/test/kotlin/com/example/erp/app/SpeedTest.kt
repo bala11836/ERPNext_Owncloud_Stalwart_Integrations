@@ -1,0 +1,262 @@
+package com.example.erp.app
+
+import android.content.Context
+import android.util.Base64
+import com.example.erp.core.CallTimes
+import com.example.erp.core.Reply
+import com.example.erp.core.Transport
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.zip.GZIPInputStream
+
+/** Recording on for one made-up person, and what a day's upload of it holds; used by the tests of the calls and the outbox too. */
+internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoCloseable {
+    private val lockBefore = PhoneReports.lock
+    private val todayBefore = Speed.today
+    val lock = PlayedReportLock()
+    val uploads = mutableListOf<Map<String, String?>>()
+    var reply: Reply = Reply.Answer(200)
+    var day = 100L
+    val me = signedIn(who)
+
+    fun signedIn(who: String) = PhoneReports.SignedIn(who, 1, { 1 }, Transport { method, args, id -> uploads += args + ("method" to method) + ("tracking" to id); reply })
+
+    init {
+        clean()
+        PhoneReports.lock = lock
+        Speed.today = { day }
+        start()
+    }
+
+    private fun clean() {
+        Speed.stopped()
+        File(app.noBackupFilesDir, "phone-reports").deleteRecursively()
+        File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+    }
+
+    fun start(who: PhoneReports.SignedIn = me, record: Boolean = true) = Speed.afterStart(app, who, PhoneReports.epochNow(), record)
+
+    val folder get() = PhoneReports.speedDir(app)
+    fun files(): List<File> = folder.listFiles().orEmpty().filter { it.name !in setOf("state", "pause") }.sortedBy { it.name }
+
+    /** The next day's start: the one batch, its rows. */
+    fun rows(): List<JSONObject> {
+        Speed.drain()
+        day++
+        val before = uploads.size
+        start()
+        return uploads.drop(before).flatMap { rowsOf(it) }
+    }
+
+    fun rowsOf(upload: Map<String, String?>): List<JSONObject> =
+        GZIPInputStream(ByteArrayInputStream(Base64.decode(upload["speed"], Base64.NO_WRAP))).bufferedReader().readLines().map(::JSONObject)
+
+    override fun close() {
+        clean()
+        PhoneReports.lock = lockBefore
+        Speed.today = todayBefore
+    }
+}
+
+/** P336, step 1: who is recorded and when, kept sealed within the caps, one batch a day, and never in a caller's way. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SpeedTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private lateinit var speed: SpeedCatcher
+
+    @Before
+    fun open() { speed = SpeedCatcher(app) }
+
+    @After
+    fun close() = speed.close()
+
+    private fun call(name: String = "frappe.ping"): CallTimes = Speed.begin(name, UUID.randomUUID().toString()) { false }
+    private fun record(n: Int) = repeat(n) { Speed.ended(call()) }
+
+    @Test
+    fun oneBatchADayWithItsHeaderAndTheSameBatchAgainUntilTaken() {
+        record(3)
+        Speed.drain()
+        speed.start()
+        assertTrue("not the same day", speed.uploads.isEmpty())
+        speed.reply = Reply.NoConnection("no signal")
+        assertEquals(3, speed.rows().size)
+        val sent = speed.uploads.single()
+        assertEquals(PhoneReports.METHOD, sent["method"])
+        assertEquals("the request ID is the batch's own", sent["report_id"], sent["tracking"])
+        // The server's own list (speed_rules.FIELDS); anything else is refused there.
+        assertEquals(
+            setOf("report_id", "kind", "occurred_at", "taken_at", "app_version", "app_build", "android_sdk", "device", "clock_offset_s", "rows_dropped", "speed"),
+            sent.keys - "method" - "tracking",
+        )
+        assertEquals(listOf("speed", "0"), listOf(sent["kind"], sent["rows_dropped"]))
+        assertFalse("its own pause, not the reports'", PhoneReports.rests(app, System.currentTimeMillis()))
+        // It waits as it is, over its pause; what comes meanwhile waits for the next one.
+        record(2)
+        speed.day++
+        speed.start()
+        assertEquals("within the pause nothing goes", 1, speed.uploads.size)
+        File(speed.folder, "pause").delete()
+        speed.reply = Reply.Answer(200)
+        speed.start()
+        assertEquals(sent, speed.uploads.last())
+        assertEquals(2, speed.rows().size)
+        assertNotEquals(sent["report_id"], speed.uploads.last()["report_id"])
+        assertTrue("all taken", speed.files().isEmpty())
+        // Refused for good (speed_off): deleted, not sent again.
+        record(1)
+        speed.reply = Reply.Answer(417, null, mapOf("code" to "speed_off"))
+        speed.rows()
+        assertTrue(speed.files().isEmpty())
+    }
+
+    @Test
+    fun keptSealedAndAnotherPersonsGoesUnsent() {
+        record(Speed.BUFFER)
+        Speed.drain()
+        val kept = speed.files().single()
+        val raw = String(kept.readBytes(), Charsets.ISO_8859_1)
+        assertFalse(raw, "frappe" in raw || raw.startsWith("a\n"))
+        assertTrue("the reports' own files are looked at alone", PhoneReports.kept(app).isEmpty() && kept.exists())
+        speed.day++
+        speed.start(speed.signedIn("b"))
+        assertTrue("never sent under another person", speed.uploads.isEmpty())
+        assertTrue(speed.files().isEmpty())
+        // A file that names another person is never put into a batch either.
+        File(speed.folder, "${System.currentTimeMillis()}-5-x.bin").writeBytes(speed.lock.seal("a\nrows".toByteArray())!!)
+        speed.day++
+        speed.start(speed.signedIn("b"))
+        assertTrue(speed.uploads.isEmpty())
+    }
+
+    @Test
+    fun nothingWithoutASignInWithItsNoticeReadNorWhileOff() {
+        Speed.stopped()
+        PhoneReports.forget(app)
+        Speed.install(app)
+        record(Speed.BUFFER)
+        Speed.drain()
+        assertFalse("nobody yet: nothing is kept", speed.folder.exists())
+        // The reports' own start: no sign-in for it (nobody, or the notice not read) begins nothing.
+        val before = PhoneReports.signIn
+        try {
+            PhoneReports.signIn = { _, _ -> null }
+            PhoneReports.afterStart(app)
+            Thread.sleep(300)
+            record(Speed.BUFFER)
+            Speed.drain()
+            assertFalse(speed.folder.exists())
+        } finally {
+            PhoneReports.signIn = before
+        }
+        speed.start()
+        record(Speed.BUFFER)
+        Speed.drain()
+        assertEquals(1, speed.files().size)
+        speed.start(record = false)
+        assertFalse("switched off: what was kept goes", speed.folder.exists())
+        record(Speed.BUFFER)
+        Speed.drain()
+        assertFalse(speed.folder.exists())
+        assertFalse("a server that does not send the setting takes none", com.example.erp.core.AppSettings.DEFAULTS.speedRecord)
+    }
+
+    @Test
+    fun aNewProcessGoesOnForTheSamePerson() {
+        record(1)
+        Speed.flush(waitMs = 5_000)
+        Speed.stopped()
+        Speed.install(app)
+        record(1)
+        assertEquals(2, speed.rows().size)
+    }
+
+    @Test
+    fun aForgetTakesWhatIsKeptInMemoryAndOnItsWay() {
+        record(Speed.BUFFER + 1)
+        val late = call()
+        Speed.drain()
+        PhoneReports.forget(app)
+        assertFalse(speed.folder.exists())
+        Speed.flush(waitMs = 5_000)
+        assertFalse("the row in memory was not written afterwards", speed.folder.exists())
+        speed.start()
+        Speed.ended(late)
+        assertTrue("a call begun before it is nobody's row", speed.rows().isEmpty())
+        // In the middle of a write: neither the file nor its key stays.
+        speed.start()
+        record(1)
+        speed.lock.during = { speed.lock.during = {}; PhoneReports.forget(app) }
+        Speed.flush(waitMs = 5_000)
+        assertTrue(speed.files().isEmpty())
+        assertFalse(speed.lock.made)
+    }
+
+    @Test
+    fun theOldestGoFirstWithinTheCapsAndAreCounted() {
+        // Random IDs hardly shrink: about 60 bytes a row.
+        repeat(60) { record(Speed.BUFFER); Speed.drain() }
+        val kept = speed.files()
+        assertTrue("under the cap: ${kept.sumOf { it.length() }}", kept.sumOf { it.length() } in Speed.WAITING_BYTES / 2..Speed.WAITING_BYTES)
+        val rows = kept.size * Speed.BUFFER
+        val old = kept.first()
+        val renamed = File(old.parentFile, "${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-${Speed.BUFFER}-old.bin")
+        assertTrue(old.renameTo(renamed))
+        speed.reply = Reply.NoConnection("no signal")
+        assertEquals("older than 7 days: gone too", rows - Speed.BUFFER, speed.rows().size)
+        assertEquals((60 * Speed.BUFFER - rows + Speed.BUFFER).toString(), speed.uploads.last()["rows_dropped"])
+        // A waiting batch that grew too old is counted by its rows too.
+        val batch = speed.files().single()
+        val held = rows - Speed.BUFFER
+        assertTrue(batch.renameTo(File(batch.parentFile, "batch-${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-$held.bin")))
+        File(speed.folder, "pause").delete()
+        record(1)
+        assertEquals(1, speed.rows().size)
+        assertEquals(held.toString(), speed.uploads.last()["rows_dropped"])
+        repeat(60) { record(Speed.BUFFER); Speed.drain() }
+        assertTrue("a waiting batch and new rows together under 1 MB", speed.files().sumOf { it.length() } < 1_048_576)
+    }
+
+    @Test
+    fun aFaultOfTheRecordingNeverReachesACallNorHoldsItUp() {
+        val hold = CountDownLatch(1)
+        speed.lock.during = { hold.await() }
+        record(Speed.BUFFER) // its write hangs
+        val started = System.nanoTime()
+        record(Speed.QUEUE + 500)
+        assertTrue("the caller never waits", (System.nanoTime() - started) / 1_000_000 < 5_000)
+        hold.countDown()
+        Speed.drain()
+        speed.lock.during = { throw IllegalStateException("the key store fell over") }
+        record(Speed.BUFFER)
+        Speed.drain()
+        speed.lock.during = {}
+        speed.lock.refuses = true
+        record(Speed.BUFFER)
+        Speed.drain()
+        speed.lock.refuses = false
+        assertTrue(speed.rows().size >= Speed.BUFFER)
+        assertTrue("what the full queue dropped is counted", speed.uploads.last()["rows_dropped"]!!.toInt() >= 500)
+    }
+
+    @Test
+    fun theVisibleLineNamesIt() = assertEquals(
+        "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
+        PhoneReports.REPORTING_ON,
+    )
+}

@@ -114,7 +114,11 @@ class SendJob : JobService() {
                 var end = BackgroundSend.pass(
                     token.user, box.items, connect(token.token), clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
-                    answer = { SendBox.answer(context, it) },
+                    answer = { answer ->
+                        // P336: the wait ended here; the open app only tells it later ([OutboxStore] adoptAnswers).
+                        box.items.firstOrNull { it.id == answer.id }?.let { Speed.waited(it, if (BackgroundSend.told(answer, it).ok) "done" else "refused", { clock(context) }, SendBox.offset(context)) }
+                        SendBox.answer(context, answer)
+                    },
                     drop = { id, forGood -> SendBox.drop(context, id, forGood) },
                 )
                 // P288: then the site entries and exits waiting, with the same token.
@@ -129,6 +133,7 @@ class SendJob : JobService() {
                 return end
             } finally {
                 SendBox.sending.set(false)
+                Speed.flush(waitMs = 5_000) // P336: this process may end right after
             }
         }
 

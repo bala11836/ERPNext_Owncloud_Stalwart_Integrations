@@ -100,6 +100,7 @@ package com.example.erp.core
  * | B78 | fence_keep_days                  | 45                 | 30          | 1, 90           | 0, 91         | "45"       |
  * | B83 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
  * | B84 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
+ * | B85 | speed_record                     | no                 | yes         | 1               | 2             | "nein"     |
  * | B79 | boundary_corner_points           | yes                | no          | 0               | 2             | "nein"     |
  * | B80 | boundary_corner_offset_max_m     | 50                 | 30          | 5, 100          | 4, 101        | "50"       |
  * | B81 | boundary_corner_offset_manual_max_m | 15              | 10          | 5, 30           | 4, 31         | "15"       |
@@ -309,6 +310,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val fenceKeepDays: Int get() = this[FENCE_KEEP_DAYS]
     val tasksSoonDays: Int get() = this[TASKS_SOON_DAYS]
     val faceCountWindowDays: Int get() = this[FACE_COUNT_WINDOW_DAYS]
+    val speedRecord: Boolean get() = this[SPEED_RECORD]
     val boundaryCornerPoints: Boolean get() = this[BOUNDARY_CORNER_POINTS]
     val boundaryCornerOffsetMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MAX_M]
     val boundaryCornerOffsetManualMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M]
@@ -423,6 +425,9 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B83", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
         val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B84", "Faces: days hand marks are counted over", 7, 7, 30, "days")
 
+        /** B85 (P336, owner only; the server's default is yes): this person's phone records its own call times. A server that does not send it takes none: no. */
+        val SPEED_RECORD = YesNo("speed_record", "B85", "This phone records how fast the app works", false)
+
         /**
          * B79, B80 (P302, owner and MD, 19 Dec 2026): a site's edge recorded by tapping its corners (core BoundaryWalk
          * W27), and the longest typed distance to a corner nobody can reach (W29). The server refuses either way.
@@ -450,7 +455,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
             PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS, HR_ATTENDANCE_ON_PHONE,
             FENCE_TIMES, FENCE_SHIFT_MARGIN_MINUTES, FENCE_KEEP_DAYS,
-            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS,
+            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS, SPEED_RECORD,
             BOUNDARY_CORNER_POINTS, BOUNDARY_CORNER_OFFSET_MAX_M, BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M, BOUNDARY_CORNER_MIN_STOOD,
         )
 

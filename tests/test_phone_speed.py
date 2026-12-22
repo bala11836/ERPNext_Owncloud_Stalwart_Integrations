@@ -164,6 +164,30 @@ class OnlyListedWords(Base):
         for not_a_row in (None, [], 'x', {}, {'k': 'tap'}, {'k': ['call']}):
             self.assertFalse(speed_rules.row_ok(not_a_row))
 
+    def test_the_phone_builds_its_rows_from_the_same_lists(self):
+        kotlin = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SpeedRecord.kt').read_text(encoding='utf-8')
+        words = dict(re.findall(r'const val (\w+) = "([^"]+)"', kotlin))
+
+        def listed(name):
+            inside = re.search(r'val ' + name + r' = listOf\((.*?)\)\n', kotlin, re.S).group(1)
+            return [w[1:-1] if w[0] == '"' else words[w] for w in re.findall(r'"[^"]+"|\b[A-Z_]+\b', inside)]
+        for name in ('FIXED_CALLS', 'CALL_ENDS', 'WAIT_ENDS', 'NETS', 'BANDS', 'ERRORS'):
+            self.assertEqual(tuple(listed(name)), getattr(speed_rules, name), name)
+        for name in ('METHOD', 'REQUEST_ID'):
+            pattern = re.search(name + r' = Regex\("(.*)"\)', kotlin).group(1).replace('\\\\', '\\')
+            self.assertEqual(pattern, getattr(speed_rules, name).pattern, name)
+        # Every field of a row, in both kinds, and the batch's own fields.
+        call_row = kotlin.split('"k" to "call"')[1].split('        ))')[0]
+        wait_row = kotlin.split('"k" to "wait"')[1].split('        ))')[0]
+        for kind, row in (('call', call_row), ('wait', wait_row)):
+            needed, more = speed_rules.ROWS[kind]
+            self.assertEqual(set(re.findall(r'"(\w+)" to', row)), set(needed) | set(more), kind)
+        app = (ROOT / 'mobile-native/app/src/main/kotlin/com/example/erp/app/Speed.kt').read_text(encoding='utf-8')
+        made = app.split('val fields = JSONObject()')[1].split('val made =')[0]
+        self.assertEqual(set(re.findall(r'\.put\("(\w+)"', made)), set(speed_rules.FIELDS))
+        self.assertIn('const val ROWS_MOST = 30_000', app)
+        self.assertEqual(speed_rules.ROWS_MOST, 30_000)
+
     def test_what_is_dropped_is_not_stored(self):
         name = self.send_speed([call() for _ in range(100)] + [call(err='Ramesh K')])['name']
         found = self.read(name)
@@ -210,16 +234,18 @@ class Joined(Base):
         lost, never = call(status=None, end='no_answer'), call(status=None, end='no_answer')
         held = call(status=503, sent=0, end='held')
         waited, mail = wait(), call(call='mail', id=None)
+        gateway, unlisted = call(status=502), call()  # stopped in front of the server; answered but not traced
         for row in (plain, slow, lost, waited):
             self.trace(row)
         self.trace(never, user='other@example.com')  # another person's trace row is not this phone's
-        name = self.send_speed([plain, slow, lost, never, held, waited, mail])['name']
+        name = self.send_speed([plain, slow, lost, never, held, waited, mail, gateway, unlisted])['name']
         found = self.read(name)
         times = {r['id']: r.get('server_ms', 'none') for r in found['rows'] if 'id' in r}
         self.assertEqual(times, {plain['id']: 300, slow['id']: 300, lost['id']: 300, waited['id']: 300,
-                                 never['id']: 'none', held['id']: 'none'})
+                                 never['id']: 'none', held['id']: 'none', gateway['id']: 'none',
+                                 unlisted['id']: 'none'})
         self.assertEqual({k: found['batch'][k] for k in ('matched', 'answer_lost', 'not_arrived', 'slow_outside')},
-                         {'matched': 3, 'answer_lost': 1, 'not_arrived': 1, 'slow_outside': 1})
+                         {'matched': 3, 'answer_lost': 1, 'not_arrived': 2, 'slow_outside': 1})
         self.assertTrue(all(q[0] == 'App Request Trace' and q[1]['user'] == 'tester@example.com' for q in self.asked))
 
     def test_a_resend_with_the_same_id_is_matched_try_by_try(self):

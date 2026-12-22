@@ -60,6 +60,8 @@ internal fun SheetPage(
     var sending by remember { mutableStateOf(false) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var answer by remember { mutableStateOf<SheetAnswer?>(null) }
+    // P319: the sheet last sent, for its `request_status` and the page's own resend of a `busy` one.
+    var sent by remember { mutableStateOf<SentDecision?>(null) }
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
@@ -81,6 +83,29 @@ internal fun SheetPage(
         loaded = true
     }
 
+    /** The entries [mine] sent under [id]: the first send, and the page's own resend of a `busy` one (SD5: the same request). */
+    fun send(mine: List<SheetReview.Row>, key: String, id: String) {
+        sending = true
+        scope.launch {
+            try {
+                val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(mine, id)) }
+                // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
+                val got = if (result.outcome == com.example.erp.core.Outcome.SAVED) {
+                    SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), mine.map { it.name }), null)
+                } else {
+                    SheetAnswer(null, SheetReview.whole(result, code))
+                }
+                if (got.said?.keepId != true) InboxIds.forget(key)
+                answer = got
+                // Something may have changed (done, or not told): the list is read again.
+                if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
+            } finally {
+                sending = false
+                tapped.set(false)
+            }
+        }
+    }
+
     fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
@@ -100,25 +125,8 @@ internal fun SheetPage(
                 }
                 val key = SheetReview.idKey(chosen.name, mine)
                 val id = InboxIds.of(key)
-                sending = true
-                scope.launch {
-                    try {
-                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(mine, id)) }
-                        // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
-                        val got = if (result.outcome == com.example.erp.core.Outcome.SAVED) {
-                            SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), mine.map { it.name }), null)
-                        } else {
-                            SheetAnswer(null, SheetReview.whole(result, code))
-                        }
-                        if (got.said?.keepId != true) InboxIds.forget(key)
-                        answer = got
-                        // Something may have changed (done, or not told): the list is read again.
-                        if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
-                    } finally {
-                        sending = false
-                        tapped.set(false)
-                    }
-                }
+                sent = SentDecision(key, id) { send(mine, key, id) }
+                send(mine, key, id)
             }
         } catch (e: RuntimeException) {
             // Already answered: the trouble came from handling the answer, not from the question.
@@ -141,7 +149,10 @@ internal fun SheetPage(
                     val said = got.said
                     if (said != null) {
                         if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
-                        if (said.keepId && !said.kept && chosen != null) MainButton("Try again", { answer = null; read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) } })
+                        NotSettled(said, sent, sending, server::status, arrived = { answer = SheetAnswer(null, Said(Approvals.ARRIVED, false, reread = true)); onDecided() }) {
+                            answer = null
+                            if (chosen != null) read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) }
+                        }
                     } else {
                         val results = got.results.orEmpty()
                         Notice(if (SheetReview.allDone(results)) StatusKind.OK else StatusKind.WARN, SheetReview.summary(results))
@@ -153,7 +164,8 @@ internal fun SheetPage(
                             if (r.onItsOwn) OutlineButton("Open ${byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name)}", { onOne(r.name) })
                         }
                     }
-                    OutlineButton("Read the sheet again", { answer = null; readCount++ })
+                    // P319: not while the page sends a busy sheet again by itself: its answer comes first.
+                    if (!sending) OutlineButton("Read the sheet again", { answer = null; readCount++ })
                     OutlineButton("Back to the list", back)
                 }
                 list == null -> Status(StatusKind.WAIT, "Reading your sites.")

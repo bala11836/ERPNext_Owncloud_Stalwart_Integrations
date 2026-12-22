@@ -13530,25 +13530,32 @@ check themselves in keep their existing workflows.
     in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
     online only, never kept;
   - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
-    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words;
-  - on a page that could not keep a `busy` decision, the page sends the same request again by itself at the app's
-    passes (same ID and header, no new fingerprint), never a "Try again" first (MD, 9 December 2026: never ask the
-    worker to tap again);
+    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words; its page
+    is read again and the person decides again there; it is never sent again by itself;
+  - on a page that could not keep a `busy` decision (`ServerInbox.kt` attendance entry, `TeamDecisionPage.kt` team
+    request, `SheetScreen.kt` whole sheet, `ServerApprovals.kt` the other approvals), the page sends the same request
+    again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first (MD,
+    9 December 2026: never ask the worker to tap again). Nothing is kept then, so it says "Keep this page open". The
+    corrected copy of a document and the sign-up checks keep their own words with "Try again";
   - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
     `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
-    was already decided by someone else."; G5, on the other approvals and attendance pages an answer that cannot be
-    read is checked with `request_status` by itself, "Try again" only when the server never got it;
+    was already decided by someone else."; G5, an unknown result is checked with `request_status` by
+    itself, "Try again" only when the server never got it: on the other approvals page an answer that cannot be read (a
+    lost answer and `in_progress` keep "Try again" there); on the attendance, team request and whole sheet pages a lost
+    answer, a server failure and `in_progress`;
   - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
-    document, name or amount), again when a network returns and 2 hours before the window ends; a decision whose own
-    window ended is never counted; the app still sends them only while open (SD10); "Approval saved on the phone. It
-    sends by itself while the app is open." The 2 hours are fixed in code here; making them an admin setting is on the
-    weekly list.
+    document, name or amount), again when a network returns and once for each decision 2 hours before its window ends
+    (each run plans the next one); it sounds only from 07:00 to 21:00, the server's day window for reminders: one that
+    would fall at night comes at 19:00 the evening before, or at 07:00 when that has passed and the window is still
+    open; a decision whose own window ended is never counted; the app still sends them only while open (SD10);
+    "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
+    in code here; making the 2 hours an admin setting is on the weekly list, and the day's hours belong with them.
 - **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
   P311, the send-only job (it never sends a decision).
 - **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP
   `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SignedDecision.kt` (SD17 to SD19),
   `Outbox.kt`, `Inbox.kt`, `OtherApprovals.kt`; app `Account.kt`, `DecisionReminder.kt`, `Decisions.kt`,
-  `ServerApprovals.kt`, `ServerInbox.kt`; README. AI-assisted by Claude Code.
+  `ServerApprovals.kt`, `ServerInbox.kt`, `TeamDecisionPage.kt`, `SheetScreen.kt`; README. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

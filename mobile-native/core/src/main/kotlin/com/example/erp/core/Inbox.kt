@@ -709,6 +709,8 @@ object Approvals {
         // b137 (G5): still being carried out, or another approver at the same moment: checked by itself, never a button first.
         code == "in_progress" -> Said("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", false, keepId = true, unknown = true)
         code == SignedDecision.BUSY -> Said(SignedDecision.BUSY_AGAIN, false, keepId = true, unknown = true, busy = true)
+        // A kind set to 0 hours, as a payment: not kept; looked at and decided again.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         // A12 (IN-2, the owner 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
         code == "not_approver" -> Said("You are not an approver of this site. Nothing was decided.", false)

@@ -34,7 +34,8 @@ import java.time.LocalDateTime
  * | P13 | `code: queued`                                               | what happens next: ERPNext finishes it in the background into `next_state` |
  * | P14 | 417 `decided` with `now`                                     | who decided first and when, the state now; nothing decided; the list is read again |
  * | P15 | 417 `changed` with `now`                                     | read again and asked again ("I have looked" anew); the ID is spent |
- * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; Try again with the SAME request ID            |
+ * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; the SAME request ID: busy again by itself,    |
+ * |     |                                                              | `in_progress` by Try again; a busy payment: read again, a new one  |
  * | P17 | `own_document`, `raised_by_you`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
  * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept with what was sent ([OtherDecision]); Try again asks `request_status` first and resends exactly that |
  * | P18c| the same document reopened (any version) with kept IDs       | `request_status` of every kept ID before any button: done (the right action named), still running, could not be checked (Try again, same ID), refused at the time (why, in the past; every refused ID is spent; `no_check_in` with Check in), or not received (decide again) |
@@ -400,8 +401,9 @@ object OtherApprovals {
         // P311 (SignedDecision SD15): a kind that needs signal; not kept on the phone, so the list is read again.
         code == SignedDecision.NOT_KEPT_CODE -> Said(SignedDecision.NOT_KEPT, false, reread = true)
         code == SignedDecision.SIGNAL_ONLY_CODE -> Said(SignedDecision.SIGNAL_ONLY, false)
-        // P319 (owner's review): a payment still busy is not kept; nothing was decided, so the person decides again.
-        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false)
+        // P319 (owner's review): a payment still busy is not kept; nothing was decided. The page is read again (as P15)
+        // with its buttons, so the person decides again there; it is never sent again by itself.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true)
         code == "no_workflow" -> Said("This has no approval steps any more. Nothing was decided.", false, reread = true)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.", false)

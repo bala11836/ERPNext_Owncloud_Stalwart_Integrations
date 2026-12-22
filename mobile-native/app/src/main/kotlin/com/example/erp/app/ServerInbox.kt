@@ -550,12 +550,8 @@ private fun ItemView(
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
-    // b137: the request ID of the decision last sent, for its `request_status`.
-    var sentId by remember(item.mark) { mutableStateOf<String?>(null) }
-    // Opus P319: its key, forgotten once it arrived, so a later decision of the same entry gets a new request ID.
-    var sentKey by remember(item.mark) { mutableStateOf<String?>(null) }
-    // P319 (owner's review): the last decision as sent, for the page's own resend of a `busy` one (no new fingerprint).
-    var resend by remember(item.mark) { mutableStateOf<(() -> Unit)?>(null) }
+    // P319: the decision last sent, for its `request_status` and the page's own resend of a `busy` one.
+    var sent by remember(item.mark) { mutableStateOf<SentDecision?>(null) }
     // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
@@ -629,9 +625,7 @@ private fun ItemView(
             val key = Approvals.idKey(verdict, entry, words, cause)
             val id = InboxIds.of(key)
             val args = Approvals.args(verdict, entry, words, id, cause)
-            sentId = id
-            sentKey = key
-            resend = { send(verdict, key, id, args, cause) }
+            sent = SentDecision(key, id) { send(verdict, key, id, args, cause) }
             send(verdict, key, id, args, cause)
         }
     }
@@ -652,15 +646,7 @@ private fun ItemView(
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                // P319 (owner's review): busy and not kept here: the same request again by itself at the app's passes.
-                val again = resend
-                if (words.busy && !words.kept && again != null) {
-                    AutoRecover(!sending) { again() }
-                } else if (words.unknown && !words.kept && sentId != null) {
-                    // b137 (G5): a result not known is checked by itself; arrived: the list is read again; "Try again" only when the server never got it.
-                    UnknownResult(sentId.orEmpty(), sending, server::status, stuck = false,
-                        arrived = { sentKey?.let(InboxIds::forget); said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
-                } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
+                NotSettled(words, sent, sending, server::status, arrived = { said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)

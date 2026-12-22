@@ -246,21 +246,46 @@ class SignedDecisionTest {
         assertNull("nothing waits: no reminder", SignedDecision.waitingWords(0))
         assertEquals("1 decision is waiting to send. Open the app to send it.", SignedDecision.waitingWords(1))
         assertEquals("3 decisions are waiting to send. Open the app to send them.", SignedDecision.waitingWords(3))
-        assertEquals(SignedDecision.Waiting(0, null, null), SignedDecision.waiting(listOf(kept().copy(decision = null)), null))
+        assertEquals(SignedDecision.Waiting(0), SignedDecision.waiting(listOf(kept().copy(decision = null)), null))
         val later = kept(at = t0 + 60_000).copy(id = "other")
         val waiting = SignedDecision.waiting(listOf(kept(), later, kept().copy(id = "check-in", decision = null)), null)
         assertEquals("only decisions count", 2, waiting.count)
-        assertEquals("2 hours before the first one ends", t0 + SignedDecision.RESEND_MS - 2 * 3_600_000L, waiting.remindAt)
-        assertEquals("the last one's end", t0 + 60_000 + SignedDecision.RESEND_MS, waiting.until)
+        assertEquals("each one's own end", listOf(t0 + SignedDecision.RESEND_MS, t0 + 60_000 + SignedDecision.RESEND_MS), waiting.ends)
         assertEquals(KEPT_WORDS, SignedDecision.KEPT)
         // Owner's review of P319: one whose own window ended is never counted, now or later.
         val after = SignedDecision.waiting(listOf(kept(), later), null, t0 + SignedDecision.RESEND_MS + 1)
         assertEquals(1, after.count)
-        assertEquals(t0 + 60_000 + SignedDecision.RESEND_MS, after.until)
+        assertEquals(listOf(t0 + 60_000 + SignedDecision.RESEND_MS), after.ends)
         assertEquals(2, SignedDecision.stillWaiting(waiting.ends, t0))
         assertEquals("the first one ended", 1, SignedDecision.stillWaiting(waiting.ends, t0 + SignedDecision.RESEND_MS + 1))
         assertEquals(0, SignedDecision.stillWaiting(waiting.ends, t0 + 60_000 + SignedDecision.RESEND_MS))
         assertEquals("no end: still waiting", 1, SignedDecision.stillWaiting(listOf(0L), Long.MAX_VALUE))
+    }
+
+    /** P319 (Opus review): each window has its own reminder, 2 hours before it ends, once, and it sounds only from 07:00 to 21:00. */
+    @Test
+    fun sd19_eachWindowIsRemindedOfOnceAndOnlyByDay() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun at(day: Int, hour: Int, minute: Int = 0) = java.time.LocalDateTime.of(2026, 12, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
+        fun next(ends: List<Long>, now: Long, reminded: List<Long> = emptyList()) = SignedDecision.nextReminder(ends, reminded, now, zone)
+        val first = at(22, 16)
+        val second = at(23, 12)
+        assertEquals("the first one's, 2 hours before", at(22, 14), next(listOf(second, first, 0L), at(22, 12)))
+        assertEquals("what it reminded of", listOf(first), SignedDecision.remindedNow(listOf(second, first, 0L), at(22, 14), zone))
+        assertEquals("then the second one's", at(23, 10), next(listOf(second, first), at(22, 14), listOf(first)))
+        assertNull("each once", next(listOf(second, first), at(23, 10), listOf(first, second)))
+        assertEquals("the same window, its end measured again", at(23, 10), next(listOf(second, first + 2_000), at(22, 14), listOf(first)))
+        assertEquals("already due and not reminded of: at once", at(22, 15), next(listOf(first), at(22, 15)))
+        assertNull("an ended window: never", next(listOf(first), at(22, 16)))
+        assertNull("no end: never", next(listOf(0L), at(22, 12)))
+        // At night: 19:00 the evening before; when that has passed, 07:00 while the window is still open then.
+        for (end in listOf(at(22, 23), at(23, 2), at(23, 8, 59))) assertEquals(at(22, 19), next(listOf(end), at(22, 12)))
+        assertEquals("07:00 is day", at(23, 7), next(listOf(at(23, 9)), at(22, 12)))
+        assertEquals("due at night: 07:00", at(23, 7), next(listOf(at(23, 8)), at(22, 22)))
+        assertEquals("due before dawn: the same day's 07:00", at(23, 7), next(listOf(at(23, 8)), at(23, 3)))
+        assertNull("ended by 07:00: none at night", next(listOf(at(23, 6)), at(22, 22)))
+        assertTrue(SignedDecision.daytime(at(22, 7), zone) && SignedDecision.daytime(at(22, 20, 59), zone))
+        assertFalse(SignedDecision.daytime(at(22, 6, 59), zone) || SignedDecision.daytime(at(22, 21), zone))
     }
 
     private companion object {

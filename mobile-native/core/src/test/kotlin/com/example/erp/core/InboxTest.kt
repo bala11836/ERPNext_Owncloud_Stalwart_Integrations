@@ -372,6 +372,8 @@ class ApprovalsTest {
         // b137: busy, when the outbox could not keep it, is checked by itself too, with the same ID.
         val busy = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "busy")
         assertTrue(busy.keepId && busy.unknown && !busy.done)
+        // P319: a kind set to 0 hours is not kept: look again and decide again.
+        assertEquals(Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), SignedDecision.BUSY_NOT_KEPT_CODE))
     }
 
     @Test

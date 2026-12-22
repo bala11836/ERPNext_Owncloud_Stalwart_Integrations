@@ -379,6 +379,70 @@ class ServerInboxTest {
         assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
     }
 
+    private val busy get() = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+
+    /** P319 (Opus review): a `busy` decision the phone could not keep goes again by itself from its page: the same request, no "Try again", no new fingerprint. */
+    private fun sentAgainByThePage(done: String) {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        absent("Try again")
+        val asked = signed.size
+        compose.waitForIdle()
+        assertEquals("nothing before the app's pass", 1, sent.size)
+        passNow()
+        waitSent(2)
+        waitFor(done)
+        assertEquals(sent[0].method, sent[1].method)
+        assertEquals("the same request", sent[0].args, sent[1].args)
+        assertEquals("no new fingerprint", asked, signed.size)
+        assertEquals("done: never again", 2, sent.size)
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionIsSentAgainByThePageItself() {
+        answers += busy
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved.")
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestIsSentAgainByThePageItself() {
+        answers += busy
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved. The worker's team is set now")
+    }
+
+    /** P319: still being carried out: the team request page checks by itself, as its sentence says; done: said so, no tap. */
+    @Test
+    fun p319_aTeamRequestStillBeingCarriedOutIsCheckedByItself() {
+        answers += Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertTrue("its request ID is spent", InboxIds.under("").none { it.second == sent[0].args["request_id"] })
+    }
+
+    private fun openTeamRequest() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("Team change to decide")
+        waitFor("Site: Site A")
+        tap("I have looked at everything above")
+    }
+
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
     @Test
     fun t9_teamRequestsNoneOnlyForFrappesNoSuchCall() {

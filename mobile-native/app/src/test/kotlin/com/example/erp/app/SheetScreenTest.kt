@@ -83,6 +83,8 @@ class SheetScreenTest {
             SheetReview.APPROVALS -> sheetReply ?: Reply.Answer(200, fields = mapOf("value" to sheet))
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            // P319: a lost answer is asked about: the request never arrived.
+            com.example.erp.core.Requests.STATUS -> Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             else -> Reply.Answer(404)
         }
     }
@@ -195,6 +197,24 @@ class SheetScreenTest {
         assertEquals(2, signed.size)
         assertEquals(2, sent.size)
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
+    }
+
+    /** P319 (Opus review): a busy sheet the phone could not keep goes again by itself from the page: the same request, no new fingerprint. */
+    @Test
+    fun aBusySheetIsSentAgainByThePageItself() {
+        answers += Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""")
+        show()
+        approveAll()
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        assertEquals(0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        compose.waitForIdle()
+        assertEquals("nothing before the app's pass", 1, sent.size)
+        passNow()
+        waitFor("2 approved.")
+        assertEquals(2, sent.size)
+        assertEquals("the same request", sent[0].args, sent[1].args)
+        assertEquals("one fingerprint", 1, signed.size)
     }
 
     @Test

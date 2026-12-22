@@ -22,8 +22,8 @@ package com.example.erp.core
  * |      |                                              | always the same bytes (a resend is the same body as signed)        |
  * | SD4  | one fingerprint                              | the decision's own fingerprint question signs it; no second touch  |
  * | SD5  | a retry, a renewal, a resend                 | the same request ID and the same signature; never signed again     |
- * | SD6  | lost answer, no signal, 5xx, 429, in progress| kept ([keeps]); "Approval saved on the phone. It will send by      |
- * |      |                                              | itself." ([KEPT]); sent by itself; told [SENT] once carried out    |
+ * | SD6  | lost answer, no signal, 5xx, 429, in progress| kept ([keeps]); told [KEPT]; sent by itself while the app is open; |
+ * |      |                                              | told [SENT] once carried out                                       |
  * | SD7  | past `decision_resend_hours` (default 24) or | not sent again; told [EXPIRED] (the only case a person acts again) |
  * |      | `signature_expired` on a resend              |                                                                    |
  * | SD11 | `decision_too_old` / `stale_decision` on a   | not sent again, not signed again; told [STALE]                     |
@@ -41,14 +41,15 @@ package com.example.erp.core
  * | SD14 | P311: how long a decision is kept            | its kind's hours from the start answer ([DecisionWindows]); a call |
  * |      |                                              | or document type of no kind, or no table: the fewest hours         |
  * | SD15 | P311: a kind with 0 hours meets no signal, a | never kept: told [NOT_KEPT] ([onlyWithSignal]); `signature_expired`|
- * |      | lost answer or a busy server; or is refused  | told [SIGNAL_ONLY]: the app's own codes, never the server's words  |
- * |      | `signature_expired`                          |                                                                    |
+ * |      | lost answer, a 5xx or a 429; or is refused   | told [SIGNAL_ONLY]; still `busy` after the tries (P319): told      |
+ * |      | `signature_expired`; or is still `busy`      | [BUSY_NOT_KEPT]: the app's own codes, never the server's words     |
  * | SD16 | P311: before the fingerprint                 | the page says [NEEDS_SIGNAL] or [keptFor] ([beforeDeciding])       |
  * | SD17 | `busy` (another approver at the same moment) | sent again by itself, same ID and header ([BUSY_TRIES]); then kept |
  * |      |                                              | (SD6); in the outbox kept and resent, never closed ([busy])        |
  * | SD18 | decided first by someone else, in the outbox | [decidedFirst]: the line names the document from its arguments     |
  * | SD19 | decisions kept while the app is not in front | [waitingWords]: one plain reminder, the count only; again when the |
- * |      |                                              | network returns and [REMIND_BEFORE_MS] before the window ends      |
+ * |      |                                              | network returns and once before each window ends ([nextReminder]); |
+ * |      |                                              | a sound only from 07:00 to 21:00 ([daytime])                       |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -135,9 +136,10 @@ object SignedDecision {
 
     /**
      * SD17 (owner's review of P319): `busy` on a decision page that could not keep it: the page sends the same request
-     * again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first.
+     * again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first. Nothing is
+     * kept, so it goes only while that page is open, and the sentence says so.
      */
-    const val BUSY_AGAIN = "Someone else is deciding this right now. Nothing was decided by you yet. The app sends it again by itself: it is the same request, so it happens once."
+    const val BUSY_AGAIN = "Someone else is deciding this right now. Nothing was decided by you yet. Keep this page open: the app sends it again by itself. It is the same request, so it happens once."
 
     /** SD9. */
     const val USED = "signature_used"
@@ -284,14 +286,24 @@ object SignedDecision {
         else -> "$count decisions are waiting to send. Open the app to send them."
     }
 
-    /** SD19: the reminder comes once more this long before the first kept decision's resend window ends (SD7). */
+    /** SD19: the reminder comes once more this long before a kept decision's resend window ends (SD7). */
     const val REMIND_BEFORE_MS = 2 * 3_600_000L
 
     /**
-     * SD19: how many kept decisions wait, when the reminder comes again ([REMIND_BEFORE_MS]), when the last one ends,
-     * and each one's own end ([ends], 0: none), so a later count leaves out those whose window ended ([stillWaiting]).
+     * SD19: the reminder sounds only in these hours of the phone's day (the server's own day window for reminders).
+     * ponytail: fixed here, as the 2 hours are; they become admin settings together.
      */
-    data class Waiting(val count: Int, val remindAt: Long?, val until: Long?, val ends: List<Long> = emptyList())
+    const val REMIND_FROM_HOUR = 7
+    const val REMIND_TO_HOUR = 21
+
+    /** SD19: two readings of one window's end this close are the same window (the server offset is measured again). */
+    private const val SAME_END_MS = 60_000L
+
+    /**
+     * SD19: how many kept decisions wait, and each one's own window end ([ends], 0: none), so a later count leaves out
+     * those whose window ended ([stillWaiting]) and each window gets its own reminder ([nextReminder]).
+     */
+    data class Waiting(val count: Int, val ends: List<Long> = emptyList())
 
     /**
      * SD19: the kept decisions among [items] (the outbox's, one person's) whose own window is still open at [nowMs] (the
@@ -299,12 +311,42 @@ object SignedDecision {
      */
     fun waiting(items: List<Pending>, offsetNowS: Long?, nowMs: Long = Long.MIN_VALUE): Waiting {
         val open = items.filter { it.decision != null }.map { Outbox.deadline(it, offsetNowS) }.filter { it == null || it > nowMs }
-        val known = open.filterNotNull()
-        return Waiting(open.size, known.minOrNull()?.minus(REMIND_BEFORE_MS), known.maxOrNull(), open.map { it ?: 0L })
+        return Waiting(open.size, open.map { it ?: 0L })
     }
 
     /** SD19: how many of [ends] (0: no end) are still open at [nowMs]. */
     fun stillWaiting(ends: List<Long>, nowMs: Long): Int = ends.count { it == 0L || it > nowMs }
+
+    /** SD19: whether the reminder may sound at [atMs]. */
+    fun daytime(atMs: Long, zone: java.time.ZoneId): Boolean = java.time.Instant.ofEpochMilli(atMs).atZone(zone).hour in REMIND_FROM_HOUR until REMIND_TO_HOUR
+
+    /**
+     * SD19: when the window ending at [end] is reminded of: [REMIND_BEFORE_MS] before it; where that is at night, at
+     * 19:00 the evening before ([REMIND_BEFORE_MS] before [REMIND_TO_HOUR]), while there is still time to act.
+     */
+    private fun remindAt(end: Long, zone: java.time.ZoneId): Long {
+        val at = end - REMIND_BEFORE_MS
+        if (daytime(at, zone)) return at
+        val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
+        val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate().minusDays(1) else local.toLocalDate()
+        return day.atTime(REMIND_TO_HOUR, 0).atZone(zone).toInstant().toEpochMilli() - REMIND_BEFORE_MS
+    }
+
+    /**
+     * SD19: when the next reminder comes: the earliest of the windows ([ends]) still open at [nowMs] and not yet reminded
+     * of ([reminded]). One already due comes at once, at night at 07:00 when its window is still open then; null: none.
+     */
+    fun nextReminder(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId): Long? =
+        ends.filter { end -> end > nowMs && reminded.none { kotlin.math.abs(it - end) < SAME_END_MS } }.mapNotNull { end ->
+            val at = maxOf(remindAt(end, zone), nowMs)
+            if (daytime(at, zone)) return@mapNotNull at
+            val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
+            val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate() else local.toLocalDate().plusDays(1)
+            day.atTime(REMIND_FROM_HOUR, 0).atZone(zone).toInstant().toEpochMilli().takeIf { it < end }
+        }.minOrNull()
+
+    /** SD19: the windows among [ends] that a reminder sounding at [nowMs] is the one reminder of. */
+    fun remindedNow(ends: List<Long>, nowMs: Long, zone: java.time.ZoneId): List<Long> = ends.filter { it > nowMs && remindAt(it, zone) <= nowMs }
 
     /** SD10: the send-only job (no session of the person) never sends a decision. */
     fun sendOnlyMay(item: Pending): Boolean = item.decision == null

@@ -22,6 +22,7 @@ import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
@@ -1034,6 +1035,32 @@ class ServerApprovalsTest {
         waitFor("Done: Approve.")
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
         assertEquals(sent[0].args, sent[1].args)
+        assertEquals("one fingerprint for both sends", 1, signed.size)
+    }
+
+    /** P319 (Opus review): a busy payment is not kept and never sent again by itself; the page reads it again and the person decides again there. */
+    @Test
+    fun p16_aBusyPaymentIsDecidedAgainOnThePageNeverByItself() {
+        answers += Reply.Answer(409, SignedDecision.BUSY_NOT_KEPT, mapOf("code" to SignedDecision.BUSY_NOT_KEPT_CODE))
+        openItem()
+        val before = read.count { it.method == OtherApprovals.ONE }
+        approve()
+        waitFor(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitUntil(WAIT_MS) { read.count { it.method == OtherApprovals.ONE } > before }
+        waitFor("Title of payment")
+        shown(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        assertEquals(1, signed.size)
+        // Asked again: "I have looked" anew, then a new fingerprint and a new request.
+        absent("with your fingerprint")
+        approve()
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertEquals(2, signed.size)
+        assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
     }
 
     @Test

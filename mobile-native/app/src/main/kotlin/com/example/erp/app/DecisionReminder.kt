@@ -23,14 +23,16 @@ import com.example.erp.core.SignedDecision
  * b137 (G2, core `SignedDecision` SD19): decisions the outbox keeps send only while the app is open (SD10). When the
  * app leaves the front with such decisions waiting, one ordinary entry says how many ("1 decision is waiting to send.
  * Open the app to send it."): no document, name or amount (rule 6). It comes again when a network returns (a job with
- * a network need, planned when the phone had none) and once [SignedDecision.REMIND_BEFORE_MS] before the first one's
- * resend window ends. A tap opens the app, which sends at its unlock. The jobs never send or read anything.
+ * a network need, planned when the phone had none) and once before each one's resend window ends
+ * ([SignedDecision.nextReminder]; each run plans the next). At night a job's entry is silent. A tap opens the app, which
+ * sends at its unlock. The jobs never send or read anything.
  *
- * Kept outside the safe: the count and the last window's end only (no content), so a locked or closed app can remind.
- * Every wipe ([SendSafe.wipe]) takes them and the entry; the open app's return takes the entry.
+ * Kept outside the safe: each kept decision's window end, and the ends already reminded of (times only, no content), so
+ * a locked or closed app can remind. Every wipe ([SendSafe.wipe]) takes them and the entry; the open app's return takes
+ * the entry.
  *
  * ponytail: the network job is planned only when the phone had no network as the app left; a signal lost and found later
- * gives no new entry (the 2-hour one still comes). A connectivity listener would cover it if testers miss it.
+ * gives no new entry (the one before the window ends still comes). A connectivity listener would cover it if testers miss it.
  */
 class DecisionReminder : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
@@ -50,6 +52,8 @@ class DecisionReminder : JobService() {
         private const val PREFS = "decision-reminder"
         /** Each kept decision's own window end, comma-separated (0: none): times only, never content. */
         private const val ENDS = "ends"
+        /** The ends a sounding entry already reminded of, the same way: one reminder per window. */
+        private const val REMINDED = "reminded"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
         /**
@@ -64,12 +68,14 @@ class DecisionReminder : JobService() {
 
         /** A test sets the clock and whether the phone has a network. */
         internal var now: () -> Long = System::currentTimeMillis
+        internal var zone: () -> java.time.ZoneId = java.time.ZoneId::systemDefault
         internal var online: (Context) -> Boolean = { context ->
             context.getSystemService(ConnectivityManager::class.java)?.let { it.getNetworkCapabilities(it.activeNetwork) }
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         }
 
         private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        private fun times(context: Context, name: String): List<Long> = prefs(context).getString(name, null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
         private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
         private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, DecisionReminder::class.java)).setPersisted(true)
 
@@ -80,16 +86,21 @@ class DecisionReminder : JobService() {
         fun left(context: Context) {
             val app = context.applicationContext
             started.updateAndGet { maxOf(0, it - 1) }
-            if (Session.isOpen) {
-                val waiting = refresh(app) ?: return
-                waiting.remindAt?.let { at -> scheduler(app)?.schedule(job(app, LATE_ID).setMinimumLatency(maxOf(0L, at - now())).build()) }
-            }
+            if (Session.isOpen && refresh(app) == null) return
+            plan(app)
             // Opus b137: the person just left the app; only the jobs' entry may sound.
             if (!post(app, silent = true)) return
             if (!online(app)) {
                 val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED).build()
                 scheduler(app)?.schedule(job(app, NETWORK_ID).setRequiredNetwork(network).build())
             }
+        }
+
+        /** The one job of the next window's reminder, from the stored ends (also locked); none left to remind of: no job. */
+        private fun plan(app: Context) {
+            val at = SignedDecision.nextReminder(times(app, ENDS), times(app, REMINDED), now(), zone())
+            if (at == null) scheduler(app)?.cancel(LATE_ID)
+            else scheduler(app)?.schedule(job(app, LATE_ID).setMinimumLatency(maxOf(0L, at - now())).build())
         }
 
         /** Back in front (`MainActivity.onStart`): the entry goes, the count follows the outbox while open; the app sends what waits at its unlock. */
@@ -121,23 +132,29 @@ class DecisionReminder : JobService() {
         }
 
         /**
-         * A job ran: the entry again, unless the app is in front and open (it sends then). In front but locked it comes
-         * too (Opus P319): a job is never planned again, and the person may leave without unlocking.
+         * A job ran: the entry again, unless the app is in front and open (it sends then, and [left] plans again). In
+         * front but locked it comes too (Opus P319): the person may leave without unlocking. Then the next window's
+         * reminder is planned, so a second decision never runs out unsaid. At night: silent, and the reminder still owed.
          */
         internal fun remind(context: Context) {
             if (inFront && Session.isOpen) return
+            val app = context.applicationContext
+            val sounds = SignedDecision.daytime(now(), zone())
             // Opus b137: the silent entry from leaving goes first, so this one sounds (only-alert-once would hush it).
-            NotificationManagerCompat.from(context).cancel(ENTRY_ID)
-            post(context.applicationContext, silent = false)
+            if (sounds) NotificationManagerCompat.from(app).cancel(ENTRY_ID)
+            if (!post(app, silent = !sounds)) return
+            if (sounds) {
+                val reminded = times(app, REMINDED).filter { it > now() } + SignedDecision.remindedNow(times(app, ENDS), now(), zone())
+                prefs(app).edit(commit = true) { putString(REMINDED, reminded.distinct().joinToString(",")) }
+            }
+            plan(app)
         }
 
         /** The entry with the kept count; false when none is shown (nothing waits, all windows ended, no key, alerts blocked). */
         @SuppressLint("MissingPermission") // checked by AlertCenter.allowed()
         private fun post(app: Context, silent: Boolean): Boolean {
-            val prefs = prefs(app)
             // Owner's review of P319: decisions whose own window ended are left out of the count.
-            val ends = prefs.getString(ENDS, null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
-            val words = SignedDecision.waitingWords(SignedDecision.stillWaiting(ends, now())) ?: return false.also { cancel(app) }
+            val words = SignedDecision.waitingWords(SignedDecision.stillWaiting(times(app, ENDS), now())) ?: return false.also { cancel(app) }
             if (!PhoneLock.hasKey(app) || !AlertCenter.allowed(app)) return false
             app.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "Approvals: waiting to send", NotificationManager.IMPORTANCE_DEFAULT).apply {

@@ -868,10 +868,12 @@ class MobileNativeTests(unittest.TestCase):
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
         self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137)
-        # b137: the reminder keeps only the waiting decisions' window ends (times), never content.
+        # b137: the reminder keeps only the waiting decisions' window ends, and those reminded of (times), never content.
         reminder = kotlin['DecisionReminder.kt']
         self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['String'])
         self.assertIn('putString(ENDS, waiting.ends.joinToString(","))', reminder)
+        self.assertIn('putString(REMINDED, reminded.distinct().joinToString(","))', reminder)
+        self.assertEqual(reminder.count('putString('), 2)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.
@@ -1218,11 +1220,18 @@ class MobileNativeTests(unittest.TestCase):
         # P319: the one send is reached from the fingerprint's answer, or again (the same ID and arguments, so the header
         # made at the tap, never a new signature) for a `busy` decision the phone could not keep.
         self.assertLess(decide.index('if (!signed) {'), decide.index('send(verdict, key, id, args, cause)'))
-        self.assertIn('resend = { send(verdict, key, id, args, cause) }', decide)
+        self.assertIn('sent = SentDecision(key, id) { send(verdict, key, id, args, cause) }', decide)
         self.assertEqual(screen.count('server.decide('), 1)
         self.assertEqual(screen.count('send(verdict, key, id, args, cause)'), 2)
-        self.assertIn('if (words.busy && !words.kept && again != null) {\n                    AutoRecover(!sending) { again() }', screen)
-        self.assertEqual(screen.count('again()'), 1)
+        # The resend by itself is one shared part, for the attendance, team request and whole sheet pages: busy only.
+        shared = (KOTLIN / 'Decisions.kt').read_text(encoding='utf-8')
+        self.assertIn('words.kept || !words.keepId -> Unit\n        words.busy && sent != null -> AutoRecover(!sending) { sent.again() }', shared)
+        self.assertEqual(shared.count('.again()'), 1)
+        self.assertIn('NotSettled(words, sent, sending, server::status,', screen)
+        team = (KOTLIN / 'TeamDecisionPage.kt').read_text(encoding='utf-8')
+        self.assertIn('NotSettled(words, sent, sending, server::status,', team)
+        self.assertIn('sent = SentDecision(key, id) { send(approve, r.version, key, id, args) }', team.split('if (!signed) {')[1])
+        self.assertEqual((team.count('server.teamDecide('), team.count('sign(')), (1, 1))
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for a retry until the server answered for good, wiped at sign-out.
         sending = screen.split('fun send(verdict: Verdict, key: String, id: String, args: Map<String, String?>, cause: String?) {')[1].split('\n    }\n')[0]
@@ -1256,7 +1265,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
         self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
-        self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('send(mine, key, id)'))
+        # P319: one send, reached from the fingerprint's answer, or again (the same ID and entries) for a busy sheet.
+        self.assertIn('sent = SentDecision(key, id) { send(mine, key, id) }', approve)
+        self.assertEqual((page.count('server.reviewMany(id,'), page.count('send(mine, key, id)')), (1, 2))
+        self.assertIn('NotSettled(said, sent, sending, server::status,', page)
         # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
         self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))
         self.assertIn('if (!answered.compareAndSet(false, true)) throw e', approve)
@@ -1298,7 +1311,7 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertEqual(2, lock.count('erasing = true\n            erase(KeyLoss.NEW_FINGERPRINT)\n            erasing = false'))
         self.assertIn('val id = InboxIds.of(key)', approve)
-        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
+        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', page)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         self.assertIn('"decision" to Verdict.APPROVE.server', rules)

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.Inbox
 import com.example.erp.core.OtherApprovals
@@ -48,6 +49,8 @@ internal fun TeamRequestPage(
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Boolean, Said>?>(null) }
+    // P319: the decision last sent, for its `request_status` and the page's own resend of a `busy` one.
+    var sent by remember(item.mark) { mutableStateOf<SentDecision?>(null) }
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
     // T11: the version a `changed` came back for; a second `changed` on it is the worker's team having moved.
@@ -69,6 +72,24 @@ internal fun TeamRequestPage(
     var seen by remember(item.mark, request?.version) { mutableStateOf(false) }
     val siteLabel = request?.site?.let { name -> sites.firstOrNull { it.name == name }?.label ?: name }
 
+    /** [args] sent under [id]: the first send, and the page's own resend of a `busy` one (SD5: the same request). */
+    fun send(approve: Boolean, version: String?, key: String, id: String, args: Map<String, String?>) {
+        onSending(true)
+        scope.launch {
+            try {
+                val (result, code) = withContext(Dispatchers.IO) { server.teamDecide(id, args) }
+                val answer = TeamDecisions.said(approve, result, code, changedBefore = code == "changed" && changedAt == version)
+                if (code == "changed") changedAt = version
+                if (!answer.keepId) InboxIds.forget(key)
+                step = OtherApprovals.next(code).takeIf { !answer.done }
+                said = approve to answer
+                if (answer.done || answer.reread) onDecided()
+            } finally {
+                onSending(false)
+            }
+        }
+    }
+
     fun decide(approve: Boolean) {
         val r = request ?: return
         if (asking || sending || asOf != null || !r.canDecide) return
@@ -89,20 +110,8 @@ internal fun TeamRequestPage(
                 trouble = TeamDecisions.NO_VERSION
                 return@sign
             }
-            onSending(true)
-            scope.launch {
-                try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.teamDecide(id, args) }
-                    val answer = TeamDecisions.said(approve, result, code, changedBefore = code == "changed" && changedAt == r.version)
-                    if (code == "changed") changedAt = r.version
-                    if (!answer.keepId) InboxIds.forget(key)
-                    step = OtherApprovals.next(code).takeIf { !answer.done }
-                    said = approve to answer
-                    if (answer.done || answer.reread) onDecided()
-                } finally {
-                    onSending(false)
-                }
-            }
+            sent = SentDecision(key, id) { send(approve, r.version, key, id, args) }
+            send(approve, r.version, key, id, args)
         }
     }
 
@@ -120,7 +129,7 @@ internal fun TeamRequestPage(
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(approve) })
+                NotSettled(words, sent, sending, server::status, arrived = { said = approve to Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(approve) }
                 if (words.lookAgain || words.reread) MainButton(if (words.lookAgain) "Look at it again" else "Read it again", { said = null; seen = false; trouble = null; readCount++ })
                 OutlineButton("Back to the list", back)
             }

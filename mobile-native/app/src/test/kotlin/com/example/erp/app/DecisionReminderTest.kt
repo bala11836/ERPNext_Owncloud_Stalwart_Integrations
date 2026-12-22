@@ -44,6 +44,9 @@ class DecisionReminderTest {
         Session.open(ByteArray(32) { 7 })
         box().forget()
         DecisionReminder.online = { false }
+        // It is noon wherever and whenever the test runs: the entry sounds only by day.
+        val noon = java.time.ZoneOffset.ofTotalSeconds((43_200 - (System.currentTimeMillis() / 1000) % 86_400).toInt())
+        DecisionReminder.zone = { noon }
     }
 
     @After
@@ -54,6 +57,7 @@ class DecisionReminderTest {
         DecisionReminder.online = { true }
         DecisionReminder.started.set(0)
         DecisionReminder.now = System::currentTimeMillis
+        DecisionReminder.zone = java.time.ZoneId::systemDefault
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -154,6 +158,80 @@ class DecisionReminderTest {
             assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
         } finally {
             SettingsInUse.windows = TestWindows.ALL
+        }
+    }
+
+    /** The planned wait of the next window's reminder, in whole hours (null: none planned). */
+    private fun lateInHours(): Long? = jobs.getPendingJob(DecisionReminder.LATE_ID)?.let { Math.round(it.minLatencyMillis / 3_600_000.0) }
+    private fun title() = entry()?.extras?.getString(Notification.EXTRA_TITLE)
+    private fun sounds() = entry()!!.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY
+
+    /** Two decisions kept at noon: a purchase (4 hours, ends at 16:00) and a leave (24 hours, ends at noon tomorrow). */
+    private fun twoWindows(then: () -> Unit) {
+        val method = OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Purchase Order" to "purchases", "Leave Application" to "other"), "by_document" to "by_document",
+        ))
+        try {
+            val second = "req-0000000000000002"
+            assertTrue(box().keepDecision(method, mapOf("doctype" to "Purchase Order", "name" to "PO-1", "action" to "Approve", "request_id" to id), id, "eyJ1Ijoi.MEUCIQ"))
+            assertTrue(box().keepDecision(method, mapOf("doctype" to "Leave Application", "name" to "LA-1", "action" to "Approve", "request_id" to second), second, "eyJ1Ijoi.MEUCIQ"))
+            then()
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+    }
+
+    private fun hoursOn(hours: Double) {
+        val at = System.currentTimeMillis() + (hours * 3_600_000).toLong()
+        DecisionReminder.now = { at }
+    }
+
+    /** P319 (Opus review): each run plans the next window's reminder, so the second decision never runs out unsaid; each window once. */
+    @Test
+    fun aSecondWindowGetsItsOwnReminderAndEachOnlyOne() = twoWindows {
+        DecisionReminder.left(app)
+        assertEquals("2 hours before the first one ends", 2L, lateInHours())
+        Session.lock()
+        hoursOn(2.1)
+        DecisionReminder.remind(app)
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
+        assertTrue(sounds())
+        assertEquals("planned by that run: 2 hours before the second one ends", 20L, lateInHours())
+        // The app opened and left again with both still kept: the first window is not reminded of twice.
+        Session.open(ByteArray(32) { 7 })
+        DecisionReminder.back(app)
+        DecisionReminder.left(app)
+        assertEquals(20L, lateInHours())
+        Session.lock()
+        hoursOn(22.1)
+        DecisionReminder.remind(app)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title())
+        assertTrue(sounds())
+        assertNull("both reminded of", jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /** P319: at night a job's entry is silent, and a reminder due then is still owed: it comes at 07:00. */
+    @Test
+    fun atNightNothingSoundsAndTheReminderIsStillOwed() {
+        // It is 04:00 by the phone's clock: the first window ends at 08:00, the second at 04:00 tomorrow.
+        val noon = (DecisionReminder.zone() as java.time.ZoneOffset).totalSeconds
+        DecisionReminder.zone = { java.time.ZoneOffset.ofTotalSeconds(noon + (if (noon > 0) -8 else 16) * 3600) }
+        twoWindows {
+            DecisionReminder.left(app)
+            assertEquals("at 07:00", 3L, lateInHours())
+            Session.lock()
+            // A network returns at 05:06: the entry is there, silent, and 07:00 still stands.
+            hoursOn(1.1)
+            DecisionReminder.remind(app)
+            assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
+            assertFalse("silent at night", sounds())
+            assertEquals(2L, lateInHours())
+            hoursOn(3.1)
+            DecisionReminder.remind(app)
+            assertTrue("it sounds by day", sounds())
+            assertEquals("the second one's falls at 02:00, so 19:00 the evening before", 12L, lateInHours())
         }
     }
 

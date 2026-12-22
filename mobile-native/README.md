@@ -409,12 +409,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (a stopped
   app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
   accepted" (SD17). A kept decision decided first by someone else is told by its document: "Not
-  accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals and attendance pages
-  an answer that cannot be read, or a failed check of an earlier decision, is checked with `request_status` by itself
+  accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals page an answer that cannot be read, or a failed
+  check of an earlier decision, and on the attendance, team request and whole sheet pages a lost answer or `in_progress`, is checked with `request_status` by itself
   ("Checking by itself whether it arrived."), with "Try again" only when the server never got it. While kept
   decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
-  app to send it."; no document, name or amount), again when a network returns and 2 hours before the window ends
-  (`DecisionReminder`, SD19; silent as the app leaves, at most one sound; its count follows the outbox); the app still
+  app to send it."; no document, name or amount), again when a network returns and once for each one 2 hours before its window ends
+  (`DecisionReminder`, SD19; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox); the app still
   sends them only while open (SD10).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
@@ -999,8 +999,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
   revision seen and one request ID; Back waits while it is asked or sent ("Sending your decision. Wait for the answer." in place of the
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
-  nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
-  so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
+  nothing; the ID is kept in memory after a lost answer, no connection or 409 `in_progress` (checked by itself
+  with `request_status`, "Try again" only when the server never got it) and after a `busy` the phone could not keep (the page
+  sends the same request again by itself while it is open), so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (the owner's P118; `core`
   `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
@@ -1022,11 +1023,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
   "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
   background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
-  again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
+  again), `busy` (kept and sent by itself; not kept: sent again by the page while it is open; a payment: read again, and the
+  person decides again), `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
-  or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
-  the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
+  or damaged answer keeps the ID; a damaged one is checked by itself, and Try again first asks `request_status` (a done
+  first answer stands, otherwise the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
   app does not know is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
   asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in

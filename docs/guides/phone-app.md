@@ -125,6 +125,12 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   Settings on App Crash Settings (`docs/sop/phone-app-settings.md` step 5).
 - **Cockpit's figures are ERPNext's own Number Cards, read as the person** (owner, 1 December 2026, S7): our call only
   lists which cards a role sees (Cockpit Settings); a Custom card calls only a method the admin listed.
+- **The phone's stored copy carries no amounts** (owner, 1 December 2026; P141): of Cockpit's figures the app keeps, for
+  reading without a connection, only the counts (the card's function is Count). A sum, an average or any function the
+  app does not know is read live only; without a connection its row says "Not read" and "No connection. This is read
+  live from the company system and is not kept on this phone." Figures an older app had kept are removed at the first
+  reading after the update is opened and unlocked; every other kept copy and all unsent work stay (`core`
+  `OfflineCopies` OC13, `app` `KeptCopies`).
 - **Leave from the phone, own requests only** (P145, P237; S-A on #225, 13 December 2026): the person asks for leave,
   reads their own requests and withdraws one still Open, on Frappe HR's own Leave Application as themselves; the
   employee is always their own, a resend never makes two (`request_id`), a request made without signal goes later

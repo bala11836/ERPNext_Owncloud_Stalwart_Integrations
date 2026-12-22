@@ -69,6 +69,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    the hourly job mails it once: one mail per person, by day only, never for a notice older than 2 days.
 6. **Phones:** each person has one phone. Registering a new phone removes the older one. A disabled user's phones
    are removed. Phones switched off, or not seen for 90 days, are deleted daily.
+   An alert that is tried again goes to the person's current phone, so a reinstall or a new phone between two tries
+   still gets it (P352). Registering a new phone tries the person's waiting alerts at once and tells the app how many
+   wait (a count only), and the app reads its Inbox again (P353).
 
 **Exceptions:**
 - **No phone:** one mail when the decision starts to wait, and no reminders.
@@ -79,7 +82,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   the mail goes then (or the workflow's own mail), and the record says `mail, phone not reached`; the phone is still
   reminded every 4 hours. The tries are kept in the database (**Mobile Push Send**), so a restart loses none.
 - **Google refuses the message** (400, 401, 403, 404) **or the key file is missing:** logged without the address,
-  never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone; a bare 404 or a 400 never
+  never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone, and only the phone whose
+  address was tried (P352: matched by the address's fingerprint, never a newer phone); a bare 404 or a 400 never
   does.
 - **A send job is lost** (a worker or Redis restart): the minute sweeps queue it again, once (the same job id, so
   never twice at a time). Still not sent after 60 minutes: the mail goes, and the phone is reminded from then on.
@@ -137,7 +141,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
 | Approvals in the app (P118, P238) | `notifications/approvals.py`; calls `approvals`, `approval`, `approval_document` (GET), `approval_decide`, `approval_amend` (POST); amounts `rules.AMOUNTS` and `rules.amounts`; refusal codes in `custom_hr/API.md` (`not_cancelled`, `already_amended`, `amend_off`, `reason_needed`, ...) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
-| Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
+| Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send` (`token_hash`, P352), `mobile_push/api.py` (`_wake`, P353); `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
@@ -180,4 +184,4 @@ document type and the ID, keyed with the site's own encryption key.
   [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [mail.md](mail.md), [chat.md](chat.md) (chat
   alerts go through the chat stack's own gateway).
-- Work items: P50, P103, P108, P123, P299.
+- Work items: P50, P103, P108, P123, P299, P352, P353.

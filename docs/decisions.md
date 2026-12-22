@@ -25,6 +25,10 @@ discussion that led to a decision is not repeated here.
   "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
   change nobody confirmed is kept is the setting `computer_change_keep_days` (30, 7 to 90); the guide says that a saved
   settings page keeps its defaults as values, so a later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range.
 - **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
   with the passkey looks like is read on the test site before it is added.
 - **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can

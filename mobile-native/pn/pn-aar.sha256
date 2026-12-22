@@ -1,6 +1,6 @@
-# The SHA-256 of the node library that pn/build-aar.sh builds from this folder: arm64-v8a only (11,828,603 bytes;
-# libgojni.so 23,725,688 bytes), Go 1.27.5, golang.org/x/net 0.64.0. Built on 22 Dec 2026 on two build machines with
+# The SHA-256 of the node library that pn/build-aar.sh builds from this folder: arm64-v8a only (11,827,356 bytes;
+# libgojni.so 23,723,792 bytes), Go 1.27.5, golang.org/x/net 0.64.0. Built on 22 Dec 2026 on two build machines with
 # empty caches, bit-for-bit the same.
 # Gradle builds a library in only when it matches (checkPnLibrary). Change it only together with the source, from a fresh
 # build that a second machine with empty caches repeats.
-c208c8c9ae811d57e36539f70ccc1ce4fbb49a62ae3df76d6d0594e30eebba48  pn.aar
+256ffbb0ffd931f7f3a879597be94b9e34be24092260fd1e1872fc0867ca8876  pn.aar

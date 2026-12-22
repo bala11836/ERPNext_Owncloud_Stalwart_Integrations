@@ -36,6 +36,18 @@ class Correction(unittest.TestCase):
         self.assertEqual(states['time-of-day'], 'unknown')
         self.assertIn('cc.Eh(L);this.dda.push(cc)', new)
 
+    def test_an_already_corrected_file_says_so_among_ordinary_code_of_the_same_shape(self):
+        # 22 December 2026: the editor's start log said "date-filter correction NOT applied" after every restart,
+        # because the corrected shape is ordinary code elsewhere (15 times in 10.0.0 build 169).
+        ordinary = ''.join(f'var e{i}=new Q{i};e{i}.Eh(L);this.q{i}.push(e{i});' for i in range(15))
+        new, states = patch_sdkjs.corrected(ordinary + FAULT + TIMES)
+        self.assertEqual((states['date-filter'], states['time-of-day']), ('patched', 'patched'))
+        self.assertEqual(len(patch_sdkjs.FIXED.findall(new)), 16)
+        again, states = patch_sdkjs.corrected(new)
+        self.assertEqual((again, states['date-filter'], states['time-of-day']), (new, 'already', 'already'))
+        self.assertEqual(patch_sdkjs.corrected(ordinary + TIMES)[1]['date-filter'], 'unknown',
+                         'ordinary code alone is not taken for the correction')
+
     def test_an_unknown_build_is_left_alone(self):
         for text in ('nothing here', FAULT + FAULT):
             self.assertEqual(patch_sdkjs.corrected(text), (text, {'date-filter': 'unknown', 'time-of-day': 'unknown',

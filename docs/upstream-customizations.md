@@ -2770,6 +2770,14 @@ on the pinned image 26 November 2026).
   A call outside the person's own view is held until the view exists, then applied there. **Re-check** at every
   upgrade that these are still the calls the filter menu, the filter window, the sort buttons and Custom sort make;
   **silent** if one goes or a new one is added: that action then works in the current view, as before P61.
+- **Sorting is shared; a question before the first sort** (owner, 22 December 2026; decision "Sorting is shared
+  (ONLYOFFICE limit)"): ONLYOFFICE's sort rewrites the cells in every view (sdkjs v10.0.0.169 `WorksheetView.sortRange`
+  -> `Workbook._doSort`, no view check), so no view keeps a sort private. Three of the wrapped calls are sorts
+  (`SORT_CALLS`: `asc_sortColFilter`, `asc_sortCells`, `asc_setSortProps`); the first one after the file is opened
+  shows our own dialog (`makeSortQuestion`) in the editor frame before anything else; Sort runs the call with its
+  arguments, Cancel drops it. **Re-check** at every upgrade whether sorting still changes every view (if upstream
+  makes it per view, the question is retired), that these are still the sort calls, and that keys typed in the dialog
+  do not reach the sheet; **silent** if a sort call goes or is added: that kind of sort then runs without asking.
 - **The "Sheet View mode" tip is off** (owner, 22 December 2026): before the first view is entered the page sets the
   editor's `Common.Utils.InternalSettings` key `sse-hide-sheet-view-tip` to true, as the tip's own ✕ does for one
   visit (key read in web-apps v10.0.0.169, `controller/Statusbar.js`). Not a documented setting: **re-check** the key
@@ -2874,8 +2882,17 @@ on the pinned image 26 November 2026).
   so a date filter by hour, minute or second lost its time in a view's copy. Both are now written and read as full
   numbers. It changes the record, so server and browsers must run the same script (they do; a restart gives
   browsers a new cache address; an open tab should be reloaded).
+- **The start log** says `date-filter correction patched` on a file it corrects and `date-filter correction already`
+  on one corrected before (a restart without a recreate). Until 22 December 2026 it said `date-filter correction NOT
+  applied: this editor build is different` after every such restart, though the correction was in place: "already"
+  was tested by the corrected shape appearing exactly once, and that shape is ordinary code elsewhere in the file (16
+  times in a corrected 10.0.0 build 169 file, 15 in the original). Now only the date filter element's own class counts
+  (found by its reader, `this.start=…;this.end=…`): checked on the test editor's running file (already) and on the
+  image's original file (patched, then already), 22 December 2026. Test:
+  `test_an_already_corrected_file_says_so_among_ordinary_code_of_the_same_shape`.
 - **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
-  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
+  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. Also read the start
+  log after a restart of the new image: `patched` or `already`, never `NOT applied`. When it reports
   fixed on the version we run, bring the owner the result to retire the practice.
 - **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
 - **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).

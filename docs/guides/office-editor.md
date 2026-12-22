@@ -30,8 +30,12 @@ saves and recovers stuck files.
 2. The ONLYOFFICE icon at the far left of the header opens About (developer, modification, licence). The tabs
    follow. Drive's ⋮ sits between the file name and the editor's ✕, which closes the file. If a file never
    loads, leave it with the browser's Back.
-3. In a spreadsheet, each person works in their own sheet view ("Private - <name>"), so their filters and sorting
-   don't change what others see.
+3. In a spreadsheet, each person works in their own sheet view, so their filters don't change what others see.
+   Sorting changes the row order for everyone. Before a person's first sort in a file, the editor asks whether to go
+   ahead. (Owner, 22 December 2026; decision "Sorting is shared".)
+   - **The question:** "This file may be used by other people, and sorting can't be kept private: it changes the row order for everyone. Sort only if this is your own file. Do you still want to sort?" with **Sort** and **Cancel**. Cancel (or Esc) changes nothing and shows nothing
+     more. Sort runs the sort; no more questions until the file is opened again. If the sort itself fails,
+     ONLYOFFICE's own message shows, as before. Filters never ask.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.
 5. In a filtered spreadsheet, **Alt+;** selects only the visible cells, and Ctrl+V or Ctrl+D on that selection writes
    only into the visible rows (our plugin, P253): [visible cells](visible-cells.md).
@@ -91,10 +95,19 @@ saves and recovers stuck files.
   About also stays in the side strip.
 - **Phones use the desktop editor,** because the free edition's touch editor is view-only (P42; register OFFICE-6).
 - **Private sheet views isolate filters; a person's own view is made at their first filter or sort** (owner,
-  22 December 2026; decision "A private sheet view only from the first filter or sort"). Their filters and sorting
-  never reach other people. ~~Every person is kept in their own view, made at every sheet visit~~ (owner,
+  22 December 2026; decision "A private sheet view only from the first filter or sort"). Their filters never reach
+  other people. ~~Their sorting never reaches other people~~ (replaced 22 December 2026: see the next point). ~~Every person is kept in their own view, made at every sheet visit~~ (owner,
   23 November 2026; decision "Private sheet views isolate filters", P61; replaced 22 December 2026: a view on every
   sheet anyone opened).
+- **Sorting is shared; the editor asks before the first sort** (owner, 22 December 2026; decision "Sorting is shared
+  (ONLYOFFICE limit)"). ONLYOFFICE's sort rewrites the cells themselves, in every view, so a sort changes the row order
+  for everyone in the file, also in a private view. The first sort after opening a spreadsheet asks first (the question
+  in section 3), in our own dialog over the editor (Cancel has the focus; Tab moves between the two buttons; Esc is
+  Cancel). The question comes before anything else: before a view is made or the sort waits for it. After Sort, the
+  sort waits for the person's own view, as a filter does. ~~A one-time notice after the first sort~~ (built and
+  replaced the same day, never released). The texts outside one's own view no longer name sorting: "You are in "<view name>", another person’s view:
+  filters you change here change it for them." and "You are in the shared Default view: filters you change here change
+  it for everyone."
 - **One header row in every editor; a new view is recognised by being new** (owner, 28 November 2026; decision
   "One header row in every office editor", P117). The "Editing" mode button of text documents is hidden, and
   Track changes stays on the Collaboration tab.

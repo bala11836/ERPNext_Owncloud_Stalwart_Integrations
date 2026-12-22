@@ -178,7 +178,8 @@ class RefusedViewChangeTests(unittest.TestCase):
         self.assertEqual(self.result["own_view_bar"], "")
 
     def test_notice_in_the_shared_view_and_its_button_returns_to_ones_own(self):
-        self.assertIn("shared Default view", self.result["default_bar"])
+        self.assertEqual(self.result["default_bar"],
+                         "You are in the shared Default view: filters you change here change it for everyone.")
         self.assertEqual(self.result["after_back"], ["Private - Test User*"])
         self.assertEqual(self.result["after_back_bar"], "")
 
@@ -205,6 +206,136 @@ class RefusedViewChangeTests(unittest.TestCase):
         self.assertIn("var notice = makeViewNotice(api, keeper, doc);", EJS)
         self.assertIn("w.setInterval(notice.check, 1500);", EJS)
         self.assertNotIn("innerHTML", re.search(r"var makeViewNotice = (.*?)return \{ check: check \};", EJS, re.S).group(1))
+
+
+# Sorting is shared (owner, 22 December 2026): ONLYOFFICE's sort rewrites the cells in every view. The first sort
+# since the file was opened asks first, in our own dialog: "Sort" runs it, "Cancel" drops it; no question for filters,
+# none for a second sort, and again after the file is opened again (a new page: a new keeper).
+SORTS = """<script>
+%s
+function editor() {
+  var views = [], n = 0;
+  var mk = function (name) { var v = { visible: name, active: true };
+    v.asc_getName = function () { return v.visible; }; v.asc_getIsActive = function () { return v.active; };
+    v.asc_setName = function (x) { setTimeout(function () { v.visible = x; }, 300); }; return v; };
+  var api = { filters: 0, sorts: [], keys: 0,
+    asc_getNamedSheetViews: function () { return views.slice(); },
+    asc_isProtectedSheet: function () { return false; },
+    asc_addNamedSheetView: function () { views.forEach(function (v) { v.active = false; }); views.push(mk('View' + (++n))); },
+    asc_setActiveNamedSheetView: function (name) { views.forEach(function (v) { v.active = v.visible === name; }); },
+    asc_registerCallback: function () {},
+    asc_applyAutoFilter: function () { api.filters++; },
+    asc_sortColFilter: function (how) { var a = views.filter(function (v) { return v.active; })[0];
+      api.sorts.push(how + '@' + (a ? a.visible : 'Default')); }
+  };
+  return { api: api, views: views, mk: mk };
+}
+function page() {
+  var f = document.createElement('iframe'); document.body.appendChild(f);
+  var d = f.contentDocument; d.body.innerHTML = '<textarea id="sheet"></textarea>';
+  d.addEventListener('keydown', function () { ed.api.keys++; });   /* the editor's own key listener */
+  var ed = editor(), k = makePrivateViewKeeper(ed.api, 'Private - Asha', window, makeSortQuestion(d));
+  var n = makeViewNotice(ed.api, k, d); k.run(); setInterval(n.check, 1500);
+  var q = function () { return d.getElementById('cloud-sort-question'); };
+  ed.question = function () { var b = q(); return b ? b.querySelector('p').textContent : ''; };
+  ed.buttons = function () { var b = q(); return b ? [].map.call(b.querySelectorAll('button'), function (x) { return x.textContent; }) : []; };
+  ed.focused = function () { return d.activeElement ? d.activeElement.textContent || d.activeElement.id : ''; };
+  ed.press = function (label) { [].filter.call(q().querySelectorAll('button'), function (x) { return x.textContent === label; })[0].click(); };
+  ed.key = function (key) { var t = d.activeElement || q(); t.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true })); };
+  ed.bar = function () { var b = d.getElementById('cloud-view-notice'); return b && b.style.display !== 'none' ? b.firstChild.textContent : ''; };
+  ed.role = function () { var b = q(); return b ? b.firstChild.getAttribute('role') + '/' + b.firstChild.getAttribute('aria-modal') : ''; };
+  return ed;
+}
+var out = {};
+var a = page();
+setTimeout(function () { a.api.asc_applyAutoFilter({}); }, 300);                   /* a filter: no question */
+setTimeout(function () { out.after_filter = a.question(); out.filters = a.api.filters; a.api.asc_sortColFilter('asc'); }, 3000);
+setTimeout(function () { out.asked = a.question(); out.buttons = a.buttons(); out.role = a.role(); out.focus = a.focused();
+  out.sorts_while_asking = a.api.sorts.slice(); a.key('Tab'); out.focus_after_tab = a.focused(); a.key('Tab');
+  out.focus_after_two_tabs = a.focused(); out.keys_reaching_sheet = a.api.keys; a.api.asc_sortColFilter('asc');
+  out.dialogs_on_second_call = document.querySelectorAll('iframe')[0].contentDocument.querySelectorAll('#cloud-sort-question').length;
+  a.press('Cancel'); }, 3500);
+setTimeout(function () { out.after_cancel = a.question(); out.sorts_after_cancel = a.api.sorts.slice(); out.bar_after_cancel = a.bar();
+  a.api.asc_sortColFilter('desc'); }, 9000);
+setTimeout(function () { out.asked_again = a.question(); a.press('Sort'); }, 9500);
+setTimeout(function () { out.sorts_after_sort = a.api.sorts.slice(); a.api.asc_sortColFilter('asc'); }, 12000);
+setTimeout(function () { out.second_sort_question = a.question(); out.sorts_second = a.api.sorts.slice(); }, 13000);
+var e = page();                                                                      /* Esc = Cancel */
+setTimeout(function () { e.api.asc_sortColFilter('asc'); }, 300);
+setTimeout(function () { e.key('Escape'); }, 800);
+setTimeout(function () { out.esc_question = e.question(); out.esc_sorts = e.api.sorts.slice(); out.esc_views = e.views.length; }, 3000);
+setTimeout(function () { var r = page(); r.api.asc_sortColFilter('asc');               /* the file opened again */
+  setTimeout(function () { out.reopened = r.question(); document.title = JSON.stringify(out); }, 500); }, 14000);
+</script>"""
+
+SORT_TEXT = ("This file may be used by other people, and sorting can't be kept private: it changes the row order for "
+             "everyone. Sort only if this is your own file. Do you still want to sort?")
+BLOCK_RE = r"/\* PRIVATE-VIEWS-BEGIN \*/(.*?)/\* PRIVATE-VIEWS-END \*/"
+
+
+@unittest.skipUnless(CHROME, "Chrome is not installed")
+class SortQuestionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        block = re.search(BLOCK_RE, EJS, re.S).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "sorts.html"
+            page.write_text("<!doctype html><title>x</title><body></body>" + SORTS % block, encoding="utf-8")
+            out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--virtual-time-budget=30000",
+                                  "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=120).stdout
+        cls.result = json.loads(re.search(r"<title>(\{.*?\})</title>", out, re.S).group(1).replace("&quot;", '"')
+                                .replace("&#39;", "'"))
+
+    def test_a_filter_asks_nothing(self):
+        self.assertEqual(self.result["after_filter"], "")
+        self.assertEqual(self.result["filters"], 1)
+
+    def test_the_first_sort_asks_before_anything_runs(self):
+        self.assertEqual(self.result["asked"], SORT_TEXT)
+        self.assertEqual(self.result["buttons"], ["Cancel", "Sort"])
+        self.assertEqual(self.result["role"], "alertdialog/true")
+        self.assertEqual(self.result["sorts_while_asking"], [])
+        self.assertEqual(self.result["dialogs_on_second_call"], 1, "a second sort while asking opens no second dialog")
+
+    def test_keyboard_cancel_first_tab_stays_in_the_dialog_keys_do_not_reach_the_sheet(self):
+        self.assertEqual(self.result["focus"], "Cancel")
+        self.assertEqual(self.result["focus_after_tab"], "Sort")
+        self.assertEqual(self.result["focus_after_two_tabs"], "Cancel")
+        self.assertEqual(self.result["keys_reaching_sheet"], 0)
+
+    def test_cancel_changes_nothing_and_shows_nothing(self):
+        self.assertEqual(self.result["after_cancel"], "")
+        self.assertEqual(self.result["sorts_after_cancel"], [])
+        self.assertEqual(self.result["bar_after_cancel"], "")
+
+    def test_esc_is_cancel_and_no_view_is_made(self):
+        self.assertEqual(self.result["esc_question"], "")
+        self.assertEqual(self.result["esc_sorts"], [])
+        self.assertEqual(self.result["esc_views"], 0)
+
+    def test_sort_runs_in_ones_own_view_and_the_next_sort_does_not_ask(self):
+        self.assertEqual(self.result["asked_again"], SORT_TEXT, "after Cancel the next sort asks again")
+        self.assertEqual(self.result["sorts_after_sort"], ["desc@Private - Asha"])
+        self.assertEqual(self.result["second_sort_question"], "")
+        self.assertEqual(self.result["sorts_second"], ["desc@Private - Asha", "asc@Private - Asha"])
+
+    def test_opened_again_it_asks_again(self):
+        self.assertEqual(self.result["reopened"], SORT_TEXT)
+
+    def test_the_page_asks_and_no_text_promises_private_sorting(self):
+        block = re.search(BLOCK_RE, EJS, re.S).group(1)
+        self.assertIn("var keeper = makePrivateViewKeeper(api, name, w, makeSortQuestion(doc));", EJS)
+        self.assertIn("var SORT_CALLS = ['asc_sortColFilter', 'asc_sortCells', 'asc_setSortProps'];", block)
+        self.assertNotIn("innerHTML", re.search(r"var makeSortQuestion = (.*?)var makePrivateViewKeeper", block, re.S).group(1))
+        self.assertNotIn("filters and sorting you change", EJS)
+        self.assertNotIn("filters and sorting do not change", EJS)
+        self.assertIn("""show(active ? 'You are in "' + active.asc_getName() + '", another person’s view: filters you change """
+                      """here change it for them.'""", EJS)
+        self.assertIn("""'You are in the shared Default view: filters you change here change it for everyone.'""", EJS)
+        guide = " ".join((ROOT / "docs/guides/office-editor.md").read_text(encoding="utf-8").split())
+        self.assertIn("each person works in their own sheet view, so their filters don't change what others see. "
+                      "Sorting changes the row order for everyone. Before a person's first sort in a file, the editor "
+                      "asks whether to go ahead.", guide)
 
 
 @unittest.skipUnless(CHROME, "Chrome is not installed")
@@ -241,7 +372,7 @@ class PrivateSheetViewTests(unittest.TestCase):
         self.assertEqual(result["below"], ["Private - Asha"], "below the cap the person still gets one")
 
     def test_the_block_is_what_the_editor_page_uses(self):
-        self.assertIn("var keeper = makePrivateViewKeeper(api, name, w);", EJS)
+        self.assertIn("var keeper = makePrivateViewKeeper(api, name, w, makeSortQuestion(doc));", EJS)
         self.assertIn("registerCallback('asc_onActiveSheetChanged', keeper.schedule)", EJS)
 
 

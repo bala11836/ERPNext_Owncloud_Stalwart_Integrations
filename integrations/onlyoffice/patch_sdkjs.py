@@ -34,6 +34,11 @@ from pathlib import Path
 ROOT = Path(os.environ.get('ONLYOFFICE_ROOT', '/var/www/onlyoffice/documentserver'))
 FAULT = re.compile(r'var (\w+)=new (\w+);this\.(\w+)\.push\(\1\.Eh\((\w+)\)\)')
 FIXED = re.compile(r'var (\w+)=new (\w+);\1\.Eh\((\w+)\);this\.(\w+)\.push\(\1\)')
+# The corrected shape alone is ordinary code elsewhere in the file (15 times in 10.0.0 build 169), so an already
+# corrected file matched FIXED 16 times and was reported as "NOT applied" at every restart (22 December 2026). The
+# date filter element's own class is found by its reader (`this.start=…;this.end=…`, before or after the time-of-day
+# correction), and only `new <that class>` read then stored counts.
+DATE_ELEM = re.compile(r'(\w+)\.prototype\.Eh=function\((\w)\)\{this\.start=\2\.(?:fb|Fw)\(\);this\.end=\2\.(?:fb|Fw)\(\)')
 
 
 TIMES_FAULT = re.compile(r'(\w+)\.prototype\.xh=function\((\w)\)\{\2\.Ya\(this\.start\);\2\.Ya\(this\.end\);\2\.Ya\(this\.(\w+)\)\};'
@@ -62,6 +67,16 @@ def correct_one(text, fault, replacement, fixed):
     return text, 'already' if len(fixed.findall(text)) == 1 else 'unknown'
 
 
+def date_filter(text):
+    if len(FAULT.findall(text)) == 1:
+        return FAULT.sub(r'var \1=new \2;\1.Eh(\4);this.\3.push(\1)', text), 'patched'
+    classes = {found[0] for found in DATE_ELEM.findall(text)}
+    if len(classes) == 1:
+        own = re.compile(r'var (\w+)=new ' + re.escape(classes.pop()) + r';\1\.Eh\((\w+)\);this\.(\w+)\.push\(\1\)')
+        return text, 'already' if len(own.findall(text)) == 1 else 'unknown'
+    return text, 'already' if len(FIXED.findall(text)) == 1 else 'unknown'   # no element reader found: the old test
+
+
 def india_typed_date(text):
     cultures = INDIA_CULTURE.findall(text)
     if len(cultures) != 1:
@@ -83,7 +98,7 @@ def india_date_list(text):
 
 def corrected(text):
     """(new text, {correction: 'patched' | 'already' | 'unknown'})."""
-    text, empty = correct_one(text, FAULT, r'var \1=new \2;\1.Eh(\4);this.\3.push(\1)', FIXED)
+    text, empty = date_filter(text)
     text, times = correct_one(text, TIMES_FAULT, TIMES_NEW, TIMES_FIXED)
     text, typed = india_typed_date(text)
     text, listed = india_date_list(text)

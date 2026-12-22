@@ -774,6 +774,7 @@ class BatchSafety(Base):
     WARNED = [({'verification_flagged': 1}, 'verification_flagged'), ({'location_missing': 1}, 'location_missing'),
               ({'face_chosen_by': 'by_hand'}, 'face_chosen_by'), ({'face_chosen_by': 'picked'}, 'face_chosen_by'),
               ({'hand_photo_check': 'Does not match'}, 'hand_photo_check'),
+              ({'hand_photo_check': 'No clear face'}, 'hand_photo_check'),
               ({'captured_by_removed': 1}, 'captured_by_removed'), ({'other_team_mark': 1}, 'other_team_mark'),
               ({'outside_zones': 1, 'outside_fence': 1}, None), ({'outside_fence': 1}, 'outside_fence'),
               ({'checkout_outside_fence': 1}, 'checkout_outside_fence')]
@@ -816,6 +817,26 @@ class BatchSafety(Base):
                          ['Outside every zone of the site: open it and approve it on its own.',
                           'Checked out away from the site: open it and approve it on its own.',
                           'This entry has a warning: open it and approve it on its own.'])
+
+    def test_a_photo_without_a_clear_face_is_never_approved_in_a_batch(self):
+        # Owner, 22 December 2026 (#457): from any caller, an older app too, in both forms of the call.
+        s = self.m.service
+        for names, decision in ((['FAE-1', 'FAE-2'], 'Approve'),
+                                ([{'name': n, 'revision': 2, 'decision': 'Approve'} for n in ('FAE-1', 'FAE-2')], None)):
+            with self.subTest(decision=decision):
+                self.entries.clear()
+                self.saved_entries.clear()
+                self.entry('FAE-1', hand_photo_check='No clear face')
+                self.entry('FAE-2')
+                before = dict(self.entries['FAE-1'])
+                warned, clean = s.review_many(names, decision) if decision else s.review_many(names)
+                self.assertEqual((warned['ok'], warned['code'], warned['skipped'], warned['warnings']),
+                                 (False, 'review_one_by_one', True, ['hand_photo_check']))
+                self.assertEqual(dict(self.entries['FAE-1']), before, 'nothing of it changed')
+                self.assertEqual((clean['code'], [d['name'] for d in self.saved_entries]), ('done', ['FAE-2']))
+        options = json.loads((HR / 'doctype/field_attendance_entry/field_attendance_entry.json').read_text(encoding='utf-8'))
+        stored = next(f['options'] for f in options['fields'] if f['fieldname'] == 'hand_photo_check').split('\n')
+        self.assertLessEqual(set(s.WARNING_VALUES['hand_photo_check']), set(stored), 'the values as they are stored')
 
     def test_what_is_no_warning_is_approved(self):
         s = self.m.service
@@ -982,10 +1003,7 @@ class BatchSafety(Base):
         cautions = inbox[inbox.index('fun cautions('):][:2000]
         chosen = re.findall(r'"(\w+)" ->', cautions[cautions.index('when (page.chosenBy)'):].split('else ->')[0])
         photo = re.findall(r'page\.photoCheck == "([^"]+)"', cautions)
-        # The app is stricter in one value: it also keeps "No clear face" out of the step; here it is no warning yet.
-        self.assertEqual({'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)},
-                         {**self.m.service.WARNING_VALUES, 'hand_photo_check': ('Does not match', 'No clear face')})
-        self.assertEqual(self.m.service.WARNING_VALUES['hand_photo_check'], ('Does not match',))
+        self.assertEqual({'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)}, self.m.service.WARNING_VALUES)
 
 
 class RejectWithoutReason(Base):

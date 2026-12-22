@@ -1338,7 +1338,7 @@ def approve_without_review(doc, own_site_approver=False):
 # SheetReview.WARNING_FIELDS, tied to this list by a test). Each keeps the entry out of a batch approval.
 BATCH_WARNINGS=('verification_flagged','location_missing','face_chosen_by','hand_photo_check','captured_by_removed',
                 'other_team_mark','outside_fence','checkout_outside_fence','outside_zones')
-WARNING_VALUES={'face_chosen_by':('by_hand','picked'),'hand_photo_check':('Does not match',)}  # the rest: yes/no
+WARNING_VALUES={'face_chosen_by':('by_hand','picked'),'hand_photo_check':('Does not match','No clear face')}  # the rest: yes/no
 
 
 def batch_warnings(row):

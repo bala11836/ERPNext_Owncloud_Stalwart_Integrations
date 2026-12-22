@@ -973,10 +973,9 @@ answers a list, one per entry:
     with any warning the app shows (P332; before, only outside every zone, P215, or `checkout_outside_fence`,
     P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
     (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
-    when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
+    when "Does not match" or "No clear face" (P315), `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
     `outside_zones`). Nothing of it changes; it is approved with `review` on its own. The server knows which call
-    came, not what the person looked at. `hand_photo_check` "No clear face" is no warning here; the app keeps such an
-    entry out of the batch by itself.
+    came, not what the person looked at.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 

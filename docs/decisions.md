@@ -14124,7 +14124,9 @@ check themselves in keep their existing workflows.
   (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
   the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
   gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
-  field names. A batch Reject and the single `review` are unchanged.
+  field names. A batch Reject and the single `review` are unchanged. **Added (owner "go", 22 December 2026, #225; built with
+  P315):** a hand-mark photo with "No clear face" is such a warning too, so a batch approval of it is refused from any
+  caller, an older app included.
 - **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
   same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
   review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and

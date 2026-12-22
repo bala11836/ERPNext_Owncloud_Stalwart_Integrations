@@ -20,15 +20,17 @@ on which phone sign-in) and stays as a row here; one nobody confirmed is deleted
 
 **Refusal codes:** `computer_only` (not a computer sign-in this page takes), `sign_in_again` (signed in too long ago),
 `not_allowed`, `list_unknown`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `reason_needed`,
-`nothing_to_change`, `qr_unavailable`, `change_unknown` (the computer asks about a change that is not this sign-in's);
-on the phone `change_gone` (used, cancelled, too old or unknown: one answer for all), `change_not_yours`,
-`change_mismatch`, `computer_signed_out`, `signature_needed`, `stale_decision` and those of every approval.
+`nothing_to_change`, `text_not_allowed`, `qr_unavailable`, `change_unknown` (the computer asks about a change that is
+not this sign-in's); on the phone `change_gone` (used, cancelled, too old or unknown: one answer for all),
+`change_not_yours`, `change_mismatch`, `computer_signed_out`, `signature_needed`, `stale_decision`, `not_saved` and
+those of every approval.
 
 Guide: docs/guides/device-and-presence.md (P364); SOP docs/sop/admin-on-a-computer.md.
 """
 import datetime
 import functools
 import secrets
+import unicodedata
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -43,6 +45,7 @@ WAITING, DONE, CANCELLED = 'Waiting', 'Done', 'Cancelled'
 SAVED, BY_COMPUTER, REPLACED, NOT_ME = 'saved', 'cancelled', 'replaced', 'not_me'
 CODE = 'ERP-CHANGE:1:'   # what the QR code starts with; not a web address, so only the app's own scanner opens it
 VALUE_MAX = 4000
+TRIED_EVERY_S = 3600     # a refused try is written down once per person and change in this time
 KEEP_DAYS = 30           # a change nobody confirmed; saved and stopped ones stay as the record
 
 # The lists the computer may read. The owner's answer to question 2 of the design changes this one line: `face_phones`
@@ -161,11 +164,31 @@ def _stored(doctype, key):
     return admin_phone.as_text((frappe.db.get_singles_dict(doctype, cast=False) or {}).get(key))
 
 
+def _same(default, one, other):
+    """Two texts of one setting are the same value: a number may be stored as 5.0 and shown as 5."""
+    if isinstance(default, (int, float)):
+        try:
+            return float(one) == float(other)
+        except ValueError:
+            return False
+    return one == other
+
+
+def _visible(text, lines=False):
+    """Refuse what a person cannot see on the phone: control and format characters (marks that turn the writing
+    direction, for one). `lines`: a list setting has one item per line."""
+    for char in str(text or ''):
+        if unicodedata.category(char) in ('Cc', 'Cf', 'Cs', 'Co', 'Zl', 'Zp') and not (lines and char == '\n'):
+            _refuse(_('This text has hidden characters or a line break. Type it again.'), 'text_not_allowed')
+
+
 def _checked(doctype, key, value):
-    """The value as the settings page's own checks leave it, tried on a copy that is never saved."""
+    """The value as the settings page's own checks leave it (an empty one is its default), tried on a copy that is
+    never saved. Every page writes what it checked back, so this is what a save stores; `confirm` looks again."""
     value = admin_phone.sent_value(value)
     if len(str(value or '')) > VALUE_MAX:
         _refuse(_('This value is too long.'), 'setting_invalid')
+    _visible(value, lines=True)
     doc = frappe.get_single(doctype)
     doc.set(key, value)
     try:
@@ -183,11 +206,12 @@ def start(page, key, value, reason):
     from erpnext_drive_integrations.custom_hr import app_release
     user, record = require_admin_computer()
     reason = admin_phone._reason(reason)
-    doctype, _label, _default, _span, owner_only = admin_phone.known_setting(page, key)
+    _visible(reason)
+    doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
     if owner_only:
         _refuse(_('Only the owner can change this security setting.'), 'owner_only', frappe.PermissionError)
     before, after = _stored(doctype, key), _checked(doctype, key, value)
-    if before == after:
+    if _same(default, before, after):
         _refuse(_('This is the value now. Change it first.'), 'nothing_to_change')
     change = secrets.token_urlsafe(16)  # 128 random bits
     qr = app_release.qr_svg(CODE + change, title=_('Code for your key phone'))
@@ -208,8 +232,9 @@ def start(page, key, value, reason):
         doc.insert(ignore_permissions=True)
     except (frappe.UniqueValidationError, *request_log._busy()):
         request_log.in_progress()  # two starts at the same moment: the other one stands
-    return {'change': change, 'qr': qr, 'state': 'waiting', 'expires_in_s': minutes * 60, 'page': page, 'key': key,
-            'value': after, 'before': before}
+    # As stored, which is what the phone shows: Frappe cleans markup out of a text when it saves it.
+    row = _read({'name': doc.name})
+    return dict(_state(row), change=change, qr=qr, reason=row.reason)
 
 
 def _mine(change, lock=False):
@@ -272,13 +297,20 @@ def confirm(change, page, key, value, reason, before):
         _tried(row, 'change_mismatch')
         _refuse(_('What was sent is not the change you were shown. Nothing was changed. Scan the code again.'),
                 'change_mismatch')
-    if admin_phone.known_setting(page, key)[4]:
+    doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
+    if owner_only:
         _refuse(_('Only the owner can change this security setting.'), 'owner_only', frappe.PermissionError)
     from erpnext_drive_integrations.portal import mobile
     phone, phone_at = binding['browser'][:12], _site_time(mobile.signed_in_at(binding))
     note = (f'Started on the computer signed in at {_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}), '
             f'confirmed on the key phone signed in at {_text(phone_at)} (sign-in {phone}). ')
     answer = admin_phone.change_setting(page, key, row.new_value or '', row.reason, row.before_value or '', note)
+    # The last look, after the save and its Activity Log row: what is stored is what the phone showed. A page that
+    # stored something else is undone; so is an answer "done" when a database lock error at the log row (which never
+    # stops a change) had undone the save.
+    if not _same(default, _stored(doctype, key), row.new_value or ''):
+        _refuse(_('The setting was not saved the way you saw it, so nothing was changed. Scan the code again.'),
+                'not_saved')
     _close(row, DONE, SAVED, phone_mark=phone, phone_signed_in_at=phone_at, saved_request_id=request_log.given(
         (getattr(frappe.local, 'form_dict', None) or {}).get('request_id')))
     return answer
@@ -298,6 +330,8 @@ def stop(change):
         _log(user, 'stopped with "Not me"', f'Started on the computer signed in at {_text(row.computer_signed_in_at)} '
              f'(sign-in {row.computer_mark}). Nothing was changed.')
         _tell(row.name)
+        if _read({'name': row.name}).closed_because != NOT_ME:
+            request_log.in_progress()  # a database lock error while telling undid the stop: the app sends it again
     return {'code': 'done'}
 
 
@@ -352,8 +386,11 @@ def _stale():
 
 
 def _close(row, state, because, **more):
-    frappe.db.set_value(DOCTYPE, row.name, dict(more, state=state, closed_because=because, open_key=None,
-                                                closed_at=frappe.utils.now_datetime()), update_modified=True)
+    try:
+        frappe.db.set_value(DOCTYPE, row.name, dict(more, state=state, closed_because=because, open_key=None,
+                                                    closed_at=frappe.utils.now_datetime()), update_modified=True)
+    except request_log._busy():
+        request_log.in_progress()
 
 
 def _text(moment):
@@ -373,7 +410,14 @@ def _log(user, what, detail):
 
 def _tried(row, what):
     """A refusal that may mean someone tries it on is written down although the request itself is undone: by a
-    background job queued now, never by a commit in a request that keeps its ID (as face_phone.record_refused)."""
+    background job queued now, never by a commit in a request that keeps its ID (as face_phone.record_refused). Once
+    per person and change in TRIED_EVERY_S, so repeating it cannot fill the log."""
+    try:
+        key = frappe.cache.make_key(f'p364:tried:{row.name}:{frappe.session.user}')
+        if not frappe.cache.set(key, 1, ex=TRIED_EVERY_S, nx=True):
+            return
+    except Exception:  # noqa: BLE001 - no cache: rather a row too many than none
+        pass
     frappe.enqueue('erpnext_drive_integrations.custom_hr.computer_changes.record_tried', queue='short',
                    enqueue_after_commit=False, user=frappe.session.user, what=what, detail=(
                        f'The change was started by {row.user} on the computer signed in at '

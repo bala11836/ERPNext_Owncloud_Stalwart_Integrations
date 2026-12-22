@@ -987,7 +987,7 @@ def admin_setting_set(page, key, value=None, reason=None, request_id=None, befor
     not_allowed, reason_needed, page_unknown, setting_unknown, owner_only, setting_invalid, stale_decision, phone_only,
     no_check_in, away_today, key_suspended. `computer_request` (P364): the ID scanned from the admin's computer; only
     exactly that waiting change is then saved, once (`computer_changes.confirm`). Refusals then also: change_gone,
-    change_not_yours, change_mismatch, computer_signed_out, signature_needed."""
+    change_not_yours, change_mismatch, computer_signed_out, signature_needed, not_saved."""
     from erpnext_drive_integrations.custom_hr import admin_phone
     require_user()
     if computer_request is not None:
@@ -1015,9 +1015,10 @@ def computer_list(list_name, page=None, search=None):
 @computer_changes.limited(60, 'POST')
 def computer_change_start(page, key, value=None, reason=None):
     """The admin's computer starts a change of one setting: `change` (the one-time ID), `qr` (the code as SVG), `state`,
-    `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it), `before`. No setting is saved. Refusals:
-    computer_only, sign_in_again, not_allowed, reason_needed, page_unknown, setting_unknown, owner_only,
-    setting_invalid, nothing_to_change, qr_unavailable, in_progress, limit_reached."""
+    `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`,
+    `reason` (as stored). No setting is saved. Refusals: computer_only, sign_in_again, not_allowed, reason_needed,
+    text_not_allowed, page_unknown, setting_unknown, owner_only, setting_invalid, nothing_to_change, qr_unavailable,
+    in_progress, limit_reached."""
     require_user()
     return computer_changes.start(page, key, value, reason)
 

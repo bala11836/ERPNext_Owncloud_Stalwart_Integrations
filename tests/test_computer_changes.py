@@ -9,6 +9,7 @@ holds more than the one-time ID; or if "Not me" is not told to the owner.
 """
 import copy
 import datetime
+import importlib
 import json
 import re
 import sys
@@ -199,13 +200,13 @@ class Computer(jobs.Jobs):
         fake.local.headers = {}
         fake.local.cloud_native_binding = gates._Row(device='phone', browser=f'phone-{user}-0123456789', created=1764652000)
 
-    def sign(self, body, request_id, method=METHOD, key=None, by=None):
+    def sign(self, body, request_id, method=METHOD, signer=None, by=None):
         for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.SIGNED_AGE_LOCAL, presence.DECIDES_LOCAL):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
         raw = json.dumps(body).encode()
         user = fake.session.user
-        document, signature = gates.signed((key or KEYS[user])[0], rules.DECISION, dict(
+        document, signature = gates.signed((signer or KEYS[user])[0], rules.DECISION, dict(
             user=by or user, method=method, request_id=request_id, body_sha256=rules.body_digest(raw),
             signed_at=gates.NOW[0].isoformat(), clock_offset_s=0))
         fake.local.request = types.SimpleNamespace(path='/api/method/' + method, method='POST', get_data=lambda: raw)
@@ -238,14 +239,15 @@ class Computer(jobs.Jobs):
     def body(self, change, **other):
         return dict(dict(page=PAGE, key=KEY, value='5', reason=REASON, before='3', computer_request=change), **other)
 
-    def confirm(self, change, request_id=RID(1), key=None, **other):
+    def confirm(self, change, request_id=RID(1), signer=None, **other):
         body = self.body(change, **other)
-        self.sign(body, request_id, key=key)
+        self.sign(body, request_id, signer=signer)
         return self.request(api.admin_setting_set, **body)
 
-    def confirm_refused(self, code, change, request_id=RID(1), key=None, **other):
+    def confirm_refused(self, code, change, request_id=RID(1), signer=None, **other):
+        fake.local.response = {}
         with self.assertRaises(Exception) as caught:
-            self.confirm(change, request_id, key, **other)
+            self.confirm(change, request_id, signer, **other)
         self.assertEqual(fake.local.response.get('code'), code, repr(caught.exception))
         self.assertEqual((self.values[KEY], self.saves), ('3', 0), 'nothing was changed')
         return str(caught.exception)
@@ -452,13 +454,77 @@ class WhatIsAsked(Computer):
         self.confirm_refused('computer_signed_out', change)
 
 
-    def test_a_reason_with_markup_stays_text(self):
-        """T6: kept and answered as typed; the page and the phone show it as text (their pull requests)."""
-        reason = '<b>approved by the owner</b>'
-        change = self.start(reason=reason)['change']
+    def test_the_phone_shows_and_signs_the_reason_as_stored(self):
+        """T6: Frappe cleans markup out of a text when it saves it (stood in for here). The computer is answered the
+        stored reason, and the phone shows and signs that one. Showing it as text is their pull requests' work."""
+        real = self.new_row
+
+        def cleaned(values):
+            if values['doctype'] == CHANGE:
+                values = dict(values, reason=re.sub(r'<[^>]+>', '', values['reason']))
+            return real(values)
+        with mock.patch.object(self, 'new_row', side_effect=cleaned):
+            started = self.start(reason='<b onclick="x">approved</b> by me')
+        self.assertEqual(started['reason'], 'approved by me')
         self.phone()
-        self.assertEqual(self.request(api.computer_change, change)['reason'], reason)
-        self.assertEqual(self.confirm(change, reason=reason)['code'], 'done')
+        self.assertEqual(self.request(api.computer_change, started['change'])['reason'], 'approved by me')
+        self.assertEqual(self.confirm(started['change'], reason='approved by me')['code'], 'done')
+
+    def test_what_cannot_be_seen_is_refused(self):
+        """T6: a mark that turns the writing direction, an invisible character or a line break could make the phone show
+        something else than what is saved."""
+        for bad in ('\u202e', '\u200f', '\u2066', '\u200b', '\ufeff', '\x00', '\x1b', '\t', '\u2028', '\n', '\r\n', '\x85'):
+            with self.subTest(character=ascii(bad)):
+                self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, '5', f'more{bad}time for all')
+                if bad != '\n':  # a list setting has one item per line
+                    self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, f'5{bad}5', REASON)
+        self.assertEqual(self.tables[CHANGE], {})
+        self.start(reason='more time for all, Café à côté: 5 %')
+
+
+class TheLastLook(Computer):
+    """After the save and its log row, `confirm` reads what is stored: exactly what the phone showed, or nothing."""
+
+    def test_a_page_that_stores_something_else(self):
+        change = self.start()['change']
+        self.phone()
+
+        def save(page, **_):
+            page.site.values.update({KEY: 0})
+        with mock.patch.object(Page, 'save', save):
+            self.confirm_refused('not_saved', change)
+        self.assertEqual((self.row(change).state, self.tables[LOG]), ('Waiting', {}))
+        self.assertEqual(self.confirm(change)['code'], 'done')
+
+    def test_a_log_row_that_undid_the_save(self):
+        """A deadlock at the Activity Log row undoes everything before it; the row's failure alone stops nothing."""
+        change = self.start()['change']
+        self.phone()
+        self.keep()
+        with mock.patch.object(admin_phone, 'record', side_effect=lambda *a: self.put_back()):
+            body = self.body(change)
+            self.sign(body, RID(1))
+            self.turned_away('not_saved', api.admin_setting_set, **body)
+        self.assertEqual((self.values[KEY], self.row(change).state), ('3', 'Waiting'))
+
+    def test_a_lock_error_while_the_row_is_closed(self):
+        change = self.start()['change']
+        self.phone()
+        with mock.patch.object(fake.db, 'set_value', side_effect=fake.QueryDeadlockError()):
+            body = self.body(change)
+            self.sign(body, RID(1))
+            self.turned_away('in_progress', api.admin_setting_set, **body)
+        self.assertEqual((self.values[KEY], self.row(change).state), ('3', 'Waiting'))
+
+    def test_a_stop_that_was_undone_is_sent_again(self):
+        change = self.start()['change']
+        self.phone()
+        self.keep()
+        fake.local.headers = {'X-Request-ID': RID(5)}
+        with mock.patch.object(computer_changes, '_tell', side_effect=lambda name: self.put_back()):
+            self.turned_away('in_progress', api.computer_change_stop, change, request_id=RID(5))
+        self.assertEqual(self.request(api.computer_change_stop, change, request_id=RID(5))['code'], 'done')
+        self.assertEqual((self.row(change).closed_because, len(self.told)), ('not_me', 1))
 
 
 class AnotherPerson(Computer):
@@ -489,7 +555,12 @@ class AnotherPerson(Computer):
         self.confirm_refused('change_mismatch', change, value='6')
         self.assertEqual([], self.records, 'the request itself is undone')
         self.assertEqual([(t['user'], t['what']) for t in self.tried],
-                         [(ADMIN2, 'change_not_yours'), (ADMIN2, 'change_not_yours'), (ADMIN, 'change_mismatch')])
+                         [(ADMIN2, 'change_not_yours'), (ADMIN, 'change_mismatch')], 'once per person and change')
+        self.confirm_refused('change_mismatch', change, value='6')
+        self.assertEqual(len(self.tried), 2)
+        fake.cache.data.clear()  # TRIED_EVERY_S later
+        self.confirm_refused('change_mismatch', change, value='6')
+        self.assertEqual(len(self.tried), 3)
         computer_changes.record_tried(**self.tried[0])  # the background job
         log, = self.records
         self.assertEqual((log['user'], log['subject']), (ADMIN2, 'computer-change: change_not_yours'))
@@ -524,7 +595,7 @@ class WhatIsSigned(Computer):
     def test_no_signature_a_wrong_key_and_signatures_switched_off(self):
         change = self.start()['change']
         self.phone()
-        self.confirm_refused('signature_invalid', change, key=KEYS[ADMIN2])
+        self.confirm_refused('signature_invalid', change, signer=KEYS[ADMIN2])
         fake.local.headers = {'X-Request-ID': RID(1)}
         self.turned_away('signature_needed', api.admin_setting_set, **self.body(change))
         self.phone()
@@ -771,6 +842,224 @@ class NotMe(Computer):
             self.stop(change)
         self.assertEqual(self.row(change).closed_because, 'not_me')
         self.assertIn('No owner could be told', self.alerts[0][0][2])
+
+
+PAGES = {  # DocType: (module under the app, class)
+    'Phone App Settings': ('custom_hr.doctype.phone_app_settings.phone_app_settings', 'PhoneAppSettings'),
+    'Field Face Settings': ('custom_hr.doctype.field_face_settings.field_face_settings', 'FieldFaceSettings'),
+    'Phone Sign-up Settings': ('phone_app.doctype.phone_sign_up_settings.phone_sign_up_settings', 'PhoneSignupSettings'),
+    'Field Approval Settings': ('custom_hr.doctype.field_approval_settings.field_approval_settings', 'FieldApprovalSettings'),
+    'Field Attendance Exception Settings': (
+        'custom_hr.doctype.field_attendance_exception_settings.field_attendance_exception_settings',
+        'FieldAttendanceExceptionSettings'),
+    'App Crash Settings': ('phone_app.doctype.app_crash_settings.app_crash_settings', 'AppCrashSettings'),
+    'Notification Service Settings': (
+        'notifications.doctype.notification_service_settings.notification_service_settings', 'NotificationServiceSettings'),
+}
+APP = 'erpnext_drive_integrations'
+VERSION = app_settings.VERSION_DOCTYPE
+ODD = ('', None, '  ', '1e2', '1_2_0', '7:5:', '07:05:00 tonight', '07:05 ', 'abc', '0', 0, True)
+
+
+def cint(value):
+    """Frappe's: anything that is no number is 0."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def flt(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+CONVERT = {'Check': lambda v: 1 if cint(v) else 0, 'Int': cint, 'Float': flt}
+
+
+class SinglePage:
+    """Frappe's Document for a settings page, as far as it decides what is stored: numbers are read as their type, and
+    on a save an Int, Check or Float field stores 0 for an empty value. The values are kept as text (tabSingles)."""
+
+    def __init__(self, site, doctype):
+        self.site, self.doctype, self.flags = site, doctype, gates.Bag()
+        path = (jobs.gates.ROOT / APP).joinpath(*PAGES[doctype][0].split('.')).with_suffix('.json')
+        self.types = {f['fieldname']: f['fieldtype'] for f in json.loads(path.read_text(encoding='utf-8'))['fields']}
+        self.values = dict(site.singles[doctype])
+        for key, kind in self.types.items():
+            if kind == 'Check' or (kind in CONVERT and self.values.get(key) is not None):
+                self.values[key] = CONVERT[kind](self.values.get(key))
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+    def set(self, key, value):
+        self.values[key] = value
+
+    def save(self, **_):
+        self.validate()
+        stored = {k: CONVERT[t](self.values.get(k)) if t in CONVERT else self.values.get(k)
+                  for k, t in self.types.items() if t in CONVERT or k in self.values}
+        self.site.singles[self.doctype] = {k: None if v is None else str(v) for k, v in stored.items()}
+        self.site.saves += 1
+        if hasattr(self, 'on_update'):
+            self.on_update()
+
+
+class RealPages(Computer):
+    """The seven real settings pages (their own `validate` and `on_update`) on that stand-in."""
+
+    def setUp(self):
+        self.singles, self.versions = {}, []
+        super().setUp()
+        model, document = types.ModuleType('frappe.model'), types.ModuleType('frappe.model.document')
+        document.Document = SinglePage
+        modules = {name: sys.modules.get(name) for name in ('frappe.model', 'frappe.model.document')}
+        sys.modules.update({'frappe.model': model, 'frappe.model.document': document})
+        self.classes = {}
+        for doctype, (module, name) in PAGES.items():
+            sys.modules.pop(f'{APP}.{module}', None)
+            self.classes[doctype] = getattr(importlib.import_module(f'{APP}.{module}'), name)
+        for name, module in modules.items():
+            sys.modules.pop(name) if module is None else sys.modules.__setitem__(name, module)
+        self.found = admin_phone.pages()
+        for doctype, items, _owner_only in self.found.values():
+            self.singles[doctype] = {k: admin_phone.as_text(list(d) if isinstance(d, tuple) else d) for k, _l, d, _r in items}
+        self.values = self.singles['Phone App Settings']
+        for patch in (mock.patch.object(fake, 'get_single', side_effect=lambda d: self.classes[d](self, d)),
+                      mock.patch.object(fake.db, 'get_singles_dict',
+                                        side_effect=lambda d, cast=False: dict(self.singles.get(d, {})))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.keep()
+
+    def keep(self):
+        super().keep()
+        self.kept_pages = copy.deepcopy((self.singles, self.versions))
+
+    def put_back(self):
+        super().put_back()
+        self.singles, self.versions = copy.deepcopy(self.kept_pages)
+
+    def request(self, call, *args, **kwargs):
+        app_settings.forget_newest()
+        return super().request(call, *args, **kwargs)
+
+    def get_doc(self, *args, **more):
+        if isinstance(args[0], dict) and args[0]['doctype'] == VERSION:
+            return types.SimpleNamespace(flags=types.SimpleNamespace(),
+                                         insert=lambda **_: self.versions.append(gates.Bag(args[0])))
+        return super().get_doc(*args, **more)
+
+    def get_all(self, doctype, filters=None, fields=None, pluck=None, **more):
+        if doctype == VERSION:
+            return self.versions[-1:]
+        if doctype == 'User' and pluck:
+            return [name for name in filters['name'][1] if name in self.users]
+        return super().get_all(doctype, filters, fields, pluck, **more)
+
+    def run_sql(self, query, values=None, **more):
+        if VERSION in query:
+            return self.versions[-1:]
+        if 'tabSingles' in query:
+            stored = self.singles[values[0]]
+            return [[stored[values[1]]]] if values[1] in stored else []
+        return super().run_sql(query, values, **more)
+
+    def same(self, doctype, key, shown):
+        """The stored text and the shown one are the same value (a Float may be stored as 5.0 and shown as 5)."""
+        stored = admin_phone.as_text(self.singles[doctype].get(key))
+        kind = self.classes[doctype](self, doctype).types[key]
+        return CONVERT[kind](stored) == flt(shown) and shown != '' if kind in CONVERT else stored == shown
+
+
+class EveryPage(RealPages):
+    def test_every_key_of_every_page_stores_what_its_check_leaves(self):
+        """Whoever saves (the Desk, the phone alone, the computer's change): what `validate` leaves is what is stored, so
+        what was shown is what is stored; an empty number is its default, never 0."""
+        self.owner, taken = True, 0
+        self.assertEqual(len(self.found), 7)
+        for page, (doctype, items, _owner_only) in self.found.items():
+            for key, _label, default, _range in items:
+                for odd in ODD:
+                    before = dict(self.singles[doctype])
+                    doc = fake.get_single(doctype)
+                    doc.set(key, odd)
+                    with self.subTest(page=page, key=key, value=odd):
+                        try:
+                            doc.validate()
+                        except (fake.ValidationError, fake.PermissionError, ValueError):
+                            continue  # refused, nothing stored
+                        shown = admin_phone.as_text(doc.get(key))
+                        doc.save()
+                        self.assertTrue(self.same(doctype, key, shown), (shown, self.singles[doctype].get(key)))
+                        if odd in ('', None) and isinstance(default, (int, float)):
+                            self.assertEqual(flt(shown), default, 'empty means the default')
+                        taken += 1
+                    self.singles[doctype] = before
+        self.assertGreater(taken, 300)
+
+    def test_a_time_with_more_text_is_refused(self):
+        for value in ('7:5:', '07:05:00 tonight', '07:05 07:06', '07:05:00:00', '24:00', '7', '07:0x'):
+            self.turned_away('setting_invalid', api.computer_change_start, 'notifications', 'day_start', value, REASON)
+        self.assertEqual(self.start('07:05', 'day_start', 'notifications')['value'], '07:05:00')
+
+    def test_the_whole_way_on_every_page_the_admin_may_change(self):
+        for page, key, at_first, value, after in (
+                ('face', 'capture_per_hour', '100', '', '120'), ('face', 'capture_per_hour', '100', None, '120'),
+                ('face', 'capture_per_hour', '120', '1e2', '100'), ('face', 'capture_per_hour', '100', '1_2_0', '120'),
+                ('notifications', 'reminder_hours', '6', '', '4'), ('notifications', 'mail_sound_every_seconds', '0', None, '60'),
+                ('notifications', 'mail_max_age_seconds', '60', '1_2_0', '120'),
+                ('notifications', 'day_start', '08:00:00', '', '07:00:00'), ('notifications', 'notice_mail', '0', '', '1'),
+                ('signup', 'request_expiry_hours', '48', '', '72'), ('crash', 'retention_days', '60', None, '30'),
+                ('app', 'remind_hours', '3', '', '2'), ('approvals', 'team_setup_approver', 'HR Head', '', 'Either')):
+            with self.subTest(page=page, key=key, value=value):
+                doctype = self.found[page][0]
+                self.singles[doctype][key] = at_first
+                self.back_to(ADMIN)
+                change = self.start(value, key, page)['change']
+                self.phone()
+                shown = self.request(api.computer_change, change)
+                self.assertEqual((shown['before'], shown['value']), (at_first, after))
+                self.confirm(change, RID(self.number), page=page, key=key, value=shown['value'], before=shown['before'])
+                self.assertEqual(self.singles[doctype][key], after)
+
+    def test_emptying_an_admins_face_number_leaves_the_owners_numbers(self):
+        """The security review's finding: 0 stored for an empty number made the page fall back to all defaults, and
+        those were then recorded as the owner's newest values."""
+        face = 'Field Face Settings'
+        self.owner = True
+        page = fake.get_single(face)
+        page.set('match_line', 0.55)
+        page.set('capture_per_hour', 100)
+        page.save()
+        self.owner = False
+        app_settings.forget_newest()
+
+        def owners():
+            app_settings.forget_newest()
+            newest = json.loads(self.versions[-1].settings)['face']
+            live = app_settings.current()['face']
+            keys = app_settings.version_values('face')
+            self.assertGreater(len(keys), 5)
+            return {k: (newest[k], live[k], flt(self.singles[face][k])) for k in keys}
+        before = owners()
+        self.assertEqual(before['match_line'], (0.55, 0.55, 0.55))
+        self.keep()
+        # the computer's way
+        change = self.start('', 'capture_per_hour', 'face')['change']
+        self.phone()
+        self.confirm(change, page='face', key='capture_per_hour', value='120', before='100')
+        self.assertEqual((owners(), self.singles[face]['capture_per_hour']), (before, '120'))
+        # the phone alone
+        self.singles[face]['capture_per_hour'] = '100'
+        for number, empty in enumerate(('', None)):
+            body = dict(page='face', key='capture_per_hour', value=empty, reason=REASON)
+            self.sign(body, RID(50 + number))
+            self.assertEqual(self.request(api.admin_setting_set, **body)['value'], 120)
+            self.assertEqual((owners(), self.singles[face]['capture_per_hour']), (before, '120'))
 
 
 class TheOldWay(Computer):

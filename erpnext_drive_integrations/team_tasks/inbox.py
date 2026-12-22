@@ -157,7 +157,7 @@ def _decide_and_inform(me, today, mine=None, tasks=None):
     """Both lists for this person. `mine` and `tasks`: the task rules' answers when the caller has them already."""
     user = me['user']
     tasks = service.rows() if tasks is None else tasks
-    mine = rules.my_tasks(me, tasks, today) if mine is None else mine
+    mine = rules.my_tasks(me, tasks, today, service.soon_days()) if mine is None else mine
     unassigned = []
     if me['level'] in rules.MANAGERS:
         unassigned = [t for t in rules.visible(me, tasks) if t.get('state') in rules.PENDING and not t.get('responsible')]
@@ -179,7 +179,7 @@ def _label(people, user):
 
 
 def _team(me, today, people, tasks):
-    result = rules.board(me, tasks, today)
+    result = rules.board(me, tasks, today, soon_days=service.soon_days())
     for row in result['by_person']:
         row['label'] = _label(people, row['user'])
     since = today - datetime.timedelta(days=rules.TURNAROUND_DAYS)
@@ -210,7 +210,7 @@ def home():
     me, today = _me(), service.today()
     people = service.assignable()
     tasks = service.rows()
-    mine = rules.my_tasks(me, tasks, today)
+    mine = rules.my_tasks(me, tasks, today, service.soon_days())
     groups = {key: [_out(t, today, me, people) for t in found] for key, found in mine['groups'].items()
               if key != 'to_confirm'}
     work = {'counts': mine['counts'], 'groups': groups,

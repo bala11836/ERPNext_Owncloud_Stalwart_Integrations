@@ -230,7 +230,7 @@ class Store(context: Context, name: String = APP) {
         val same = if (tries.last().size > 1) " (try ${tries.last().size} of this attempt)" else ""
         // Never sent by itself (MD, 30 Nov): the supervisor decides whether to ask, and the PM approves.
         return when {
-            a < FAILS_NEEDED -> "Failed attendance attempt $a of $FAILS_NEEDED for ${own.label}$same. Try again later; re-registration opens after $FAILS_NEEDED, the last an hour after the first."
+            a < FAILS_NEEDED -> "Failed attendance attempt $a of $FAILS_NEEDED for ${own.label}$same. Try again later; re-registration opens after $FAILS_NEEDED, the last ${Rules.spreadWords()} after the first."
             !Rules.reregistrationOpen(fails) -> "Failed attendance attempt $a for ${own.label}$same. Try a check of ${own.label} again " +
                 "${Rules.whenToTry(fails, now)}; if it fails again, you may ask for re-registration."
             else -> "Failed attendance attempt $a for ${own.label}$same: you may now ask for re-registration (the Re-register button on the home screen; the PM approves)."

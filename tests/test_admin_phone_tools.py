@@ -507,7 +507,8 @@ class AdminTools(gates.Site):
         # since a block names no document (presence.stale_check): the admin blocks again.
         sop = ' '.join((Path(__file__).parents[1] / 'docs/sop/block-a-person-now.md').read_text(encoding='utf-8').split())
         case = sop.split('**The phone says the block is still being carried out')[1].split('- **')[0]
-        for words in ('Do not wait for the phone', 'within two minutes of your fingerprint', 'decision_signature_seconds',
+        for words in ('Do not wait for the phone', 'within two minutes of your first fingerprint', 'decision_signature_seconds',
+                      'goes with the first signature, so it does not give you more time', 'its send-only token is live again',
                       'This approval could not be sent in time. Open it again and decide again.": the block was not done. '
                       'Block the person again.'):
             self.assertIn(words, case)

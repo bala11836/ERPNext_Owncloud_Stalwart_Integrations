@@ -26,9 +26,10 @@ import urllib.parse
 import frappe
 from frappe.utils import now_datetime
 
-from erpnext_drive_integrations.custom_hr.domain import RuleError
+from erpnext_drive_integrations.custom_hr.domain import RuleError, at_own_path
 
 HEADER = 'X-Site-Map-Token'
+UPLOAD = 'erpnext_drive_integrations.custom_hr.site_map.upload'
 MAX_MB = (32, 1, 256)
 SENTINEL_CREDIT = 'Contains modified Copernicus Sentinel data'
 FILE_PREFIX = 'site-map-'
@@ -113,8 +114,12 @@ def _body(cap):
 def _from_private_side():
     """MD, 21 December 2026: the upload runs only inside the private network. The map-maker sends no sign-in, so a
     signed-in caller (a staff bearer token on the public gateway's route, a browser session) or a request that passed
-    the sign-in gateway (it adds the X-authentik-* headers) is not the map-maker and is refused."""
-    return frappe.session.user == 'Guest' and not frappe.get_request_header('X-Authentik-Username')
+    the sign-in gateway (it adds the X-authentik-* headers) is not the map-maker and is refused. So is a request at
+    any path but the upload's own: the gateway lets some paths through without a sign-in and with those headers
+    emptied (the token endpoint, the phone's sign-up), and Frappe would run the upload there from a `cmd` in the query
+    or the form."""
+    return (at_own_path(getattr(frappe, 'request', None), UPLOAD) and frappe.session.user == 'Guest'
+            and not frappe.get_request_header('X-Authentik-Username'))
 
 
 def file_name(site, version):

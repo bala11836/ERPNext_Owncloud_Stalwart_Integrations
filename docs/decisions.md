@@ -79,10 +79,13 @@ discussion that led to a decision is not repeated here.
   account), the Copernicus DEM GLO-30 relief and Microsoft's building outlines, keeps the last clear map when none is
   newer, and uploads with a token that opens nothing else. Walked zones and circles are unchanged.
 - **Wider than P298 (a safety measure; the owner's agent agreed on #476, 22 December 2026):** the gateway's bearer
-  route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) refuses every bearer request whose
-  query carries `cmd` (``!QueryRegexp(`cmd`, `.+`)``), not only the map upload: Frappe runs any method named by `cmd` on
-  any path, and the phone never sends one. A `cmd` in a form or JSON body is not visible to the gateway; there the
-  server's own checks guard.
+  route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) takes no request whose query
+  carries `cmd` (``!QueryRegexp(`cmd`, `.+`)``), not only the map upload: Frappe runs any method named by `cmd` on any
+  path, and the phone never sends one. This holds for that route only: P331's report upload route
+  (`cloud-native-phone-report-upload`, priority 330, above it) and the routes open without a sign-in (the token
+  endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
+  in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
+  answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
 - **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
   it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,

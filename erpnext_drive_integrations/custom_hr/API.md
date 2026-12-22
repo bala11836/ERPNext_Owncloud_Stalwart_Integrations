@@ -3177,11 +3177,14 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
   Frappe reads the whole body before `upload` runs, so the real limits are also Frappe's `max_file_size` (default
   25 MB) and the frontend's body limit (nginx `client_max_body_size`): set both to at least `max_mb`. The
   map-maker reaches the ERP directly on the server's private side (MD, 21 December 2026). `upload` refuses a caller
-  who is signed in or whose request passed the sign-in gateway (`X-authentik-username`), and the gateway's bearer
-  route excludes it in every path form and the cmd form (`!PathRegexp(site_map\.upload)`, `!QueryRegexp(cmd)`); a
-  test evaluates every gateway route against them. The gateway sees the cmd form only in the query: a `cmd` in a
-  form or JSON body is invisible to it, and there the server's private-side check is the real guard. The map-maker never follows a redirect (the token would go
-  with it) and says to use the private address.
+  who is signed in or whose request passed the sign-in gateway (`X-authentik-username`), and every request whose path
+  is not exactly its own `/api/method/...site_map.upload` (`not_allowed`, 403), so Frappe's `cmd` form never reaches
+  it, in the query or in the body. That check is the real guard: only the gateway's bearer route excludes the upload
+  (`!PathRegexp(site_map\.upload)`, and `!QueryRegexp(cmd)` for a `cmd` in the query). The routes open without a
+  sign-in (the token endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) and the phone's
+  report upload take a request with a `cmd`, and the gateway never sees one in a body. Tests evaluate every gateway
+  route against the upload's own paths, and the server's refusal on every path a route takes. The map-maker never
+  follows a redirect (the token would go with it) and says to use the private address.
 - No map file is public: it is private, attached to nothing and owned by Administrator, so no file rule gives it to
   anyone; the app reads it through `site_map_file` only, after the site check.
 

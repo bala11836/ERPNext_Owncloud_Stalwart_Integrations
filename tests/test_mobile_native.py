@@ -1010,8 +1010,10 @@ class MobileNativeTests(unittest.TestCase):
         # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file;
         # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice.
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
+        # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
+        # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
+                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
@@ -1539,7 +1541,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(ring, r'actions\.|Decision|PhoneLock|Safe|Session|\.confirm\(|sign\(')
         self.assertIn('startActivity(openIntent(start))', ring)
         self.assertIn('internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)', ring)
-        self.assertIn('AlertCenter.receive(this, message.data)', center)
+        self.assertIn('AlertCenter.receive(this, message.data, once = true)', center)
         self.assertIn('PendingIntent.FLAG_IMMUTABLE', center)
         self.assertIn('Intent(context, MainActivity::class.java)', center)
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
@@ -2767,7 +2769,7 @@ class MobileNativeTests(unittest.TestCase):
         job = (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8')
         for banned in ('putExtra', 'setExtras', 'setTransientExtras', 'Session.open', 'Notification', 'callAs(', 'bootstrap'):
             self.assertNotIn(banned, job)
-        self.assertIn('http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS, go = go)', job)
+        self.assertIn('http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS || method == com.example.erp.core.Approvals.WAITING, go = go)', job)
         self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', job)
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertRegex(manifest, r'android:name="\.SendJob"\s+android:directBootAware="false"\s+android:exported="false"\s+android:permission="android.permission.BIND_JOB_SERVICE"')

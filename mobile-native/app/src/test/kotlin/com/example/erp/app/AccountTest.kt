@@ -145,6 +145,9 @@ class AccountTest {
         /** S34: the server's own time for `bootstrap`'s `server_now_utc` (by default the test's `wall`); null: not sent. */
         @Volatile var serverNow: (() -> Long)? = { wall }
 
+        /** P321: `bootstrap`'s `time_zone`. */
+        @Volatile var zone = "Asia/Kolkata"
+
         private fun issue(): String {
             issued++
             owners["access-$issued"] = user
@@ -191,7 +194,7 @@ class AccountTest {
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
-                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
+                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}, "time_zone": "$zone"}}"""
                 SignIn.REVOKE -> {
                     revoked++
                     valid -= request.form["token"].orEmpty() // that token only, as the server does
@@ -636,15 +639,35 @@ class AccountTest {
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
         // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
-        // last word, yes or no.
+        // last word, yes or no. P321: the site's time zone name, for the closed app's check.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "last-answer-time-zone", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
         val before = server.requests.size
         assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
         assertEquals(before, server.requests.size)
+    }
+
+    /**
+     * P321: the times kept with the last list count in the site's own zone: a start answer naming another zone makes them
+     * unknown (a later alert then rings); the marks stay. A sign-out takes the zone.
+     */
+    @Test
+    fun p321_anotherSiteZoneForgetsTheKeptTimes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val (one, two) = listOf("%032x".format(1), "%032x".format(2))
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("listed", setOf("$one=1000", two)).commit()
+        account.start()
+        assertEquals("the same zone: kept", setOf("$one=1000", two), plain("alerts")["listed"])
+        server.zone = "Asia/Dubai"
+        account.start()
+        assertEquals(setOf(one, two), plain("alerts")["listed"])
+        assertEquals(java.time.ZoneId.of("Asia/Dubai"), account.siteZone())
+        account.signOut(null)
+        assertFalse(plain(Account.FILE).containsKey(Account.SITE_ZONE))
+        assertNull(account.siteZone())
     }
 
     @Test
@@ -1836,6 +1859,7 @@ class AccountTest {
         server.boot = bootAt1dd261c8(mailbox = true)
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
+        assertEquals("P321: the zone `seq` is counted in", java.time.ZoneId.of("Asia/Kolkata"), account.siteZone())
         val door = account.door as Door.In
         val person = door.person
         assertEquals("Worker A (Supervisor)", person.label)

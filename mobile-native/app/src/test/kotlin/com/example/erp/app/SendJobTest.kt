@@ -42,8 +42,14 @@ class SendJobTest {
     private fun item(id: String = "req-0000000000000001", doc: String = "own|SITE-A|2026-12-06") =
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
 
+    private var windowsBefore = SettingsInUse.windows
+
     @Before
     fun setUp() {
+        // P311 keeps a decision only for a kind with hours from the start answer. Set here, never left to a test that ran
+        // earlier in the same test JVM: with P312's parallel forks the classes are split across JVMs.
+        windowsBefore = SettingsInUse.windows
+        SettingsInUse.windows = TestWindows.ALL
         SendSafe.chip = PlayedChip()
         phoneClock = SendJob.clock
         SendJob.clock = { steady }
@@ -58,6 +64,7 @@ class SendJobTest {
 
     @After
     fun tearDown() {
+        SettingsInUse.windows = windowsBefore
         SendJob.clock = phoneClock
         SendSafe.wipe(app)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }

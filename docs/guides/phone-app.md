@@ -190,7 +190,8 @@ For the first 3 months the release app sends the app team a report of its own st
   it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for this") a sign-out kept them.
 - **What waits is not sent any more:** from the tap on "Sign out" the app's own connection sends only the phone reports
   (and the start call, which carries no work): no waiting save, approval, team mark, receiver's message or face download,
-  also not the second call of one item, nor a call that still waits for its turn (P333). The background job sends no save and no site entry or exit, and the reports
+  also not the second call of one item, nor a call that still waits for its turn (P333). The background job sends no save and no site entry or exit, the 15-minute check of
+  what waits (P321) neither asks nor rings, and the reports
   no longer carry the waiting check-in that every other call has in a header. Chat is closed too; its library stops in the
   background, so a message may still go in the first moments. Otherwise only a call already on its way ends. The person was told that this work is
   erased; the question before the sign-out does not name unsent chat messages. If the wipe failed and the same person

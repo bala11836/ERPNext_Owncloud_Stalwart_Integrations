@@ -17,8 +17,14 @@ Only the sign-in service itself is played (`SignInService`), as the test site ha
 
 * `approvals`: two approvers on one entry (both approve; one approves and one rejects), two lists that overlap in the
   opposite order, one signature sent twice, one request ID sent twice.
+* `marks`: a supervisor's mark sent twice at the same moment, and two marks of one worker at the same moment.
 * `block`: a person with a live session, app token, send-only token and phone key is blocked; every call is refused.
-* `block_lock_error`: the database breaks the block's transaction half way; the answer must say what is true.
+* `block_lock_error`: the database breaks the block's transaction half way, also at the resend; the answer must say
+  what is true.
+* `own_row`: what the request log's look for its own row finds after such an error, read by read, twice in a row; and
+  that a check-in's cue and a face phone's challenge are there again for the resend.
+
+Over all of them `undone` notes every call the request log answered as undone: none that was carried out is among them.
 """
 import base64
 import contextvars
@@ -26,6 +32,7 @@ import hashlib
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -35,7 +42,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import frappe
 from frappe.utils import add_days, now_datetime, nowdate
 
-from erpnext_drive_integrations.custom_hr import admin_tools, app_settings, face_phone, presence_rules, request_log
+from erpnext_drive_integrations.custom_hr import admin_tools, app_settings, face_crypto, face_phone, presence
+from erpnext_drive_integrations.custom_hr import presence_rules, request_log
 from erpnext_drive_integrations.custom_hr import send_token, service, signin_service, teams
 from erpnext_drive_integrations.portal import mobile, native_app, sso
 
@@ -396,6 +404,21 @@ def lock_errors():
         yield found
 
 
+@contextmanager
+def undone():
+    """The rows' names of the calls that `request_log.once` answers `in_progress` after their action, because the row is
+    gone (not those that wait for a first call)."""
+    found, real = [], request_log.in_progress
+
+    def in_progress():
+        caller = sys._getframe(1)
+        if caller.f_code.co_name == 'once' and 'result' in caller.f_locals:
+            found.append(caller.f_locals['row'].name)
+        return real()
+    with patch.object(request_log, 'in_progress', in_progress):
+        yield found
+
+
 # ---------- the run ----------
 
 class Run:
@@ -431,7 +454,8 @@ class Run:
         self.common = dict(company=company, gender=frappe.get_all('Gender', pluck='name', limit=1)[0],
                            department=frappe.get_all('Department', filters={'company': company, 'is_group': 0},
                                                      pluck='name', limit=1)[0])
-        self.supervisor = self.account('supervisor', ['Field Supervisor'])
+        self.marker = self.key_phone('supervisor', ['Field Supervisor'])
+        self.supervisor = self.marker.user
         self.one = self.key_phone('approver-one', ['Field Attendance Approver'])
         self.two = self.key_phone('approver-two', ['Field Attendance Approver'])
         self.admin = self.key_phone('admin', ['System Manager'])
@@ -447,30 +471,37 @@ class Run:
                 dict(user=self.one.user, team_role='Approver', enabled=1),
                 dict(user=self.two.user, team_role='Approver', enabled=1)])).insert(ignore_permissions=True).name
         frappe.db.commit()
-        for person in (self.one, self.two, self.admin):
+        for person in (self.one, self.two, self.admin, self.marker):
             person.sign_in()
+        frappe.db.commit()  # a new snapshot, after the sign-ins
 
-    def entries(self, count):
-        """`count` made-up workers, each with one entry that waits for a project manager. Marked absent: a mark of
-        present needs a face, and the decision and its HR attendance are the same."""
-        names = []
-        for _ in range(count):
-            worker = frappe.get_doc(dict(
-                doctype='Employee', first_name='REAL DB CHECK ' + secrets.token_hex(3), date_of_birth='1990-01-01',
-                date_of_joining=add_days(nowdate(), -10), status='Active', custom_field_attendance_required=1,
-                custom_field_initial_site=self.site, custom_field_initial_supervisor=self.supervisor, **self.common)
-                ).insert(ignore_permissions=True).name
-            waiting = teams.pending_for(worker)
-            if waiting:
-                teams.apply(frappe.get_doc(teams.REQUEST, waiting.name), 'Administrator')
-                frappe.db.set_value(teams.REQUEST, waiting.name, 'state', teams.rules.APPROVED)
-            frappe.set_user(self.supervisor)
-            try:
-                entry = service.capture(dict(
-                    employee=worker, site=self.site, shift=self.shift, request_id=secrets.token_hex(16),
+    def worker(self):
+        worker = frappe.get_doc(dict(
+            doctype='Employee', first_name='REAL DB CHECK ' + secrets.token_hex(3), date_of_birth='1990-01-01',
+            date_of_joining=add_days(nowdate(), -10), status='Active', custom_field_attendance_required=1,
+            custom_field_initial_site=self.site, custom_field_initial_supervisor=self.supervisor, **self.common)
+            ).insert(ignore_permissions=True).name
+        waiting = teams.pending_for(worker)
+        if waiting:
+            teams.apply(frappe.get_doc(teams.REQUEST, waiting.name), 'Administrator')
+            frappe.db.set_value(teams.REQUEST, waiting.name, 'state', teams.rules.APPROVED)
+        return worker
+
+    def mark(self, worker):
+        """Marked absent: a mark of present needs a face, and the decision and its HR attendance are the same."""
+        return dict(employee=worker, site=self.site, shift=self.shift, request_id=secrets.token_hex(16),
                     capture_id=secrets.token_hex(16), revision=0, attendance_status='Absent',
                     work_mode='Not applicable', remarks=REASON, latitude=17, longitude=78, accuracy_m=10,
-                    gps_captured_at=str(now_datetime())))['name']
+                    gps_captured_at=str(now_datetime()))
+
+    def entries(self, count):
+        """`count` made-up workers, each with one entry that waits for a project manager."""
+        names = []
+        for _ in range(count):
+            worker = self.worker()
+            frappe.set_user(self.supervisor)
+            try:
+                entry = service.capture(self.mark(worker))['name']
                 service.submit_entry(entry)
             finally:
                 frappe.set_user('Administrator')
@@ -609,6 +640,49 @@ class Run:
         self.check('the same request ID twice: it is kept once',
                    frappe.db.count(request_log.LOG, {'request_id': body['request_id']}) == 1)
 
+    # ----- a supervisor's mark -----
+
+    def marks(self):
+        def begin(payload):
+            return self.web.begin('/api/method/' + API + 'save_capture', body=dict(payload=payload),
+                                  headers=self.marker.token)
+
+        def kept(payload):
+            frappe.db.commit()
+            return (frappe.db.count(ENTRY, {'employee': payload['employee']}),
+                    frappe.db.count(request_log.LOG, {'request_id': payload['capture_id']}))
+
+        payload = self.mark(self.worker())
+        frappe.db.commit()
+        gate = Other()
+        try:
+            gate.lock('Employee', payload['employee'])
+            calls = [begin(payload)]
+            wait_for_waiters(1)
+            calls.append(begin(payload))
+            wait_for_waiters(2)
+        finally:
+            gate.end()
+        answers = [call.result() for call in calls]
+        self.check('one mark sent twice at once: one is carried out, the other waits or gets the first answer',
+                   answers[0].status == 200 and (answers[1].status == 200 or answers[1].code == 'in_progress'), answers)
+        again = begin(payload).result()
+        self.check('one mark sent twice at once: the resend gets the first answer', again.status == 200
+                   and again.message.get('repeated') is True and again.message['name'] == answers[0].message['name'], again)
+        self.check('one mark sent twice at once: one entry, kept once', kept(payload) == (1, 1), kept(payload))
+
+        first = self.mark(self.worker())
+        second = dict(first, request_id=secrets.token_hex(16), capture_id=secrets.token_hex(16))
+        frappe.db.commit()
+        answers = self.together(first['employee'], lambda: begin(first), lambda: begin(second))
+        won = [answer.status for answer in answers].index(200)
+        lost = begin((first, second)[1 - won]).result()
+        self.check('two marks of one worker at once: one is carried out, the other is not', answers[1 - won].status != 200,
+                   answers)
+        self.check('two marks of one worker at once: sent again, the other is refused', lost.status == 417, lost)
+        self.check('two marks of one worker at once: one entry, kept under one ID',
+                   sorted([kept(first), kept(second)]) == [(1, 0), (1, 1)], [kept(first), kept(second)])
+
     # ----- a blocked person -----
 
     def phones(self, user, count=2):
@@ -718,87 +792,181 @@ class Run:
         """`changed`: another transaction changed a row since the block began, before the block came to it: the second
         phone called in, or the locked phone used its send-only token. `deadlock`: the block and another transaction
         wait for each other, at the second phone or at the log row (there the send-only token's own log row waits first,
-        until the database's wait limit)."""
+        until the database's wait limit; so that case is tried once)."""
         for where, how in (('the second phone', 'changed'), ('the send-only token', 'changed'),
                            ('the second phone', 'deadlock'), ('the log row', 'deadlock')):
-            label = f'a lock error ({how}) at {where}'
             person = self.key_phone('half-' + secrets.token_hex(2), ['Field Attendance Approver'])
             frappe.db.commit()
             person.sign_in()
-            first, second = self.phones(person.user)
+            phones = self.phones(person.user)
             issued = self.web.send('/api/method/' + API + 'send_token_issue', body={}, headers=person.token)
             assert issued.status == 200, issued
-            request_id, other, waiting, met = 'rdb-' + secrets.token_hex(12), Other(), [], []
-            if how == 'deadlock':
-                if where == 'the log row':
-                    other.lock_all('Activity Log')
-                else:
-                    other.lock(admin_tools.PHONE, second)
-                other.weigh()
-
-            def meet():
-                """The block holds the first phone's row now."""
-                met.append(where)
-                if how == 'deadlock':
-                    waiting.append(Call(lambda: other.lock(admin_tools.PHONE, first)))
-                    return wait_for_waiters(1)
-                if where == 'the second phone':
-                    other.sql(f'UPDATE `tab{admin_tools.PHONE}` SET last_contact=NOW() WHERE name=%s', (second,))
-                else:
-                    other.sql(f'UPDATE `tab{send_token.DOCTYPE}` SET last_used_at=NOW() WHERE user=%s', (person.user,))
-                other.connection.commit()
-
-            module, name = {'the second phone': (face_phone, 'revoke'), 'the send-only token': (send_token, 'end'),
-                            'the log row': (admin_tools, 'record')}[where]
-            real = getattr(module, name)
-
-            def meet_first(*args, **kwargs):
-                if not met and (where != 'the second phone' or args[0] == second):
-                    meet()
-                return real(*args, **kwargs)
-            try:
-                with patch.object(module, name, meet_first), lock_errors() as errors:
-                    answer = self.blocked(person.user, request_id).result()
-                for call in waiting:
-                    call.result()
-            finally:
-                other.end()
-            third = Other()  # what is really in the database
-            try:
-                states = dict(third.sql(f'SELECT name, state FROM `tab{admin_tools.PHONE}` WHERE user=%s', (person.user,)))
-                log = third.sql('SELECT COUNT(*) FROM `tabActivity Log` WHERE subject LIKE %s',
-                                (f'%{person.user} blocked%'[:140],))[0][0]
-                token = third.sql(f'SELECT status FROM `tab{send_token.DOCTYPE}` WHERE user=%s', (person.user,))[0][0]
-                keeps = third.sql(f'SELECT outcome FROM `tab{request_log.LOG}` WHERE request_id=%s', (request_id,))
-            finally:
-                third.end()
-            said = ((answer.message or {}).get('steps') or {}) if isinstance(answer.message, dict) else {}
-            phones = said.get('face_phones') or {}
-            old = self.web.send('/api/method/frappe.auth.get_logged_user', 'GET', headers=person.token)
-            print('     ', json.dumps({
-                'case': label, 'errors': [e[0] for e in errors], 'status': answer.status,
-                'answered': {'code': answer.code, **{step: value.get('outcome') for step, value in said.items()}},
-                'phones answered as revoked': len(phones.get('phones') or []),
-                'phones really revoked': list(states.values()).count('Revoked'),
-                'suspended at the sign-in service': 'app_keys_suspension' in self.service.people[person.user]['attributes'],
-                'old token now': repr(old), 'send-only token': token, 'log rows': log, 'answer kept': bool(keeps and keeps[0][0])}))
-            self.check(f'{label}: it really happened', any(e[0] == ('record changed' if how == 'changed' else 'deadlock')
-                                                         for e in errors))
-            self.check(f'{label}: a phone answered as revoked is revoked',
-                       all(states[name] == 'Revoked' for name in phones.get('phones') or []))
-            self.check(f'{label}: "done" only when it is', answer.code != 'done' or (
-                set(states.values()) == {'Revoked'} and log == 1))
-            self.check(f'{label}: the old token is refused all the same', old.status in (401, 403), old)
+            request_id, label = 'rdb-' + secrets.token_hex(12), f'a lock error ({how}) at {where}'
+            self._undone_block(label, person, phones, request_id, where, how)
+            if where != 'the log row':
+                self._undone_block(label + ', again at the resend', person, phones, request_id, where, how)
             again = self.blocked(person.user, request_id).result()
             frappe.db.commit()
             now = frappe.get_all(admin_tools.PHONE, filters={'user': person.user}, pluck='state')
+            tokens = frappe.get_all(send_token.DOCTYPE, filters={'user': person.user}, pluck='status')
             self.check(f'{label}: the same request sent again finishes the block',
-                       again.status == 200 and again.message['code'] == 'done' and set(now) == {'Revoked'},
-                       f'{again} {again.message and again.message.get("steps")} {now}')
+                       again.status == 200 and again.message['code'] == 'done' and now == ['Revoked'] * 2
+                       and tokens == ['Ended'], f'{again} {again.message and again.message.get("steps")} {now} {tokens}')
+            last = self.blocked(person.user, request_id).result()
+            self.check(f'{label}: after that the first answer is kept, and it is done once', last.status == 200
+                       and last.message.get('repeated') is True and self._blocks(person.user) == 1, last)
+
+    def _blocks(self, user):
+        frappe.db.commit()
+        return frappe.db.count('Activity Log', {'subject': f'{admin_tools.RECORD}: {user} blocked'[:140]})
+
+    def _undone_block(self, label, person, phones, request_id, where, how):
+        (first, second), other, waiting, met = phones, Other(), [], []
+        if how == 'deadlock':
+            if where == 'the log row':
+                other.lock_all('Activity Log')
+            else:
+                other.lock(admin_tools.PHONE, second)
+            other.weigh()
+
+        def meet():
+            """The block holds the first phone's row now."""
+            met.append(where)
+            if how == 'deadlock':
+                waiting.append(Call(lambda: other.lock(admin_tools.PHONE, first)))
+                return wait_for_waiters(1)
+            if where == 'the second phone':
+                other.sql(f'UPDATE `tab{admin_tools.PHONE}` SET last_contact=NOW(6) WHERE name=%s', (second,))
+            else:
+                other.sql(f'UPDATE `tab{send_token.DOCTYPE}` SET last_used_at=NOW(6) WHERE user=%s', (person.user,))
+            other.connection.commit()
+
+        module, name = {'the second phone': (face_phone, 'revoke'), 'the send-only token': (send_token, 'end'),
+                        'the log row': (admin_tools, 'record')}[where]
+        real = getattr(module, name)
+
+        def meet_first(*args, **kwargs):
+            if not met and (where != 'the second phone' or args[0] == second):
+                meet()
+            return real(*args, **kwargs)
+        try:
+            with patch.object(module, name, meet_first), lock_errors() as errors:
+                answer = self.blocked(person.user, request_id).result()
+            for call in waiting:
+                call.result()
+        finally:
+            other.end()
+        third = Other()  # what is really in the database
+        try:
+            states = dict(third.sql(f'SELECT name, state FROM `tab{admin_tools.PHONE}` WHERE user=%s', (person.user,)))
+            log = third.sql('SELECT COUNT(*) FROM `tabActivity Log` WHERE subject LIKE %s',
+                            (f'%{person.user} blocked%'[:140],))[0][0]
+            token = third.sql(f'SELECT status FROM `tab{send_token.DOCTYPE}` WHERE user=%s', (person.user,))[0][0]
+            keeps = third.sql(f'SELECT outcome FROM `tab{request_log.LOG}` WHERE request_id=%s', (request_id,))
+        finally:
+            third.end()
+        said = ((answer.message or {}).get('steps') or {}) if isinstance(answer.message, dict) else {}
+        named = (said.get('face_phones') or {}).get('phones') or []
+        suspended = 'app_keys_suspension' in self.service.people[person.user]['attributes']
+        old = self.web.send('/api/method/frappe.auth.get_logged_user', 'GET', headers=person.token)
+        print('     ', json.dumps({
+            'case': label, 'errors': [e[0] for e in errors], 'status': answer.status,
+            'answered': {'code': answer.code, **{step: value.get('outcome') for step, value in said.items()}},
+            'phones answered as revoked': len(named), 'phones really revoked': list(states.values()).count('Revoked'),
+            'suspended at the sign-in service': suspended, 'old token now': repr(old), 'send-only token': token,
+            'log rows': log, 'answer kept': bool(keeps)}))
+        self.check(f'{label}: it really happened', any(e[0] == ('record changed' if how == 'changed' else 'deadlock')
+                                                     for e in errors))
+        self.check(f'{label}: a phone answered as revoked is revoked', all(states[name] == 'Revoked' for name in named))
+        self.check(f'{label}: "done" only when it is', answer.code != 'done' or (
+            set(states.values()) == {'Revoked'} and log == 1))
+        self.check(f'{label}: it is answered in_progress, and the database holds nothing of it', answer.status == 409
+                   and answer.code == 'in_progress' and set(states.values()) == {'Active'} and token == 'Live'
+                   and not log and not keeps, answer)
+        self.check(f'{label}: the person is out all the same', suspended and old.status in (401, 403), old)
+
+    # ----- the request log's own row after a lock error -----
+
+    def own_row(self):
+        """`request_log.once` on its own connection, with an action that swallows the error, as many helpers do: twice
+        with an error, then without one."""
+        for how in ('changed', 'deadlock'):
+            holder = self.key_phone('row-' + secrets.token_hex(2), ['Field Attendance Approver'])
+            first, second = self.phones(holder.user)
+            used = []
+            request_id, reads, cue_id = 'rdb-' + secrets.token_hex(12), [], secrets.token_hex(12)
+            cue, challenge = presence._cue_key(cue_id), face_phone._challenge_key(holder.user, cue_id)
+            frappe.cache.set_value(cue, {'user': holder.user, 'cue': 'blink', 'at': int(time.time())}, expires_in_sec=60)
+            frappe.cache.set_value(challenge, face_crypto.b64(b'x' * 32), expires_in_sec=60)
+
+            def once(collide):
+                def row(tail=''):
+                    return len(frappe.db.sql(f'SELECT name FROM `tab{request_log.LOG}` WHERE request_id=%s{tail}',
+                                             (request_id,)))
+
+                def action():
+                    used.append((bool(presence.take_cue(cue_id)), face_phone._take_challenge(holder.user, cue_id) == b'x' * 32))
+                    seen = {'before': row()}
+                    frappe.db.set_value(admin_tools.PHONE, first, 'last_contact', now_datetime())
+                    if collide:
+                        other = Other()
+                        try:
+                            if how == 'changed':
+                                other.sql(f'UPDATE `tab{admin_tools.PHONE}` SET last_contact=NOW(6) WHERE name=%s', (second,))
+                                other.connection.commit()
+                            else:
+                                other.lock(admin_tools.PHONE, second)
+                                other.weigh()
+                                waiting = Call(lambda: other.lock(admin_tools.PHONE, first))
+                                wait_for_waiters(1)
+                            try:
+                                frappe.db.set_value(admin_tools.PHONE, second, 'last_contact', now_datetime())
+                            except frappe.QueryDeadlockError as error:
+                                seen['error'] = LOCK_ERRORS[error.args[0].args[0] if isinstance(
+                                    error.args[0], Exception) else error.args[0]]
+                            seen['plain'], seen['plain again'] = row(), row()
+                            if how == 'deadlock':
+                                waiting.result()
+                        finally:
+                            other.end()
+                        seen['locking'] = row(' FOR UPDATE')
+                        frappe.db.set_value(admin_tools.PHONE, first, 'last_contact', now_datetime())  # it goes on
+                        seen['plain after a later write'] = row()
+                    reads.append(seen)
+                    return {'code': 'done'}
+                frappe.init(self.web.site, force=True)
+                frappe.connect()
+                try:
+                    answer = request_log.once('real_database_check', request_id, action, content={})
+                    frappe.db.commit()
+                    return answer
+                except frappe.DuplicateEntryError:
+                    code = frappe.local.response.get('code')
+                    frappe.db.rollback()
+                    return {'code': code}
+                finally:
+                    frappe.destroy()
+            answers = [Call(lambda collide=collide: once(collide)).result() for collide in (True, True, False, False)]
+            print('     ', json.dumps({'case': f'own row after a lock error ({how})', 'reads': reads,
+                                       'answers': [(a['code'], bool(a.get('repeated'))) for a in answers]}))
+            gone = {'before': 1, 'error': 'record changed' if how == 'changed' else 'deadlock', 'plain': 0,
+                    'plain again': 0, 'locking': 0, 'plain after a later write': 0}
+            self.check(f'own row ({how}): there before the error, and no read finds it after, at both tries',
+                       reads == [gone, gone, {'before': 1}], reads)
+            self.check(f'own row ({how}): in_progress twice, then done, then the kept answer',
+                       [(a['code'], bool(a.get('repeated'))) for a in answers]
+                       == [('in_progress', False)] * 2 + [('done', False), ('done', True)], answers)
+            frappe.local.cache.clear()
+            left = [bool(frappe.cache.get_value(key)) for key in (cue, challenge)]
+            self.check(f'own row ({how}): the cue and the challenge are there for each resend, and used up once it is done',
+                       used == [(True, True)] * 3 and left == [False, False], f'{used} {left}')
+
+
+PARTS = ('approvals', 'marks', 'block', 'block_lock_error', 'own_row')
 
 
 def run(site=None, only=None):
-    """All three parts, or one: `only` is `approvals`, `block` or `block_lock_error`."""
+    """All parts, or the one of `PARTS` that `only` names."""
     require_test_site(site)
     clean()  # what a run that was killed left
     frappe.set_user('Administrator')
@@ -806,9 +974,15 @@ def run(site=None, only=None):
     try:
         with journal(), patch.object(signin_service, 'client', lambda: this.service):
             this.make()
-            for part in ('approvals', 'block', 'block_lock_error'):
+            for part in PARTS:
                 if only in (None, part):
-                    getattr(this, part)()
+                    with undone() as answered:
+                        getattr(this, part)()
+                    frappe.db.commit()
+                    there = frappe.get_all(request_log.LOG, filters={'name': ['in', answered or ['']]}, pluck='name')
+                    this.check(f'{part}: no call that was carried out was answered as undone', not there and (
+                        bool(answered) == (part in ('block_lock_error', 'own_row'))),
+                        f'{len(answered)} answered as undone, {len(there)} of them kept')
     finally:
         Other.end_all()
         frappe.set_user('Administrator')

@@ -128,6 +128,57 @@ discussion that led to a decision is not repeated here.
   `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
   `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
 
+### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225: "go"):** a read-only Desk report, **Face Check Results**, of the
+  online face checks P354 keeps (Field Face Attempt rows of kind `match`, and `failed_check` with one of the five
+  reasons). Two views:
+  - **Counts**, one row per day and site: Face checks, Matched, No one close enough (`none`), Not sure who it is
+    (`uncertain`), Not a live face (`not_live`), Photo of a photo (`photo_of_photo`), Looks like a worker from another
+    team (`other_team`; the words the owner's agent suggested);
+  - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
+    known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
+    the match line, "Far" below that, "No face came close" when the row kept no score (the
+    words the owner's agent suggested; agreed), empty for a photo of a photo.
+- **Never the score in this report:** the number is not in the report, any call of the report or any log it writes.
+  Field Face Attempt's own list, report view and `/api/resource` still show `score` to HR Manager and System Manager
+  (both have read and report, no export right); a System Manager can still export that list with the score from its
+  report view, since Frappe lets a System Manager export any list. The owner decided on 21 December 2026 to keep
+  them readable until the staff-trial review (#225).
+  "How close" is empty for a photo of a photo (nobody was compared).
+- **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
+  and the log: `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 switches a report
+  to prepared after one run over 15 seconds; owner's agent, review on #472), a run as a background job is refused,
+  and the period is at most 92 days (a fixed safety limit in code, not a setting). `site` has no index; fine at
+  today's numbers.
+- **No export:** an allow-list in the report itself, whoever asks: inside a web request it runs only when the path
+  ends in `frappe.desk.query_report.run` (with no other `cmd` in the form), the call the Desk, dashboard charts and
+  number cards use. Everything else is refused with "This report opens on screen only.": Export (`export_query`,
+  which Frappe v16 allows any System Manager; found by the owner's agent, review on #472), the server-side report
+  PDF (`download_report_pdf`), Auto Email Report's "Download" and "Send Now", and "Export in background" (a job).
+  Print opens on screen and its PDF button is refused too; only the browser's own print (or save as PDF) of the screen
+  cannot be stopped. Permissions are not widened.
+- **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; any
+  other path (export, the server PDF, Auto Email Report, a background run): "This report opens on screen only."
+- **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
+  Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
+  refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
+- **Every view is logged** in Frappe's Access Log, as the viewer: who, this report, the view and its filters, when;
+  Frappe queues the row, so a view is refused only when the queueing itself fails. The log holds no
+  face data.
+- **"Close" margin:** `report_close_margin`, owner only, 0.05 by default (0.01 to 0.20), in Field Face Settings; the
+  line is the one the server matches with (`face_service.rules()`), read at each view, never copied. The margin is not
+  sent to the phone.
+- **Not built:** no phone screen (it goes with the admin console, not agreed); no photos; no new face data; nothing in
+  the checking phone's answer; no alert, so no names in one.
+- **Rows the report leaves out:** a picked name's failed check (its outcome is the pick's), a phone's own check, and
+  a failed check from before P354 (it has no reason).
+- **Where:** guide `docs/guides/field-attendance.md` ("The face check report"); `custom_hr/report/face_check_results/`,
+  `custom_hr/app_settings.py` (`face_report_roles`), `custom_hr/face_settings.py` (`report_close_margin`,
+  `SERVER_ONLY`), the doctypes Field Face Settings and Phone App Settings, `custom_hr/README.md`;
+  tests `tests/test_face_check_results.py`. No contract change: no mobile-facing call or record changed.
+  AI-assisted by Claude Code.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

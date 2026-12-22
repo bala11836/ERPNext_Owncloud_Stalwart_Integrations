@@ -98,9 +98,16 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   computer ("Sent to your phone", P183) always rings, also for something already listed. **A "Several approvals" alert
   (P183) may be followed by one more ring from the check:** that alert does not say which documents it stands for, so a
   document whose own alert was lost rings once all the same (one ring too many rather than a silent approval).
-  One known gap: a document decided and waiting again before the next check, while its removal is lost or comes after the
-  new alert, gets that alert without a sound (the entry is shown; the reminder rings later).
-  "Remove all alerts" on the
+  A document's next step (decided by someone else, now waiting for the same person again) rings as a new alert, also when
+  the first step's removal is late. **One known gap:** when the first step's own alert was lost, so only the check rang
+  for it, the phone cannot tell the next step from a late alert: if the removal is late or lost as well, the next step's
+  alert makes no sound (the entry is shown; the server's reminder rings later).
+  **The check does not run** while the app is open (its Inbox shows what waits), signed out, without the app's lock key,
+  and in two cases that need the person to open the app: **not opened online for longer than the offline hours**
+  (`offline_lock_hours`, 12 by default), and **not opened with the fingerprint for the token's idle limit**
+  (`send_key_idle_days`, 3 days by default), when the server refuses the token and the phone drops it. Both start again
+  at the next online opening. Something new found while the app was just opened, or while its alerts are switched off, is
+  not counted as seen: a later check rings for it unless Inbox was read. "Remove all alerts" on the
   Alerts screen also forgets the last list read, so the next check rings once more for everything still waiting
   (accepted). Phones with the app force-stopped, or with the maker's battery saving
   on ("deep sleeping", autostart off), get neither until the app is opened: set the app's battery to Unrestricted (the

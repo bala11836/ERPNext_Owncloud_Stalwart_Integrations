@@ -191,12 +191,19 @@ object Alerts {
         (items as? List<*>)?.map { row -> ((row as? Map<*, *>)?.get("mark") as? String)?.takeIf(MARK::matches) ?: return null }?.toSet()
 
     /**
-     * P321: an alert for a [mark] in the last list read ([listed], by the background check or by Inbox) was already rung
-     * or seen: a late Google alert for it is shown quietly (its state still counts). Never `approve_on_phone` (P183): the
-     * person pressed the button on a computer just now and waits for the phone to ring. Anything else as [action] says.
+     * P321: an alert ([data]) for a mark in the last list read ([listed], by the background check or by Inbox) was already
+     * rung or seen: a late Google alert for it is shown quietly (its state still counts). Anything else as [action] says:
+     * - `approve_on_phone` (P183) always rings: the person pressed the button on a computer just now;
+     * - a `seq` higher than the one kept [before] for the mark is a new waiting record of the same document (its next step;
+     *   the mark is per person and document): it rings, also while the earlier record's removal is late or lost.
      */
-    fun counted(action: AlertAction, kind: String?, mark: String?, listed: Set<String>): AlertAction =
-        if (action is AlertAction.Show && kind != "approve_on_phone" && mark != null && mark in listed) action.copy(strength = Strength.QUIET) else action
+    fun counted(action: AlertAction, data: Map<String, String>, before: AlertState, listed: Set<String>): AlertAction {
+        val mark = mark(data)
+        if (action !is AlertAction.Show || mark == null || mark !in listed || data["kind"] == "approve_on_phone") return action
+        val kept = before.seqs[mark]
+        val seq = (seq(data) as? Seq.Of)?.value
+        return if (kept != null && seq != null && seq > kept) action else action.copy(strength = Strength.QUIET)
+    }
 
     /**
      * P321: the last list read after a removal ([data]) came: without its mark, so the same document rings again when it

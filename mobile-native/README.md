@@ -397,7 +397,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
   opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
   alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
-  now), which always rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
+  now), which always rings, and a document's next step (the same mark with a higher `seq` than the alert kept for it),
+  which rings also before the first step's removal came; what is new while the app just opened or its alerts are off is
+  not kept as seen, so a later check rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
   alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
   followed by one more ring.
   Nothing runs signed out, for another person, past the offline hours, without the lock's key, with the app open, or

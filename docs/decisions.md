@@ -165,8 +165,9 @@ discussion that led to a decision is not repeated here.
   no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
   ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
   repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
-  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document. A
-  "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq` than the alert kept for it). What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
   record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
   cannot be told apart. One ring too many is accepted; a silent approval is not.
   The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's

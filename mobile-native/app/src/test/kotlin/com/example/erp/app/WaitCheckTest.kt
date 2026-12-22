@@ -343,9 +343,9 @@ class WaitCheckTest {
         assertNull(shown()[AlertCenter.MISSED_ID])
     }
 
-    /** The app opened during the call: the list is kept, nothing rings over the open app. */
+    /** The app opened during the call: nothing rings over it, and what Inbox did not read is not lost: the next check rings. */
     @Test
-    fun theAppOpenedDuringTheCall_noRing() {
+    fun theAppOpenedDuringTheCall_theNextCheckRings() {
         reply = { Session.open(ByteArray(32)); listing(1, 2) }
         try {
             WaitCheck.runOnce(app)
@@ -353,8 +353,79 @@ class WaitCheckTest {
             Session.lock()
         }
         assertEquals(emptyMap<Int, String?>(), shown())
+        reply = { listing(1, 2) }
         WaitCheck.runOnce(app)
-        assertEquals("counted as read: no ring later either", emptyMap<Int, String?>(), shown())
+        assertEquals("Inbox was not read: rings now", rung("2 waiting for you"), shown())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        WaitCheck.runOnce(app)
+        assertEquals("once", emptyMap<Int, String?>(), shown())
+    }
+
+    /** The app opened during the call and Inbox read a newer list: that reading stands, nothing rings for it later. */
+    @Test
+    fun inboxReadDuringTheCall_itsReadingStands() {
+        reply = {
+            Session.open(ByteArray(32))
+            AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2), mark(3))))
+            listing(1, 2)
+        }
+        try {
+            WaitCheck.runOnce(app)
+        } finally {
+            Session.lock()
+        }
+        reply = { listing(1, 2, 3) }
+        WaitCheck.runOnce(app)
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** The app's alerts are switched off at the check: nothing can ring, and it rings once they are on again. */
+    @Test
+    fun alertsSwitchedOffAtTheCheck_ringsOnceTheyAreOnAgain() {
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        reply = { listing(1, 2) }
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        WaitCheck.runOnce(app)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(manager).setNotificationsEnabled(false)
+        WaitCheck.runOnce(app)
+        shadowOf(manager).setNotificationsEnabled(true)
+        assertEquals(emptyMap<Int, String?>(), shown())
+        WaitCheck.runOnce(app)
+        assertEquals(rung("2 waiting for you"), shown())
+        manager.cancelAll()
+        WaitCheck.runOnce(app)
+        assertEquals("once", emptyMap<Int, String?>(), shown())
+    }
+
+    /**
+     * P321: the document's next step waits for the same person under the same mark while the first step's removal is still
+     * on its way (held back by Doze): the new alert rings, its repeat does not, and the late removal changes nothing.
+     */
+    @Test
+    fun theNextStepOfAListedDocument_rings_alsoWithoutTheRemoval() {
+        fun approval(seq: Int, id: String) = mapOf("v" to "2", "kind" to "approval", "mark" to mark(1), "seq" to "$seq", "alert_id" to id.repeat(24))
+        val manager = app.getSystemService(NotificationManager::class.java)
+        reply = { listing(1) }
+        AlertCenter.receive(app, approval(1000, "a"), once = true)
+        WaitCheck.runOnce(app)
+        manager.cancelAll()
+        AlertCenter.receive(app, approval(2000, "b"), once = true)
+        assertNotNull("the next step rings", shown()[ringing])
+        manager.cancelAll()
+        AlertCenter.receive(app, approval(2000, "b"), once = true)
+        assertEquals("Google's repeat", emptyMap<Int, String?>(), shown())
+        AlertCenter.receive(app, approval(2000, "c"))
+        assertNull("the same record again: quiet", shown()[ringing])
+        val before = shown()
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to mark(1), "seq" to "1000"), once = true)
+        assertEquals("the late removal changes nothing", before, shown())
+        assertTrue(mark(1) in AlertCenter.waitingMarks(app).marks)
+        WaitCheck.runOnce(app)
+        assertEquals("nor does the check ring again", before, shown())
     }
 
     /** Recheck of 190015033: a check that ends after a sign-out keeps no list, so the next sign-in still gets its ring. */

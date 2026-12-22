@@ -59,6 +59,7 @@ import org.robolectric.annotation.Config
  * writer and reader together, passes every round-trip test and fails here, with the item's name. How to add a sample:
  * the README beside them. Everything in a sample is made up; its keys are the tests' own.
  *
+ * Only the outbox is sent here; the walk, the messages, the site events and the background copies are only read back.
  * Not covered: the phone's real key store (played here), and the app's storage itself, which Android keeps at an update.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -221,7 +222,7 @@ class KeptWorkTest {
             .put("copies", byId(copies, { it.id }) { described(it) })
             .put("copies tried", byId(saves().filter { it.tried && BackgroundSend.may(it, ME) }, { it.id }) { true })
             .put("job answers", JSONObject().put(answer.id, described(answer)))
-            .put("send token", JSONObject().put("token", "A".repeat(43)).put("user", ME).put("offset_s", OFFSET_S))
+            .put("send token", JSONObject().put("token", "A".repeat(43)).put("user", ME).put("issued_at", T0).put("offset_s", OFFSET_S))
             .put("marks", JSONObject().put(waiting.captureId, JSONObject(TeamOffline.text(waiting))))
             .put("mark rows", JSONObject().put(checking.captureId, "EMP-1 Worker 1 SITE-A SHIFT-DAY 2026-12-22 $T0 CHECKING ${TeamOffline.CHECKING}"))
             .put("final marks", JSONObject().put(never.captureId, JSONObject(TeamOffline.text(never))))
@@ -281,9 +282,11 @@ class KeptWorkTest {
         val leave = expect.getJSONObject("leave on its way").keys().next()
         val sends = JSONObject()
         val box = box()
+        val leaveArgs = box.waiting.firstOrNull { it.id == leave }?.let { plain(it.args) } ?: JSONObject()
         flush(box) { method, args, id ->
+            if (sends.has(id) && method != TeamOffline.SYNC) lost += "sent / $id (${method.substringAfterLast('.')}): sent twice"
             sends.put(id, JSONObject().put("method", method).put("args", plain(args)).put("decision", box.decisionHeader(id) ?: JSONObject.NULL))
-            if (method == TeamOffline.SYNC) Reply.Answer(403) else OK // a gateway's page: the mark stays kept
+            if (method == TeamOffline.SYNC) Reply.Answer(403) else OK // a gateway's page: the mark stays kept and is tried again
         }
         val answered = expect.getJSONObject("job answers")
         val outbox = expect.getJSONObject("outbox")
@@ -295,9 +298,15 @@ class KeptWorkTest {
             val mark = expect.getJSONObject("marks").optJSONObject(args.optString("capture_id"))
             due.put(id, JSONObject().put("method", item.getString("method")).put("decision", item.get("decision")).put("args", if (mark == null) args else JSONObject().put("captures", mark.get("captures")).put("attempts", mark.get("attempts"))))
         }
-        due.put(leave, JSONObject().put("method", MyHr.APPLY))
+        due.put(leave, JSONObject().put("method", MyHr.APPLY).put("args", leaveArgs)) // its payload was compared in [read]
         lost += missing("sent", due, sends)
         for (id in answered.keys()) if (sends.has(id)) lost += "sent / $id: sent again after its answer"
+        // An argument added while sending breaks a kept signature, which is over all of them. A team mark's are made at its send.
+        for (id in due.keys()) {
+            val send = sends.optJSONObject(id)?.takeIf { it.getString("method") != TeamOffline.SYNC } ?: continue
+            val args = due.getJSONObject(id).getJSONObject("args")
+            for (name in send.getJSONObject("args").keys()) if (!args.has(name)) lost += "sent / $id (${send.getString("method").substringAfterLast('.')}) / args / $name: added while sending"
+        }
         for (item in box.waiting) if (item.method != TeamOffline.SYNC) lost += "sent / ${item.id}: still waiting"
         return lost
     }
@@ -313,7 +322,7 @@ class KeptWorkTest {
             .put("copies", byId(SendBox.items(app)?.items.orEmpty(), { it.id }) { described(it) })
             .put("copies tried", byId(SendBox.tried(app).orEmpty(), { it }) { true })
             .put("job answers", byId(SendBox.answers(app).orEmpty(), { it.id }) { described(it) })
-            .put("send token", JSONObject().put("token", SendBox.token(app)?.token).put("user", SendBox.token(app)?.user).put("offset_s", SendBox.offset(app)))
+            .put("send token", JSONObject().put("token", SendBox.token(app)?.token).put("user", SendBox.token(app)?.user).put("issued_at", SendBox.token(app)?.issuedAtMs).put("offset_s", SendBox.offset(app)))
             .put("marks", byId((marks("storedMarks", app) as Pair<*, *>).first as List<*>, { (it as TeamMark).captureId }) { JSONObject(TeamOffline.text(it as TeamMark)) })
             .put("mark rows", byId(marks("storedRows", app) as List<*>, { (it as MarkRow).captureId }) { (it as MarkRow).run { "$employee $name $site $shift $day $takenAtMs $state $words" } })
             .put("final marks", byId(marks("finals", app, token) as List<*>, { (it as TeamMark).captureId }) { JSONObject(TeamOffline.text(it as TeamMark)) })

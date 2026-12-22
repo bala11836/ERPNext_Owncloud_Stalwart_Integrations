@@ -1451,6 +1451,7 @@
   "send token": {
    "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
    "user": "a@example.com",
+   "issued_at": 1800000000000,
    "offset_s": -3
   },
   "marks": {

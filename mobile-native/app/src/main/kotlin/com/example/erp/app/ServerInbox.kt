@@ -34,6 +34,8 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.HrRead
+import com.example.erp.core.Part
 import com.example.erp.core.PendingTeamRequest
 import com.example.erp.core.FaceWork
 import com.example.erp.core.InfoNotice
@@ -55,6 +57,7 @@ import com.example.erp.core.Transport
 import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
+import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.TeamDecisions
@@ -106,7 +109,14 @@ class ServerInbox(
     }
 
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
-    fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
+    fun waiting(): List<WaitingItem>? = (waitingPart() as? Part.Shown)?.value
+
+    /** [waiting], with why when it could not be read. */
+    fun waitingPart(): Part<List<WaitingItem>> {
+        val reply = reader.call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return Approvals.waiting(mapOf("items" to ServerAttendance.nested((reply as Reply.Answer).fields["items"])))?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
 
     /**
      * H1: the PMs' own days waiting for the confirmation of whom the approval screen names (P159: the HR Head by default);

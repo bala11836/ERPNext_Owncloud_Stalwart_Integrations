@@ -47,8 +47,10 @@ import com.example.erp.core.Approvals
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
+import com.example.erp.core.Part
 import com.example.erp.core.Reply
 import com.example.erp.core.SignupChecks
+import com.example.erp.core.Why
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.util.concurrent.CopyOnWriteArrayList
@@ -57,6 +59,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -143,7 +146,11 @@ class AdminConsoleScreenTest {
     private var arrived by mutableIntStateOf(0)
 
     @Before
-    fun forget() = AdminListIds.clear()
+    @After
+    fun forget() {
+        AdminListIds.clear()
+        AdminListIds.sending = false
+    }
 
     private fun open(palette: Palette = Palettes.LIGHT, everyQueue: Boolean = false) {
         val state = FrameState(
@@ -421,7 +428,7 @@ class AdminConsoleScreenTest {
         tap(AdminQueue.REMOVED.title)
         shown("Sending. Wait for the answer.")
         // The focus in the search at the left, so the key surely reaches the page.
-        compose.onNode(hasSetTextAction()).performClick()
+        reach(compose.onNode(hasSetTextAction())).performClick()
         compose.onNode(hasSetTextAction()).assertIsFocused().performTextReplacement("receiver")
         absent(AdminConsole.NEEDS_YOU)
         compose.onRoot().performKeyInput { pressKey(Key.Escape) }
@@ -442,6 +449,37 @@ class AdminConsoleScreenTest {
         tap(AdminGroup.PHONES.text)
         shown(AdminJob.RECEIVERS.title)
         absent("Saved. A worker's first team")
+    }
+
+    /** A change sent from another screen (People, left by the app's bar) is still on its way: it holds nothing here. */
+    @Test
+    fun aChangeSentElsewhere_holdsNothingHere() {
+        AdminListIds.sending = true
+        open()
+        tap(AdminGroup.PHONES.text)
+        shown(AdminJob.RECEIVERS.title)
+        back()
+        shown(AdminConsole.NEEDS_YOU)
+        tap(AdminQueue.EXCEPTIONS.title)
+        absent(AdminConsole.NEEDS_YOU)
+        back()
+        shown(AdminConsole.NEEDS_YOU)
+        back()
+        absent(AdminConsole.NEEDS_YOU)
+    }
+
+    /** Why a list was not read is the server's own reason, so a busy or failing server is asked again and a refusal is not. */
+    @Test
+    fun whyAListWasNotRead_isKept() {
+        for ((status, why) in listOf(503 to Why.SERVER_FAILED, 429 to Why.SLOW_DOWN, 403 to Why.NOT_ALLOWED)) {
+            val down = Transport { _, _, _ -> Reply.Answer(status) }
+            assertEquals(Part.Missing(why), ServerInbox(down, none, Tracer()) { "me@example.com" }.waitingPart())
+            assertEquals(why, ServerAdminLists(down, none, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" }).phones().why)
+        }
+        val lost = Transport { _, _, _ -> Reply.NoConnection("lost", sent = false) }
+        assertEquals(Part.Missing(Why.NO_CONNECTION), ServerInbox(lost, none, Tracer()) { "me@example.com" }.waitingPart())
+        val odd = Transport { _, _, _ -> Reply.Answer(200) }
+        assertEquals(Part.Missing(Why.UNREADABLE), ServerInbox(odd, none, Tracer()) { "me@example.com" }.waitingPart())
     }
 
     /** Turned from wide to narrow and back while typing and while sending: what was typed, the send and its answer stay. */

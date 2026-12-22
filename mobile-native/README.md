@@ -906,7 +906,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
   More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests,
   the site zones waiting in Inbox, the attendance problems not done yet (open or under review) that this admin may answer (`can_review`) and the phones with
-  the face part removed, each from the list its own screen reads; the longest waiting first. A list the server cut
+  the face part removed, each from the list its own screen reads (the zones from Inbox's waiting list, not from Site
+  zones); the longest waiting first. A list the server cut
   (`AdminQueue.most`) says "or more". A list that cannot be read says "Could not be read", never 0, and "Nothing in
   these lists waits for you." only once every list was read; what is not counted is named under it. The zones row opens the site of
   the oldest waiting zone. The lists are read again when Inbox is (a new alert, a return to the app). Then eight

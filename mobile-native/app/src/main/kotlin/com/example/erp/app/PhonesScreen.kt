@@ -55,8 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection). */
-class Listed<out T>(val value: T?, val problem: String?, val offline: Boolean = false, val at: LocalDateTime = LocalDateTime.now())
+/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection) and [why] the server gave none. */
+class Listed<out T>(val value: T?, val problem: String?, val offline: Boolean = false, val at: LocalDateTime = LocalDateTime.now(), val why: com.example.erp.core.Why? = null)
 
 /**
  * The admin's lists against the server (rules in core `AdminLists`): [reader] for the lists and the receiver's test
@@ -78,7 +78,7 @@ class ServerAdminLists(
 
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Listed<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection) }
+        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)) }
         return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
     }
 

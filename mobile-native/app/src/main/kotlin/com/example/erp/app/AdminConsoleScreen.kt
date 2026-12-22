@@ -63,6 +63,7 @@ import com.example.erp.core.Part
 import com.example.erp.core.QueueRow
 import com.example.erp.core.QueueState
 import com.example.erp.core.Queued
+import com.example.erp.core.Recovery
 import com.example.erp.core.Why
 import java.time.LocalDateTime
 import kotlinx.coroutines.coroutineScope
@@ -93,9 +94,7 @@ internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildM
     state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().queued { all -> AdminQueue.ACCESS.of(all, { it.requestedAt }) } } }
     if (state.zones != null) state.inbox?.let { server ->
         put(AdminQueue.ZONES) {
-            val list = server.waiting()
-            if (list == null) Part.Missing(Why.UNREADABLE)
-            else Part.Shown(list).queued { all -> AdminQueue.ZONES.of(all, { it.since }, { it.site }) { it.doctype == Approvals.ZONE && Approvals.counted(it) } }
+            server.waitingPart().queued { all -> AdminQueue.ZONES.of(all, { it.since }, { it.site }) { it.doctype == Approvals.ZONE && Approvals.counted(it) } }
         }
     }
     state.exceptions?.let { server ->
@@ -108,7 +107,7 @@ internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildM
         put(AdminQueue.REMOVED) {
             val read = server.phones()
             val list = read.value
-            if (list == null) Part.Missing(if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE)
+            if (list == null) Part.Missing(read.why ?: Why.UNREADABLE)
             else Part.Shown(list).queued { all -> AdminQueue.REMOVED.of(all, { it.revokedAt }) { it.state == FacePhoneState.REVOKED } }
         }
     }
@@ -202,19 +201,21 @@ internal fun AdminConsoleScreen(
             again()
         }
     }
-    // b42: without a connection it is read again by itself; nobody has to tap.
-    AutoRecover(reads.size == mine.size && reads.values.any { (it as? Part.Missing)?.why == Why.NO_CONNECTION }, again)
+    // b42: what a later try may read (no connection, a busy or failing server) is read again by itself; nobody has to tap.
+    AutoRecover(reads.size == mine.size && reads.values.any { it is Part.Missing && Recovery.auto(it.why) }, again)
 
     fun jobs(of: AdminGroup) = of.jobs.filter { !it.ready || it.ownPage || it.tool in tools }
-    // On a large screen a signed change may be on its way beside the list: nothing here leaves it until its answer.
+    // On a large screen a signed change may be on its way beside the list: nothing here leaves it until its answer. Only
+    // with a page of this screen open: a change sent elsewhere (People, left by the app's bar) holds nothing here.
+    fun held() = page != null && AdminListIds.sending
     fun openJob(job: AdminJob, about: String? = null) {
-        if (AdminListIds.sending) return
+        if (held()) return
         val tool = job.tool
         fromRules = false
         if (tool != null) onTool(tool, about) else page = job
     }
     fun openGroup(of: AdminGroup) {
-        if (AdminListIds.sending) return
+        if (held()) return
         // A group of one job leads straight to it.
         val only = jobs(of).singleOrNull()?.takeIf { it.ready }
         page = null
@@ -225,7 +226,7 @@ internal fun AdminConsoleScreen(
     // One step back: the page, then (on a phone) the group, then the screen itself.
     val back: () -> Unit = {
         // Read when Back is pressed, not when the screen was drawn.
-        if (!AdminListIds.sending) when {
+        if (!held()) when {
             page != null -> { page = AdminJob.APPROVAL_RULES.takeIf { fromRules }; fromRules = false }
             group != null && !wide -> onGroup(null)
             else -> onLeave()
@@ -237,7 +238,7 @@ internal fun AdminConsoleScreen(
     var inField by remember { mutableStateOf(false) }
     val home = @Composable {
         ConsoleColumn(wide) {
-            TopBar(onBack = { if (!AdminListIds.sending) onLeave() })
+            TopBar(onBack = { if (!held()) onLeave() })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(AdminConsole.TITLE, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 if (!wide) IconButton({ searching = !searching; typed = "" }, Modifier.size(48.dp)) {

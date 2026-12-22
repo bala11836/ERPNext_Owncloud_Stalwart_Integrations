@@ -1105,7 +1105,7 @@ Made against: v16.60.2 (`2df0425`).
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 
-### FRAPPE-40 Our calls stand in front of Frappe's two "mark as read" calls of the bell (P325)
+### FRAPPE-41 Our calls stand in front of Frappe's two "mark as read" calls of the bell (P325)
 
 - **What:** `override_whitelisted_methods` maps `mark_as_read` and `mark_all_as_read` of
   `frappe.desk.doctype.notification_log.notification_log` to `notifications/entry_points.py`
@@ -1119,6 +1119,8 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   DocType gives no role write.
 - **Upgrade:** **re-check** the two names and their arguments (`docname`; none). **Silent** if Frappe's bell calls
   another function: a notice read there would be mailed after 4 hours again.
+- **While a migrate runs ahead of the deploy:** the new hooks may already be in the shared cache, and the old image has
+  neither function. **Check on the test site** that "Mark all as read" still works with the old image serving.
 - **Tests:** `tests/test_notification_service.py` (`NoticeMail`, on a fake of Frappe's two functions).
 
 ### ERPNEXT-1 Custom fields on Task, Supplier and Contact

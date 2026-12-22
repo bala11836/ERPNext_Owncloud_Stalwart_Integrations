@@ -370,6 +370,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        if (account.onSendsWaiting === inAppGone) account.onSendsWaiting = {}
         if (PrivateLink.changed === onNetwork) PrivateLink.changed = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
@@ -747,6 +748,7 @@ class MainActivity : FragmentActivity() {
         // those are stricter, so the door is never looser than the server asked.
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
+        account.onSendsWaiting = inAppGone // P353: alerts wait for this phone: Inbox is read again
         PrivateLink.changed = onNetwork
         PrivateLink.load(applicationContext)
         PrivateLink.signedIn = { account.signedIn }

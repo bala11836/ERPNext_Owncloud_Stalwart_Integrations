@@ -129,6 +129,32 @@ discussion that led to a decision is not repeated here.
   `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
   `tests/test_thinclient_locale.py`.
 
+### An approval alert that is tried again reaches the person's current phone; a new phone wakes the waiting alerts (P352, P353, 21 December 2026)
+
+- **Status: decided (owner, 21 December 2026, issue #225: "go" for B and C).**
+- **Why:** a retry (P299) looked for the phone by the record it was first tried on. Registering keeps one phone per
+  person and deletes the older record, so after a reinstall or a new phone the retry found nothing and was dropped:
+  the approval alert was lost. Google's "address gone" (`UNREGISTERED`) deleted the phone record named on the send,
+  and registering did not touch the person's waiting retries, so they waited up to 20 minutes for their next try.
+- **Decision:**
+  1. **P352:** each retry goes to the person's current enabled phone (looked up by the person, not by the first
+     phone). The send keeps a fingerprint (SHA-256) of the push address it last tried, never the address; Google's
+     "address gone" removes only the phone whose address has that fingerprint, so an answer about an old address
+     never removes a newer phone. A person with no enabled phone: the retry is dropped as before (the mail follows).
+  2. **P353:** `register_device` makes the person's waiting retries that were last tried on another address (a new
+     phone) due at once (next try now, and one sweep queued after the registration commits); a cold start of the same
+     phone keeps the growing wait and Google's `Retry-After`, and other people's sends are untouched. The sends are
+     updated before the old phone is removed, the same lock order as a retry (send, then phone). Its answer adds `waiting`, how many of the
+     person's alerts wait for a retry: a count only, never names, amounts or documents. The app reads its Inbox again
+     when the count is above zero, so what waits shows even before the alert arrives.
+- **App:** `Account` reads `waiting` from the registration's answer and tells the open app, which reads the Inbox
+  again (the same path as an arriving alert). Contract fingerprint renewed (additive: one more field in an answer)
+  and added to every app contract set; no minimum raised.
+- **Where:** `mobile_push/sender.py` (`deliver`, `_settle`, `resend`), `mobile_push/api.py` (`register_device`,
+  `_wake`), DocType `Mobile Push Send` (`token_hash`), `custom_hr/contract.py`; guide
+  `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
+  `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -13752,9 +13778,11 @@ check themselves in keep their existing workflows.
 - **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
   any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
   `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
-  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
-  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
-  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`; the
+  words are replaced by `domain.OWN_MARK` since the entry "Earlier verifiers are kept" below, 22 December 2026). The
+  people the exception itself names stay refused; since that entry the one who marked it gets `own_record` too, the
+  others `not_allowed`. An HR Head, or another HR Exec of the site, who marked and verified nothing for that worker
+  that day records it. Not covered: closing an exception (it creates no
   attendance). A face capture that was rejected before it became an entry counts since the entry "A rejected face
   capture counts as a mark" below. Who submits a draft that someone else
   saved is covered since the entry below.
@@ -13812,7 +13840,8 @@ check themselves in keep their existing workflows.
 - **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
   whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
   on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
-  entry's own review keeps its words.
+  entry's own review keeps its words. The person who marked the very entry the exception is about reads it too, when
+  they are HR for that site (before: `not_allowed`); they were refused before and still are.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It
@@ -13820,7 +13849,9 @@ check themselves in keep their existing workflows.
 - **Before the migrate** the new DocType is missing: reading it says "nobody" (Frappe's `exists` answers a missing
   table with nothing), so the new rule is off, and the answer may carry Frappe's message that the DocType is not found;
   a save that clears or replaces a verifier fails. The promotion plan therefore migrates in a one-off container before
-  the new image serves anyone, and checks after it that the table exists.
+  the new image serves anyone, and checks after it that the table exists. Between that migrate and the deploy the old
+  image can still clear a verifier without keeping them, so the patch runs once more after the deploy (it writes
+  only what is missing).
 - **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
   is still told that it waits: the admin adds a second project manager to the site.
 - **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
@@ -13840,7 +13871,7 @@ check themselves in keep their existing workflows.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register
-  HRMS-3 and FRAPPE-40; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
+  HRMS-3 and FRAPPE-41; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
   `tests/test_notification_service.py` (`NoticeMail`). No contract change. AI-assisted by Claude Code.
 
 ### A rejected face capture counts as a mark; the HR Heads are told when no HR Exec may record (P325, 22 December 2026)
@@ -14304,3 +14335,49 @@ check themselves in keep their existing workflows.
 - **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
 - **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
   `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### The phone runs at most 6 server calls at once; decisions and sign-ins have 2 of them (P333, 22 December 2026)
+
+- **Decided:** at most 6 of the app's server calls at once, fixed, as agreed with the owner (no setting, no text). Two
+  of the 6 are kept for decisions and sign-ins, as proposed in the owner's agent's review on #478 and taken in the same
+  pull request (developer, 22 December 2026). One exception stays as it was: the pages of the workers' face numbers
+  (`face_download`), one at a time and only on a phone with face work, have no total limit and run outside both pools,
+  so there can be a 7th call.
+- **What:** the phone app's ordinary server calls run on a pool of 4 threads; the others wait their turn in a queue and
+  are never refused, so no outbox send is lost. A decision (every signed decision method) and every step of a sign-in
+  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in, and the start call `bootstrap`
+  when it finishes a sign-in or follows an unlock) run on a lane of the other 2 threads, so they start at once even
+  when the 4 are full. So does the start call that reads why a write's token was refused, before its renewal: a signed
+  decision answered 401 has its whole path in the lane, so four transfers never push it past its signature's life (120 s
+  by default). A call's own limit (20 s a read, 60 s a save, 40 s a mail
+  request, a file by its size) starts when its turn comes; the wait for the turn has its own allowance (the call's
+  limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
+  The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
+  limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The first is every
+  start of the app: after a sign-in or an unlock, "Try again", the recovery's own tries and a re-read of stale settings.
+  Those after an unlock run one at a time; only the start that ends a sign-in can briefly overlap one of them. A
+  refused write asks one read. Each ends within 20 s, and a decision waits at least 60 s for its turn: it would lose it
+  only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+  read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
+  hold both threads of the lane.
+- **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone
+  calls to the server.
+- **Why:** before, there was no cap at all: a busy moment could start any number of connections at once on a field
+  phone. And without the lane, photo saves or file downloads could hold every thread for up to a minute (a file:
+  longer), so an approval or a token renewal behind them waited about 60 s and could fail with nothing sent.
+- **Residual risk:** a call can now take its own limit plus its wait, up to 2 minutes for a save (60 s wait + 60 s
+  limit) and 80 s for a read, when all 4 ordinary threads hold long calls. Ordinary saves and reads can still wait
+  behind four long file transfers; they then end as "no answer" and the outbox and screens try again by themselves.
+  Decisions and sign-ins wait only behind 2 others of their kind (another decision or a renewal: up to 60 s each).
+  A name lookup that hangs cannot be ended: its caller is answered at the limit, but the lookup keeps its thread of the
+  pool until the phone's system gives it up, so several at once can hold a pool or the lane for longer than the limits.
+  A server that trickles bytes can hold the face pages' own call for as long as it trickles; it takes no thread of the pools.
+- **Alternatives:** a pool of 2 of their own for file transfers (it leaves photo saves, which are ordinary saves with a
+  60 s limit, with the approvals, so a decision could still wait a minute behind them); a lane of 2 beside 6 ordinary
+  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect); the start call in the
+  lane by its name, every screen's own read with it (a decision could wait behind those reads).
+- **Where:** `mobile-native/app/.../HttpTransport.kt` (`CALLS`, `FIRST`, `ENDS`, `bounded`, `queueMs`), README "The connection";
+  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
+  limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.

@@ -160,8 +160,8 @@ def allows_hr_attendance(employee, attendance_date, user, paid=None, exception=N
 
 def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=None):
     """Why this person may not record that day (`allows_hr_attendance`): None when they may; `own_record` when only
-    their own capture or check of the worker that day stands against it; else `not_allowed`. The one place the app's
-    record_day, the Desk guard and the notice to HR all ask."""
+    their own capture or check of the worker that day stands against it, the exception's own mark included; else
+    `not_allowed`. The one place the app's record_day, the Desk guard and the notice to HR all ask."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not user or user == 'Guest' or project_manager_anywhere(user):
@@ -176,12 +176,15 @@ def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=
         return 'not_allowed'
     if paid is None:
         paid = _paid(employee, attendance_date)
+    refusal = 'not_allowed'
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
-        if (_day_recordable(doc, paid) and user not in set(concerned(doc)) - {None, ''}
-                and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user))):
-            return 'own_record' if _own_mark(employee, attendance_date, user) else None
-    return 'not_allowed'
+        if _day_recordable(doc, paid) and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)):
+            if user not in concerned(doc):
+                return 'own_record' if _own_mark(employee, attendance_date, user) else None
+            if user == doc.get('captured_by'):
+                refusal = 'own_record'  # refused either way; the code says why
+    return refusal
 
 
 def _own_mark(employee, attendance_date, user):

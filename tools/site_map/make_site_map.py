@@ -187,7 +187,7 @@ def stac_search(bbox, days, max_cloud):
     body = json.dumps(stac_query(bbox, days, max_cloud)).encode()
     request = urllib.request.Request(STAC, data=body, method='POST',
                                      headers={'Content-Type': 'application/json', 'Accept': 'application/geo+json'})
-    with urllib.request.urlopen(request, timeout=60) as answer:
+    with FETCHER.open(request, timeout=60) as answer:
         return json.load(answer).get('features', [])
 
 
@@ -209,6 +209,15 @@ def https_only(url):
     return url
 
 
+class _HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed to an https address only."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, https_only(newurl))
+
+
+FETCHER = urllib.request.build_opener(_HttpsRedirect)  # everything the tool reads; the upload has its own, OPENER
+
+
 MAX_PICTURE_BYTES = 2 << 30  # the most a picture may be, whatever size is published (a full tile is a few hundred MB)
 
 
@@ -224,7 +233,7 @@ def checked_download(asset, path, opener=None):
         raise Refused('the scene publishes a picture larger than 2 GB; the server keeps its current map')
     limit = expected_size or MAX_PICTURE_BYTES
     digest, size = hashlib.sha256(), 0
-    with (opener or urllib.request.urlopen)(https_only(asset['href']), timeout=600) as answer, open(path, 'wb') as out:
+    with (opener or FETCHER.open)(https_only(asset['href']), timeout=600) as answer, open(path, 'wb') as out:
         while chunk := answer.read(1 << 20):
             size += len(chunk)
             if size > limit:  # stop at once: never more than the published size (or the ceiling) is read
@@ -294,11 +303,11 @@ def building_urls(index_lines, keys):
 
 
 def fetch_buildings(bbox, index_url=BUILDINGS_INDEX):
-    with urllib.request.urlopen(https_only(index_url), timeout=300) as answer:
+    with FETCHER.open(https_only(index_url), timeout=300) as answer:
         urls = building_urls(io.TextIOWrapper(answer, encoding='utf-8'), quadkeys_for(bbox))
     lines = []
     for url in urls:
-        with urllib.request.urlopen(https_only(url), timeout=300) as answer:
+        with FETCHER.open(https_only(url), timeout=300) as answer:
             lines += gzip.decompress(answer.read()).decode('utf-8').splitlines()
     return clip_buildings(lines, bbox)
 

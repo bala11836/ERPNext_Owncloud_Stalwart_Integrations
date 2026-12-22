@@ -227,7 +227,7 @@ class Checksum(unittest.TestCase):
         with mock.patch.object(m, 'stac_search', return_value=[scene]), \
                 mock.patch.object(m, 'pick_scene', return_value=scene), \
                 mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
-                mock.patch.object(m.urllib.request, 'urlopen',
+                mock.patch.object(m.FETCHER, 'open',
                                   lambda url, timeout=None: contextlib.closing(io.BytesIO(self.BODY + b'changed'))), \
                 mock.patch.object(m, 'render', side_effect=AssertionError('no tiles from a refused picture')), \
                 mock.patch.object(m, 'upload', side_effect=AssertionError('no upload')) as upload:
@@ -236,18 +236,30 @@ class Checksum(unittest.TestCase):
         upload.assert_not_called()
 
 
+    def test_a_redirect_is_followed_to_https_only(self):
+        # The Opus recheck of b619f55e5 (S2): the address asked for is https, so where it sends us must be too.
+        handler, asked = m._HttpsRedirect(), m.urllib.request.Request('https://example.org/a')
+        for url in ('http://example.org/b', 'ftp://example.org/b'):
+            with self.subTest(url=url), self.assertRaises(m.Refused):
+                handler.redirect_request(asked, None, 302, 'Found', {}, url)
+        self.assertEqual(handler.redirect_request(asked, None, 302, 'Found', {}, 'https://example.net/b').full_url,
+                         'https://example.net/b')
+        self.assertTrue(any(isinstance(h, m._HttpsRedirect) for h in m.FETCHER.handlers))
+        source = Path(m.__file__).read_text(encoding='utf-8')
+        self.assertNotIn('urlopen(', source, 'nothing is opened around it')
+
     def test_only_https_addresses_are_opened(self):
         never = mock.Mock(side_effect=AssertionError('nothing is opened'))
         for url in ('http://example.org/a/TCI.tif', 'file:///etc/passwd', 'ftp://example.org/x', '/etc/passwd'):
             with self.subTest(url=url), tempfile.TemporaryDirectory() as folder, \
-                    mock.patch.object(m.urllib.request, 'urlopen', never):
+                    mock.patch.object(m.FETCHER, 'open', never):
                 with self.assertRaises(m.Refused):
                     m.checked_download(dict(self.asset(), href=url), Path(folder) / 'visual.tif')
                 with self.assertRaises(m.Refused):
                     m.fetch_buildings(BOX, url)
             index = lambda asked, timeout=None: contextlib.closing(  # noqa: E731  the index itself is fine, its row is not
                 io.BytesIO(f'Location,QuadKey,Url,Size\nIndia,123301331,{url},1KB\n'.encode()))
-            with self.subTest(index_names=url), mock.patch.object(m.urllib.request, 'urlopen', side_effect=index) as opened:
+            with self.subTest(index_names=url), mock.patch.object(m.FETCHER, 'open', side_effect=index) as opened:
                 with self.assertRaises(m.Refused):
                     m.fetch_buildings(BOX, 'https://example.org/index.csv')
                 self.assertEqual(opened.call_count, 1)

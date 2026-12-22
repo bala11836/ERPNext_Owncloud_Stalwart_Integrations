@@ -1705,7 +1705,8 @@ class MobileNativeTests(unittest.TestCase):
                      'tracer.clear()', 'TestParts.forgetDrafts()', 'SettingsInUse.now = AppSettings.parse(base).settings'):
             self.assertIn(gone, wipe)
         forget = kotlin['PhoneLock.kt'].split('fun forget(): Boolean {')[1].split('\n    }\n')[0]
-        for gone in ('store().deleteEntry(ALIAS)', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit().clear().commit()', 'AlertCenter.clear(app)'):
+        for gone in ('val key = part { ChipKey.gone(ALIAS) }', 'val signInKey = part { AppKey.forget(app) }', 'val receiverKey = part { ReceiverChip.forget(app) }',
+                     'return key && safe && send && signInKey && receiverKey && lock && alerts', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit().clear().commit()', 'AlertCenter.clear(app)'):
             self.assertIn(gone, forget)
         # The lock numbers only ever get stricter, and the door has them before the fingerprint.
         self.assertIn('LockNumbers(minOf(awayMinutes, other.awayMinutes), minOf(misses, other.misses), minOf(offlineHours, other.offlineHours))', rules)

@@ -577,20 +577,27 @@ class AppKey internal constructor(
 
     /**
      * PK23: every sign-in key of this app and every record go, also a key whose record was lost. A key the chip does
-     * not let go of now is logged; it is unusable without its record and goes at the next wipe.
+     * not let go of now is logged; it is unusable without its record and goes at the next wipe. P323: false when a
+     * record, a counter or a key could not be removed, or the chip still lists a key or does not answer; each is tried all the same.
      */
-    internal fun forget() {
-        val inChip = try {
-            chip.aliases().filter { it.startsWith(PREFIX) }
-        } catch (e: Exception) {
-            Log.e(TAG, "the chip did not list its keys", e)
-            emptyList()
-        }
+    internal fun forget(): Boolean {
+        val inChip = listed().orEmpty()
         val named = records.all.keys.map { PREFIX + it }
         // A wipe deletes the keys whatever happens to the records: without its key a record names nothing usable.
-        if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
-        if (!synchronized(Counters) { counters.clear() }) Log.e(TAG, "the sign-in counters could not be cleared")
-        (inChip + named).toSet().forEach(::deleteKey)
+        val cleared = records.edit().clear().commit()
+        if (!cleared) Log.e(TAG, "the sign-in key records could not be cleared")
+        val counted = synchronized(Counters) { counters.clear() }
+        if (!counted) Log.e(TAG, "the sign-in counters could not be cleared")
+        val deleted = (inChip + named).toSet().map(::deleteKey)
+        return cleared && counted && deleted.all { it } && listed()?.isEmpty() == true
+    }
+
+    /** The sign-in keys the chip lists; null when it does not answer. */
+    private fun listed(): List<String>? = try {
+        chip.aliases().filter { it.startsWith(PREFIX) }
+    } catch (e: Exception) {
+        Log.e(TAG, "the chip did not list its keys", e)
+        null
     }
 
     /**
@@ -607,14 +614,14 @@ class AppKey internal constructor(
         return true
     }
 
-    private fun deleteKey(alias: String) {
-        try {
-            chip.delete(alias)
-        } catch (e: Exception) {
-            // Not fatal: callers remove the record too, so no route can reach this key again, and forget() retries
-            // every `passkey-` key the chip still lists at the next wipe.
-            Log.e(TAG, "a sign-in key could not be deleted", e)
-        }
+    private fun deleteKey(alias: String): Boolean = try {
+        chip.delete(alias)
+        true
+    } catch (e: Exception) {
+        // Callers remove the record too, so no route can reach this key again, and forget() retries every `passkey-` key
+        // the chip still lists at the next wipe (P323: which stays unfinished until they are gone).
+        Log.e(TAG, "a sign-in key could not be deleted", e)
+        false
     }
 
     private fun outcome(result: LockResult): KeyOutcome<Nothing> = when (result) {
@@ -684,7 +691,7 @@ class AppKey internal constructor(
         fun scope(): KeyScope? = KeyScope.of(BuildConfig.SIGN_IN_HOST)
 
         /** Sign-out, a different person, the set misses, a new fingerprint: called by [PhoneLock] only. */
-        fun forget(context: Context) = AppKey(context).forget()
+        fun forget(context: Context): Boolean = AppKey(context).forget()
     }
 }
 

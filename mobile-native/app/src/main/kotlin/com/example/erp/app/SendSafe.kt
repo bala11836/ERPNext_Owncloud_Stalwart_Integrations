@@ -63,7 +63,8 @@ object SendSafe {
         fun make(strongBox: Boolean): Made?
         fun wrap(plain: ByteArray): ByteArray?
         fun unwrap(locked: ByteArray): ByteArray?
-        fun forget()
+        /** P323: false while the key is still in the chip, or the chip does not answer. */
+        fun forget(): Boolean
     }
 
     @Volatile
@@ -145,9 +146,9 @@ object SendSafe {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
-        chip.forget()
-        val emptied = prefs(context).edit().clear().commit() // P323: false when the file or the copies could not be emptied
-        return dir(context).deleteRecursively() && emptied
+        val gone = chip.forget() // P323: false when the key, the file or the copies could not go
+        val emptied = prefs(context).edit().clear().commit()
+        return dir(context).deleteRecursively() && emptied && gone
     }
 
     private const val DIR = "send-items"
@@ -263,10 +264,8 @@ object SendSafe {
             null
         }
 
-        override fun forget() {
-            // If the chip does not answer, its key stays behind unusable: the locked data key is erased with the file.
-            runCatching { store().deleteEntry(ALIAS) }
-        }
+        // If the chip does not answer, its key stays behind unusable (the locked data key is erased with the file) and the wipe runs again.
+        override fun forget(): Boolean = ChipKey.gone(ALIAS)
     }
 
     private const val TAG = "SendSafe"

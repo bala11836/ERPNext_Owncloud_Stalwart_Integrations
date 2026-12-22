@@ -38,9 +38,13 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
     var onUnwrap: () -> Unit = {}
 
     override fun unwrap(locked: ByteArray): ByteArray? = onUnwrap().let { if (made) locked.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null }
-    override fun forget() {
-        made = false
+    /** P323: false plays a chip that does not let the key go. */
+    var lets = true
+
+    override fun forget(): Boolean {
+        if (lets) made = false
         forgot++
+        return lets
     }
 }
 
@@ -88,6 +92,19 @@ class SendSafeTest {
         assertTrue("the file is empty", app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
         assertFalse("the key is gone", chip.made)
         assertFalse("the copies are gone", java.io.File(app.noBackupFilesDir, "send-items").exists())
+    }
+
+    /** P323: a key the chip does not let go of: the wipe says it is not whole; the file and the copies go all the same. */
+    @Test
+    fun p323_aKeyTheChipKeepsIsNotAWholeWipe() {
+        filled()
+        chip.lets = false
+        assertFalse(SendSafe.wipe(app))
+        assertTrue(app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+        assertFalse(java.io.File(app.noBackupFilesDir, "send-items").exists())
+        chip.lets = true
+        assertTrue(SendSafe.wipe(app))
+        empty()
     }
 
     @Test

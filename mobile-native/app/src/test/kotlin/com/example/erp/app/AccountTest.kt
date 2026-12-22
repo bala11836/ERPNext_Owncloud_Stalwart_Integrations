@@ -3823,4 +3823,30 @@ class AccountTest {
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("the note stays", Account.wipeDue(app))
     }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): each of the phone's keys the chip does not delete, or says it
+     * deleted and still lists: the sign-out is not called done, the note stays, the other keys go, and the start after
+     * the chip answers again finishes. A key that is not there is no failure (every other test here).
+     */
+    @Test
+    fun p323_aKeyLeftInTheChipKeepsTheNoteUntilItIsGone() = Pretend().use { server ->
+        val keys = setOf(PhoneLock.ALIAS, SendSafe.ALIAS, ReceiverChip.ALIAS, AppKey.PREFIX + "x")
+        for (key in keys) for (answers in listOf(false, true)) {
+            val why = "$key, ${if (answers) "still listed" else "no answer"}"
+            val account = signedInAndOpen(server)
+            PlayedKeys.names += keys
+            if (answers) PlayedKeys.stays = setOf(key) else PlayedKeys.silent = setOf(key)
+            account.signOut(null)
+            assertEquals("$why: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertTrue("$why: the note stays", Account.wipeDue(app))
+            assertEquals("$why: the other keys went", setOf(key), PlayedKeys.names.toSet())
+            assertNull("$why: nobody signs in", account.begin())
+            PlayedKeys.stays = emptySet()
+            PlayedKeys.silent = emptySet()
+            Session.lock()
+            assertWiped(account(server), "$why, then possible")
+            assertTrue("$why: every key went", PlayedKeys.names.isEmpty())
+        }
+    }
 }

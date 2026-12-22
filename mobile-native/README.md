@@ -496,7 +496,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
-    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. While it is not
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
     refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still

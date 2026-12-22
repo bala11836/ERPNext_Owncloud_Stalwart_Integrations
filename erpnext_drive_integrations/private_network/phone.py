@@ -50,6 +50,7 @@ from erpnext_drive_integrations.private_network import rules, thinclient_approva
 
 RECORD = 'private-network: phone key '
 KEYS = 'Phone Network Key'  # the trusted record: named '<key id> <createdAt>'
+CAN_JOIN_HEADER = 'X-App-Private-Network'  # `1`: the app says it carries the node library and this phone can load it
 NEW = 'new'  # the record's id until the control server has made the key
 REMOVED = 'private-network: phone nodes removed'
 JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
@@ -160,10 +161,12 @@ def _allowed(user, values):
 
 def open_to(user, values):
     """Whether this request's phone can join, for `bootstrap`'s `private_network`: the site is ready, the certificate
-    pins are set (the app never joins without them), the request is the key phone's app and the person may
-    join (`_allowed`). `pn_join` checks all but the pins again.
-    OWNER-AGENT: whether this app build carries the node library is not known here: `X-App-Version` is the same with and
-    without it. Until the app says so, `private_network_fallback` stays yes while any phone has a build without it."""
+    pins are set (the app never joins without them), the request is the key phone's app, the person may join
+    (`_allowed`) and the app says that it can (CAN_JOIN_HEADER). `pn_join` checks all but the pins and the header again.
+    The header is a statement of the app, no proof: it only keeps a phone that cannot join from being told yes, and with
+    the fallback no from holding its calls. It opens nothing and replaces no check; no call is refused without it."""
+    if frappe.get_request_header(CAN_JOIN_HEADER) != '1':
+        return False
     return bool(values['private_network_pins']) and ready() and _key_phone() is not None and _allowed(user, values)
 
 

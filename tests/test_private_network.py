@@ -559,6 +559,7 @@ class Join(unittest.TestCase):
         frappe.local = types.SimpleNamespace(response={})
         frappe.utils = types.SimpleNamespace(now_datetime=lambda: self.NOW)
         frappe.get_roles = lambda user=None: list(roles)
+        frappe.get_request_header = lambda name, default=None: self.headers.get(name, default)
         frappe.enqueued, counters = [], {}
         frappe.cache = types.SimpleNamespace(
             make_key=lambda key: 'site|' + key, ttl=lambda key: 100, expire=lambda key, seconds: None,
@@ -606,6 +607,7 @@ class Join(unittest.TestCase):
         self_ = self
         frappe.get_doc = Doc
         self.frappe, self.alerts = frappe, []
+        self.headers = {'X-App-Private-Network': '1'}
         state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
                               'mark': 'f' * 64, 'active': True, 'after_record': {},
                               'signature': None, 'signed': [], 'ends': self.NOW + datetime.timedelta(days=30)}
@@ -849,6 +851,23 @@ class Join(unittest.TestCase):
             phone = self.load()
             self.state.update(change)
             self.assertFalse(phone.open_to('worker@example.com', values), change)
+
+    def test_an_app_that_does_not_say_it_can_join_is_told_no_and_nothing_else_changes(self):
+        # Second review of #487, 2: with the fallback "no" a yes would hold nearly every call of such an app.
+        values = dict(self.SETTINGS, private_network_pins=['A' * 43 + '='])
+        for sent, says in ((None, False), ('0', False), ('yes', False), ('1', True)):
+            phone = self.load()
+            self.headers = headers = {'X-App-Private-Network': sent} if sent else {}
+            self.assertEqual(phone.open_to('worker@example.com', values), says, headers)
+            self.assertTrue(phone.join()['key'], 'pn_join decides by its own checks, with or without the header')
+        # It opens nothing: each of the server's own checks still says no with it.
+        self.assertFalse(self.load().open_to('worker@example.com', dict(values, private_network_roles=['HR Head'])))
+        phone = self.load(roles=('Employee',), settings=dict(values, private_network_roles=['HR Head']))
+        self.refused(phone, 'private_network_not_allowed')
+        texts = {p.name: p.read_text(encoding='utf-8') for p in (ROOT / 'erpnext_drive_integrations').rglob('*.py')}
+        used = [name for name, text in texts.items() if 'X-App-Private-Network' in text or 'CAN_JOIN_HEADER' in text]
+        self.assertEqual(used, ['phone.py'])
+        self.assertEqual(texts['phone.py'].count('get_request_header(CAN_JOIN_HEADER)'), 1, 'read in open_to only')
 
     def test_a_key_record_that_cannot_be_written_expires_the_key_and_is_never_acknowledged(self):
         phone = self.load()

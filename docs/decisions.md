@@ -39,8 +39,11 @@ discussion that led to a decision is not repeated here.
   - **After its second review (22 December 2026):** a removal that fails is tried again until it succeeds, by the
     key service (its pending file) and by the ERP (marks on the key's record, every 5 minutes, an alert after an hour),
     because nobody would see one log line; a person with an Employee record joins only while one is Active, people
-    without a record stay allowed. **Open:** the ERP cannot tell whether an app carries the node library, so
-    `private_network_fallback` stays yes until the app says so (guide, switch-on item 9).
+    without a record stay allowed.
+  - **The app says whether it can join (22 December 2026):** the header `X-App-Private-Network: 1`, only while the node
+    library is in the app and the phone can load it; without it `bootstrap` says no, so an app that can never join holds
+    no call. It is a statement of the app, no proof: `pn_join` does not read it, and no call is refused without it.
+    `private_network_fallback` stays yes until this is tested on the test site (guide, switch-on item 9).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;

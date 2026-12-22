@@ -198,9 +198,9 @@ the admin key: without the service configured phones never join, whatever else i
    set, the request comes from the app on the key phone and the person may join (a role that may, and an Active Employee
    where the person has an Employee record). Everyone else is told no, and `private_network_fallback` = no holds nothing
    for them. The admin may name roles in `private_network_roles`; empty means everyone with the app on their key phone.
-   **The ERP does not know yet whether the app on the phone carries the node library** (an app built without it, or a
-   phone whose processor cannot load it, sends the same version): such an app is told yes and can never join, so with
-   the fallback on no it would hold nearly every call. The fallback stays yes until switch-on item 9 is done.
+   **The app says whether it can join**: it sends the header `X-App-Private-Network: 1` only while it carries the node
+   library and this phone can load it (arm64). Without the header the answer is no, so an app that can never join holds
+   nothing. The header is a statement of the app, no proof: it opens nothing and replaces no check of the server.
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
    across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves (not when it was locked: see
@@ -336,9 +336,10 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    `bootstrap`, which the app never holds, and the download page opens in the phone's own browser. If the app later
    downloads its update itself, that address must be among those it never holds, or a phone that cannot join could not
    get the version that repairs it.
-9. **Before `private_network_fallback` is set to no: the app says that it can join.** Not built; it needs an agreed
-   change of the app and the ERP (a header sent only while the node library is loaded; without it `bootstrap` says no).
-   Until then the fallback stays yes while any phone has an app without the library or a processor that cannot load it.
+9. **Before `private_network_fallback` is set to no: the header `X-App-Private-Network` (built) is seen working on the
+   test site.** An app without the node library and a 32-bit phone are told no and hold nothing; an app with it is told
+   yes. The gateway passes the header on (it removes only the sign-in service's own headers). Until then the fallback
+   stays yes.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

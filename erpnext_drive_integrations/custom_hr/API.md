@@ -28,6 +28,9 @@ the same pull request.
   40 of `A-Z a-z 0-9 . _ + -`) with every call. The server keeps it on the request log row of a save with a
   `request_id` and on the Field Attendance Entry it saves (`app_version`), so a fault can be traced to the app
   version that made it. Without the header nothing changes.
+- **Whether the app can join the private network** (P241): the app sends `X-App-Private-Network: 1` with every call
+  while it carries the node library and the phone can load it, and nothing otherwise; without it `bootstrap` answers
+  `private_network` no. It is a statement of the app and no proof: it opens nothing and replaces no check.
 - **Answer:** Frappe wraps every answer as `{"message": <answer>}`. The tables below show `<answer>`.
 - **Lists and objects as arguments** (`payload`, `names`, `photos`, `consent`) may be sent as JSON or as a JSON string.
 - **Times** are strings on the server's clock, `YYYY-MM-DD HH:MM:SS` (some with fractions of a second).
@@ -3440,8 +3443,9 @@ every live one of the person. **Answers** `ended` (how many).
 
 The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
 (B71) yes in `bootstrap`'s `settings` (yes only to a phone that can join: the switch on, the phones' values, the narrow key service and the pins set, the key
-phone's app, a role that may join), it
-asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It asks again only
+phone's app saying that it can (`X-App-Private-Network: 1`), a role that may join and, with an Employee record, an
+Active one), it asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It
+asks again only
 when the kept node was removed (the control server deletes a silent phone node after 30 minutes; the server removes a
 person's phone nodes at a suspension, a deactivation or a new phone key) or after a wipe.
 

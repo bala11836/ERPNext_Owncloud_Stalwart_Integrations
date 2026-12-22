@@ -282,7 +282,7 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
             else -> {
                 if (read.problem != null) ActionMessage(StatusKind.NONE, read.problem, "Try again", onAct = again)
                 if (users.assignable.isNotEmpty()) Text("Roles you can give or take here: ${users.assignable.joinToString(", ")}.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (users.items.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (each in PeopleFilter.entries) ChoiceChip("${each.word} (${users.items.count(each.takes)})", each == filter, { filter = each.takeIf { it != filter } })
                 }
                 val rows = users.items.filter { filter?.takes?.invoke(it) != false }

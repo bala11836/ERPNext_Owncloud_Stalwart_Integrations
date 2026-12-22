@@ -60,9 +60,13 @@ class AdminPhoneScreensTest {
     private val sent = CopyOnWriteArrayList<Sent>()
     private val answers = ConcurrentLinkedQueue<Reply>()
     private val signed = CopyOnWriteArrayList<String>()
+
+    /** AC84: set, the people's list comes back empty. */
+    @Volatile
+    private var nobody = false
     private val reader = Transport { method, args, _ ->
         when (method) {
-            AdminPhone.USERS -> Reply.Answer(
+            AdminPhone.USERS -> if (nobody) Reply.Answer(200, fields = mapOf("items" to "[]", "count" to "0", "limit" to "500", "assignable" to """["HR User"]""")) else Reply.Answer(
                 200,
                 fields = mapOf(
                     "items" to """[{"user": "eng@example.com", "full_name": "Engineer One", "enabled": true, "roles": ["Field Supervisor"], "admin": false, "own": false},
@@ -200,6 +204,21 @@ class AdminPhoneScreensTest {
         type("Reason", "New HR helper")
         tap("Give the role HR User with your fingerprint")
         shown("It touches the owner's account or rights only the owner gives.")
+    }
+
+    /** AC84: the filters are there only when people were found; one that leaves nobody stays, so it can be taken off. */
+    @Test
+    fun people_nobodyFound_showsNoFilters() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Access off (0)")
+        shown("Nobody found.")
+        shown("Access off (0)")
+        nobody = true
+        reach(compose.onNode(hasText("Search") and hasClickAction())).performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Access on (", substring = true).fetchSemanticsNodes().isEmpty() }
+        shown("Nobody found.")
+        absent("Access off (")
+        absent("Admins (")
     }
 
     @Test

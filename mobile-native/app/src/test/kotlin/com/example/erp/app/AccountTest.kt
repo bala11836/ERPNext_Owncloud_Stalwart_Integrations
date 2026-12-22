@@ -719,7 +719,7 @@ class AccountTest {
         }
         assertEquals("$end: its last try", last, tries)
         after(account, server, said)
-        OutboxStore.of(app).forget()
+        account.signOut() // the next case starts on an empty phone
         Unit
     }
 

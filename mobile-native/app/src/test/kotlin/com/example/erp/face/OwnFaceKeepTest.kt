@@ -479,6 +479,53 @@ class OwnFaceKeepTest {
         assertNull(OwnFaceKeep.consent(app))
     }
 
+    /** The usual path of a model change: nobody is registered with the new model yet, then HR registers the person again. */
+    @Test fun afterNotRegisteredAnotherModelsAnswerNotesTheYesAndShowsNoCard() {
+        keptCopy()
+        answer = { Reply.Answer(200, null, mapOf("user" to me, "registered" to "false")) }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse("the copy goes", kept.exists())
+        assertEquals("the yes stays", true, OwnFaceKeep.consent(app))
+        answer = { face(version = "8", model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertEquals("noted at once: no card", false, OwnFaceKeep.consent(app))
+        assertEquals(false, OwnFaceKeep.filesWanted(app))
+        assertFalse(kept.exists())
+        calls.clear()
+        OwnFaceKeep.startCheck(app)
+        assertTrue("nothing is fetched at the next start", calls.isEmpty())
+    }
+
+    /** A yes without signal: the files may be asked for once, before the phone hears of the other model; not again. */
+    @Test fun aYesWhoseFirstFetchFailedIsNotedAtAnotherModelsAnswer() {
+        val started = java.util.concurrent.atomic.AtomicInteger()
+        OwnFaceKeep.startFiles = { _, _ -> started.incrementAndGet() }
+        OwnFaceKeep.filesHere = { false }
+        offered()
+        OwnFaceKeep.answer(app, true) // no connection
+        waitFor { started.get() == 1 }
+        assertEquals("the yes stays for the next start", true, OwnFaceKeep.consent(app))
+        answer = { face(model = "another-model") }
+        OwnFaceKeep.startCheck(app)
+        assertEquals("noted: no card", false, OwnFaceKeep.consent(app))
+        assertEquals("the next start deletes the files", false, OwnFaceKeep.filesWanted(app))
+        assertFalse(kept.exists())
+        assertEquals(1, started.get())
+    }
+
+    /** A wipe, or "Remove my face", while another model's answer is on its way wins: that answer writes nothing after it. */
+    @Test fun anotherModelsAnswerAfterAWipeOrARemoveChangesNothing() {
+        offered(); agree()
+        answer = { OwnFaceKeep.wipe(app); face(model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertEquals("the yes is as it was", true, OwnFaceKeep.consent(app))
+        keptCopy()
+        answer = { OwnFaceKeep.remove(app); face(version = "8", model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse(kept.exists())
+        assertNull("the card asks again, as after every Remove my face", OwnFaceKeep.consent(app))
+    }
+
     @Test fun aCopyKeptByAnAppWithAnotherModelIsRemovedAndNeverCompared() {
         keptCopy()
         // As an app version with another model kept it.

@@ -309,9 +309,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the card asks again later. A person without face work keeps the plain check-in camera (the last start's role answer,
   kept in a small plain file); the face engine alone (`FaceKit.engineOnly`, no voice, Kokoro or stores) reads the photo
   for the hint only. Numbers from two face models are never compared: the app knows its own model (`OwnFace.MODEL_ID`,
-  the server's `model_id`); an answer or a kept copy of another model is not used, the copy and the yes go silently and
-  the card asks once more. A yes given while the server still has another model brings nothing: no message, card, fetch
-  or download after it, until the app has a new model, the server a new sentence, or the person signs in anew.
+  the server's `model_id`); an answer or a kept copy of another model is not used, silently. When the server changes its
+  model it first says `registered: false`: the copy goes, the yes stays. After the person is registered again the yes is
+  noted as met by another model: no message, card, fetch or download, until the app has a new model, the server a new
+  sentence, or the person signs in anew. Only a copy still held when the other model's answer comes, or found by an
+  updated app, goes together with the yes, and the card asks once more. A yes given without signal can start one
+  download of the model files (Wi-Fi only) before the phone hears of the other model; the next start deletes them.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left

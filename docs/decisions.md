@@ -13814,10 +13814,14 @@ check themselves in keep their existing workflows.
   - The phone drops its copy when the server's `model_id` differs from its own model (the owner's agent, 22 December
     2026: "Numbers from two models must never be compared ... Drop it silently, show no hint until a new copy is made,
     and treat it like 'Remove my face'"). The app names its model (`OwnFace.MODEL_ID`, equal to
-    `deployment/face-models.json`'s; a test keeps them equal). The card then asks once more; a yes given while the
-    server still has another model is noted, so there is no asking, fetching or downloading again until the app has a
-    new model, the server a new sentence, or the person signs in anew. A new server model therefore needs an app
-    version with that model for the hint to come back; the check-in is not affected.
+    `deployment/face-models.json`'s; a test keeps them equal). The usual path when the server changes its model: it
+    first answers `registered: false` (nobody is registered with the new model yet), so the copy goes and the yes stays;
+    once HR registered the person again, the phone notes that the yes met another model and shows no card. There is
+    then no asking, fetching or downloading until the app has a new model, the server a new sentence, or the person
+    signs in anew. Only a phone that still holds its copy when it hears of the other model (it missed the time without
+    a registration), or an updated app that finds a copy of its earlier model, drops the copy and the yes together: the
+    card asks once more. A new server model therefore needs an app version with that model for the hint to come back;
+    the check-in is not affected.
 - **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
   (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
   `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP

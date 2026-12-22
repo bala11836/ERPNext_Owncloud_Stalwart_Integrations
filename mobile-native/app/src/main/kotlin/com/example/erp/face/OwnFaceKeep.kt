@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * P349: the signed-in person's own registered face, kept on their phone for the check-in hint only (core [OwnFace],
- * rows OF1-OF15). Sealed with the app's data key (the fingerprint) in the no-backup folder, as [PhoneFaces] keeps the
+ * rows OF1-OF16). Sealed with the app's data key (the fingerprint) in the no-backup folder, as [PhoneFaces] keeps the
  * markers' faces; no key, lock or clock of the app is changed.
  *
  * Fetched only when the server offers it (`own_face` in bootstrap) and the person said yes on the consent card. A yes
@@ -57,10 +57,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * wipe, when the server says `registered: false` or sends a new version, when the person says no, and when the proven
  * time since the last good answer passes `wipe_after_days`. A time that cannot be trusted only locks it (rule 7).
  *
- * A copy or an answer of another face model than this app's (OF16; owner's agent, 22 Dec 2026) is never compared: the
- * copy and the yes go silently, as with "Remove my face from this phone", and the card asks again once. A yes that
- * then finds another model again is kept as [OTHER_MODEL]: no card, no fetch and no download, until the app has a new
- * model, the server a new sentence, or the person signs in anew.
+ * A copy or an answer of another face model than this app's (OF16; owner's agent, 22 Dec 2026) is never compared and
+ * nothing is shown. The usual path when the server changes its model: it first says `registered: false` (nobody is
+ * registered with the new model yet), so the copy goes and the yes stays; once HR registered the person again the answer
+ * is of the other model, and the yes is noted as [OTHER_MODEL] at once: no card, no fetch and no download, until the app
+ * has a new model, the server a new sentence, or the person signs in anew. Only when the other model's answer finds a
+ * copy still here, or an updated app finds its old one, do the copy and the yes go together, as with "Remove my face
+ * from this phone": the card asks once more, and a yes then is noted the same way.
  */
 // Holds only the application's context, which lives as long as the process.
 @SuppressLint("StaticFieldLeak")
@@ -260,8 +263,9 @@ object OwnFaceKeep {
     }
 
     /**
-     * OF16: the server's faces are of another model. A copy held goes with the yes, and the card asks again. With none
-     * held, this yes brought nothing: said nowhere and not asked again (no loop), see the class comment.
+     * OF16: the server's faces are of another model. With no copy held (the usual path, after `registered: false`) the
+     * yes is noted: said nowhere and not asked again (no loop). A copy still held goes with the yes, and the card asks
+     * once more; see the class comment.
      */
     @Synchronized
     private fun otherModel(app: Context, token: Int, l: FaceLine, o: OwnFace.Offer) {

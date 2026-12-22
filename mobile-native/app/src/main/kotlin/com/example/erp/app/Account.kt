@@ -1325,26 +1325,40 @@ class Account(
             // Both read before the wipe: a removal of the note that the storage refused has already taken them from memory.
             val failed = wiping(context).getInt(FAILED_STARTS, 0) + 1
             val since = java.io.File(context.applicationContext.dataDir, "shared_prefs/$WIPING.xml").lastModified()
-            of(context)
-            if (!wipeDue(context)) return
             fun kept() = noteWritten(true) { wiping(context).edit().putBoolean(WIPE_STARTED, true).putInt(FAILED_STARTS, failed).commit() }
+            // Counted before it runs: a wipe that never comes back (a key chip that does not answer) has the phone end the app.
+            if (!kept()) kept()
+            if (failed <= ERASE_AFTER_STARTS) of(context) else {
+                // Three starts did not finish it. It is tried all the same, but the page no longer waits for one that hangs.
+                val wipe = kotlin.concurrent.thread(name = "wipe") { of(context) }
+                wipe.join(WIPE_WAIT_MS)
+                if (wipe.isAlive) {
+                    eraseReady = true
+                    return
+                }
+            }
+            if (!wipeDue(context)) return
+            // Again: a removal the storage refused took note and count from memory, and the wipe may have made room for them.
             // A clock set far back or forward counts as old, so nobody waits for ever.
             eraseReady = failed >= ERASE_AFTER_STARTS ||
                 (!(kept() || kept()) && kotlin.math.abs(System.currentTimeMillis() - since) >= ERASE_AFTER_MS)
         }
 
         /**
-         * P323, the erase button (agreed 22 Dec 2026): how many starts of the app's process ran the wipe and could not
+         * P323, the erase button (agreed 22 Dec 2026): how many starts of the app's process began the wipe and did not
          * finish it. Beside the note and taken away with it. Only [finishWipe] counts, so a screen made again, a second
-         * account or a sign-in's own try never does, nor a start that ended before the wipe did.
+         * account or a sign-in's own try never does.
          */
         internal const val FAILED_STARTS = "wipe-failed-starts"
         internal const val ERASE_AFTER_STARTS = 3
 
+        /** From the fourth start on: how long the app's start waits for the wipe; well under the time the phone gives a start. */
+        private const val WIPE_WAIT_MS = 5_000L
+
         /** Where the count could not be written: the erase is offered this long after the last successful write of the note's file. */
         internal const val ERASE_AFTER_MS = 24 * 3_600_000L
 
-        /** This run's start failed and was the third (or [ERASE_AFTER_MS] spoke for it). */
+        /** This run's start failed and was the third, or a later one hangs (or [ERASE_AFTER_MS] spoke for it). */
         internal var eraseReady by mutableStateOf(false)
 
         /** P323: the erase button may be shown: only while a wipe is due, when nobody can be signed in ([tokens]). */

@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import android.content.ComponentName
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -12,16 +13,21 @@ import com.example.erp.core.SignInConfig
 import com.example.erp.core.Tracer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** P323: the app's own screen shows the erase page, before every other, only while a wipe is due and its third start failed. */
+/** P323: the erase page comes in place of the app, only while a wipe is due and three starts did not finish it, and needs no account. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
@@ -49,38 +55,73 @@ class EraseRouteTest {
     private fun named() = listOf(NAME, "a@example.com").sumOf { compose.onAllNodesWithText(it, substring = true).fetchSemanticsNodes().size }
     private fun pages() = compose.onAllNodesWithText(EraseWords.LEAD).fetchSemanticsNodes().size
 
-    @Test
-    fun theErasePageComesFirstAndOnlyInTheBlockedState() {
-        // The account's own file cannot be cleared either (step 6), so the earlier person's name is still on the phone.
+    private fun main() = Robolectric.buildActivity(MainActivity::class.java)
+
+    /** The account's own file cannot be cleared either (step 6), so the earlier person's name is still on the phone. */
+    @Before
+    fun stuck() {
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").putString("name", NAME).commit()
         Account.wipeStepFault = { if (it == 3 || it == 6) error("still broken") }
         note(true)
+    }
+
+    @Test
+    fun beforeTheThirdFailedStartTheAppsOwnScreenComes() {
         // Made-up sign-in values, never the build's own (a build without any shows "Make your key"), and a desk that cannot
         // sign up, so the sign-in page is in front: the one that names the person.
         val account = Account(app, SignInConfig("https:" + "//erp.example.invalid", "client-1", "erp.example.invalid", "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
         oneAccount.set(null, account)
         oneDesk.set(null, SignupDesk(app, account, null, null, null, "erp.example.invalid", main = { it() }, worker = { it() }))
-        val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val screen = main().setup()
         compose.waitForIdle()
-        assertEquals("due, but before the third failed start", 0, pages())
-        assertEquals("the page before it names the person, so the look below can fail", 1, named())
+        assertFalse(screen.get().isFinishing)
+        assertEquals(0, pages())
+        assertEquals("this page names the person, so the look at the erase page can fail", 1, named())
+        screen.pause().stop().destroy()
+    }
+
+    /** A wipe that hangs holds the account: neither the app's screen nor the erase page may ask for it. */
+    @Test
+    fun onceOfferedTheAppsScreenSendsOnToTheErasePageWithoutTheAccount() {
+        oneAccount.set(null, null)
         Account.eraseReady = true
+        val screen = main().create()
+        assertTrue(screen.get().isFinishing)
+        assertEquals(EraseActivity::class.java.name, Shadows.shadowOf(screen.get()).nextStartedActivity.component?.className)
+        screen.destroy()
+        val page = Robolectric.buildActivity(EraseActivity::class.java).setup()
         compose.waitForIdle()
-        compose.onNodeWithText(EraseWords.LEAD).assertIsDisplayed()
-        assertEquals("nothing of the earlier person", 0, named())
-        compose.onAllNodes(hasClickAction()).assertCountEquals(1) // the one button, nothing else to tap
-        compose.onNodeWithText(EraseWords.BUTTON).assertHasClickAction()
-        Session.open(ByteArray(32)) // the lock's question answered on the blocked phone: still this page only
+        fun shown() {
+            compose.onNodeWithText(EraseWords.LEAD).assertIsDisplayed()
+            assertEquals("nothing of the earlier person", 0, named())
+            compose.onAllNodes(hasClickAction()).assertCountEquals(1) // the one button, nothing else to tap
+            compose.onNodeWithText(EraseWords.BUTTON).assertHasClickAction()
+        }
+        shown()
+        page.recreate()
         compose.waitForIdle()
-        compose.onNodeWithText(EraseWords.LEAD).assertIsDisplayed()
-        screen.recreate()
+        shown()
+        assertNull("the account was never asked for", oneAccount.get(null))
+        // The wipe finished after all: the app opens.
+        note(false)
+        Account.eraseReady = false
         compose.waitForIdle()
-        compose.onNodeWithText(EraseWords.LEAD).assertIsDisplayed()
-        note(false) // no wipe due: gone, whatever the flag says
-        screen.recreate()
+        assertTrue(page.get().isFinishing)
+        assertEquals(MainActivity::class.java.name, Shadows.shadowOf(page.get()).nextStartedActivity.component?.className)
+        page.pause().stop().destroy()
+    }
+
+    /** No wipe due: the flag alone opens nothing, and no other app can open the page. */
+    @Test
+    fun theErasePageIsNotOpenToOthersAndNeedsADueWipe() {
+        assertFalse(app.packageManager.getActivityInfo(ComponentName(app, EraseActivity::class.java), 0).exported)
+        note(false)
+        Account.eraseReady = true
+        val page = Robolectric.buildActivity(EraseActivity::class.java).setup()
         compose.waitForIdle()
         assertEquals(0, pages())
-        screen.pause().stop().destroy()
+        assertTrue(page.get().isFinishing)
+        page.pause().stop().destroy()
     }
 
     private companion object {

@@ -13846,19 +13846,23 @@ check themselves in keep their existing workflows.
   sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
   a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
   stuck sign-out".
-- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe ran and is
-  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on,
-  `EraseScreen` stands before every other screen: one button, one question, then
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
+  `EraseActivity` comes in place of the app: one button, one question, then
   `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed. The
   offer needs a due wipe, and while one is due nobody can be signed in; no link, alert or intent leads to the page. The
   question is not kept over a restart, so an erase always takes two taps. Texts in one place (`EraseWords`).
 - **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
   private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
   and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
-- **What counts, decided while building:** a start by an alert or a background job counts, as the wipe really ran; a
-  start that ended before the wipe did does not. If the storage refuses the count twice, the page comes 24
-  hours after the last successful write of the note's file (either way, should the clock have been changed), so nobody
-  waits for ever and nobody is offered it sooner.
+- **What counts, decided while building and in the security review of 22 December 2026:** a start by an alert or a
+  background job counts, as the wipe really ran. The count is written before the wipe runs, so a start whose wipe never
+  came back (a key chip that does not answer has Android end the app) counts too; it goes only with a finished wipe. From
+  the fourth start on the wipe runs beside the app's start, which waits five seconds for it, and then the page comes even
+  while the wipe still hangs. The page therefore is a screen of its own and never asks for the account, which the hanging
+  wipe holds; should the wipe finish after all, the app opens as after any sign-out. If the storage refuses the count
+  twice, the page comes 24 hours after the last successful write of the note's file (either way, should the clock have
+  been changed), so nobody waits for ever and nobody is offered it sooner.
 - **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
   a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
@@ -13870,12 +13874,12 @@ check themselves in keep their existing workflows.
   delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's choices for the
   app's notification channels stay. An erase refused by Android (a phone whose administration protects the app) needs
   the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts. A wipe that ends the app's process at every start (out of memory, or a key chip that never answers and has
-  Android end the app) is never counted, so the button never
-  comes there; removing the app is the way out. After a refusal the button is gone while that screen lives; the next
+  counts. A wipe that ends the app's process by itself within those five seconds at every start (out of memory, say)
+  leaves no time for the page; removing the app is the way out. With a wipe that hangs, the first three starts show
+  nothing until Android ends the app. After a refusal the button is gone while that screen lives; the next
   one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
-  `EraseScreen`), `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
   `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)

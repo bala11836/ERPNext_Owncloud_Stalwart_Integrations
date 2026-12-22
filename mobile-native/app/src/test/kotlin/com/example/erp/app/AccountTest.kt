@@ -3893,9 +3893,12 @@ class AccountTest {
         assertFalse("a new sign-out has no failed start yet", Account.eraseOffered(app))
     }
 
-    /** P323: one start counts once, whatever runs the wipe again in it; a start that ends before its wipe did does not count. */
+    /**
+     * P323: one start counts once, whatever runs the wipe again in it. It is counted before its wipe runs (security review
+     * of 22 December 2026), so one that ends before its wipe did counts too.
+     */
     @Test
-    fun p323_oneStartCountsOnceAndAStoppedOneNot() = Pretend().use { server ->
+    fun p323_oneStartCountsOnceAlsoWhenItEndsBeforeItsWipe() = Pretend().use { server ->
         signOutStuck(server)
         startAgain()
         assertEquals(1, failedStarts())
@@ -3907,8 +3910,34 @@ class AccountTest {
         assertEquals("the same process", 1, failedStarts())
         assertFalse(Account.eraseOffered(app))
         Account.afterWipeStep = { if (it == 5) throw Stopped() }
-        repeat(3) { assertTrue(runCatching { startAgain() }.exceptionOrNull() is Stopped) }
-        assertEquals("the process ended half-way", 1, failedStarts())
+        for (start in 2..3) {
+            assertTrue(runCatching { startAgain() }.exceptionOrNull() is Stopped)
+            assertEquals("the process ended half-way", start, failedStarts())
+        }
+        Account.afterWipeStep = {}
+        startAgain()
+        assertTrue("three starts did not finish it", Account.eraseOffered(app))
+    }
+
+    /** P323 (the same review): a wipe that never comes back: after three such starts the fourth no longer waits for it. */
+    @Test
+    fun p323_aWipeThatHangsIsOfferedTheEraseAtTheFourthStart() = Pretend().use { server ->
+        signOutStuck(server)
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit() // the phone ended them
+        val answer = java.util.concurrent.CountDownLatch(1)
+        Account.wipeStepFault = { if (it == 1) answer.await() } // the chip does not answer
+        try {
+            startAgain()
+            assertTrue(Account.eraseOffered(app))
+            assertEquals(4, failedStarts())
+            assertNull("the wipe still holds the account", oneAccount.get(null))
+        } finally {
+            answer.countDown()
+        }
+        // It answers after all: the wipe finishes and the offer ends.
+        val until = System.currentTimeMillis() + 20_000
+        while (oneAccount.get(null) == null && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertFalse("finished", Account.wipeDue(app))
         assertFalse(Account.eraseOffered(app))
     }
 

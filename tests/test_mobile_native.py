@@ -95,7 +95,7 @@ class MobileNativeTests(unittest.TestCase):
                              {'root', 'file', 'database', 'sharedpref', 'external'}, part)
         self.assertNotIn('<include', rules)
         # Screenshots are blocked in every build for people; only a test build, on made-up data, allows them.
-        for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
+        for page in ('MainActivity.kt', 'RingActivity.kt', 'EraseActivity.kt'):  # the app, its full page over a locked phone, the erase page
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
     def test_b68_no_photo_button_the_entry_photo_in_memory_and_held_faces_sealed(self):
@@ -930,12 +930,14 @@ class MobileNativeTests(unittest.TestCase):
             self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
         # P323, the erase button: one place asks Android to clear the app's data, behind one check, and only its page calls it.
         self.assertEqual([n for n, text in sorted(kotlin.items()) if 'clearApplicationUserData' in text], ['Account.kt'])
-        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'eraseApp(' in text], ['Account.kt', 'MainActivity.kt'])
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'eraseApp(' in text], ['Account.kt', 'EraseActivity.kt'])
         self.assertIn('fun eraseOffered(context: Context): Boolean = eraseReady && wipeDue(context)', account)
         self.assertIn('fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {', account)
-        self.assertIn('if (Account.eraseOffered(this)) {', kotlin['MainActivity.kt'])
-        self.assertIn('} else if (!Session.isOpen) {', kotlin['MainActivity.kt'])
-        self.assertEqual(kotlin['MainActivity.kt'].count('EraseScreen'), 1)
+        # The app's screen sends on before it asks for the account; the page never asks for it (a wipe that hangs holds it).
+        self.assertIn('        super.onCreate(savedInstanceState)\n        // P323: before anything asks for the account, which a wipe that hangs still holds.\n        if (Account.eraseOffered(this)) {', kotlin['MainActivity.kt'])
+        self.assertNotIn('Account.of', kotlin['EraseActivity.kt'])
+        # Counted on the storage before the wipe runs.
+        self.assertIn('            if (!kept()) kept()\n            if (failed <= ERASE_AFTER_STARTS) of(context) else {', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
         self.assertIn('if (removed() || removed()) {\n                noteStuck = false', account)

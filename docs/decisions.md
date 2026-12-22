@@ -13618,6 +13618,12 @@ check themselves in keep their existing workflows.
   (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
   that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
   first there too, in a later PR, or tell me why it can't deadlock."
+- **Agreed (owner's agent, 22 December 2026):** "agreed, as a P332 follow-up bug fix with no new behaviour for
+  anyone", with three conditions: a row whose entry changed between the read and the lock (already checked out by
+  hand, or rejected) is skipped, not written; one row's error never ends the job early; the test covers one row
+  failing while the next row is still written. All three hold: the re-check runs after both locks, a failing row is
+  rolled back, logged and the loop goes on, and the test fails the second of four rows, sees the third written and
+  the fourth (checked out by hand meanwhile) skipped.
 - **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
   transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
   entries. The two orders could form a cycle.

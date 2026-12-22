@@ -49,12 +49,13 @@ class CheckoutTests(TestCase):
         """P332 follow-up: the job locks as a batch does (Employee, then entry) and holds one employee at a time."""
         check_in=datetime(2026,11,6,7,0)
         rows=[SimpleNamespace(name='entry-a',employee='EMP-1'),SimpleNamespace(name='entry-b',employee='EMP-2'),
-              SimpleNamespace(name='entry-c',employee='EMP-3')]
+              SimpleNamespace(name='entry-c',employee='EMP-3'),SimpleNamespace(name='entry-d',employee='EMP-4')]
         steps=[]
         def doc_for(doctype,name):
             if name=='entry-b':raise RuntimeError('row fails')
+            # entry-d was checked out by hand between the list and the lock: skipped, not written
             return SimpleNamespace(state='Submitted',attendance_status='Present',check_in_time=check_in,
-                                   check_out_time=None,auto_checkout_at=None)
+                                   check_out_time=check_in if name=='entry-d' else None,auto_checkout_at=None)
         sql=lambda query,values:steps.append(('lock',query.split('`')[1],values if isinstance(values,str) else values[0]))
         with patch.object(checkout,'now_datetime',return_value=check_in+timedelta(hours=13)), \
              patch.object(checkout.frappe,'get_all',return_value=rows), \
@@ -68,6 +69,7 @@ class CheckoutTests(TestCase):
         self.assertEqual(steps,[('commit',),
             ('lock','tabEmployee','EMP-1'),('lock','tabField Attendance Entry','entry-a'),('write','entry-a'),('commit',),
             ('lock','tabEmployee','EMP-2'),('lock','tabField Attendance Entry','entry-b'),('rollback',),
-            ('lock','tabEmployee','EMP-3'),('lock','tabField Attendance Entry','entry-c'),('write','entry-c'),('commit',)])
+            ('lock','tabEmployee','EMP-3'),('lock','tabField Attendance Entry','entry-c'),('write','entry-c'),('commit',),
+            ('lock','tabEmployee','EMP-4'),('lock','tabField Attendance Entry','entry-d'),('commit',)])
         self.assertEqual(log.call_args.kwargs['reference_name'],'entry-b')
         self.assertNotIn('EMP',log.call_args.kwargs['title'])

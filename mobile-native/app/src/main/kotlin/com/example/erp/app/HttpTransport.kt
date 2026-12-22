@@ -535,7 +535,7 @@ open class HttpTransport(
      *
      * P333: [ms] counts from when the call's thread starts it, never while it waits its turn in [CALLS]; that wait has
      * its own allowance ([queueMs]). A call that never started in it ends as [late] with nothing sent, and never runs later.
-     * [urgent]: a decision or a sign-in step, in [first] instead, so it never waits behind the 6 (uploads, files).
+     * [urgent]: a decision or a sign-in step, in [first] instead, so it never waits behind the 4 (uploads, files).
      */
     private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, urgent: Boolean = false, work: (Gate) -> T): T {
         val gate = Gate()
@@ -571,7 +571,7 @@ open class HttpTransport(
                 // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
                 // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
                 // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
-                // P333: never on [CALLS], whose 6 threads may all be the stuck calls this frees.
+                // P333: never on [CALLS], whose 4 threads may all be the stuck calls this frees.
                 task.cancel(true)
                 ENDS.execute { connection.disconnect() }
             }
@@ -759,15 +759,16 @@ open class HttpTransport(
         const val PAST_LIMIT = "past the call's time limit"
 
         /**
-         * The calls' own threads (P333): at most 6 at once; the rest wait their turn in an unbounded queue, so a busy
-         * moment never overloads the phone and no call (no outbox send) is ever refused. A call's own limit starts when
+         * The ordinary calls' own threads (P333): at most 4 at once ([FIRST]'s 2 beside them: 6 in all); the rest wait
+         * their turn in an unbounded queue, so a busy moment never overloads the phone and no call (no outbox send) is ever
+         * refused. A call's own limit starts when
          * its turn comes ([bounded]); the wait for it has the allowance [queueMs].
          */
-        val CALLS = Executors.newFixedThreadPool(6) { Thread(it, "erp-call").apply { isDaemon = true } }
+        val CALLS = Executors.newFixedThreadPool(4) { Thread(it, "erp-call").apply { isDaemon = true } }
 
         /**
-         * P333 review: a lane of 2 threads of its own, beside the 6, for a decision ([SignedDecision.signs]) and every step
-         * of a sign-in ([hop], the token form, a renewal, the revoke, the mail sign-in's forms). Six photo saves or long file
+         * P333 review: 2 of the 6 threads, a lane of their own, for a decision ([SignedDecision.signs]) and every step
+         * of a sign-in ([hop], the token form, a renewal, the revoke, the mail sign-in's forms). Four photo saves or long file
          * downloads fill [CALLS] for up to a minute (a file: longer); a decision or a renewal behind them would wait that
          * long and could fail with nothing sent. Here it starts at once, unless 2 such calls are already on their way.
          */
@@ -775,8 +776,8 @@ open class HttpTransport(
 
         /**
          * P333: the wait for a turn in [CALLS]: the call's own limit, and at least [CallLimits.SAVE_MS], the longest limit
-         * of any ordinary call. Each of the 6 calls ahead ends within its own limit, so a thread frees within that unless
-         * all 6 are long file transfers. Worst case for a call: this plus its own limit (a read: 60 + 20 s; a save: 2 x 60 s).
+         * of any ordinary call. Each of the 4 calls ahead ends within its own limit, so a thread frees within that unless
+         * all 4 are long file transfers. Worst case for a call: this plus its own limit (a read: 60 + 20 s; a save: 2 x 60 s).
          * Decisions and sign-in steps never wait behind them: they have [FIRST].
          */
         fun queueMs(ms: Long) = maxOf(ms, CallLimits.SAVE_MS)
@@ -787,7 +788,7 @@ open class HttpTransport(
 
         /**
          * P333: the disconnects of calls past their limit, so they never wait behind the stuck calls they free. Uncapped,
-         * but in practice it never holds more than about 6 (the calls that can be stuck at once).
+         * but in practice it never holds more than 6 (the calls that can be stuck at once).
          */
         val ENDS = Executors.newCachedThreadPool { Thread(it, "erp-end").apply { isDaemon = true } }
 

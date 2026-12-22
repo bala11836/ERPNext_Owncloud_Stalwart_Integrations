@@ -2,7 +2,7 @@
 // changed for other apps) and a proxy on 127.0.0.1 through which the app's own HTTPS reaches exactly one place on the
 // private network. TLS stays inside the tunnel: the app's certificate checks are unchanged.
 //
-// Vetting (8 Dec 2026): tailscale.com v1.106.4, Go 1.27.4 or newer, the tags of
+// Vetting (8 and 22 Dec 2026): tailscale.com v1.106.4, Go 1.27.5 or newer, golang.org/x/net 0.64.0 or newer, the tags of
 // tags.txt (ts_omit_logtail and ts_omit_netlog among them: no log upload), ControlURL always set, the vendor's
 // control server refused by TS_PANIC_IF_HIT_MAIN_CONTROL, no log written to stderr. tags.txt is the output of
 // `go run ./cmd/featuretags --min --tsnet --add=nattraversal,dns` at v1.106.4 minus ts_omit_ipnbus: tsnet's Up

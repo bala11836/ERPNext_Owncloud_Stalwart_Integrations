@@ -9,7 +9,9 @@
 Rewrites the part of section 7 of mobile-native/THIRD-PARTY-NOTICES.md between its two pn markers. The module list is
 read from pn/go.mod with the same pattern as checkReleaseContents (app/build.gradle.kts, pnNoticesMissing), so the two
 always agree. It fails closed: a module without a LICENSE, LICENCE, NOTICE, COPYING or PATENTS file at its root stops
-it, and the file is left as it was. Texts are copied byte for byte (line ends made LF); nothing is reworded.
+it, and the file is left as it was. Licence files deeper in a module (code with its own terms, for example the xxhash
+in klauspost/compress) are taken too, whether or not that part is linked in. Texts are copied byte for byte (line ends
+made LF); nothing is reworded.
 """
 import argparse
 import pathlib
@@ -53,10 +55,11 @@ def texts(cache, path, version):
     folder = pathlib.Path(cache) / f'{escaped(path)}@{version}'
     if not folder.is_dir():
         raise Refused(f'pn notices refused: {path} {version} is not in the module cache')
-    found = sorted(f for f in folder.iterdir() if f.is_file() and FILES.match(f.name))
-    if not found:
+    found = sorted((f for f in folder.rglob('*') if f.is_file() and FILES.match(f.name)),
+                   key=lambda f: (f.parent != folder, f.relative_to(folder).as_posix()))
+    if not found or found[0].parent != folder:
         raise Refused(f'pn notices refused: {path} {version} has no licence file at its root')
-    return [(f.name, f.read_bytes().decode('utf-8').replace('\r\n', '\n')) for f in found]
+    return [(f.relative_to(folder).as_posix(), f.read_bytes().decode('utf-8').replace('\r\n', '\n')) for f in found]
 
 
 def fence(text):
@@ -66,8 +69,8 @@ def fence(text):
 
 
 def generate(go_mod, cache):
-    out = [START, '', 'Every module of `pn/go.mod` that the node library is built from, with the licence files at its '
-           'root, word for word (generated from the module cache after `go mod verify`).', '']
+    out = [START, '', 'Every module of `pn/go.mod` that the node library is built from, with every licence file in '
+           'it, the deeper ones with their folder, word for word (generated from the module cache after `go mod verify`).', '']
     for path, version in modules(go_mod):
         out += [f'### {path} {version}', '']
         for name, text in texts(cache, path, version):

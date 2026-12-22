@@ -205,7 +205,7 @@ pn_spec.loader.exec_module(pn_notices)
 class PnNoticesTests(unittest.TestCase):
     """mobile-native/tools/pn_notices.py: the node library's modules, from pn/go.mod, each with its licence files."""
 
-    GO_MOD = 'module example.com/x\n\ngo 1.27.4\n\nrequire tailscale.com v1.0.0\n\nrequire (\n\tgithub.com/Foo/bar v0.1.0 // indirect\n)\n'
+    GO_MOD = 'module example.com/x\n\ngo 1.27.5\n\nrequire tailscale.com v1.0.0\n\nrequire (\n\tgithub.com/Foo/bar v0.1.0 // indirect\n)\n'
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -231,6 +231,17 @@ class PnNoticesTests(unittest.TestCase):
         with self.assertRaisesRegex(pn_notices.Refused, 'github.com/Foo/bar v0.1.0 has no licence file'):
             pn_notices.generate(self.GO_MOD, self.cache)
 
+    def test_a_licence_deeper_in_a_module_is_taken_too_after_the_root_ones(self):
+        nested = self.cache / 'github.com/!foo/bar@v0.1.0' / 'a' / 'internal' / 'hash'
+        nested.mkdir(parents=True)
+        (nested / 'LICENSE.txt').write_text('MIT, another author\n', encoding='utf-8')
+        out = pn_notices.generate(self.GO_MOD, self.cache)
+        self.assertIn('COPYING:\n\n````\nGPL text\n````\n\na/internal/hash/LICENSE.txt:\n\n````\nMIT, another author\n````', out)
+        # A deeper licence never stands in for the module's own.
+        (self.cache / 'github.com/!foo/bar@v0.1.0' / 'COPYING').unlink()
+        with self.assertRaisesRegex(pn_notices.Refused, 'has no licence file at its root'):
+            pn_notices.generate(self.GO_MOD, self.cache)
+
     def test_a_module_not_downloaded_is_refused(self):
         with self.assertRaisesRegex(pn_notices.Refused, 'not in the module cache'):
             pn_notices.generate(self.GO_MOD + 'require golang.org/x/net v0.1.0\n', self.cache)
@@ -251,6 +262,8 @@ class PnNoticesTests(unittest.TestCase):
         named = re.findall(r'^### (\S+) (\S+)$', part, re.M)
         self.assertEqual(named, pn_notices.modules(pn_notices.GO_MOD.read_text(encoding='utf-8')))
         self.assertGreater(len(named), 40)
+        compress = part.split('### github.com/klauspost/compress ')[1].split('\n### ')[0]
+        self.assertIn('zstd/internal/xxhash/LICENSE.txt:\n\n````\nCopyright (c) 2016 Caleb Spare\n', compress)
 
 
 if __name__ == '__main__':

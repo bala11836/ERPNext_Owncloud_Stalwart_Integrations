@@ -9,7 +9,7 @@
 #
 #   sh build-aar.sh [work folder]        run inside a copy of mobile-native/pn on the build machine
 #
-# Pinned: Go (the image below, by digest: golang:1.27.4-bookworm); gomobile and gobind from go.mod's tool lines
+# Pinned: Go (the image below, by digest: golang:1.27.5-bookworm); gomobile and gobind from go.mod's tool lines
 # (golang.org/x/mobile v0.0.0-20240806205939-81131f6468ab, checked by go.sum, installed with -mod=readonly); the NDK
 # r27d (27.3.13750724) from Google's own address, checked by size, Google's SHA-1 and our SHA-256 (recorded at the
 # first download, 11 Dec 2026); the JDK that compiles gomobile's Java bridge (Eclipse
@@ -25,7 +25,7 @@ WORK=$(realpath -m "${1:-$HOME/test-pn/aar}") # resolved first: no ".." out of t
 case "$WORK" in "$HOME"/builds/*|"$HOME"/test-pn/*) ;; *) echo "build-aar: the work folder must be under ~/builds or ~/test-pn"; exit 2 ;; esac
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
-GO=golang@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 # golang:1.27.4-bookworm
+GO=golang@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e # golang:1.27.5-bookworm
 NDK_URL=https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
 NDK_SIZE=663956036
 NDK_SHA1=22105e410cf29afcf163760cc95522b9fb981121

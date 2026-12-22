@@ -1329,7 +1329,7 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
 - `core/`: the rules module and its tests.
 - `app/`: the Android app.
 - `pn/`: the private network's node (b94, stage 1, not in the app yet): a small Go package on `tailscale.com/tsnet`
-  v1.106.4 (userspace, no VPN; Go 1.27.4; the build tags of `pn/tags.txt`, so no log upload), with a proxy on
+  v1.106.4 (userspace, no VPN; Go 1.27.5; the build tags of `pn/tags.txt`, so no log upload), with a proxy on
   127.0.0.1 that lets the app's own HTTPS reach exactly the server's name, carried to its private address. Its test
   runs only against a test control server (`PN_CONTROL`, two one-time keys) and is skipped otherwise. Stage 2 (b98):
   `pn/build-aar.sh` builds the Android library (`pn/out/pn.aar`, arm64-v8a only, gomobile from go.mod's pinned tool

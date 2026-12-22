@@ -165,6 +165,23 @@ class Ranges(unittest.TestCase):
         self.assertEqual((found['lock_misses'], found['remind_hours']), (5, 4))  # only the owner's numbers
         self.assertEqual(a.held_back(a.resolve({}), None), [])
 
+    def test_a_rule_between_settings_never_looks_like_a_change_around_the_page(self):
+        # Second review of #487, 4: a version saved before the rule (no pins, fallback no), and pins written away.
+        from unittest import mock
+        pin = 'A' * 43 + '='
+        for stored, version, fallback, held, bad in (
+                ({'private_network_fallback': 'no'}, {'private_network_fallback': 'no', 'private_network_pins': []},
+                 'yes', [], ['private_network_fallback']),
+                ({'private_network_fallback': 'no'}, {'private_network_fallback': 'no', 'private_network_pins': [pin]},
+                 'no', ['private_network_pins'], []),
+                ({}, {'private_network_fallback': 'no', 'private_network_pins': []},
+                 'yes', ['private_network_fallback'], ['private_network_fallback'])):
+            with mock.patch.object(a, '_stored', return_value=(stored, None)), \
+                    mock.patch.object(a, 'newest_record', return_value={'app': version}):
+                report = {}
+                self.assertEqual(a.values(report=report)['private_network_fallback'], fallback, version)
+                self.assertEqual((report['held'], report['bad']), (held, bad), version)
+
     def test_a_version_saved_under_older_limits_is_never_held_P311(self):
         # Owner, 21 December 2026: every kind at most 24 hours. A version saved under the old 0-72 keeps no 72 alive.
         from unittest import mock

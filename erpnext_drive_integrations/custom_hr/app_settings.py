@@ -321,7 +321,8 @@ SETTINGS = (
     # OWNER-AGENT: B71 - confirm the switch is the owner's only (owner_only=True here) and the moment it goes on.
     Setting('private_network', 'no', 'yes_no', 'Phones connect through the company\'s private network',
             'yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private '
-            'network; also needs the phones\' values in the site config; no: exactly as before', owner_only=True),
+            'network; also needs the certificate pins below and the phones\' values in the site config; no: exactly as '
+            'before', owner_only=True),
     # OWNER-AGENT: 3c - who may use the private network. Default: every person with the key phone's app.
     Setting('private_network_roles', [], 'roles', 'Roles whose key phones may join the private network',
             'empty: every person with the app on their key phone', phone=False),
@@ -336,7 +337,8 @@ SETTINGS = (
     Setting('private_network_fallback', 'yes', 'yes_no',
             'Use the normal connection while the company network is not joined',
             'yes: the app works the normal way until this phone has joined. no: the app waits for the company network; '
-            'unsent work stays on the phone and goes by itself once joined.', owner_only=True),
+            'unsent work stays on the phone and goes by itself once joined. no needs the certificate pins below first.',
+            owner_only=True),
     Setting('private_network_pins', [], 'pins', 'Certificate pins of the company network (current and next)',
             'One per line, at most 4. Each is the checked fingerprint of a certificate key, 44 characters. Empty: '
             'phones never join.', owner_only=True),
@@ -496,10 +498,11 @@ def resolve(stored=None, existing_roles=None):
     return values
 
 
-def resolve_leniently(stored=None):
+def resolve_leniently(stored=None, hold=None):
     """Every setting as it applies when reading (never failing): a stored value that is out of range falls back to
     its default, key by key, and is named in the second answer; an incomplete release offers none, and "wait for the
-    company network" without pins is not followed."""
+    company network" without pins is not followed. `hold(values, bad)` runs before the rules between settings: what it
+    puts back must obey them too, and none of theirs looks changed to it."""
     stored = stored or {}
     values, bad = {}, []
     for setting in SETTINGS:
@@ -509,6 +512,8 @@ def resolve_leniently(stored=None):
             value = None
             bad.append(setting.key)
         values[setting.key] = setting.fallback() if value is None else value
+    if hold:
+        hold(values, bad)
     for _ in BETWEEN:   # each broken rule between settings falls back once
         try:
             between(values)
@@ -746,8 +751,11 @@ def values(trust_stored=False, report=None):
     value (unless `trust_stored`: right after the page's own checked save). Nothing is alerted here (`check_settings`
     does, hourly); `report`, a dict, receives the keys under `bad` and `held`."""
     stored, _ = _stored()
-    found, bad = resolve_leniently(stored)
-    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'), bad)
+    held = []
+
+    def hold(found, bad):
+        held.extend(held_back(found, (newest_record() or {}).get('app'), bad))
+    found, bad = resolve_leniently(stored, None if trust_stored else hold)
     if report is not None:
         report.update(bad=bad, held=held)
     return found

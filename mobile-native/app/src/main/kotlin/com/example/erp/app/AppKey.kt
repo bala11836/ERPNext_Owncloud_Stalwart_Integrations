@@ -743,6 +743,8 @@ internal class KeystoreChip(context: Context) : KeyChip {
 internal class Counters(private val file: java.io.File) {
     companion object
 
+    private val next = java.io.File(file.parentFile, file.name + ".new")
+
     /** Null when the file's content is damaged; empty when there is none. Throws when it could not be read this time. */
     @Throws(java.io.IOException::class)
     fun read(): Map<String, Long>? {
@@ -773,22 +775,20 @@ internal class Counters(private val file: java.io.File) {
 
     fun remove(name: String): Boolean = change { all -> all.orEmpty() - name }
 
-    fun clear(): Boolean = !file.exists() || file.delete()
+    /** P323: also what a write stopped half-way left. */
+    fun clear(): Boolean = listOf(file, next).map { !it.exists() || it.delete() }.all { it }
 
-    private fun write(all: Map<String, Long>): Boolean {
-        val next = java.io.File(file.parentFile, file.name + ".new")
-        return try {
-            java.io.FileOutputStream(next).use { out ->
-                out.write(all.entries.joinToString("") { "${it.key} ${it.value}" + "\n" }.toByteArray())
-                out.fd.sync()
-            }
-            // Replaces the old file in one step (File.renameTo refuses an existing target on some systems).
-            java.nio.file.Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            syncFolder()
-            true
-        } catch (e: java.io.IOException) {
-            false
+    private fun write(all: Map<String, Long>): Boolean = try {
+        java.io.FileOutputStream(next).use { out ->
+            out.write(all.entries.joinToString("") { "${it.key} ${it.value}" + "\n" }.toByteArray())
+            out.fd.sync()
         }
+        // Replaces the old file in one step (File.renameTo refuses an existing target on some systems).
+        java.nio.file.Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        syncFolder()
+        true
+    } catch (e: java.io.IOException) {
+        false
     }
 
     /** The move itself is kept through a power cut only once the folder is synced. Best effort: the file is whole either way. */

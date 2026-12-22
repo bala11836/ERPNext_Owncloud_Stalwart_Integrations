@@ -13822,16 +13822,20 @@ check themselves in keep their existing workflows.
 - **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
   try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
   person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
-  user ID, lock numbers) can stay. Android gives an empty list of keys when its key store cannot list them, so a
-  sign-in key whose record is already gone is noticed only when the chip's deletions fail too; one with a record is
-  deleted by its name. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face
-  files, the face folder and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
+  user ID, lock numbers) can stay. A sign-in key is deleted by its name only by the first run of a wipe, which clears
+  the records; a rerun finds one that stayed only in the chip's list, and Android gives an empty list when its key store
+  cannot list (read in its source for 9, 11, 12 and 16). So a rerun can miss such a key, but only when the list fails
+  while the deletions work; it has no record and signs nothing. A phone being registered for face work at the very moment
+  of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this
+  change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe`
+  the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
   network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
   runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
-  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`;
-  `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
-  `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)

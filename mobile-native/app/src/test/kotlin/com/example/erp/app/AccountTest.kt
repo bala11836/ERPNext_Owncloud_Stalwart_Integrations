@@ -3787,6 +3787,7 @@ class AccountTest {
             "the proof photos" to { stuck(File(app.noBackupFilesDir, "proof-photos")) },
             "the send copies" to { stuck(File(app.noBackupFilesDir, "send-items")) },
             "the face folder" to { stuck(File(app.filesDir, "face")) },
+            "the downloaded faces' folder" to { stuck(File(app.noBackupFilesDir, "face-phone")) },
             "the downloaded faces' last step" to { refusing("face-phone") },
             "the chat store" to { stuck(ChatStore.dir(app)) },
             "the account's plain file" to { refusing(Account.FILE) },
@@ -3847,6 +3848,22 @@ class AccountTest {
             assertWiped(account(server), "$why, then possible")
             assertTrue("$why: every key went", PlayedKeys.names.isEmpty())
         }
+    }
+
+    /** P323: what waits for the number check could not be cleared: the receiver's forget says so, its key gone all the same. */
+    @Test
+    fun p323_theReceiversForgetSaysWhenItsMessagesStay() {
+        app.getSharedPreferences("safe-receiver", Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        PlayedKeys.names += ReceiverChip.ALIAS
+        val end = refusing("safe-receiver")
+        try {
+            assertFalse(ReceiverChip.forget(app))
+        } finally {
+            end()
+        }
+        assertTrue(PlayedKeys.names.isEmpty())
+        app.getSharedPreferences("safe-receiver", Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        assertTrue(ReceiverChip.forget(app))
     }
 
     @Test

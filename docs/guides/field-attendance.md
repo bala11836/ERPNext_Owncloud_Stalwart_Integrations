@@ -152,7 +152,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   fails the rejection. **Two sites, one day** (P325; owner, 22 December 2026): when a worker has problems at two
   sites on the same day, each site's HR Exec is told of, and records, the day of their own site's problem:
   `record_day` checks that one exception, and the Desk's Attendance form accepts any matching problem of that worker
-  and day. The other three open it **Under review** until
+  and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
+  any of that worker's entries of that day, at any site, is refused (`own_record`) on the phone and in the Desk,
+  whichever problem they use, and is not told of it; an HR Head, or another HR Exec of the site, who did neither
+  records it. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

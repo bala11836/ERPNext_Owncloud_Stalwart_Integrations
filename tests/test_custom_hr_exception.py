@@ -229,6 +229,8 @@ class Base(unittest.TestCase):
                 return [Row(d) for d in self.exceptions.values() if matches(d, filters)]
             if doctype == RECORD:
                 return [Row(d) for d in self.records.values() if matches(d, filters)]
+            if doctype == 'Field Attendance Entry':
+                return [Row(d) for d in self.entries.values() if matches(d, filters)]
             return []
 
         def get_doc(arg, name=None):
@@ -294,6 +296,27 @@ class Base(unittest.TestCase):
     def patch(self, module, name, value):
         self.patched.append((module, name, getattr(module, name)))
         setattr(module, name, value)
+
+    def real_guards(self):
+        """The real guards.py, imported on the fakes; every worker has a team (Field Worker Assignment)."""
+        from unittest import mock
+        document = types.ModuleType('frappe.model.document')
+        document.Document = object
+        utils = sys.modules['frappe.utils']
+        stubs = {'frappe.model': types.ModuleType('frappe.model'), 'frappe.model.document': document}
+        patcher = mock.patch.dict(sys.modules, stubs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ('nowdate', 'add_days'):
+            if not hasattr(utils, name):
+                self.patch(utils, name, lambda *a: None)
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
+        self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.guards', None)
+        from erpnext_drive_integrations.custom_hr import guards
+        base = self.frappe.db.exists
+        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k:
+                   True if doctype == 'Field Worker Assignment' else base(doctype, filters, *a, **k))
+        return guards
 
     def entry(self, name='FAE-1', state='Submitted', **more):
         doc = Row(doctype='Field Attendance Entry', name=name, state=state, site='SITE-1', project='PROJ-1',
@@ -1225,8 +1248,8 @@ class AttendanceAfterRejection(Base):
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pm@x'), 'still never a project manager')
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'still not the admin')
         guard = (HR / 'guards.py').read_text(encoding='utf-8').split('def validate_attendance(')[1].split('\ndef ')[0]
-        self.assertIn('attendance_exception.allows_hr_attendance(', guard)
-        self.assertLess(guard.index('allows_hr_attendance('), guard.index('frappe.throw('))
+        self.assertIn('attendance_exception.hr_attendance_refusal(', guard)
+        self.assertLess(guard.index('hr_attendance_refusal('), guard.index('frappe.throw('))
 
     def test_nothing_creates_attendance(self):
         # P243: every call in the module that names Attendance (as an argument, or as a record's doctype) only
@@ -1372,6 +1395,54 @@ class RecordDay(Base):
                          [('hrx@x', True), ('hrb@x', True), ('pm@x', False)], 'the Desk guard: any matching exception')
         self.assertEqual([x.allows_hr_attendance('EMP-1', day, 'hrb@x', paid=False, exception=n) for n in (self.name, other)],
                          [False, True], 'record_day: that exception only')
+
+    def second_site(self):
+        """SITE-2's exception for the same worker and day, beside SITE-1's of setUp (entry FAE-1)."""
+        self.entry('FAE-2')['site'] = 'SITE-2'
+        return self.m.exc.open_for(self.entries['FAE-2'], 'pm@x')
+
+    def test_who_marked_or_verified_the_worker_at_one_site_records_that_day_through_no_exception(self):
+        # Review of #484 (22 December 2026): "refuse a person who captured or verified any of that worker's entries on
+        # that day, whichever exception they use": the app's call, the offer, the Desk guard and the notice to HR.
+        other, x, day = self.second_site(), self.m.exc, date(2026, 11, 30)
+        guards = self.real_guards()
+        desk = lambda: guards.validate_attendance(Row(employee='EMP-1', attendance_date=day, status='Present',
+                                                      is_new=lambda: True, flags=types.SimpleNamespace(field_service=False)))
+        record = lambda: x.record_day(other, 'Present', 'The site log shows the worker on duty', 1)
+        self.frappe.roles['hr2@x'] = {'HR Manager'}
+        for field in ('captured_by', 'verified_by'):
+            with self.subTest(field):
+                before = self.entries['FAE-1'][field]
+                self.entries['FAE-1'][field] = 'hr@x'  # SITE-1's entry; SITE-2's exception names sup@x only
+                self.frappe.session.user = 'hr@x'
+                self.assertEqual(self.code(record), 'own_record')
+                self.assertEqual(self.code(desk), 'own_record', 'the Desk')
+                with self.assertRaisesRegex(PermissionError, re.escape(self.m.domain.OWN_RECORD)):
+                    record()
+                self.assertFalse(x.read(other)['can_record_day'], 'not offered')
+                self.exceptions[other].update(state='Closed', cause='Supervisor', closed_at_reject=1)
+                self.assertEqual(x.hr_to_tell(self.exceptions[other]), ['hr2@x'], 'nor told')
+                self.exceptions[other].update(state='Open', cause=None, closed_at_reject=0)
+                self.entries['FAE-1']['attendance_date'] = date(2026, 11, 29)
+                self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'another day of theirs does not count')
+                self.entries['FAE-1'].update(attendance_date=day, employee='EMP-2')
+                self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'nor another worker')
+                self.entries['FAE-1'].update({'employee': 'EMP-1', field: before})
+        self.assertEqual(self.made, [])
+        self.entries['FAE-1']['captured_by'] = 'hr@x'
+        self.frappe.session.user = 'hr2@x'
+        self.assertIsNone(self.code(desk), 'another HR person on the Desk')
+        self.assertEqual(record()['attendance_record'], 'ATT-NEW1', 'and on the phone')
+
+    def test_record_day_asks_about_its_own_exception_when_another_site_matches(self):
+        # hr@x marked the worker in SITE-1's exception: refused there as one it is about (`not_allowed`), although
+        # SITE-2's exception matches them. Fails when record_day stops passing `exception=`.
+        self.second_site()
+        self.exceptions[self.name]['captured_by'] = 'hr@x'
+        self.frappe.session.user = 'hr@x'
+        self.assertTrue(self.m.exc.allows_hr_attendance('EMP-1', date(2026, 11, 30), 'hr@x'), "SITE-2's matches")
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.assertEqual(self.made, [])
 
     def test_everyone_told_of_a_day_closed_as_the_supervisors_mistake_can_record_it(self):
         # P325: the notice and the permission never drift apart.
@@ -1729,26 +1800,10 @@ class PayrollAtSubmit(Base):
 
     def setUp(self):
         super().setUp()
-        from unittest import mock
-        document = types.ModuleType('frappe.model.document')
-        document.Document = object
-        utils = sys.modules['frappe.utils']
-        stubs = {'frappe.model': types.ModuleType('frappe.model'), 'frappe.model.document': document}
-        patcher = mock.patch.dict(sys.modules, stubs)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for name in ('nowdate', 'add_days'):
-            if not hasattr(utils, name):
-                self.patch(utils, name, lambda *a: None)
-        sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
-        self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.guards', None)
-        from erpnext_drive_integrations.custom_hr import guards, hr_writes
-        self.guards = guards
+        self.guards = self.real_guards()
+        from erpnext_drive_integrations.custom_hr import hr_writes
         self.paid = False
         self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: self.paid)
-        base = self.frappe.db.exists
-        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k:
-                   True if doctype == 'Field Worker Assignment' else base(doctype, filters, *a, **k))
 
     def draft(self, **more):
         doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=date(2026, 11, 30), status='Present'), **more)

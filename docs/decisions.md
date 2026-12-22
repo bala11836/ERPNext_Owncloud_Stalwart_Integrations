@@ -13541,6 +13541,12 @@ check themselves in keep their existing workflows.
   exceptions on one day." `allows_hr_attendance` no longer takes the worker's first open exception of the day: the Desk
   guard accepts any matching one, and `record_day` (and the notice) ask about their own exception only, so one site's
   open problem never keeps another site's HR Exec from being told and from recording.
+- **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
+  any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
+  `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
+  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
+  marked and verified nothing for that worker that day records it.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
   `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,

@@ -46,7 +46,8 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
   person it is about. When that leaves nobody (the site's only project manager under review, the item set to
   "Project manager"), the **HR Head** reviews it; the same for a supervisor review.
 - **HR Exec** of the project, or the **HR Head:** record the corrected day's attendance by hand when the worker did
-  work (step 6); a project manager never records it, they link it. They see the exceptions of their projects.
+  work (step 6), never one who marked or verified that worker on that day, at any site: then the HR Head, or another
+  HR Exec of the project, does; a project manager never records it, they link it. They see the exceptions of their projects.
 - **Admin:** sees every exception, reviews none.
 - **Supervisor or engineer** who marked the entry, or the supervisor under review: answers questions; cannot review
   it.
@@ -124,7 +125,8 @@ change is in its version history. The admin alert is resolved and the Inbox item
 - **The rejection itself was a mistake:** record it (cause "Process" or "Other", and what happened), have HR record
   the day in the Attendance screen and link it as in step 6, before closing the exception.
 - **The Attendance screen refuses the day:** the exception is closed, or it is for another employee or date, or the
-  person recording it is no HR Exec of the project nor the HR Head, or marked it, or is a project manager. The HR
+  person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
+  that worker on that day at any site ("You cannot approve your own attendance or your own submission."). The HR
   Exec or the HR Head records it while the exception is open.
 - **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
   and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.

@@ -3520,13 +3520,15 @@ class AccountTest {
         }
     }
 
-    /** P331: nothing kept: a sign-out makes no call for the reports and waits for nothing. */
+    /** P331: nothing kept: a sign-out makes no call for the reports and waits for nothing, also while another sending runs. */
     @Test
     fun p331_aSignOutWithNoReportsDoesNotWait() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
         withReports(n = 0) { lock ->
-            account.signOut(null)
+            // The reports' lock is held here, as by a sending on its way: a try would wait for it until the limit.
+            val took = synchronized(PhoneReports) { tookMs { account.signOut(null) } }
+            assertTrue("no wait: $took ms", took < 4_000)
             assertTrue(sentReports(server).isEmpty())
             noReportLeft(lock)
         }

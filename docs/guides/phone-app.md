@@ -152,7 +152,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
 - **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
   waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
-  counts access requests, site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
+  counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
   may answer, and phones with the face part removed, each with the call its screen already made, so the business
   system's permissions decide as before. A list that was cut says "or more"; one that could not be read says so, never
   0. A setting is changed on its own page: the new value beside the one now, a reason, one fingerprint, then what the

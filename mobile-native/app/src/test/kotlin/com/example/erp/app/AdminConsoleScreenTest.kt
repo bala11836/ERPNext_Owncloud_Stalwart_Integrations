@@ -113,10 +113,22 @@ class AdminConsoleScreenTest {
         "checker_role": "project_manager", "identity_by": "pm@example.com", "identity_at": "2026-12-06 11:20:00", "id_document": "Driving licence",
         "approved_by": null, "approved_at": null, "link_handed": false, "number_verified": true, "version": "v1", "actions": ["approve", "refuse"]}"""
 
+    /** What the server lists for an admin: one to approve, and the kinds that are not (older, so a wrong count shows in the age too). */
+    private val notToApprove = listOf(
+        "Identity confirmed" to "First phone" to "\"refuse\"", "Approved" to "First phone" to "\"approve\", \"refuse\"", "Pending identity" to "First phone" to "\"refuse\"",
+        "Pending identity" to "First phone" to "\"confirm_identity\", \"refuse\"", "Enrolled" to "Re-key" to "\"undo\"",
+    ).mapIndexed { i, (what, actions) ->
+        signup.replace("PSR-A", "PSR-$i").replace("Identity confirmed", what.first).replace("First phone", what.second)
+            .replace("\"approve\", \"refuse\"", actions).replace("2026-12-06 10:00:00", "2026-11-01 10:00:00")
+    }
+
+    @Volatile
+    private var signups = "[${(notToApprove + signup).joinToString()}]"
+
     private val reader = Transport { method, args, _ ->
         when (method) {
             Exceptions.LIST -> (problems ?: notDone(args["state"])).also { problemsAsked += args }
-            SignupChecks.PENDING -> Reply.Answer(200, fields = mapOf("items" to "[$signup]"))
+            SignupChecks.PENDING -> Reply.Answer(200, fields = mapOf("items" to signups))
             Approvals.WAITING -> Reply.Answer(200, fields = mapOf("items" to waiting, "count" to "3"))
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "me@example.com", "sites" to
                 """[{"name": "SITE-A", "label": "North tower", "shifts": [], "assets": []}, {"name": "SITE-B", "label": "South tower", "shifts": [], "assets": []}]"""))
@@ -250,6 +262,16 @@ class AdminConsoleScreenTest {
         shown(AdminConsole.NOTHING)
     }
 
+    /** Requests that others decide, or that are approved already, stay on the Access requests page and are not counted. */
+    @Test
+    fun requestsNotToApproveNow_areNotCounted() {
+        signups = "[${notToApprove.joinToString()}]"
+        open(everyQueue = true)
+        row(AdminQueue.ACCESS, "None waiting for you")
+        tap(AdminQueue.ACCESS.title)
+        shown("Waiting for the identity check")
+    }
+
     /** Problems stand in the list, none for this admin: said about them, not about the list. */
     @Test
     fun problemsOfOthersOnly_noneWaitForYou() {
@@ -359,6 +381,7 @@ class AdminConsoleScreenTest {
     @Test
     fun everyQueue_countedFromItsOwnList() {
         open(everyQueue = true)
+        // Of the six the server lists, the one this admin must approve now (owner, 22 December 2026).
         row(AdminQueue.ACCESS, "1 waiting for ")
         // The attendance entry waiting in Inbox is no zone.
         row(AdminQueue.ZONES, "2 waiting, the oldest for ")

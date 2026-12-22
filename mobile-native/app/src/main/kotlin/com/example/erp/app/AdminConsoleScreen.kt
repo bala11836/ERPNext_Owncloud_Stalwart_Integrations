@@ -64,6 +64,7 @@ import com.example.erp.core.QueueRow
 import com.example.erp.core.QueueState
 import com.example.erp.core.Queued
 import com.example.erp.core.Recovery
+import com.example.erp.core.SignupChecks
 import com.example.erp.core.Why
 import java.time.LocalDateTime
 import kotlinx.coroutines.coroutineScope
@@ -86,12 +87,12 @@ private fun <T> Part<List<T>>.queued(by: (List<T>) -> Queued): Part<Queued> = wh
 }
 
 /**
- * The queues of "Needs you" this person has, each with the call its own screen already makes: the access requests, the
+ * The queues of "Needs you" this person has, each with the call its own screen already makes: the access requests to approve now, the
  * attendance problems not done yet that this person may answer (the server's `can_review`), the site zones waiting in
  * Inbox, the phones with the face part removed.
  */
 internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildMap {
-    state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().queued { all -> AdminQueue.ACCESS.of(all, { it.requestedAt }) } } }
+    state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().queued { all -> AdminQueue.ACCESS.of(all, { it.requestedAt }, mine = SignupChecks::toApproveNow) } } }
     if (state.zones != null) state.inbox?.let { server ->
         put(AdminQueue.ZONES) {
             server.waitingPart().queued { all -> AdminQueue.ZONES.of(all, { it.since }, { it.site }) { it.doctype == Approvals.ZONE && Approvals.counted(it) } }

@@ -904,7 +904,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
-  More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests,
+  More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
+  this admin must approve now (the others stay on their page; owner, 22 December 2026),
   the site zones waiting in Inbox, the attendance problems not done yet (open or under review) that this admin may answer (`can_review`) and the phones with
   the face part removed, each from the list its own screen reads (the zones from Inbox's waiting list, not from Site
   zones); the longest waiting first. A list the server cut

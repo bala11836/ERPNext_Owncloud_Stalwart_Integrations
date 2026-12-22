@@ -223,12 +223,37 @@ class AlertsTest {
         // The sender's "unread" is the person's total over all rooms; "missed_calls" may ride along and is not read.
         assertEquals(AlertAction.Show(Slot.MESSAGE, "New message", Strength.QUIET, item = "!abc"), Alerts.handle(mapOf("room_id" to "!abc", "event_id" to "$2", "unread" to "5", "prio" to "normal", "missed_calls" to "1"), AlertState()).second)
         // Without a "prio", or with one the app does not know, a message is never silenced.
-        for (odd in listOf(mapOf("room_id" to "!abc"), mapOf("room_id" to "!abc", "prio" to "low"), mapOf("room_id" to "!abc", "prio" to ""))) {
+        val message = mapOf("room_id" to "!abc", "event_id" to "$3")
+        for (odd in listOf(message, message + ("prio" to "low"), message + ("prio" to ""))) {
             assertEquals(odd.toString(), Strength.ALERT, (Alerts.handle(odd, AlertState()).second as AlertAction.Show).strength)
         }
         // Whatever else that sender puts in is never shown.
-        val loaded = mapOf("room_id" to "!abc", "sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
+        val loaded = message + mapOf("sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
         assertEquals("New message", (Alerts.handle(loaded, AlertState()).second as AlertAction.Show).words)
+    }
+
+    /** P73, chat phase 4: the chat sender's push only in exactly its own shape; it never rings, and "nothing unread" clears. */
+    @Test
+    fun p73_onlyTheChatSendersExactShapeIsAChatPush() {
+        val message = mapOf("room_id" to "!abc:chat.example.com", "event_id" to "$" + "e".repeat(43), "unread" to "2", "prio" to "high")
+        assertEquals("message", Alerts.chatPush(message))
+        assertEquals("message", Alerts.chatPush(message - "unread" - "prio"))
+        assertEquals("read-chat", Alerts.chatPush(mapOf("unread" to "0", "prio" to "high")))
+        assertEquals("read meanwhile", "read-chat", Alerts.chatPush(message + ("unread" to "0")))
+        val held = Alerts.handle(message, AlertState()).first
+        for (bad in listOf(
+            emptyMap(), message - "event_id", message - "room_id", message + ("event_id" to ""),
+            message + ("room_id" to "abc"), message + ("room_id" to "!a b"), message + ("room_id" to "!a\nb"), message + ("room_id" to "!" + "a".repeat(200)),
+            message + ("event_id" to "abc"), message + ("event_id" to "$" + "a".repeat(255)),
+            mapOf("room_id" to "!abc", "unread" to "0"), mapOf("unread" to "3"), mapOf("unread" to "00"), mapOf("unread" to ""), mapOf("missed_calls" to "1"),
+            message + ("content" to "x".repeat(4096)), message + (1..20).associate { "f$it" to "x" },
+        )) {
+            assertEquals(bad.toString().take(120), null, Alerts.chatPush(bad))
+            assertEquals(bad.toString().take(120), held to AlertAction.Ignore, Alerts.handle(bad, held))
+        }
+        // A signal that names its kind is the ERP's, whatever else it carries.
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "approval")))
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "")))
     }
 
     @Test

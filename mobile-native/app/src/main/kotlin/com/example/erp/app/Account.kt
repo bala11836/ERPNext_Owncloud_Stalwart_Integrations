@@ -930,6 +930,7 @@ class Account(
     fun alertsAt(address: String) {
         if (address.isEmpty() || address.length > 4096) return
         alertAddress = address
+        ChatStore.alertsAt(address) // P73: the chat server's pusher has the same address (CF-3)
         tellAlerts()
     }
 
@@ -1241,7 +1242,8 @@ class Account(
  *     registration, and the downloaded face files (P135; MD, 2 Dec);
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
- *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19). Its session, read before the first
+ *     step while the safe is open, tells the chat server afterwards, best effort (`ChatStore.goodbye`, C24).
  * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
@@ -1274,6 +1276,8 @@ class Account(
         // Still not written: every step runs, the sign-out says it did not finish, and this run lets nobody sign in.
         if (!noted) noteStuck = true
         var failed = !noted
+        // C24: read before the safe is emptied, sent after the last step, on a thread of its own; a locked app sends nothing.
+        val chatGoodbye = ChatStore.goodbye(app)
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
             failed = true
@@ -1343,6 +1347,7 @@ class Account(
         // start runs the whole wipe again. Refused once more: only this run is held (the decision entry's known limit).
         if (!noted) noteStuck = !note()
         fatal?.let { throw it }
+        chatGoodbye()
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
             // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).

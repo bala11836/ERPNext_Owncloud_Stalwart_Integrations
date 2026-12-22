@@ -271,6 +271,35 @@ object Alerts {
         return state.seqs + (mark to maxOf(seq.value, state.seqs[mark] ?: seq.value))
     }
 
+    /**
+     * P73, chat phase 4: a push of the chat server's own sender, known by its shape alone (every ERP signal names its
+     * `kind`, this one never does) and read strictly: "message" only with a room ID and an event ID in the chat
+     * standard's form, "read-chat" only when it says that nothing is unread (`unread` 0). Anything else, too many or too
+     * long fields included, is null: nothing is shown, nothing is kept.
+     * ponytail: a count above 0 without a message (read in one chat, others still unread) changes nothing: the push does
+     * not say which chat was read. The alert's number may be too high until Chat is opened or nothing is unread.
+     */
+    fun chatPush(data: Map<String, String>): String? {
+        if ("kind" in data || data.size > CHAT_FIELDS || data.entries.sumOf { it.key.length + it.value.length } > CHAT_CHARS) return null
+        val room = data["room_id"].orEmpty()
+        val event = data["event_id"].orEmpty()
+        val message = ROOM_ID.matches(room) && EVENT_ID.matches(event)
+        return when {
+            !message && (room.isNotEmpty() || event.isNotEmpty()) -> null
+            data["unread"] == "0" -> "read-chat"
+            message -> "message"
+            else -> null
+        }
+    }
+
+    /** Google's own limit for a push's data is 4,096 bytes. */
+    private const val CHAT_CHARS = 4096
+    private const val CHAT_FIELDS = 20
+
+    /** At most 200 characters, as every [reference]; the chat standard allows 255 for an event ID. */
+    private val ROOM_ID = Regex("![!-~]{1,199}")
+    private val EVENT_ID = Regex("\\$[!-~]{1,254}")
+
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)
 
     /** The sort of thing, from the server's short code; null when it sends none or one this app does not know. */
@@ -366,15 +395,10 @@ object Alerts {
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
      * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere.
-     * The chat server's own sender does not use these kinds: it names a room (`room_id`) and gives the unread count
-     * (`unread`), so that shape is read too.
+     * The chat server's own sender does not use these kinds; its shape is read by [chatPush].
      */
     fun handle(data: Map<String, String>, state: AlertState): Pair<AlertState, AlertAction> {
-        val kind = data["kind"] ?: when {
-            data["unread"] == "0" -> "read-chat"
-            "room_id" in data || "event_id" in data -> "message"
-            else -> null
-        }
+        val kind = data["kind"] ?: chatPush(data)
         when (kind) {
             "approval", "verify", "approve_on_phone" -> {
                 // Several at once: its mark is no item's, so nothing is counted or opened by it.

@@ -170,8 +170,6 @@ class MainActivity : FragmentActivity() {
     private val chatLink by lazy {
         ChatLink(
             this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
-            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
-            tell = { _, _ -> },
             round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
         )
     }

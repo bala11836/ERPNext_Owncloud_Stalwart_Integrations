@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -43,11 +44,15 @@ import org.matrix.rustcomponents.sdk.EmbeddedEventDetails
 import org.matrix.rustcomponents.sdk.EventOrTransactionId
 import org.matrix.rustcomponents.sdk.EventSendState
 import org.matrix.rustcomponents.sdk.EventTimelineItem
+import org.matrix.rustcomponents.sdk.HttpPusherData
 import org.matrix.rustcomponents.sdk.Membership
 import org.matrix.rustcomponents.sdk.MessageType
 import org.matrix.rustcomponents.sdk.MsgLikeKind
 import org.matrix.rustcomponents.sdk.OAuthConfiguration
 import org.matrix.rustcomponents.sdk.ProfileDetails
+import org.matrix.rustcomponents.sdk.PushFormat
+import org.matrix.rustcomponents.sdk.PusherIdentifiers
+import org.matrix.rustcomponents.sdk.PusherKind
 import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
 import org.matrix.rustcomponents.sdk.RoomType
 import org.matrix.rustcomponents.sdk.SendTarget
@@ -212,7 +217,7 @@ class MatrixSignIn(
  * timeline), and [changes] tells the screen. Only a read that failed is tried again on a timer, and only while the
  * Chat screen is in front ([front]), after [retryMs] (30 to 60 s, a random spread so phones do not ask together).
  * Text is sent through the library's send queue where the room lets the person write ([send]); no task is made from a
- * message yet, no pusher is set (phase 4).
+ * message yet. This phone's alert address is told to the chat server by a job of its own ([pusher]).
  *
  * Its life (S1): one job makes everything (the client, the sync, the timelines) and, when chat closes, takes it all
  * down again in its own `finally`, so nothing made can outlive [close], however late it was made. A conversation
@@ -220,12 +225,16 @@ class MatrixSignIn(
  * the whole hierarchy) is skipped this round and the last structure kept; only the client itself failing to open
  * ends the job.
  * @param make the client, opened on the store with its key (the library's own in a real build; a stand-in in tests).
+ * @param alertsUrl the alert gateway the chat server sends to, and [alertsApp] this app's ID there: private build
+ *   values. Either empty: no pusher, nothing fails (C27).
  */
 class MatrixChat internal constructor(
     private val open: ChatOpen,
     private val make: suspend (ChatOpen, ClientSessionDelegate) -> Client,
     private val retryMs: () -> Long,
     private val content: (String) -> RoomMessageEventContentWithoutRelation = ::plainText,
+    private val alertsUrl: String = BuildConfig.CHAT_ALERTS_URL,
+    private val alertsApp: String = BuildConfig.CHAT_ALERTS_APP,
 ) : ChatClient {
     constructor(open: ChatOpen) : this(open, { o, d -> build(o.dir, o.passphrase, o.session.homeserver, o.roots, d) }, { RETRY_MS + Random.nextLong(RETRY_MS) })
 
@@ -241,6 +250,12 @@ class MatrixChat internal constructor(
     private fun poke() {
         changed.trySend(Unit)
     }
+
+    /** C21: the address to register, the newest only; null: the one registered here is removed. */
+    private val addresses = Channel<String?>(Channel.CONFLATED)
+
+    /** [pushers]' own job: a call without an answer must hold up neither the reads nor a send ([guard]). */
+    private var pushing: Job? = null
 
     private val version = MutableStateFlow(0L)
 
@@ -364,6 +379,7 @@ class MatrixChat internal constructor(
         delegateHandle = held(c, errors) { c.setDelegate(errors) }
         val restore = current
         held(c, restore) { c.restoreSession(restore) }
+        pushing = scope.launch { pushers(c) }
         val builder = held(c) { c.syncService() }
         val s = try {
             val offline = held(builder) { builder.withOfflineMode() }
@@ -620,8 +636,32 @@ class MatrixChat internal constructor(
         poke()
     }
 
-    /** Phase 4 registers the pusher; until then nothing is set (false: tried again at the next start). */
-    override fun pusher(address: String?): Boolean = false
+    /**
+     * C21: hands [address] to [pushers] and returns at once. False: chat closes, or this build has no alert gateway
+     * (C27). A call that fails is not repeated here: the next start gives the address again.
+     */
+    override fun pusher(address: String?): Boolean =
+        !closed && alertsUrl.isNotEmpty() && alertsApp.isNotEmpty() && addresses.trySend(address).isSuccess
+
+    /**
+     * Registers each address as this phone's pusher, one after the other, once the session is there. The gateway gets IDs
+     * only (`event_id_only`). `append` is false, so the chat server drops the same phone's pusher of anyone else. The
+     * two names are for the person's own list of devices at the chat server: fixed words, nothing about the phone.
+     */
+    private suspend fun pushers(c: Client) {
+        var registered: String? = null
+        for (address in addresses) {
+            registered?.takeIf { it != address }?.let { old ->
+                val id = PusherIdentifiers(old, alertsApp)
+                tried(::failed) { held(c, id) { c.deletePusher(id) } }
+                registered = null
+            }
+            if (address == null) continue
+            val id = PusherIdentifiers(address, alertsApp)
+            val kind = PusherKind.Http(HttpPusherData(alertsUrl, PushFormat.EVENT_ID_ONLY, null))
+            tried(::failed) { held(c, id, kind) { c.setPusher(id, kind, "ERP", "Phone", null, "en", false) } }?.let { registered = address }
+        }
+    }
 
     /** S1, S2: everything made is closed by the main job's take-down; the job returned ends when the store is closed. */
     override fun close(): Job {
@@ -634,6 +674,7 @@ class MatrixChat internal constructor(
     /** In the main job's `finally`: the sync stopped, every timeline, room and handle closed, the client last. */
     private suspend fun takeDown(): Unit = guard.withLock {
         down = true
+        pushing?.cancelAndJoin() // before the client closes
         // SF3: text not queued yet stays as "Not sent" for the next client (memory only; gone with the lock and every wipe).
         for (kept in ChatStore.unsent.values) kept.failed = true
         snapshot = emptyList()

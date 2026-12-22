@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The rows of core ChatConnect.kt that need the app's parts (the bundled roots, the safe, the store folder), against a
- * stand-in client: the chat library is not in the build yet. Named by the row.
+ * stand-in client (the library's own part: MatrixChatTest). Named by the row.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -65,7 +65,7 @@ class ChatLinkTest {
         /** The library telling that something changed. */
         override val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
-        override fun spaces() = listOf(
+        override fun spaces() = if (empty) emptyList() else listOf(
             Space("site-a", "Site A", listOf(Room("r1", "Engineers", RoomKind.DEPARTMENT, member = true, mayPost = true, listOf(ChatThread("t1", listOf(Message("m1", "Engineer", false, "Concrete at 11:00", now.minusMinutes(5)))))))),
         )
 
@@ -82,10 +82,10 @@ class ChatLinkTest {
     }
 
     private val made = mutableListOf<Stand>()
-    private val told = mutableListOf<Pair<ChatSession, String?>>()
+    private val told = java.util.concurrent.CopyOnWriteArrayList<Pair<ChatSession, String?>>()
 
     private fun link(abis: List<String> = listOf("arm64-v8a"), roots: Map<String, Int> = ChatLink.ROOT_FILES) =
-        ChatLink(app, config, connect = { Stand(it).also(made::add) }, tell = { s, a -> told += s to a }, abis = abis, rootFiles = roots, random = { ByteArray(32) { 3 } })
+        ChatLink(app, config, connect = { Stand(it).also(made::add) }, abis = abis, rootFiles = roots, random = { ByteArray(32) { 3 } })
 
     private fun start(link: ChatLink, open: Boolean = true, offlineDue: Boolean = false) = link.start(modules, name, open, offlineDue)
 
@@ -100,14 +100,18 @@ class ChatLinkTest {
     fun clean() {
         Safe.wipe(app)
         ChatStore.forget(app)
+        ChatStore.tell = { s, a -> told += s to a }
         unlock()
     }
 
     @After
     fun lock() {
         ChatStore.forget(app)
+        ChatStore.tell = realTell
         Session.lock()
     }
+
+    private val realTell = ChatStore.tell
 
     @Test
     fun c01TheBundledRootsAreExactlyTheFour() {
@@ -178,7 +182,7 @@ class ChatLinkTest {
 
     @Test
     fun c09NoHttpsReturnSignsNobodyIn() {
-        val privateReturn = ChatLink(app, config.copy(returnLink = "com.example.erp:/chat-signed-in"), connect = { Stand(it) }, tell = { _, _ -> }, abis = listOf("arm64-v8a"))
+        val privateReturn = ChatLink(app, config.copy(returnLink = "com.example.erp:/chat-signed-in"), connect = { Stand(it) }, abis = listOf("arm64-v8a"))
         assertEquals(ChatGate.NOT_SET_UP, start(privateReturn))
         assertEquals(ChatGate.SIGN_IN, start(link()))
     }
@@ -320,7 +324,7 @@ class ChatLinkTest {
     /** Review F1: a client made while a wipe came is closed, never held. */
     @Test
     fun f1AClientMadeAcrossAWipeIsNotHeld() {
-        val chat = ChatLink(app, config, connect = { open -> Stand(open).also { made += it; ChatStore.forget(app) } }, tell = { _, _ -> }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+        val chat = ChatLink(app, config, connect = { open -> Stand(open).also { made += it; ChatStore.forget(app) } }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
         assertTrue(signIn(chat))
         start(chat)
         assertTrue(made.single().closed)
@@ -391,24 +395,132 @@ class ChatLinkTest {
     }
 
     @Test
-    fun c21ThePusherIsRegisteredWhileChatRunsAndRemovedAfterTheWipe() {
+    fun c21ThePusherIsRegisteredWhileChatRuns() {
         val chat = link()
-        chat.alertsAt("address-1")
+        ChatStore.alertsAt("address-1")
         assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         assertEquals("registered at start", listOf<String?>("address-1"), made.single().pushers)
-        chat.alertsAt("address-2")
+        ChatStore.alertsAt("address-2")
         assertEquals("a new address from Google", listOf<String?>("address-1", "address-2"), made.single().pushers)
-        val tell = chat.beforeSignOut()
-        ChatStore.forget(app) // the sign-out's wipe
+        // The address is the phone's: whoever signs in to chat next, after a wipe, is registered with it too.
+        ChatStore.forget(app)
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        assertEquals(listOf<String?>("address-2"), made.last().pushers)
+    }
+
+    private fun until(what: String, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check()) {
+            check(System.currentTimeMillis() < end) { "timed out: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    /** C24, C25: any wipe with the safe open tells the chat server once, with what the safe held; a locked one nothing. */
+    @Test
+    fun c24AWipeTellsTheChatServerOnceWithTheSessionReadBeforeIt() {
+        val chat = link()
+        ChatStore.alertsAt("address-1")
+        assertTrue(signIn(chat))
+        // The call hangs, as without signal: the wipe is done all the same, and the store is gone while it still hangs.
+        val hang = java.util.concurrent.CountDownLatch(1)
+        ChatStore.tell = { s, a -> hang.await(); told += s to a }
+        assertTrue(ChatStore.forget(app))
+        assertFalse(folder.exists())
+        assertNull(Safe(app).get(ChatStore.SESSION))
         assertTrue(told.isEmpty())
-        tell()
-        assertEquals("told with what the safe held before the wipe", listOf(session to "address-2"), told)
-        // Nothing signed in to chat: nothing to tell.
+        hang.countDown()
+        until("told") { told.isNotEmpty() }
+        assertEquals(listOf(session to "address-1"), told.toList())
+        // A call that fails with an error of its own harms nothing.
+        assertTrue(signIn(chat))
+        ChatStore.tell = { _, _ -> error("no signal") }
+        assertTrue(ChatStore.forget(app))
+        // The chat server ended chat (C10): told too.
         told.clear()
-        chat.beforeSignOut()()
+        ChatStore.tell = { s, a -> told += s to a }
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        made.last().with.ended()
+        until("told at the ending") { told.isNotEmpty() }
+        // Nothing signed in to chat, or the app locked: nothing to tell with.
+        told.clear()
+        ChatStore.forget(app)
+        assertTrue(signIn(chat))
+        Session.lock()
+        assertTrue(ChatStore.forget(app))
+        Thread.sleep(200)
         assertTrue(told.isEmpty())
     }
+
+    /** C24: on the wire: the pusher's removal with the session's token at the chat server, then the sign-in's revoke. */
+    @Test
+    fun c24TheRemovalAndTheRevokeAsTheyGoOut() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { socket ->
+            val worker = kotlin.concurrent.thread {
+                runCatching {
+                    while (true) socket.accept().use { c ->
+                        val input = c.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        val head = generateSequence { input.readLine()?.takeIf { it.isNotEmpty() } }.toList()
+                        val length = head.first { it.startsWith("Content-Length:", true) }.substringAfter(":").trim().toInt()
+                        val body = String(CharArray(length).also { var n = 0; while (n < length) n += input.read(it, n, length - n) })
+                        asked += head.first() + "|" + head.firstOrNull { it.startsWith("Authorization:") } + "|" + body
+                        // The first answer is a refusal: the second call goes out all the same.
+                        c.getOutputStream().apply { write("HTTP/1.1 401 No\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray()); flush() }
+                    }
+                }
+            }
+            val base = "http" + "://127.0.0.1:" + socket.localPort
+            tellChat(session.copy(homeserver = "$base/"), "address-1", app = "com.example.app", issuer = "$base/", client = "chat-app-client")
+            assertEquals(2, asked.size)
+            assertTrue(asked[0], asked[0].startsWith("POST /_matrix/client/v3/pushers/set HTTP/1.1|Authorization: Bearer access-1|"))
+            val body = org.json.JSONObject(asked[0].substringAfterLast("|"))
+            assertEquals(setOf("app_id", "pushkey", "kind"), body.keys().asSequence().toSet())
+            assertTrue(body.isNull("kind"))
+            assertEquals("address-1", body.getString("pushkey"))
+            assertEquals("POST /oauth2/revoke HTTP/1.1|null|token=refresh-1&client_id=chat-app-client", asked[1])
+            // A build without the values, or no address: the pusher is not asked about.
+            asked.clear()
+            tellChat(session.copy(homeserver = base), "address-1", app = "", issuer = "", client = "")
+            tellChat(session.copy(homeserver = base), null, app = "com.example.app", issuer = "", client = "")
+            assertTrue(asked.isEmpty())
+            socket.close()
+            worker.join(3_000)
+        }
+    }
+
+    /** P73: a tapped alert's room opens once chat has read its rooms; one chat does not know leaves the list. */
+    @Test
+    fun p73TheTappedRoomWaitsForTheRooms() {
+        var opened = 0
+        val chat = link()
+        assertTrue(signIn(chat))
+        val asked = androidx.compose.runtime.mutableStateOf<String?>("r1")
+        empty = true
+        compose.setContent {
+            ServerChatScreen(
+                ChatHere(chat, 0, start = { start(chat) }, open = { true }),
+                sign = { _, done -> done(true, null) }, settings = com.example.erp.core.AppSettings.DEFAULTS, asked = asked.value, onOpened = { opened++; asked.value = null },
+            )
+        }
+        compose.waitUntil(5_000) { made.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals("kept while chat has no rooms yet", 0, opened)
+        empty = false
+        made.single().changes.value++
+        compose.waitUntil(5_000) { opened == 1 }
+        assertTrue("in the room", shows("Engineers"))
+        assertTrue(shows("Concrete at 11:00"))
+        asked.value = "!unknown"
+        compose.waitUntil(5_000) { opened == 2 }
+        assertTrue("where the person was", shows("Concrete at 11:00"))
+    }
+
+    /** The stand-in has read no rooms yet. */
+    private var empty = false
 
     private val roundAddress get() = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
         java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
@@ -427,7 +539,7 @@ class ChatLinkTest {
     }
 
     private fun roundLink(round: Round) =
-        ChatLink(app, config, connect = { Stand(it).also(made::add) }, tell = { _, _ -> }, round = { _, _, _ -> round }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+        ChatLink(app, config, connect = { Stand(it).also(made::add) }, round = { _, _, _ -> round }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
 
     private fun waited(run: (() -> Unit) -> Unit) {
         val done = java.util.concurrent.CountDownLatch(1)
@@ -542,7 +654,7 @@ class ChatLinkTest {
         val first = Round(roundAddress)
         val second = Round(roundAddress)
         val rounds = mutableListOf(first, second)
-        val chat = ChatLink(app, config, connect = { Stand(it).also(made::add) }, tell = { _, _ -> }, round = { _, _, _ -> rounds.removeAt(0) }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+        val chat = ChatLink(app, config, connect = { Stand(it).also(made::add) }, round = { _, _, _ -> rounds.removeAt(0) }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
         waited { done -> chat.signIn({ 1_000L }, { true }, done) }
         assertEquals(0, first.closed)
         waited { done -> chat.signIn({ 1_100L }, { true }, done) }

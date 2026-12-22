@@ -9,8 +9,7 @@ import java.util.Base64
  * The real chat's connection, free of Android and of the chat library (plan of 6 Dec 2026): whom the chat connection
  * trusts (the owner's CH3 decision of 6 Dec), when chat may run on this phone, the rules of the chat sign-in (PKCE at
  * the chat sign-in service, through the library's own OAuth round) and the chat session kept in the safe. The library
- * (matrix-rust-sdk's Kotlin bindings) is not in the build yet: it may be added from 16 Dec 2026 (14 days after
- * 26.12.02 was published); until then the app's side runs against a stand-in.
+ * (matrix-rust-sdk's Kotlin bindings) is touched only by the app's `MatrixChat.kt`; the tests here need neither.
  *
  * Path table: every way in and out, each with its test (ChatConnectTest unless it says ChatLinkTest or AccountTest,
  * which play the same row with the app's own parts: the safe, the store folder, the wipe).
@@ -46,11 +45,17 @@ import java.util.Base64
  * |     | ERP sign-in                                                        | from the safe; a clock-decided ending keeps chat (rule 7)       | |
  * | C20 | The store's key                                                    | 32 random bytes made once at the first chat sign-in, only in    | ChatLinkTest.c20 |
  * |     |                                                                    | the safe; a folder without its key is deleted first             | |
- * | C21 | The phone's alert address (new, or chat started)                   | registered with the chat server while chat runs; after a wipe   | ChatLinkTest.c21 |
- * |     |                                                                    | removed with the session read before the wipe, best effort      | |
+ * | C21 | The phone's alert address (new, or chat started)                   | registered with the chat server while chat runs                 | ChatLinkTest.c21; MatrixChatTest.c21 |
  * | C22 | The library refused the chat server's certificate                  | "Chat cannot connect safely. Update the app."; only for its     | c22 |
  * |     |                                                                    | dates: the wrong-clock sentence; any other failure: nothing     | |
  * | C23 | The start answer's `chat_name` (S3, CH-T2)                         | the person's chat name; null, blank or absent: none (C4)        | c23 |
+ * | C24 | Chat wiped (C10, C19) with the safe open                           | the session read first; then, best effort and off the wipe's    | c24; ChatLinkTest.c24; AccountTest.chat* |
+ * |     |                                                                    | thread, the pusher removed and the chat sign-in ended           | |
+ * | C25 | Chat wiped while the app is locked                                 | nothing sent (the session cannot be read); a push that still    | ChatLinkTest.c24; AlertCenterTest.c26 |
+ * |     |                                                                    | comes is dropped (C26)                                          | |
+ * | C26 | A chat push: signed out, a sign-out due, no key, chat not signed   | nothing shown, nothing kept                                     | AlertCenterTest.c26 |
+ * |     | in here, or not exactly the chat sender's shape                    |                                                                 | AlertsTest |
+ * | C27 | A build without the alert gateway's values                         | no pusher; chat works as before                                 | MatrixChatTest.c27 |
  */
 
 /** The chat connection trusts only these roots (owner, CH3, 6 Dec 2026), and never the phone's own store. */
@@ -166,6 +171,15 @@ object ChatConnect {
      */
     const val PUSHER_KIND = "http"
     const val PUSH_FORMAT = "event_id_only"
+
+    /** C24: the chat standard's call that sets and removes a pusher, on the chat server. */
+    const val PUSHERS = "/_matrix/client/v3/pushers/set"
+
+    /** C24: the chat sign-in service's own revoke (OAuth, RFC 7009). */
+    const val REVOKE = "/oauth2/revoke"
+
+    /** C24: the body that removes the pusher of [address]: its `kind` is null, as the standard asks; nothing else in it. */
+    fun pusherOff(app: String, address: String): Map<String, Any?> = mapOf("app_id" to app, "pushkey" to address, "kind" to null)
 
     /** The sign-in service's code lives 10 minutes, as the ERP's. */
     const val RETURN_WITHIN_MS = SignIn.RETURN_WITHIN_MS

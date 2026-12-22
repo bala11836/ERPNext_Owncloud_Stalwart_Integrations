@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Chat alerts on the phone: IDs only, the app's own words, removed after the wipe (P73, phase 4)
+
+- **Decision:**
+  - The phone registers its Google address as its pusher at the chat server (kind `http`, format `event_id_only`) at
+    every start of chat and when Google gives a new address. The gateway's address and the app's ID there are private
+    build values; without them there is no pusher and nothing fails.
+  - A chat push is told apart from the ERP's alerts by its shape: it has no `kind`. It is read strictly (a room ID and an
+    event ID, or `unread` 0) and with a size limit; anything else is dropped. The words are the app's own ("New message",
+    "New messages in 2 chats": the chats this phone counted, never the server's number). One normal alert, never the full
+    page.
+  - It is shown only to a person signed in to the app and to chat on this phone, with the lock's key there and no
+    sign-out due. The tapped room opens after the unlock, and only if chat knows it.
+  - Every wipe of chat with the app unlocked reads the chat session first and tells the chat server afterwards: the pusher
+    removed, then the chat sign-in ended. Best effort, on a thread of its own: the wipe never waits for it.
+- **Why:** an alert passes Google and lies on a locked screen, so it may carry nothing about people or work. Wiping the
+  phone must not depend on a signal, so the server is told last. Ending the chat sign-in also ends the phone's pusher when
+  the session's own short life was over already.
+- **Known limits:** a sign-out without signal, with the app locked, or finished at the next start leaves the pusher at the
+  chat server until that sign-in ends there or another person registers this phone; what arrives until then is dropped
+  unseen. When only some chats were read on another device, the number may stay too high until Chat is opened, because the
+  push does not say which. A new address from Google while chat is closed is registered at chat's next start.
+- **Alternative (not taken):** the server's `unread` number in the words (it counts all rooms, also those the person
+  saw on this phone); a full page or a ring as for approvals (a message is no decision).
+- **Where:** `mobile-native/core` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
+  `ChatStore`, `AlertCenter`, `Account.wipe`; `mobile-native/README.md`, guide `docs/guides/phone-app.md`. AI-assisted by
+  Claude Code.
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,

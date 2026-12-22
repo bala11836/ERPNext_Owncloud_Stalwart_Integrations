@@ -2395,6 +2395,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('listOf("CHAT_SERVER" to "erpChatServer", "CHAT_ISSUER" to "erpChatIssuer")', gradle)
         self.assertIn('providers.gradleProperty(property).getOrElse("")', gradle)
         self.assertIn('providers.gradleProperty("erpChatClientId").getOrElse("")', gradle)
+        # The chat alert gateway's address and the app's ID there: private too, empty by default (no chat alerts then).
+        self.assertIn('providers.gradleProperty("erpChatAlertsUrl").getOrElse("")', gradle)
+        self.assertIn('providers.gradleProperty("erpChatAlertsApp").getOrElse("")', gradle)
 
     def test_the_app_never_replaces_its_own_connection(self):
         # cc41a423: Account takes the maker of its HttpTransport and HttpTransport is open, for AccountTest only. In

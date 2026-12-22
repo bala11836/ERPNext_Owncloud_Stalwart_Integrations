@@ -37,7 +37,7 @@ interface ChatClient {
 
     /**
      * This phone's alert address (the ERP alerts' own, CF-3) registered with the chat server as its pusher, kind
-     * [ChatConnect.PUSHER_KIND], format [ChatConnect.PUSH_FORMAT]; null removes it. False: not done (tried again at the next start).
+     * [ChatConnect.PUSHER_KIND], format [ChatConnect.PUSH_FORMAT]; null removes it. Never waits for the server. False: not done (tried again at the next start).
      */
     fun pusher(address: String?): Boolean
 
@@ -133,6 +133,36 @@ object ChatStore {
     @Synchronized
     internal fun hold(open: ChatClient) {
         client = open
+        address?.let(open::pusher)
+    }
+
+    /** C21: this phone's alert address, as Google gave it: the phone's own, not the person's, so a wipe leaves it. In memory only. */
+    private var address: String? = null
+
+    /** C21: Google gave this phone its address, or a new one (`Account.alertsAt`): registered now when chat runs, else at its next start. */
+    @Synchronized
+    fun alertsAt(address: String) {
+        this.address = address
+        client?.pusher(address)
+    }
+
+    /** The Chat screen is in front ([ChatLink.front]): a message that comes then is on the screen already. */
+    @Volatile
+    internal var inFront = false
+
+    /** C24: what the chat server is told after a wipe; a test its own. */
+    internal var tell: (session: ChatSession, address: String?) -> Unit = { session, address -> tellChat(session, address) }
+
+    /**
+     * C24: before a wipe of chat: the session is read now, while the safe is open (locked: nothing is told, C25). What it
+     * returns goes after the wipe: the pusher removed and the chat sign-in ended, best effort, on a thread of its own, so
+     * the wipe never waits for the network and never fails by it.
+     */
+    @Synchronized
+    fun goodbye(context: Context): () -> Unit {
+        val session = runCatching { ChatSession.parse(Safe(context).get(SESSION)) }.getOrNull() ?: return {}
+        val (address, tell) = address to tell
+        return { closing.launch { runCatching { tell(session, address) } } }
     }
 
     /**
@@ -165,10 +195,12 @@ object ChatStore {
      * Works while locked. A folder that could not be deleted is unreadable all the same: its key is gone.
      * S2: the folder is deleted only once the client closed its store (at once when none was open, else when its
      * shutting down ends, off the main thread); a new store cannot be made before that ([ChatLink.storeKey]).
+     * C24: the chat server is told afterwards ([goodbye]); a chat alert still shown goes.
      */
     @Synchronized
     fun forget(context: Context): Boolean {
         wipes++
+        val goodbye = goodbye(context)
         unsent.clear()
         close()
         signingIn?.close()
@@ -176,6 +208,8 @@ object ChatStore {
         ChatAttempt.forget()
         Safe(context).remove(SESSION)
         Safe(context).remove(STORE_KEY)
+        goodbye()
+        AlertCenter.receive(context, mapOf("kind" to "read", "what" to "chat"), tell = false)
         val dir = dir(context)
         val open = shutting()
         // P323: false when the store's folder could not be deleted now; a store still closing deletes it when it is shut
@@ -190,6 +224,19 @@ object ChatStore {
         }
         return true
     }
+}
+
+/**
+ * C24: the chat server told that this phone's chat ended, with the [session] read before the wipe: the pusher of
+ * [address] removed first (it needs the session), then the chat sign-in ended, which takes the phone's pushers with it
+ * also when the session's own short life was over already. Best effort: each call has the app's own time limit, the
+ * answers are not read, nothing is repeated, nothing is kept.
+ */
+internal fun tellChat(session: ChatSession, address: String?, app: String = BuildConfig.CHAT_ALERTS_APP, issuer: String = BuildConfig.CHAT_ISSUER, client: String = BuildConfig.CHAT_CLIENT_ID) {
+    val server = session.homeserver.trimEnd('/')
+    runCatching { if (address != null && app.isNotEmpty()) HttpTransport(server).mail(server + ChatConnect.PUSHERS, ChatConnect.pusherOff(app, address), session.access) }
+    // ponytail: a chat sign-in service on a host of its own (as the plan has it); one under a path is not told.
+    runCatching { if (issuer.isNotEmpty()) HttpTransport(server, signIn = issuer.trimEnd('/')).signInForm(ChatConnect.REVOKE, SignIn.form(mapOf("token" to (session.refresh ?: session.access), "client_id" to client))) }
 }
 
 /**
@@ -256,17 +303,14 @@ object ChatAttempt {
 
 /**
  * The real chat's seam (plan of 6 Dec 2026): decides by [ChatConnect.gate] whether chat runs, opens the client with
- * what the safe holds, closes it when the app locks, keeps a renewed session in the safe, and registers and removes
- * the phone's pusher. The rules are in `core` ChatConnect.kt (rows C1-C21).
+ * what the safe holds, closes it when the app locks, and keeps a renewed session in the safe. The phone's pusher is
+ * [ChatStore]'s ([ChatStore.alertsAt], [ChatStore.goodbye]). The rules are in `core` ChatConnect.kt (rows C1-C27).
  * @param connect makes the client; the library's in a real build, from 16 Dec 2026.
- * @param tell after a sign-out's wipe, off the main thread: the pusher removed and the chat token revoked, best effort,
- *   with the session read before the wipe.
  */
 class ChatLink(
     context: Context,
     private val config: ChatSignInConfig,
     private val connect: (ChatOpen) -> ChatClient,
-    private val tell: (session: ChatSession, address: String?) -> Unit,
     /** The library's half of a chat sign-in, on the store folder with its key, trusting only the four roots. */
     private val round: (dir: File, key: String, roots: List<ByteArray>) -> ChatSignInRound = { _, _, _ -> error("no chat sign-in in this build") },
     private val abis: List<String> = Build.SUPPORTED_ABIS.toList(),
@@ -275,7 +319,6 @@ class ChatLink(
 ) {
     private val app = context.applicationContext
     private val safe = Safe(app)
-    private var address: String? = null
 
     /** C10: the chat server ended the chat sign-in; shown until the next chat sign-in (in memory only). */
     var ended = false
@@ -327,7 +370,6 @@ class ChatLink(
                     return gate
                 }
                 ChatStore.hold(client)
-                address?.let { client.pusher(it) }
             }
         }
         return gate
@@ -347,6 +389,7 @@ class ChatLink(
     fun trouble(): String? = if (gate == ChatGate.RUN) ChatStore.client()?.trouble else null
 
     fun front(shown: Boolean) {
+        ChatStore.inFront = shown && gate == ChatGate.RUN
         ChatStore.client()?.front(shown)
     }
 
@@ -468,22 +511,6 @@ class ChatLink(
         ChatStore.forget(app)
         ended = true
         gate = ChatGate.ENDED
-    }
-
-    /** C21: the phone's alert address (Google gave a new one, or the one asked at start); registered while chat runs. */
-    @Synchronized
-    fun alertsAt(address: String) {
-        this.address = address
-        ChatStore.client()?.pusher(address)
-    }
-
-    /** C21: before the sign-out's wipe; what it returns runs after the wipe, off the main thread. */
-    @Synchronized
-    fun beforeSignOut(): () -> Unit {
-        val session = ChatSession.parse(safe.get(ChatStore.SESSION))
-        val address = address
-        this.address = null
-        return { session?.let { tell(it, address) } }
     }
 
     companion object {

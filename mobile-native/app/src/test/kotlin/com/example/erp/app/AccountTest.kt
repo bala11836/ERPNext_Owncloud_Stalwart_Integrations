@@ -2961,6 +2961,35 @@ class AccountTest {
         chatGone(store)
     }
 
+    /** Chat C24: a sign-out, and an earlier person's wipe, tell the chat server after the wipe with the session read before it. */
+    @Test
+    fun chatEveryWipeOfAnOpenPhoneTellsTheChatServer() = Pretend().use { server ->
+        val told = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
+        val stillThere = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val real = ChatStore.tell
+        ChatStore.tell = { s, a -> stillThere += ChatStore.SESSION in storedRaw().keys; told += s.access to a }
+        fun session(n: Int) = com.example.erp.core.ChatSession("@a:chat.example.com", "D", "access-$n", null, "https" + "://chat.example.com", null).sealed()
+        try {
+            val account = signedInAndOpen(server)
+            account.alertsAt("address-1") // the ERP's address is the chat server's too
+            chatHeld()
+            assertTrue(Safe(app).put(ChatStore.SESSION, session(1)))
+            account.signOut()
+            until("told at the sign-out") { told.size == 1 }
+            signIn(account, server)
+            open(account)
+            chatHeld()
+            assertTrue(Safe(app).put(ChatStore.SESSION, session(2)))
+            account.forgetEarlier("someone.else")
+            until("told for another person") { told.size == 2 }
+            Thread.sleep(100)
+            assertEquals(listOf("access-1" to "address-1", "access-2" to "address-1"), told.toList())
+            assertEquals("after the wipe", listOf(false, false), stillThere.toList())
+        } finally {
+            ChatStore.tell = real
+        }
+    }
+
     /** S24: chat held by an earlier person (left after an ending that kept it) goes before the next person is in. */
     @Test
     fun chatAnotherPersonWipesTheChatStoreFirst() = Pretend().use { server ->
@@ -4601,7 +4630,7 @@ class AccountTest {
             val closed = java.util.concurrent.atomic.AtomicInteger()
             ChatStore.hold(java.lang.reflect.Proxy.newProxyInstance(ChatClient::class.java.classLoader, arrayOf(ChatClient::class.java)) { _, m, _ ->
                 if (m.name == "close") closed.incrementAndGet()
-                null
+                if (m.name == "pusher") false else null
             } as ChatClient)
             server.gate = PhoneReports.METHOD to latch
             val out = thread { account.signOut() }

@@ -107,6 +107,12 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
+- **Chat alerts** (P73): the phone registers with the chat server while chat is open, and a message then shows "New
+  message" or "New messages in 2 chats" with the normal sound, never a name, a room or a text, also on the locked
+  screen. A tap opens the app, and after the unlock the room, if there is only one. The alert goes when Chat is opened or
+  everything was read on another device. Signed out, nothing is shown. The build needs two private values, the alert
+  gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
+  stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing

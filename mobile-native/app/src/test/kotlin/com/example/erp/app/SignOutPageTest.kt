@@ -102,7 +102,7 @@ class SignOutPageTest {
     fun aRequestLeftBehindIsNotShownAfterAnUnfinishedSignOut() {
         val request = SignupRecord("S".repeat(40) + "abcdefgh", "042517", SignupState.REFUSED, java.time.Instant.parse("2026-12-05T10:00:00Z"))
         SignupStore(app).keep(request)
-        Account.wipeStepFault = { if (it == 7) error("still broken") }
+        Account.wipeStepFault = { if (it == 6) error("still broken") }
         account.signOut(null)
         assertEquals("the record stayed", request, SignupStore(app).record)
         open()
@@ -115,7 +115,7 @@ class SignOutPageTest {
     @Test
     fun anUnfinishedSignOutIsSaidAlsoOverAKeyLeftBehind() {
         SignupStore(app).run { making("a@example.com", byteArrayOf(1, 2, 3)); taken() }
-        Account.wipeStepFault = { if (it == 1 || it == 7) error("still broken") } // both steps that clear it
+        Account.wipeStepFault = { if (it == 1 || it == 6) error("still broken") } // both steps that clear it
         account.signOut(null)
         assertTrue("the key's record stayed", SignupStore(app).enrolled)
         open()

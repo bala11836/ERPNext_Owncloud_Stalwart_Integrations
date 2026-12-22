@@ -299,7 +299,10 @@ class RenderedFiles(unittest.TestCase):
         (folder / 'modules.dep').write_text(
             'kernel/drivers/gpu/drm/i915/i915.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz '
             'kernel/drivers/media/cec/core/cec.ko.xz\nkernel/drivers/media/cec/core/cec.ko.xz:\n'
-            'kernel/sound/core/snd.ko.xz:\nkernel/drivers/hid/hid-prodikeys.ko.xz: kernel/sound/core/snd.ko.xz\n',
+            'kernel/sound/core/snd.ko.xz:\nkernel/sound/soc/snd-soc-core.ko.xz: kernel/sound/core/snd.ko.xz\n'
+            # an orphan: it needs a module in a dropped folder (since 22 December 2026 the default drops sound/soc,
+            # not all of sound)
+            'kernel/drivers/hid/hid-prodikeys.ko.xz: kernel/sound/soc/snd-soc-core.ko.xz\n',
             encoding='utf-8')
         orphan = folder / 'kernel' / 'drivers' / 'hid' / 'hid-prodikeys.ko.xz'
         orphan.parent.mkdir(parents=True)

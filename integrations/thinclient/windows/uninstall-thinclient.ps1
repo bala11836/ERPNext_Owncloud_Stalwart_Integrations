@@ -543,6 +543,22 @@ if ($s.desks_offset -and -not $fromStick) {
     Remove-Part $s.disk ([int64]$p.Offset) ([int64]$p.Size)
   }
 }
+# The build VM next to Windows (P279; owner, 21 December 2026): TC_BUILD, made by the thin client in the room the setup
+# left free, goes too. The thin client makes TC_BUILD and TC_DESKS each in the largest free space, so when the two rooms
+# touch, TC_BUILD may start in the desks' room: the two count as one room then. Only a Linux data partition wholly
+# inside that room; anything else stays.
+if ($s.build_offset -and -not $fromStick) {
+  $from = [int64]$s.build_offset; $to = $from + [int64]$s.build_mb * 1MB
+  if ($s.desks_offset) {
+    $dFrom = [int64]$s.desks_offset; $dTo = $dFrom + [int64]$s.desks_mb * 1MB
+    if ($dTo -eq $from) { $from = $dFrom } elseif ($to -eq $dFrom) { $to = $dTo }
+  }
+  foreach ($p in @(Get-Partition -DiskNumber $s.disk | Where-Object { $_.GptType -eq '{0fc63daf-8483-4772-8e79-3d69d8477de4}' -and [int64]$_.Offset -ge $from -and ([int64]$_.Offset + [int64]$_.Size) -le $to })) {
+    Log "removing the build VM's disk (TC_BUILD) at offset $($p.Offset)"
+    Changing
+    Remove-Part $s.disk ([int64]$p.Offset) ([int64]$p.Size)
+  }
+}
 # Also at stage "started": a stop right after the shrink, before the record caught up, still gets C: back. Only to
 # its size before the setup: free space the PC had before stays free.
 $max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax

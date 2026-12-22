@@ -48,6 +48,7 @@ import com.example.erp.app.Notice
 import com.example.erp.app.OutlineButton
 import com.example.erp.app.Status
 import com.example.erp.app.StatusKind
+import com.example.erp.app.keyField
 import com.example.erp.core.hybrid.HybridWords
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -232,7 +233,7 @@ private fun Finder(onRead: (String?) -> Unit) {
             worker.shutdown()
         }
     }
-    AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(1f))
+    AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(1f).keyField())
     Status(StatusKind.WAIT, line)
     refused?.let { Notice(StatusKind.WARN, it) }
 }

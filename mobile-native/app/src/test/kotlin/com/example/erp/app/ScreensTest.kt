@@ -621,6 +621,34 @@ class ScreensTest {
         assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
+    /** P331: the reports' notice, word for word as the owner agreed on 22 Dec 2026; only the title differs between builds. */
+    @Test
+    fun theReportsNoticeSaysTheOwnersWordsAndHasOneButton() {
+        var test by mutableStateOf(true)
+        var oks = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ReportsNotice(test, "A Person, 00000 00000") { oks++ } } }
+        val words = listOf(
+            "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+            "Passwords, invitation links and codes are blacked out.",
+            "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
+            "The app never sends pictures of other apps.",
+            "The app team deletes the reports after 14 days.",
+            "Questions? Ask A Person, 00000 00000.",
+        )
+        for ((build, title, other) in listOf(
+            Triple(true, "This is a test app", "This app sends reports to the app team"),
+            Triple(false, "This app sends reports to the app team", "This is a test app"),
+        )) {
+            test = build
+            compose.waitForIdle()
+            for (line in words + title) compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+            assertEquals(0, compose.onAllNodesWithText(other).fetchSemanticsNodes().size)
+        }
+        assertEquals("one button", 1, compose.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().size)
+        compose.onNodeWithText("OK").performScrollTo().performClick()
+        assertEquals(1, oks)
+    }
+
     /** b63: the titles show the build's app name (private `erpAppName`), the neutral default when it is not set. */
     @Test
     fun theWelcomeTitlesShowTheAppName_theDefaultWhenNotSet() {

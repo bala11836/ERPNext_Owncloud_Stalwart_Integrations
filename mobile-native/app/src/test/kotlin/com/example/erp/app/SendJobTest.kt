@@ -43,15 +43,20 @@ class SendJobTest {
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
 
     private lateinit var chipBefore: SendSafe.Chip
+    private var windowsBefore = SettingsInUse.windows
 
     @Before
     fun setUp() {
+        // P311 keeps a decision only for a kind with hours from the start answer. Set here, never left to a test that ran
+        // earlier in the same test JVM: with P312's parallel forks the classes are split across JVMs.
+        windowsBefore = SettingsInUse.windows
+        SettingsInUse.windows = TestWindows.ALL
         chipBefore = SendSafe.chip
         SendSafe.chip = PlayedChip()
         phoneClock = SendJob.clock
         SendJob.clock = { steady }
         SendJob.lockKey = { true }
-        SendJob.connect = { sendToken -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
+        SendJob.connect = { sendToken, _ -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { putString(PhoneLock.WRAPPED, "AAAA") }
         Session.lock()
         assertTrue(SendSafe.ready(app))
@@ -61,6 +66,7 @@ class SendJobTest {
 
     @After
     fun tearDown() {
+        SettingsInUse.windows = windowsBefore
         SendJob.clock = phoneClock
         // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
         // (Opus reviews of 798c37461 and dadb92dd3).
@@ -70,7 +76,11 @@ class SendJobTest {
             SendSafe.chip = chipBefore
         }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        signOutAsked(false)
     }
+
+    /** P331: the mark a sign-out sets before its few seconds of sending phone reports. */
+    private fun signOutAsked(due: Boolean) = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(Account.SIGN_OUT_DUE, due) }
 
     /** A fresh outbox for this test's application (the store is one per process). */
     private fun outbox(): OutboxStore {
@@ -138,6 +148,79 @@ class SendJobTest {
         }
         SendJob.runOnce(app)
         assertEquals("the second is never sent", 1, calls.size)
+    }
+
+    /** P331: the person was told that what waits is erased: once the sign-out is asked for, no save and no site entry goes. */
+    @Test
+    fun p331_nothingGoesOnceASignOutIsAskedFor() {
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(com.example.erp.app.fence.FenceWatch.keep(app, com.example.erp.core.FenceTimes.Event("e-1", me, "SITE-A", true, "2026-12-06 08:00:00", 0, null, System.currentTimeMillis())))
+        signOutAsked(true)
+        assertEquals("not planned again either", PassEnd.DONE, SendJob.runOnce(app))
+        assertTrue(calls.isEmpty())
+        signOutAsked(false)
+        SendJob.runOnce(app)
+        assertEquals("both were ready to go", listOf(Attendance.CHECK_IN, com.example.erp.core.FenceTimes.EVENT), calls.map { it.second })
+    }
+
+    @Test
+    fun p331_aSignOutDuringAPassStopsTheNextCall() {
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(SendBox.keep(app, item("req-0000000000000002", "own|SITE-B|2026-12-06")))
+        reply = {
+            signOutAsked(true)
+            Reply.Answer(200, fields = mapOf("name" to "ATT-1"))
+        }
+        SendJob.runOnce(app)
+        assertEquals("the second is not sent", 1, calls.size)
+    }
+
+    /**
+     * P331 (the review of b33d59e38): the first answer meets a sign-out that is asked for and done in the meantime: its wipe
+     * cleared the mark last, and the pass still holds the events and the token in memory. The second entry does not go.
+     */
+    @Test
+    fun p331_aSignOutDoneDuringAPassStopsTheNextSiteEntry() {
+        for (id in listOf("e-1", "e-2")) {
+            assertTrue(com.example.erp.app.fence.FenceWatch.keep(app, com.example.erp.core.FenceTimes.Event(id, me, "SITE-A", id == "e-1", "2026-12-06 08:00:00", 0, null, System.currentTimeMillis())))
+        }
+        reply = {
+            signOutAsked(true)
+            SendSafe.wipe(app)
+            signOutAsked(false)
+            Reply.Answer(200, fields = mapOf("name" to "ATT-1"))
+        }
+        SendJob.runOnce(app)
+        assertEquals("exactly one call", listOf(com.example.erp.core.FenceTimes.EVENT), calls.map { it.second })
+    }
+
+    /** P331 with P333's lanes: the job's own call waited for its turn; the whole sign-out was done meanwhile: it must not leave. */
+    @Test
+    fun p331_theJobsCallAsksAgainWhenItsTurnComes() {
+        assertTrue(SendBox.keep(app, item()))
+        val said = mutableListOf<Boolean>()
+        SendJob.connect = { _, go ->
+            Transport { _, _, _ ->
+                said += go()
+                signOutAsked(true)
+                said += go()
+                SendSafe.wipe(app)
+                signOutAsked(false)
+                said += go()
+                Reply.NoConnection("not sent")
+            }
+        }
+        SendJob.runOnce(app)
+        assertEquals("before the tap, after it, after its wipe", listOf(true, false, false), said)
+    }
+
+    /** Google's wake-up, a crossing of a site's circle and a kept save all plan through [SendJob.plan]. */
+    @Test
+    fun p331_noJobIsPlannedOnceASignOutIsAskedFor() {
+        signOutAsked(true)
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
+        assertTrue(pending().isEmpty())
     }
 
     @Test

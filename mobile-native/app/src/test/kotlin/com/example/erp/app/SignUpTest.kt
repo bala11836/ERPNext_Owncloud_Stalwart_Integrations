@@ -2005,7 +2005,7 @@ class SignUpTest {
         statusState = "approved"
         handLink = true
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
-        Account.wipeStepFault = { if (it == 7) throw IllegalStateException("the sign-up's file") }
+        Account.wipeStepFault = { if (it == 6) throw IllegalStateException("the sign-up's file") }
         assertTrue(account.wipeHolds())
         assertNotNull("still on the storage", SignupStore(app).record)
         assertNull("not in memory", desk.record)

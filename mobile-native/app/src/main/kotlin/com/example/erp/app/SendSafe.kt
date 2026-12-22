@@ -146,6 +146,7 @@ object SendSafe {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
+        WaitCheck.cancel(context)
         val gone = chip.forget() // P323: false when the key, the file or the copies could not go
         val emptied = prefs(context).edit().clear().commit()
         return dir(context).deleteRecursively() && emptied && gone
@@ -433,6 +434,7 @@ object SendBox {
     @Synchronized
     fun forgetToken(context: Context) {
         SendJob.cancel(context)
+        WaitCheck.cancel(context)
         // The copies first, then the token (a stop between leaves no copy without its token); the dropped (R1) and tried
         // (I4) IDs stay until their items are settled.
         // An unreadable list stays as it is ("cannot know" is never "not tried": the open app's run ends on it).

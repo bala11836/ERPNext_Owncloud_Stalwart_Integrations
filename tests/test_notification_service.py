@@ -86,6 +86,7 @@ class Site:
         self.workflows, self.documents = workflows or {}, documents or {}
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
+        self.logs = []      # Frappe's own bell (Notification Log)
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
         self.trying, self.pending, self.events, self.no_mail = set(), set(), [], set()
         self.commits = []   # P299: how many pushes had gone out at each commit (the claim commits before sending)  # P299: phones Google does not take now; their records
@@ -138,6 +139,8 @@ class Site:
         self.queries += 1
         if doctype == RECORD:
             return [r for r in self.records.values() if matches(r, filters)]
+        if doctype == 'Notification Log':
+            return [r for r in self.logs if matches(r, filters)]
         raise AssertionError(doctype)
 
     def exists(self, doctype, filters):
@@ -400,6 +403,70 @@ class NoticeMail(unittest.TestCase):
         site.records[name]['read_at'] = at(27, 10)
         site.now = at(27, 14)
         self.assertEqual((service.mail_notices(), site.mails), (0, []))
+
+    def bell(self, site, user='a@x'):
+        """Three unread notices of a@x (the third never came in the bell), one of b@x, and a decision of a@x; each with
+        its bell. Frappe's own calls, as 16.60.2 and 16.63.1 write them: the caller's own rows, by a database write."""
+        names = [self.notice(site, 'LAP-1'), self.notice(site, 'LAP-2'), self.notice(site, 'LAP-3'),
+                 self.notice(site, 'LAP-1', user='b@x')]
+        service.notify(['a@x'], rules.DECIDE, 'Leave Application', 'LAP-1', reason='approval', state='Open')
+        site.logs = [Row(name=f'log{n}', for_user=who, document_type='Leave Application', document_name=about, read=0)
+                     for n, (who, about) in enumerate((('a@x', 'LAP-1'), ('a@x', 'LAP-2'), ('b@x', 'LAP-1')))]
+
+        def mark(**only):
+            for log in site.logs:
+                if not fake.flags.read_only and matches(log, dict(only, for_user=fake.session.user)):
+                    log['read'] = 1
+        own = types.ModuleType('frappe.desk.doctype.notification_log.notification_log')
+        own.mark_as_read, own.mark_all_as_read = (lambda docname: mark(name=docname)), mark
+        parts = own.__name__.split('.')
+        modules = {'.'.join(parts[:n]): types.ModuleType('.'.join(parts[:n])) for n in (2, 3, 4)}
+        modules['frappe.desk.doctype.notification_log'].notification_log = own
+        patcher = mock.patch.dict(sys.modules, dict(modules, **{own.__name__: own}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        fake.session.user = user
+        return names
+
+    def called(self, name, *args):
+        """The function Frappe runs for a call of its bell, by our hook."""
+        from erpnext_drive_integrations.notifications import entry_points
+        target = hooks.override_whitelisted_methods['frappe.desk.doctype.notification_log.notification_log.' + name]
+        return getattr(entry_points, target.rsplit('.', 1)[1])(*args)
+
+    def unread(self, site):
+        return [r.name for r in site.records.values() if r.kind == 'inform' and not r.get('read_at')]
+
+    def test_a_notice_read_in_frappes_own_bell_is_read_and_not_mailed(self):
+        # P325 (owner's agent, 22 December 2026, on #484).
+        site = Site(now=at(27, 9))
+        one, two, three, other = self.bell(site)
+        homes = []
+        with mock.patch.object(service, '_home_changed', homes.append):
+            self.called('mark_as_read', 'log0')
+        self.assertEqual((site.logs[0]['read'], self.unread(site), homes), (1, [two, three, other], [['a@x']]))
+        self.assertEqual(site.records[one]['read_at'], at(27, 9))
+        self.assertEqual([r.get('read_at') for r in site.records.values() if r.kind == 'decide'], [None], 'a decision waits')
+        site.now = at(27, 13)
+        self.assertEqual(service.mail_notices(), 2)
+        mine = next(m for m in site.mails if m['recipients'] == ['a@x'])['message']
+        self.assertEqual(('LAP-1' in mine, 'LAP-2' in mine, 'LAP-3' in mine), (False, True, True))
+
+    def test_mark_all_as_read_reads_every_notice_the_bell_had(self):
+        site = Site(now=at(27, 9))
+        one, two, three, other = self.bell(site)
+        self.called('mark_all_as_read')
+        self.assertEqual(self.unread(site), [three, other], "one that never came in the bell stays, and another person's")
+
+    def test_the_bell_reads_nothing_of_another_person_and_nothing_frappe_did_not_mark(self):
+        site = Site(now=at(27, 9))
+        before = self.bell(site)
+        self.called('mark_as_read', 'log2')  # b@x's, about the same thing as a@x's first
+        self.called('mark_as_read', None)
+        fake.flags['read_only'] = True
+        self.addCleanup(fake.flags.pop, 'read_only')
+        self.called('mark_as_read', 'log0')
+        self.assertEqual((self.unread(site), [log['read'] for log in site.logs]), (before, [0, 0, 0]))
 
     def test_one_mail_per_person_for_all_their_notices_and_the_text_made_safe(self):
         site = Site(now=at(27, 8))

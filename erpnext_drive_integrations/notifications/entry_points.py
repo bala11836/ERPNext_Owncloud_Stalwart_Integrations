@@ -722,3 +722,29 @@ def check_rest():
             check_named(doctype, name, new)
         else:
             check(doctype, 0, new)
+
+
+# Frappe's own bell (P325). It marks a notification read with a plain database write, so no document event runs; these
+# two calls are its only way to do it (Frappe 16.60.2 and 16.63.1).
+
+def _bell_read(name=None):
+    if frappe.flags.read_only:  # a site in read-only mode: Frappe's own marks nothing either
+        return
+    from erpnext_drive_integrations.notifications import service
+    service.read_with_bell(frappe.session.user, name)
+    service._home_changed([frappe.session.user])  # the phone app's home counts the unread notices
+
+
+@frappe.whitelist()
+def bell_mark_as_read(docname=None):
+    from frappe.desk.doctype.notification_log import notification_log
+    notification_log.mark_as_read(docname)
+    if docname:
+        _bell_read(docname)
+
+
+@frappe.whitelist()
+def bell_mark_all_as_read():
+    from frappe.desk.doctype.notification_log import notification_log
+    notification_log.mark_all_as_read()
+    _bell_read()

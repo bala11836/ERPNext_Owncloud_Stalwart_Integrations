@@ -4,7 +4,7 @@ Field Face Attempt), for the admin and the HR Head. Read only.
 * **Counts:** one row per day and site: all checks, matched, and each of the five reasons a check failed.
 * **Failed checks:** one row each: time, site, the worker only when the row already names one, the reason, and how
   close it came in words ("Close", "Far", "No face came close"; empty for a photo of a photo, where nobody was
-  compared). The score itself is never shown, exported, answered or logged.
+  compared). In this report the score itself is never shown, exported, answered or logged.
 
 Never a prepared report (a background run with stored results would skip the role check and the log):
 `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 would otherwise switch it to
@@ -13,8 +13,9 @@ fixed safety limit, so a run stays short.
 
 Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
 else (`not_allowed`). Every view is written in Frappe's Access Log (who, this report and its filters, when). There is
-no export: Field Face Attempt gives no role the export right, and "Export in background" runs as a job, which is
-refused ("This report opens on screen only."). No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+no export, whoever asks: the report itself refuses any export ("This report opens on screen only."), on screen
+(Frappe's `export_query`, which Frappe allows a System Manager) or in the background (a job). It does not rely on
+export rights. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
 """
 import json
 
@@ -91,6 +92,16 @@ def failed(rows, line, margin, names):
     return sorted(out, key=lambda r: str(r['at']), reverse=True)
 
 
+def exporting():
+    """True for an export of this report: Frappe's `export_query` (by its command or its path) or a form carrying
+    `file_format_type`. No request (a console, a test) is no export."""
+    form = getattr(frappe.local, 'form_dict', None) or {}
+    request = getattr(frappe.local, 'request', None)
+    path = str(getattr(request, 'path', '') or '').rstrip('/')
+    return (str(form.get('cmd') or '').endswith('export_query') or path.endswith('export_query')
+            or bool(form.get('file_format_type')))
+
+
 def execute(filters=None):
     filters = frappe._dict(filters or {})
     user = frappe.session.user
@@ -99,6 +110,10 @@ def execute(filters=None):
         raise frappe.PermissionError(REFUSED)
     if getattr(frappe.local, 'job', None):
         # Frappe's prepared report runs this in a background job and stores the result: never for this report.
+        frappe.local.response['code'] = 'not_allowed'
+        raise frappe.PermissionError(ON_SCREEN_ONLY)
+    if exporting():
+        # Frappe lets a System Manager export any report on screen; this one is never downloaded.
         frappe.local.response['code'] = 'not_allowed'
         raise frappe.PermissionError(ON_SCREEN_ONLY)
     start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))

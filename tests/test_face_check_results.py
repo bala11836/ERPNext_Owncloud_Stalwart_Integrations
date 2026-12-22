@@ -5,7 +5,8 @@ Frappe and the records are faked; the report's code runs for real. These checks 
 `face_report_roles` gets rows, if a view is not written in the Access Log, if a score number reaches the output,
 if "Close" / "Far" / "No face came close" are decided against another line than the server's, if the counts per
 reason or the other-team column are wrong, if a worker is shown on a row that names none, or if the report's margin
-reaches the phone, or if the report can run as a prepared (background) report or over more than 92 days.
+reaches the phone, or if the report can run as a prepared (background) report or over more than 92 days, or if it
+can be exported (on screen or in the background), even by a System Manager.
 Run:  PYTHONUTF8=1 PYTHONPATH=. python tests/test_face_check_results.py
 """
 import json
@@ -203,6 +204,23 @@ class Report(unittest.TestCase):
         self.assertTrue(report.execute({'from_date': '2026-10-01', 'to_date': '2026-12-31'})[1] is not None)
         with self.assertRaisesRegex(Refused, '92 days'):
             report.execute({'from_date': '2026-09-30', 'to_date': '2026-12-31'})
+
+    def test_an_export_is_refused_even_for_a_system_manager_an_on_screen_run_is_not(self):
+        frappe.session.user = 'admin@x'
+        exports = [({'cmd': 'frappe.desk.query_report.export_query'}, None),
+                   ({}, types.SimpleNamespace(path='/api/method/frappe.desk.query_report.export_query')),
+                   ({'cmd': 'frappe.desk.query_report.run', 'file_format_type': 'Excel'}, None)]
+        try:
+            for form, request in exports:
+                frappe.local.form_dict, frappe.local.request = form, request
+                with self.assertRaisesRegex(PermissionError, '^This report opens on screen only.$', msg=form):
+                    self.run_report('Failed checks')
+            self.assertEqual((access_log.logged, self.queries), ([], []))
+            frappe.local.form_dict = {'cmd': 'frappe.desk.query_report.run'}
+            frappe.local.request = types.SimpleNamespace(path='/api/method/frappe.desk.query_report.run')
+            self.assertTrue(self.run_report('Failed checks')[1])
+        finally:
+            del frappe.local.form_dict, frappe.local.request
 
     def test_failed_checks_one_row_each_with_words_never_the_score(self):
         columns, rows = self.run_report('Failed checks')

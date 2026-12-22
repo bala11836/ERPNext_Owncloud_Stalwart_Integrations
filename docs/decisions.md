@@ -140,15 +140,19 @@ discussion that led to a decision is not repeated here.
     known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
     the match line, "Far" below that, "No face came close" when the row kept no score (the
     words the owner's agent suggested; agreed), empty for a photo of a photo.
-- **Never the score:** the number is not in the report, any call of the report or any log it writes.
+- **Never the score in this report:** the number is not in the report, any call of the report or any log it writes.
+  Field Face Attempt's own list, report view and `/api/resource` still show `score` to HR Manager and System Manager:
+  the owner decided on 21 December 2026 to keep them readable until the staff-trial review (#225).
   "How close" is empty for a photo of a photo (nobody was compared).
 - **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
   and the log: `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 switches a report
   to prepared after one run over 15 seconds; owner's agent, review on #472), a run as a background job is refused,
   and the period is at most 92 days (a fixed safety limit in code, not a setting). `site` has no index; fine at
   today's numbers.
-- **No export:** Field Face Attempt gives no role the export right, and "Export in background" is a job, so it is
-  refused; permissions are not widened for it.
+- **No export:** the report refuses every export itself, whoever asks: an on-screen Export (Frappe's
+  `export_query`, which Frappe v16 allows any System Manager; found by the owner's agent, review on #472) is
+  recognised by its command, its path or a `file_format_type` in the form, and "Export in background" is a job. Both
+  are refused; permissions are not widened for it.
 - **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; a
   background run (prepared report, "Export in background"): "This report opens on screen only."
 - **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR

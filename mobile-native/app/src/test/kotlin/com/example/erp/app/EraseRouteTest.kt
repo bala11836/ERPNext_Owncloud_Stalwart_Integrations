@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.example.erp.core.SignInConfig
 import com.example.erp.core.Tracer
 import org.junit.After
@@ -108,6 +109,20 @@ class EraseRouteTest {
         compose.waitForIdle()
         assertTrue(page.get().isFinishing)
         assertEquals(MainActivity::class.java.name, Shadows.shadowOf(page.get()).nextStartedActivity.component?.className)
+        page.pause().stop().destroy()
+    }
+
+    /** Neither the page nor its question takes a tap that comes through another app's window. */
+    @Test
+    fun thePageAndItsQuestionTakeNoTapThroughAnotherWindow() {
+        Account.eraseReady = true
+        val page = Robolectric.buildActivity(EraseActivity::class.java).setup()
+        compose.waitForIdle()
+        assertTrue("the page", page.get().window.decorView.filterTouchesWhenObscured)
+        compose.onNodeWithText(EraseWords.BUTTON).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(EraseWords.QUESTION).assertIsDisplayed()
+        assertTrue("the question", org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.filterTouchesWhenObscured)
         page.pause().stop().destroy()
     }
 

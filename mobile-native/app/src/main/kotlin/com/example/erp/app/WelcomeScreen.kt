@@ -272,7 +272,12 @@ fun EraseScreen(onErase: () -> Boolean) {
     )
     if (confirm) AppAlertDialog(
         onDismissRequest = { confirm = false },
-        text = { Text(EraseWords.QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        text = {
+            // The question is a window of its own: no tap through another app's window here either (as [EraseActivity]).
+            val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect { window?.decorView?.filterTouchesWhenObscured = true }
+            Text(EraseWords.QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
         confirmButton = { SmallAction(EraseWords.YES, { confirm = false; refused = !onErase() }, danger = true) },
         dismissButton = { SmallAction(EraseWords.NO, { confirm = false }) },
     )

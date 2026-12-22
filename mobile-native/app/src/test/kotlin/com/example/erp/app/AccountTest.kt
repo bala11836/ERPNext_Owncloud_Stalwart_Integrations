@@ -3928,7 +3928,7 @@ class AccountTest {
         signOutStuck(server)
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit() // the phone ended them
         val alerts = app.getSystemService(android.app.NotificationManager::class.java)
-        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        org.robolectric.Shadows.shadowOf(app as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         alerts.cancelAll()
         val answer = java.util.concurrent.CountDownLatch(1)
         Account.wipeStepFault = { if (it == 1) answer.await(30, java.util.concurrent.TimeUnit.SECONDS) } // the chip does not answer; at most so long, so a broken check fails and never blocks the run

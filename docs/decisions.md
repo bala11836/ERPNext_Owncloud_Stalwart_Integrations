@@ -13885,9 +13885,9 @@ check themselves in keep their existing workflows.
   the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
   the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
   app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
-  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page takes no tap while
-  another app's window lies over it, a screen filter's too. After a refusal the button is gone while that screen lives;
-  the next one offers it again.
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
+  take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
+  that screen lives; the next one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
   `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`; guide
   `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AlertCenterTest`, `FenceWatchTest`,

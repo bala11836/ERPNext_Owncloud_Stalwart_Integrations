@@ -107,11 +107,16 @@ class Settings(unittest.TestCase):
         web_app, _ = load_web_app()
         package = types.ModuleType('erpnext_drive_integrations.portal')
         package.web_app = web_app
+        spec = importlib.util.spec_from_file_location('site_locale_p219', ROOT / 'erpnext_drive_integrations/portal/site_locale.py')
+        site_locale = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site_locale)
+        package.site_locale = site_locale
         spec = importlib.util.spec_from_file_location('desk_web_settings_p219', SETTINGS_DIR / 'desk_web_settings.py')
         module = importlib.util.module_from_spec(spec)
         with mock.patch.dict(sys.modules, {'frappe': frappe, 'frappe.model': model, 'frappe.model.document': document,
                                            'erpnext_drive_integrations.portal': package,
-                                           'erpnext_drive_integrations.portal.web_app': web_app}):
+                                           'erpnext_drive_integrations.portal.web_app': web_app,
+                                           'erpnext_drive_integrations.portal.site_locale': site_locale}):
             spec.loader.exec_module(module)
         doc = module.DeskWebSettings()
         doc.downloads_check_seconds, doc.handover_max_mb = 4, 100

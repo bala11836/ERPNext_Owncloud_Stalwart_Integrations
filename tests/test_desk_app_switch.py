@@ -106,7 +106,7 @@ class SwitchGlue(unittest.TestCase):
         self.assertIn("if(!found)return;if(d.key==='tab')stepSwitch(d.back===true);else if(switcher.open)finishSwitch();", SWITCH)
 
     def test_the_strip_names_and_icons_as_text_and_copies(self):
-        self.assertIn("const nameOf=id=>id==='web'?'Web':(manifest.get(id)?.name||id);", SWITCH)
+        self.assertIn("const nameOf=id=>id==='web'?'Web':id==='calc'?'Calculator':(manifest.get(id)?.name||id);", SWITCH)
         self.assertIn("name.textContent=nameOf(id);", SWITCH)
         self.assertIn("b.setAttribute('aria-selected',String(i===st.at));", SWITCH)
         self.assertIn('return own.cloneNode(true);', SWITCH)
@@ -138,11 +138,11 @@ class WebInTheSwitcher(unittest.TestCase):
     WEB = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app on a thin client.'):]
 
     def test_listed_while_its_window_is_open(self):
-        self.assertIn("const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[])];", SWITCH)
+        self.assertIn("const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[]),...(calcForSwitch.open&&calcForSwitch.open()?['calc']:[])];", SWITCH)
         self.assertIn("if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});", self.WEB)
 
     def test_chosen_it_shows_as_the_web_button_does(self):
-        self.assertIn("if(id==='web'){afterWeb=false;if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}", SWITCH)
+        self.assertIn("if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}", SWITCH)
         self.assertIn("async function openWeb(site){current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();try{await post('/web/show'", self.WEB)
 
     def test_alt_tab_in_the_web_window_counted_by_the_thin_client(self):

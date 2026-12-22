@@ -8,8 +8,15 @@ On by default (builds.enabled), but nothing is held until the admin uses it. At 
 signed settings, thinclient-buildvm check decides (decide), in this order:
 
   1. the settings are on for this thin client (builds.enabled, builds.machines, builds.skip_machines);
-  2. the thin client started from this PC's own disk (an erase-installed disk, or the office desktop's TC_DATA next to
-     Windows), never from a stick or another USB disk (P274's own-device lookup: tcown.own_disk);
+  1a. never on a laptop (owner, 21 December 2026: "buildvm not available on laptops"): the firmware's chassis type
+     (DMI; portable, laptop, notebook, convertible and the like: LAPTOP_CHASSIS) refuses it;
+  1b. next to Windows only by choice (owner, 21 December 2026: "on desktops, it gives us choice and if opted, it makes
+     space"): the Windows installer asks, and on yes leaves room for builds.disk_gb after C: and writes the mark
+     DESKTOP_CHOICE ("yes") on TC_DATA; without that mark the build VM is off on such a PC. A thin-client-only PC needs
+     no choice (owner: "its default on TC only systems subject to processor /memory compatibility");
+  2. the thin client started from this PC's own disk (an erase-installed disk, or next to Windows the disk that holds
+     TC_DATA, named by tc_data= on the kernel line: tchost.desktop_disk), never from a stick or another USB disk
+     (P274's own-device lookup: tcown.own_disk);
   3. the PC has virtualization (/dev/kvm) and QEMU is in the image;
   4. its disk, a partition of our own named TC_BUILD on that same disk, is there and at least builds.disk_gb big. When
      it is missing and every other condition but the VM's system holds (5 included), thinclient-buildvm check makes it
@@ -42,7 +49,12 @@ runs, an idle VM gives free memory back too (virtio-balloon free page reporting)
 
 While it runs, the person at the PC still comes first: the lowest processor weight (CPUWeight=idle, nice 19, idle I/O),
 at most builds.cpu_percent of the processor threads (CPUQuota) and builds.memory_percent of the memory (MemoryMax, no
-swap); the VM is the first thing the kernel ends when memory runs out. The service sits in tcbuildvm.slice, a
+swap and no zram: MemorySwapMax=0, owner, 21 December 2026); the VM is the first thing the kernel ends when memory runs
+out. Its memory follows sign-in (owner, 21 December 2026): while nobody is signed in, its ceiling is the PC's memory
+less builds.host_reserve_mb (what the PC and its sign-in page use); when someone signs in, it gives memory back
+(virtio-balloon) down to builds.memory_percent within builds.give_back_minutes, or it is stopped; it is stopped at once
+when the person signs in while it is working (mid-build). With desks (P281) running, or when the sign-in state cannot be
+read, it keeps builds.memory_percent (memory_step). The service sits in tcbuildvm.slice, a
 top-level slice with the idle weight, so it is last against the kiosk, the PC's services and P281's desks alike. The VM is a separate machine: no folder shared
 with the kiosk, QEMU's user network (outbound only), its connections leave as the user tcbuild, which a firewall rule
 keeps off this machine, the office networks and the private network; its SSH port on this machine's loopback is open
@@ -113,6 +125,13 @@ TABLE = 'thinclient_buildvm'
 MIN_GUEST_MB = 1024        # below this the VM is not started
 OVERHEAD_MB = 256          # QEMU's own memory, inside the ceiling
 GB = 1000 ** 3
+# The firmware's chassis type (SMBIOS 3.x, 7.4.1): portable, laptop, notebook, hand held, sub notebook, tablet,
+# convertible, detachable. A Lenovo V15 reports 10. Unknown or any other type: not a laptop.
+LAPTOP_CHASSIS = frozenset({8, 9, 10, 11, 14, 30, 31, 32})
+CHASSIS_FILE = os.environ.get('THINCLIENT_CHASSIS', '/sys/class/dmi/id/chassis_type')
+DESKTOP_CHOICE = 'build-vm'   # on TC_DATA next to Windows: "yes" when the installer's question was answered yes
+MEMORY_FILE = os.path.join(RUN, 'memory.json')   # memory_step's state while the VM runs
+GIVE_BACK_SLACK_MB = 64    # the balloon counts as done within this much of its target
 
 OFF, REFUSED, READY = 'off', 'refused', 'ready'
 NO_IMAGE = f"the build VM's system is not on {PART} yet (fetched from the update server when every other condition holds)"
@@ -148,7 +167,8 @@ def settings(path=None, keys_path=None):
     for name in ('machines', 'skip_machines'):
         if isinstance(raw.get(name), list):
             out[name] = [m for m in raw[name] if isinstance(m, str) and tcsettings.BUILD_MACHINE.match(m)]
-    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
+    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes', 'host_reserve_mb',
+                'give_back_minutes'):
         value = raw.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
             low, high = tcsettings.LIMITS['builds.' + key]
@@ -210,6 +230,28 @@ def memory_mb(meminfo=MEMINFO):
     return 0
 
 
+def chassis_type(path=None):
+    """The firmware's chassis type (DMI), 0 when it cannot be read."""
+    try:
+        with open(path or CHASSIS_FILE, encoding='ascii') as handle:
+            return int(handle.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def is_laptop(chassis):
+    return chassis in LAPTOP_CHASSIS
+
+
+def desktop_chosen(data_dir):
+    """Next to Windows: True when the installer's question for the build VM was answered yes (its mark on TC_DATA)."""
+    try:
+        with open(os.path.join(data_dir, DESKTOP_CHOICE), encoding='ascii') as handle:
+            return handle.read().strip() == 'yes'
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def threads():
     try:
         return len(os.sched_getaffinity(0))
@@ -218,11 +260,16 @@ def threads():
 
 
 def shares(cfg, mem_mb, cpu_threads):
-    """The VM's ceilings: {'memory_max_mb' (the service's MemoryMax), 'guest_mb' (the VM's memory: the ceiling less
-    QEMU's own), 'cpus' (the VM's processors), 'cpu_quota' (the service's CPUQuota, percent of one thread)}."""
+    """The VM's ceilings: {'memory_max_mb' (the service's MemoryMax while someone is signed in: builds.memory_percent),
+    'guest_mb' (the VM's memory then: that ceiling less QEMU's own), 'night_max_mb' and 'night_guest_mb' (the same while
+    nobody is signed in: the PC's memory less builds.host_reserve_mb, never below the first), 'cpus' (the VM's
+    processors), 'cpu_quota' (the service's CPUQuota, percent of one thread)}. QEMU is given night_guest_mb; the
+    balloon takes it down to guest_mb while someone is signed in."""
     ceiling = mem_mb * cfg['memory_percent'] // 100
+    night = max(ceiling, mem_mb - cfg['host_reserve_mb'])
     cpu_threads = max(1, cpu_threads)
     return {'memory_max_mb': ceiling, 'guest_mb': max(0, ceiling - OVERHEAD_MB),
+            'night_max_mb': night, 'night_guest_mb': max(0, night - OVERHEAD_MB),
             'cpus': max(1, cpu_threads * cfg['cpu_percent'] // 100),
             'cpu_quota': max(1, cpu_threads * cfg['cpu_percent'])}
 
@@ -441,11 +488,17 @@ def decide(cfg, facts):
     'disk' (the whole disk this start came from, '' unknown), 'internal', 'kvm', 'qemu', 'build_part' (TC_BUILD on that
     disk, ''), 'build_bytes', 'free_bytes' (None: not a GPT disk), 'image' (image_info or None), 'mem_mb', 'threads',
     'too_small' (why the PC is under host.min_cpu_cores or host.min_monitors, tchost.minimums_met; '' when it is not:
-    owner, 19 December 2026, the build VM stays only on PCs that could run desks)."""
+    owner, 19 December 2026, the build VM stays only on PCs that could run desks), 'chassis' (chassis_type),
+    'desktop' (next to Windows), 'desktop_chosen' (the installer's mark, desktop_chosen)."""
     if not cfg['enabled']:
         return OFF, 'builds are switched off (builds.enabled is false)'
     if not facts.get('selected'):
         return OFF, 'builds are on, but not for this thin client (builds.machines or builds.skip_machines)'
+    if is_laptop(facts.get('chassis', 0)):
+        return OFF, f"a laptop (chassis type {facts['chassis']}): the build VM is never offered on laptops"
+    if facts.get('desktop') and not facts.get('desktop_chosen'):
+        return OFF, ('next to Windows, and the build VM was not chosen when the thin client was set up or updated '
+                     "(the installer's question)")
     if not facts.get('disk'):
         return REFUSED, 'the device this thin client started from is not known'
     if not facts.get('internal'):
@@ -480,9 +533,16 @@ def decide(cfg, facts):
 
 # ---------- running it ----------
 
-def properties(share):
-    """The service's ceilings, set on its own unit just before QEMU starts (systemctl set-property --runtime)."""
-    return [f"CPUQuota={share['cpu_quota']}%", f"MemoryMax={share['memory_max_mb']}M", 'MemorySwapMax=0']
+def properties(share, night=False):
+    """The service's ceilings, set on its own unit just before QEMU starts (systemctl set-property --runtime): the
+    night ceiling while nobody is signed in. Never swap or zram (MemorySwapMax=0; owner, 21 December 2026)."""
+    memory = share['night_max_mb'] if night else share['memory_max_mb']
+    return [f"CPUQuota={share['cpu_quota']}%", f"MemoryMax={memory}M", 'MemorySwapMax=0']
+
+
+def memory_properties(memory_max_mb):
+    """The memory ceiling alone, changed while the VM runs (memory_step)."""
+    return [f'MemoryMax={memory_max_mb}M', 'MemorySwapMax=0']
 
 
 def qemu_command(share, image, data, qemu=QEMU, qmp=QMP_SOCKET, keys=KEYS_FILE, hostname=HOSTNAME_FILE,
@@ -496,7 +556,7 @@ def qemu_command(share, image, data, qemu=QEMU, qmp=QMP_SOCKET, keys=KEYS_FILE, 
     (elevateprivileges=allow: QEMU 10.0 needs set*uid for that drop; the unit's NoNewPrivileges keeps it from ever
     gaining any)."""
     command = [qemu, '-name', 'builder,process=thinclient-buildvm', '-machine', 'q35,accel=kvm', '-cpu', 'host',
-               '-smp', str(share['cpus']), '-m', f"{share['guest_mb']}M",
+               '-smp', str(share['cpus']), '-m', f"{share['night_guest_mb']}M",
                '-nodefaults', '-no-user-config', '-display', 'none', '-vga', 'none', '-serial', f'file:{console}',
                '-monitor', 'none', '-qmp', f'unix:{qmp},server=on,wait=off',
                '-kernel', image['kernel'], '-initrd', image['initrd'], '-append', KERNEL_ARGS,
@@ -575,6 +635,15 @@ def keys_text(cfg):
 
 # ---------- on demand: idle ----------
 
+def working(state, now, usage_usec):
+    """True when the VM used more than BUSY_PERCENT of one thread since the last idle round (state: that round's
+    {'usage_usec', 'at'}): a build is running."""
+    before, at = state.get('usage_usec'), state.get('at')
+    if isinstance(before, int) and isinstance(at, (int, float)) and now > at and usage_usec is not None:
+        return (usage_usec - before) / 1e6 / (now - at) * 100 > BUSY_PERCENT
+    return False
+
+
 def idle_step(state, now, active, connections, usage_usec, idle_minutes):
     """One round of the idle check. state: the last round's {'last_active', 'usage_usec', 'at'} ({} after a start).
     Returns (new state, stop: bool). The VM is in use while a connection is open or it used more than BUSY_PERCENT of
@@ -582,14 +651,55 @@ def idle_step(state, now, active, connections, usage_usec, idle_minutes):
     if not active:
         return {}, False
     last = state.get('last_active') or now
-    before, at = state.get('usage_usec'), state.get('at')
-    busy = connections > 0
-    if isinstance(before, int) and isinstance(at, (int, float)) and now > at and usage_usec is not None:
-        busy = busy or (usage_usec - before) / 1e6 / (now - at) * 100 > BUSY_PERCENT
+    busy = connections > 0 or working(state, now, usage_usec)
     if busy or not state:
         last = now
     out = {'last_active': last, 'usage_usec': usage_usec, 'at': now}
     return out, now - last >= idle_minutes * 60
+
+
+# ---------- memory follows sign-in ----------
+
+def wants_night(signed_in, desks):
+    """True when the VM may have the night ceiling: nobody is signed in (thinclient-profile-ctl's presence said so) and
+    no desks run (P281: each desk has its own sign-in, and their VMs hold memory themselves). Unknown: the day share."""
+    return signed_in is False and not desks
+
+
+def memory_step(state, now, night, busy, actual_mb, share, give_back_minutes):
+    """One round of memory following sign-in, while the VM runs. state: {'want': 'day' or 'night', 'since', 'pending'}
+    (the last round's; written at the start). night: wants_night now. busy: the VM is working (working). actual_mb: the
+    VM's memory now (QMP query-balloon), None when unknown. Returns (new state, {'max': MemoryMax to set or None,
+    'balloon': the VM's memory to ask for or None, 'stop': reason or ''}).
+
+    Nobody signed in: the ceiling goes up first, then the balloon lets the VM have its night memory. Someone signs in:
+    a VM that is working is stopped (owner: "stopped if a person signs in mid-build"); otherwise the balloon takes the
+    VM down to its day memory, the ceiling follows once it got there, and a VM that has not given the memory back
+    within give_back_minutes is stopped (a build holds it; the person comes first)."""
+    want = 'night' if night else 'day'
+    act = {'max': None, 'balloon': None, 'stop': ''}
+    if want == 'night':
+        if state.get('want') != 'night':
+            act.update(max=share['night_max_mb'], balloon=share['night_guest_mb'])
+        return {'want': 'night', 'since': now if state.get('want') != 'night' else state.get('since', now),
+                'pending': False}, act
+    if state.get('want') != 'day':
+        if busy:
+            act['stop'] = 'someone signed in while the VM was working: stopped (the person comes first)'
+            return dict(state), act
+        act['balloon'] = share['guest_mb']
+        return {'want': 'day', 'since': now, 'pending': True}, act
+    if not state.get('pending'):
+        return dict(state), act
+    if actual_mb is not None and actual_mb <= share['guest_mb'] + GIVE_BACK_SLACK_MB:
+        act['max'] = share['memory_max_mb']
+        return dict(state, pending=False), act
+    if now - state.get('since', now) >= give_back_minutes * 60:
+        act['stop'] = (f'someone signed in and the VM did not give its memory back within {give_back_minutes} min: '
+                       'stopped (the person comes first)')
+        return dict(state), act
+    act['balloon'] = share['guest_mb']          # asked again: the VM may have freed memory since
+    return dict(state), act
 
 
 def cpu_usage(cgroup=CGROUP):
@@ -625,8 +735,12 @@ def report(cfg, facts, state, reason, listening, active, since=''):
         space = f'no {PART}; ' + ('free space on the disk: not a GPT disk' if free is None else
                                   f'largest free space on the disk: {free / GB:.0f} GB')
     image = facts.get('image')
+    chassis = facts.get('chassis', 0)
     lines = [
         f'switched on: {switch}',
+        f"chassis type: {chassis or '(not known)'}" + (' (a laptop: never offered)' if is_laptop(chassis) else ''),
+        'next to Windows: ' + (('yes, chosen at the setup' if facts.get('desktop_chosen') else 'yes, not chosen at the '
+                                'setup') if facts.get('desktop') else 'no'),
         f"virtualization (/dev/kvm): {'present' if facts.get('kvm') else 'missing'}",
         f'started from: {started} ({disk})',
         f"disk: {space} ({cfg['disk_gb']} GB needed)",
@@ -634,8 +748,9 @@ def report(cfg, facts, state, reason, listening, active, since=''):
         f"admin SSH keys (admin.ssh_keys): {len(cfg['admin_keys'])}",
         f"private-network join key waiting for the VM's next start: {'yes' if facts.get('join') else 'no'}",
         f"shares while running: memory {cfg['memory_percent']} % ({share['memory_max_mb']} of {facts.get('mem_mb', 0)} "
-        f"MB), processor {cfg['cpu_percent']} % ({share['cpus']} of {facts.get('threads', 1)} threads), lowest priority; "
-        f"stops after {cfg['idle_stop_minutes']} min idle",
+        f"MB) while someone is signed in, {share['night_max_mb']} MB while nobody is (the PC's memory less "
+        f"{cfg['host_reserve_mb']} MB), no swap; processor {cfg['cpu_percent']} % ({share['cpus']} of "
+        f"{facts.get('threads', 1)} threads), lowest priority; stops after {cfg['idle_stop_minutes']} min idle",
         f"waiting for the admin (port {PORT} on the private network only): {'yes' if listening else 'no'}",
         f"VM running: {'yes' + (' since ' + since if since else '') if active else 'no (nothing held)'}",
     ]

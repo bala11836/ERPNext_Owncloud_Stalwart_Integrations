@@ -192,9 +192,12 @@ def validate_attendance(doc,method=None):
         # P156 (owner, 1 December 2026): HR records the day itself when its investigation of a rejection found that
         # the worker did work: a reviewer, for the employee and date of an open rejection exception.
         from erpnext_drive_integrations.custom_hr import attendance_exception
-        if doc.is_new() and not doc.get('custom_field_entry') and attendance_exception.allows_hr_attendance(
-                doc.employee, doc.attendance_date, frappe.session.user):
-            return
+        if doc.is_new() and not doc.get('custom_field_entry'):
+            refusal = attendance_exception.hr_attendance_refusal(doc.employee, doc.attendance_date, frappe.session.user)
+            if refusal is None:
+                return
+            if refusal == 'own_record':  # they captured or verified the worker that day, at any site
+                attendance_exception.refuse_own_mark()
         frappe.throw('Approved field attendance must be changed through the field attendance review process.',frappe.PermissionError)
 
 

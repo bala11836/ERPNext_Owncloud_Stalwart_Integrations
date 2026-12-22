@@ -1006,6 +1006,14 @@ class EveryPage(RealPages):
             self.turned_away('setting_invalid', api.computer_change_start, 'notifications', 'day_start', value, REASON)
         self.assertEqual(self.start('07:05', 'day_start', 'notifications')['value'], '07:05:00')
 
+    def test_a_switch_that_is_neither_on_nor_off_is_refused(self):
+        from erpnext_drive_integrations.notifications import rules
+        for bad in ('abc', '2', '1e0', '-1'):
+            with self.subTest(value=bad), self.assertRaisesRegex(rules.RuleError, 'Notice mail must be 1 or 0'):
+                rules.timing({'notice_mail': bad})
+        self.assertEqual([rules.timing({'notice_mail': v}).notice_mail for v in (1, '1', True, 0, '0', False)],
+                         [True] * 3 + [False] * 3)
+
     def test_the_whole_way_on_every_page_the_admin_may_change(self):
         for page, key, at_first, value, after in (
                 ('face', 'capture_per_hour', '100', '', '120'), ('face', 'capture_per_hour', '100', None, '120'),

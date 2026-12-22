@@ -127,8 +127,10 @@ would let them approve their own.
   (P319).
 - **An approver sees "Approval saved on the phone":** nothing to do. The app sends it by itself while it is open; if
   another approver decided first, it says "Not accepted: <document> was already decided by someone else" (P319).
-- **An approver's phone says "1 decision ran out of time":** they open the app. It checks and says "Approval sent." or
-  "This approval could not be sent in time. Please approve again."; only after the second do they open the document and decide again (P319).
+- **An approver's phone says "1 decision ran out of time":** they open the app where there is signal (without
+  signal it cannot check yet). It checks and says "Approval sent." or "This approval could not be sent in time. Please
+  approve again."; only after the second do they open the document and decide again. For a whole attendance sheet it may
+  say "Attendance sheet sent ..." instead: see the next line (P319).
 - **An approver sees "Attendance sheet sent: 3 approved, 2 not approved":** the kept sheet went through, but the company
   system left some entries out (for example one with a warning). They open the sheet again and look at what is left (P319).
 - **An approver's phone says "1 decision is waiting to send":** the decision is kept on the phone. Open the app with

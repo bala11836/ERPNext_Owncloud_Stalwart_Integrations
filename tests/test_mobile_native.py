@@ -2675,10 +2675,12 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertEqual(lock.count('SendSafe.wipe(app)'), 3)
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
-        self.assertIn('SendSafe.wipe(app)', account)
+        self.assertEqual(account.count('SendSafe.wipe(app)'), 2)
         # B4: every ending, a sign-out for safety too, takes the whole second safe.
         # P319: `outboxStays` keeps only the reminder of the decisions the outbox keeps; the safe goes just the same.
         self.assertIn('SendSafe.wipe(app, outboxStays = true)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        main = ''.join(f.read_text(encoding='utf-8') for f in NATIVE.glob('*/src/main/**/*.kt'))
+        self.assertEqual(main.count('outboxStays = true'), 2)
         safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
         self.assertIn('if (!outboxStays) DecisionReminder.cancel(context)', safe)
         self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 2)

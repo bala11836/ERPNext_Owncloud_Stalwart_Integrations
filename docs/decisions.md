@@ -13624,7 +13624,7 @@ check themselves in keep their existing workflows.
     document, name or amount), once more when a network returns if there was none when the entry was made, and once for
     each decision 2 hours before its window ends (each run plans the next one), also for a decision kept only after the
     person left the app; planned as soon as a decision is kept, so a crash in front does not lose it; it sounds only from
-    07:00 to 21:00 (new in the app; the same hours as the server's day window for reminders): one that would fall at
+    07:00 to 21:00 (new in the app, an open question to the owner, not decided; the same hours as the server's day window for reminders): one that would fall at
     night comes at 20:00 the evening before (an hour before 21:00, since an idle phone may run it late), or at 07:00 when
     that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15 minutes later,
     never as the person leaves; the count on the entry follows while the app is away: a decision whose own window ended
@@ -13633,7 +13633,8 @@ check themselves in keep their existing workflows.
     whether a lost answer had carried it out; the opened app asks and says it); it stays when a sign-in ends but the
     decisions stay on the phone, and goes when they are erased; the app still sends them only while open (SD10);
     "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
-    in code here; making the 2 hours an admin setting is on the weekly list, and the day's hours belong with them;
+    in code here; making the 2 hours an admin setting is on the weekly list. **Open question to the owner:** are 07:00 to
+    21:00 the right hours for the app, and should they become an admin setting too (our suggestion: yes, together);
   - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
     P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
     arrived shows its line per entry on the page, read from `request_status`;

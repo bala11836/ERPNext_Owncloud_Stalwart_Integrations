@@ -462,7 +462,8 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        // S20: a decision sent on the worker's own page is told there; the sheet never calls it someone else's.
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it; if (it) sheet?.waiting?.remove(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }

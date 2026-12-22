@@ -914,6 +914,8 @@ confirmation is not listed here (see `hr_confirm`). Each row also carries `captu
 Since P313 (owner, 20 December 2026) each row also carries `checkout_outside_fence` (see `self_check_out`), with
 `location_missing`, `outside_fence` and `outside_zones` the last of the warning fields the entry page reads, so the
 app knows every warning of a row and can offer "Approve all" for the rows without one.
+Since P315 each row also carries `has_photo`: true when the entry has a photo. The photo and its file path are never
+in this answer; `entry_photo` gives the photo.
 
 ### `review` and `review_many` (POST)
 

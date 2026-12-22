@@ -298,7 +298,9 @@ the online face checks went, by day and site or one failed check at a time:
   it; an Approve of an entry with a warning is skipped, P332, so in the app's site list a worker with a warning can
   only be rejected there, and is approved on the single review page; the app keeps a Reject of the list with the
   entry's revision while that page is open: an entry that changed meanwhile is not approved with the rest, it is shown
-  as changed; after the step it names the workers still waiting for their own page. The app also keeps an entry out of
+  as changed, before and after the step, never as one to approve; a rejected worker someone else decided meanwhile is
+  named with the same sentence; after the step it names the workers still waiting for their own page. The app locking,
+  or leaving Inbox, closes the list and drops the Rejects chosen in it. The app also keeps an entry out of
   the step for `hand_photo_check` "No clear face" and for any value it does not know); HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch

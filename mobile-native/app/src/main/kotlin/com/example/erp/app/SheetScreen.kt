@@ -80,9 +80,28 @@ internal class SheetHeld {
     var site by mutableStateOf<TeamSite?>(null)
     val rejected = mutableStateMapOf<String, Int>()
 
+    /** S20: the worker's name of each Reject last seen in the list and not sent since: gone from it, that is said. */
+    val waiting = mutableStateMapOf<String, String>()
+
+    fun reject(row: SheetReview.Row) {
+        rejected[row.name] = row.revision ?: return
+        waiting[row.name] = row.page.employeeName
+    }
+
+    fun drop(name: String) {
+        rejected.remove(name)
+        waiting.remove(name)
+    }
+
+    /** A new reading (never an old one shown again): a Reject still in the list is waited for (again). */
+    fun seen(rows: List<SheetReview.Row>) {
+        for (r in rows) if (r.name in rejected) waiting[r.name] = r.page.employeeName
+    }
+
     /** Another site: nothing chosen there yet. */
     fun choose(next: TeamSite?) {
         rejected.clear()
+        waiting.clear()
         site = next
     }
 }
@@ -136,7 +155,7 @@ internal fun SheetPage(
         val chosen = site ?: return@LaunchedEffect
         loaded = false
         // S18: a reading never clears a choice.
-        read = withContext(Dispatchers.IO) { server.sheet(chosen.name) }
+        read = withContext(Dispatchers.IO) { server.sheet(chosen.name) }.also { held.seen(it.rows.orEmpty()) }
         loaded = true
     }
     val photoScope = rememberCoroutineScope()
@@ -168,17 +187,22 @@ internal fun SheetPage(
                 scope.launch {
                     try {
                         val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id, chosen.name)) }
+                        val before = read?.rows.orEmpty()
                         // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
                         val got = if (result.outcome == Outcome.SAVED) {
                             val each = SheetReview.results(ServerAttendance.nested(result.fields["results"]), decided.map { it.first.name to it.second })
                             // S18: a Reject goes once the server did it; one it did not do stays chosen for the next reading.
-                            for (r in each) if (r.done) held.rejected.remove(r.name)
+                            for (r in each) if (r.done) held.drop(r.name)
+                            // S20: who was gone was said above the button; said once.
+                            for (name in SheetReview.gone(before, held.waiting).keys) held.drop(name)
                             // S19: the workers left for their own page are said too.
-                            SheetAnswer(each + SheetReview.leftAlone(read?.rows.orEmpty(), each.map { it.name }), null)
+                            SheetAnswer(each + SheetReview.leftAlone(before, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
                         } else {
                             SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
                         }
                         if (got.said?.keepId != true) InboxIds.forget(key)
+                        // S20: answered, or perhaps carried out without an answer: gone from the list may be this step's own work.
+                        if (got.said?.keepId != false) for ((r, _) in decided) held.waiting.remove(r.name)
                         fresh = null
                         answer = got
                         // Something may have changed (done, or not told): the list is read again.
@@ -215,7 +239,7 @@ internal fun SheetPage(
             val got = answer
             val rows = read?.rows
             if (got == null && chosen != null && loaded && rows != null) {
-                Sheet(chosen, rows, list, held.rejected, sending, trouble, load, { if (!busy) onOne(it) }, { send(chosen, it) }, otherSite.takeIf { list.size > 1 && !busy })
+                Sheet(chosen, rows, list, held, sending, trouble, load, { if (!busy) onOne(it) }, { send(chosen, it) }, otherSite.takeIf { list.size > 1 && !busy })
                 return@Column
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,7 +251,7 @@ internal fun SheetPage(
                             answer = null
                             val kept = fresh?.takeIf { it.first == chosen?.name }?.second
                             fresh = null
-                            if (kept != null) read = kept else readCount++
+                            if (kept != null) { held.seen(kept.rows.orEmpty()); read = kept } else readCount++
                         },
                         next = { s -> freshJob?.cancel(); answer = null; fresh = null; trouble = null; read = null; loaded = false; held.choose(s) },
                         back = back,
@@ -288,12 +312,12 @@ private fun Answer(
             Text(who, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
             val kind = when {
                 r.done -> if (r.verdict == Verdict.REJECT) StatusKind.BAD else StatusKind.OK
-                r.told && !r.onItsOwn -> StatusKind.BAD
+                r.told && !r.opens -> StatusKind.BAD
                 else -> StatusKind.WARN
             }
             Status(kind, r.sentence)
-            // S13 (P215): kept in the list with its own page, where it is approved alone.
-            if (r.onItsOwn) OutlineButton("Open $who", { onOne(r.name) })
+            // S13 (P215), S19: kept in the list with its own page, where it is decided alone.
+            if (r.opens) OutlineButton("Open $who", { onOne(r.name) })
         }
         val after = chosen?.let { c -> sites.dropWhile { it.name != c.name }.drop(1).firstOrNull() ?: sites.firstOrNull { it.name != c.name } }
         if (after != null) MainButton("Next: ${Inbox.short(after.label)}", { next(after) })
@@ -304,9 +328,11 @@ private fun Answer(
 
 @Composable
 private fun ColumnScope.Sheet(
-    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, rejected: MutableMap<String, Int>, sending: Boolean, trouble: String?,
+    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, held: SheetHeld, sending: Boolean, trouble: String?,
     load: PhotoLoad, onOne: (String) -> Unit, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit, other: (() -> Unit)?,
 ) {
+    val rejected = held.rejected
+    val gone = SheetReview.gone(rows, held.waiting)
     val groups = rows.distinctBy { it.name }.groupBy { SheetReview.group(it, sites, rejected) }
     val warned = groups[SheetReview.Group.WARNED].orEmpty()
     val ready = groups[SheetReview.Group.READY].orEmpty()
@@ -326,7 +352,7 @@ private fun ColumnScope.Sheet(
     val groupOf = { r: SheetReview.Row -> if (r in warned) 0 else if (r in ready) 1 else if (r in own) 2 else 3 }
     /** Its own Reject button (then Undo): tapping the row never changes the choice. */
     val rejectOrUndo: @Composable (SheetReview.Row) -> Unit = { r ->
-        if (choiceOf(r) == Verdict.REJECT) SmallAction("Undo", { rejected.remove(r.name) }) else RejectButton({ r.revision?.let { rejected[r.name] = it } })
+        if (choiceOf(r) == Verdict.REJECT) SmallAction("Undo", { held.drop(r.name) }) else RejectButton({ held.reject(r) })
     }
     /** The row's buttons: Reject (ready), Reject and Open (warned), Open (own page), or why it cannot be decided here. */
     val controls: @Composable (SheetReview.Row) -> Unit = { r ->
@@ -350,6 +376,11 @@ private fun ColumnScope.Sheet(
             }
             // S15 (R14): a full answer may not be the whole sheet: said, never a web pointer.
             if (SheetReview.mayHaveMore(rows)) Notice(StatusKind.INFO, SheetReview.MORE_WAIT)
+            // S20: a rejected worker whose entry left the list is named, never dropped without a word.
+            for (worker in gone.values) Panel {
+                Text(Inbox.short(worker), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                Status(StatusKind.WARN, Approvals.CHANGED)
+            }
             if (warned.isEmpty() && ready.isEmpty() && own.isEmpty()) Notice(StatusKind.OK, "Nothing at this site waits for your approval.")
             for ((title, part) in listOf("Look at these first" to warned, "Ready to approve" to ready, "Approve these on their own page" to own, null to notMine)) {
                 if (part.isEmpty()) continue
@@ -456,7 +487,7 @@ private fun Worker(
     // P315 (owner): a photo flag per row; the photo itself only on request, in memory only.
     if (r.hasPhoto) EntryPhoto(r.name, true, load)
     if (chosen) when (choice) {
-        null -> Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN)
+        null -> if (!changed) Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN) // a changed Reject is no approval
         Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
         else -> Status(StatusKind.OK, "Will be approved")
     }
@@ -496,7 +527,7 @@ private fun ReadyRow(
             for (c in SheetReview.warnings(r, sites)) Status(StatusKind.WARN, c)
             if (changed) Status(StatusKind.WARN, Approvals.CHANGED)
             if (chosen) when (choice) {
-                null -> Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN)
+                null -> if (!changed) Status(StatusKind.WAIT, SheetReview.ON_ITS_OWN_PLAIN) // a changed Reject is no approval
                 Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
                 else -> Status(StatusKind.OK, "Will be approved")
             }

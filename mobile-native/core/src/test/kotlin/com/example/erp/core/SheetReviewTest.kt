@@ -376,13 +376,27 @@ class SheetReviewTest {
     @Test
     fun s19_theEntriesLeftOutAreSaidAfterTheStep() {
         val sheet = SheetReview.rows(listOf(row("R1"), row("W1", extra = mapOf("verification_flagged" to 1)), row("Z1", extra = mapOf("outside_zones" to 1)), row("C", mine = false)))!!
-        val left = SheetReview.leftAlone(sheet, listOf("R1"))
+        val left = SheetReview.leftAlone(sheet, listOf("R1"), emptyList(), emptyMap())
         assertEquals(listOf("W1", "Z1"), left.map { it.name })
         assertTrue(left.all { it.onItsOwn && !it.done })
         val done = SheetReview.results(listOf(mapOf("name" to "R1", "ok" to true, "code" to "done", "state" to "Approved")), listOf("R1" to Verdict.APPROVE))
         assertEquals("Done: 1 approved.\n2 to approve on their own: open each below.", SheetReview.summary(done + left))
         assertFalse(SheetReview.allDone(done + left))
-        assertEquals(emptyList<SheetReview.Result>(), SheetReview.leftAlone(sheet, sheet.map { it.name }))
+        assertEquals(emptyList<SheetReview.Result>(), SheetReview.leftAlone(sheet, sheet.map { it.name }, emptyList(), emptyMap()))
+        // W1 was rejected on another revision: said as changed, with its Open button, never as one to approve.
+        val changed = SheetReview.leftAlone(sheet, listOf("R1"), emptyList(), mapOf("W1" to 1))
+        assertEquals(listOf(Approvals.CHANGED, SheetReview.ON_ITS_OWN_PLAIN), changed.map { it.sentence })
+        assertTrue(changed.all { it.opens })
+        assertEquals("Done: 1 approved.\n1 not decided: see why below.\n1 to approve on its own: open it below.", SheetReview.summary(done + changed))
+    }
+
+    /** S20: a rejected entry that left the list is named; not under a full answer, where it may stand further down. */
+    @Test
+    fun s20_aRejectedEntryThatLeftTheListIsNamed() {
+        val waiting = mapOf("A" to "Worker A", "X" to "Worker X")
+        assertEquals(mapOf("X" to "Worker X"), SheetReview.gone(rows, waiting))
+        assertEquals(waiting, SheetReview.gone(emptyList(), waiting))
+        assertEquals(emptyMap<String, String>(), SheetReview.gone(SheetReview.rows((1..SheetReview.MOST).map { row("N$it") })!!, waiting))
     }
 
     /** M1: only the values known to be plain are plain; a new one of the server's keeps the entry out of the step. */

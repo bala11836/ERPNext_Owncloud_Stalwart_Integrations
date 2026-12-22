@@ -212,7 +212,7 @@ class ServerInboxTest {
     private var sheetRows: String? = null
 
     /** Worker Two, ready at [revision], and Worker Four, who has a warning. */
-    private fun readyAndWarned(revision: Int) = listOf(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1)).joinToString(",", "[", "]") { (name, worker, rev) ->
+    private fun readyAndWarned(revision: Int, without: String = "") = listOf(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1)).filter { it.first != without }.joinToString(",", "[", "]") { (name, worker, rev) ->
         """{"name": "$name", "employee_name": "$worker", "site": "SITE-A", "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY",
             "attendance_status": "Present", "revision": $rev, "can_review": true""" +
             com.example.erp.core.SheetReview.WARNING_FIELDS.joinToString("") { """, "$it": ${if (name == "FAE-4" && it == "location_missing") 1 else 0}""" }.replace(""""face_chosen_by": 0""", """"face_chosen_by": null""").replace(""""hand_photo_check": 0""", """"hand_photo_check": null""") + "}"
@@ -274,6 +274,42 @@ class ServerInboxTest {
         tap("Reject 1 with your fingerprint")
         waitSent(1)
         assertEquals("""[{"name":"FAE-2","revision":4,"decision":"Reject"}]""", sent.single().args["names"])
+    }
+
+    /** S20: someone else decided the rejected worker meanwhile: named with the sentence; nothing is left to send. */
+    @Test
+    fun s20_aRejectedWorkerDecidedBySomeoneElseIsNamed() {
+        rejectThenOpenTheWarnedOne { sheetRows = readyAndWarned(3, without = "FAE-2") }
+        shown("Worker Two")
+        shown(Approvals.CHANGED)
+        absent("with your fingerprint")
+    }
+
+    /** S20: the person decided the rejected worker on the own page: the sheet does not call it someone else's. */
+    @Test
+    fun s20_aRejectedWorkerDecidedOnTheOwnPageIsNotNamed() {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3)
+        answers += Reply.Answer(200, fields = mapOf("name" to "FAE-4", "state" to "Approved", "revision" to "2"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick() // the warned one
+        waitFor("Will be rejected")
+        tap("Open Worker Four")
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Back to the list")
+        sheetRows = readyAndWarned(3, without = "FAE-4")
+        tap("Back to the list")
+        waitFor("Ready to approve")
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
     }
 
     /** P325: `team_tasks.inbox.items`' answer; null: 404. */

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
+import com.example.erp.core.Approvals
 import com.example.erp.core.SheetReview
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
@@ -458,6 +459,62 @@ class SheetScreenTest {
         tap("Read the sheet again")
         waitFor("Ready to approve")
         shown("Will be rejected")
+    }
+
+    /** S19: a Reject whose entry changed is not sent and, after the step, never told as one to approve; its page opens from there. */
+    @Test
+    fun aChangedRejectIsNotAnApprovalAfterTheStep() {
+        answers += results("""{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        show()
+        press("Reject", 1)
+        tap("Open Worker Four")
+        sheetValue = sheet.replace(row("FAE-1", "Worker One", true), row("FAE-1", "Worker One", true, 3))
+        backToTheSheet()
+        shown(Approvals.CHANGED)
+        // Only Worker Four's card asks for an approval.
+        assertEquals(1, compose.onAllNodesWithText(SheetReview.ON_ITS_OWN_PLAIN).fetchSemanticsNodes().size)
+        toEnd()
+        tap("Approve 1 with your fingerprint")
+        waitFor("1 not decided: see why below.")
+        shown("1 to approve on its own: open it below.")
+        shown(Approvals.CHANGED)
+        assertEquals(1, compose.onAllNodesWithText(SheetReview.ON_ITS_OWN_PLAIN).fetchSemanticsNodes().size)
+        tap("Open Worker One")
+        assertEquals(listOf("FAE-4", "FAE-1"), opened)
+    }
+
+    /** S20: someone else decided the rejected worker: named with the sentence, until the next step was answered. */
+    @Test
+    fun aRejectedWorkerWhoLeftTheListIsNamedUntilTheNextStep() {
+        show()
+        press("Reject", 1)
+        tap("Open Worker Four")
+        sheetValue = sheet.replace(row("FAE-1", "Worker One", true) + ",", "")
+        backToTheSheet()
+        shown("Worker One")
+        shown(Approvals.CHANGED)
+        toEnd()
+        tap("Approve 1 with your fingerprint")
+        waitFor("Read the sheet again")
+        tap("Read the sheet again")
+        waitFor("Ready to approve")
+        none(Approvals.CHANGED)
+        none("Worker One")
+    }
+
+    /** S20: after a lost answer the entry may be gone by this person's own Reject: never "nothing was decided". */
+    @Test
+    fun aRejectSentWithoutAnAnswerIsNotCalledSomeoneElses() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        show()
+        press("Reject", 1)
+        toEnd()
+        tap("Approve 1, reject 1, with your fingerprint")
+        waitFor("Try again")
+        sheetValue = "[" + row("FAE-4", "Worker Four", true, 3, """, "verification_flagged": 1""") + "]"
+        tap("Read the sheet again")
+        waitFor("Look at these first")
+        none(Approvals.CHANGED)
     }
 
     @Test

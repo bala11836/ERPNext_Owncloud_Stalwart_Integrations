@@ -40,7 +40,11 @@ package com.example.erp.core
  * |     |                                                         | the step, [Approvals.CHANGED] on its row, rejected again or   |
  * |     |                                                         | decided on its own page                                      |
  * | S19 | entries left out of the step for their own page         | said in the answer with their Open button: the site is not   |
- * |     |                                                         | finished                                                     |
+ * |     |                                                         | finished; a changed Reject says [Approvals.CHANGED] there,   |
+ * |     |                                                         | never "approve", and counts as not decided                   |
+ * | S20 | a rejected entry is no longer in the list               | someone else decided it: the worker's name and               |
+ * |     |                                                         | [Approvals.CHANGED]; not said when the person's own decision |
+ * |     |                                                         | was sent, nor under a full answer (S15), where it may wait   |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -69,11 +73,11 @@ object SheetReview {
 
     /**
      * One entry's answer: [done] by the server's `code`; [told] false when no readable answer came for it; [onItsOwn]
-     * (S13): the server left it out of the batch, to be approved on its own page.
+     * (S13): the server left it out of the batch, to be approved on its own page. [opens]: it has its Open button.
      */
     data class Result(
         val name: String, val done: Boolean, val sentence: String, val told: Boolean = true, val onItsOwn: Boolean = false,
-        val verdict: Verdict = Verdict.APPROVE,
+        val verdict: Verdict = Verdict.APPROVE, val opens: Boolean = onItsOwn,
     )
 
     /** S12: where a row stands on the sheet. */
@@ -157,6 +161,13 @@ object SheetReview {
     fun changed(row: Row, sites: List<TeamSite>, rejected: Map<String, Int>): Boolean =
         rejected[row.name]?.let { it != row.revision || group(row, sites) in setOf(Group.OWN_PAGE, Group.NOT_MINE) } ?: false
 
+    /**
+     * S20: the Rejects ([waiting]: entry name to the worker's name) whose entry the sheet no longer has, so it no longer
+     * waits; under a full answer it may only stand further down (S15).
+     */
+    fun gone(rows: List<Row>, waiting: Map<String, String>): Map<String, String> =
+        if (mayHaveMore(rows)) emptyMap() else waiting - rows.map { it.name }.toSet()
+
     /** S2: the rows I may decide, each with the revision I saw, at most [MOST]. */
     fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }.distinctBy { it.name }.take(MOST)
 
@@ -183,9 +194,12 @@ object SheetReview {
     fun decided(rows: List<Row>, sites: List<TeamSite>, rejected: Map<String, Int>): List<Pair<Row, Verdict>> =
         mine(rows).mapNotNull { r -> choice(r, sites, rejected)?.let { r to it } }
 
-    /** S19: the rows I may decide that the step did not send ([sent]): each still waits for its own page. */
-    fun leftAlone(rows: List<Row>, sent: Collection<String>): List<Result> =
-        mine(rows).filter { it.name !in sent }.map { Result(it.name, false, ON_ITS_OWN_PLAIN, onItsOwn = true) }
+    /** S19: the rows I may decide that the step did not send ([sent]): each still waits; a changed Reject (S18) is never told as an approval. */
+    fun leftAlone(rows: List<Row>, sent: Collection<String>, sites: List<TeamSite>, rejected: Map<String, Int>): List<Result> =
+        mine(rows).filter { it.name !in sent }.map {
+            if (changed(it, sites, rejected)) Result(it.name, false, Approvals.CHANGED, verdict = Verdict.REJECT, opens = true)
+            else Result(it.name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
+        }
 
     /** S16: why the button waits, in words; null when it may be used. */
     fun waits(seenEnd: Boolean): String? = SCROLL_FIRST.takeIf { !seenEnd }

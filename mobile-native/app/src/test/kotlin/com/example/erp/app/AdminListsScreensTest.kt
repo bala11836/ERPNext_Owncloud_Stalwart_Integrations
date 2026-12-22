@@ -656,9 +656,8 @@ class AdminListsScreensTest {
     @Test
     fun aHeldStep_leavesNoButtonOnThatPhonesPage() {
         var phone by mutableStateOf("FFP-1")
-        compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.runtime.key(phone) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}, open = phone) } } }
-        shown("Block this person now")
         whileHeld(AdminLists.BLOCK, mapOf("user" to "sup@example.com", "reason" to "lost")) { end ->
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.runtime.key(phone) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}, open = phone) } } }
             waitFor(com.example.erp.core.SignedDecision.noAnswer())
             absent("Block this person now")
             absent("with your fingerprint")

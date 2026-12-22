@@ -45,7 +45,9 @@ RESTART = {                # what each group of changed files needs
     'printers': [['systemctl', 'daemon-reload'], ['systemctl', '--no-block', 'restart', 'thinclient-printers.service']],
     'tailnet': [['systemctl', '--no-block', 'restart', 'thinclient-tailnet.service'],
                 ['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service']],
-    'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    # Not waited for either: the support screen is ordered after the private network (thinclient-vnc.service), so with
+    # the private network restarted first (FIRST) a waiting try-restart here held the round until its join was approved.
+    'support': [['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service']],
     'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
     'web': [['systemctl', 'daemon-reload']],

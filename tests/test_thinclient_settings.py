@@ -134,6 +134,12 @@ class RestartOrder(unittest.TestCase):
                             ('tailnet', 'thinclient-tailnet.service')):
             self.assertIn(['systemctl', '--no-block', 'restart', unit], self.svc.RESTART[group], group)
         self.assertIn(['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service'], self.svc.RESTART['tailnet'])
+        # Nothing after the private network waits for a unit ordered after it (the support screen): a join waiting for
+        # its approval would hold the rest of the round.
+        for group, commands in self.svc.RESTART.items():
+            for command in commands:
+                if command[0] == 'systemctl' and command[-1] in ('thinclient-vnc.service', 'thinclient-tailnet.service'):
+                    self.assertIn('--no-block', command, group)
 
     def test_the_round_restarts_in_that_order(self):
         calls = []

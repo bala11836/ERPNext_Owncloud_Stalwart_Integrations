@@ -21,6 +21,10 @@ discussion that led to a decision is not repeated here.
   hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
   computer keeps its few minutes.
 - **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days` (30, 7 to 90); the guide says that a saved
+  settings page keeps its defaults as values, so a later change of a default in the code does not reach it.
 - **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
   with the passkey looks like is read on the test site before it is added.
 - **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can

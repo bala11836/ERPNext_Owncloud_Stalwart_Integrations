@@ -46,6 +46,8 @@ METHOD = 'erpnext_drive_integrations.custom_hr.api.admin_setting_set'
 RID = 'p364-request-{:08d}'.format
 KEYS = {ADMIN: gates.key_pair(), ADMIN2: gates.key_pair()}
 
+NOT_HERE = 'Security settings cannot be changed from a computer. Change it on your key phone.'
+
 
 class Page(dict):
     """A settings page: the values the database holds; `save` writes them, `validate` is the page's own check."""
@@ -79,7 +81,8 @@ class Computer(jobs.Jobs):
         self.page = self.values  # what Jobs' tabSingles read answers from
         self.told, self.alerts = [], []
         for patch in (
-                mock.patch.dict(gates.SETTINGS, {'computer_change_minutes': 5, 'decision_web_view_unsigned': 'no'}),
+                mock.patch.dict(gates.SETTINGS, {'computer_change_minutes': 5, 'computer_change_keep_days': 30,
+                                               'decision_web_view_unsigned': 'no'}),
                 mock.patch.object(fake, 'get_single', side_effect=lambda doctype: Page(self)),
                 mock.patch.object(fake.db, 'set_value', side_effect=self.set_value),
                 mock.patch.object(fake.db, 'delete', create=True, side_effect=self.delete),
@@ -383,13 +386,24 @@ class WhichComputer(Computer):
         self.assertFalse(items['computer_change_minutes']['may_change'])
         self.assertTrue(items[KEY]['may_change'])
         for self.owner in (False, True):
-            self.turned_away('owner_only', api.computer_change_start, 'app', 'computer_change_minutes', '10', REASON)
+            self.assertEqual(NOT_HERE, self.turned_away(
+                'owner_only', api.computer_change_start, 'app', 'computer_change_minutes', '10', REASON))
         self.assertEqual(self.tables[CHANGE], {})
 
     def test_the_minutes_are_the_owners(self):
         setting = app_settings.BY_KEY['computer_change_minutes']
         self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),
                          (5, 2, 10, True, False))
+
+    def test_the_code_and_the_session_are_read_by_no_role(self):
+        """Frappe answers a field above permlevel 0 (in a form, a list, a report or a filter) only to a role with a
+        permission row at that level. Here there is none, so an admin never sees another admin's code or session."""
+        path = gates.ROOT / 'erpnext_drive_integrations/custom_hr/doctype/computer_change_request/computer_change_request.json'
+        doctype = json.loads(path.read_text(encoding='utf-8'))
+        levels = {f['fieldname']: f.get('permlevel', 0) for f in doctype['fields']}
+        self.assertEqual({k: v for k, v in levels.items() if v}, dict(public_id=1, computer_session=1, open_key=1))
+        self.assertEqual([(p['role'], p.get('permlevel', 0)) for p in doctype['permissions']], [('System Manager', 0)])
+        self.assertFalse(doctype.get('track_changes'), 'a version would show the values to everyone who reads the row')
 
 
 class WhatIsAsked(Computer):
@@ -1161,6 +1175,18 @@ class TheOldWay(Computer):
 
 
 class Kept(Computer):
+    def test_the_days_are_a_setting(self):
+        setting = app_settings.BY_KEY['computer_change_keep_days']
+        self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),
+                         (30, 7, 90, False, False))
+        self.start()
+        self.later(days=8)
+        computer_changes.purge()
+        self.assertEqual(len(self.tables[CHANGE]), 1)
+        with mock.patch.dict(gates.SETTINGS, {'computer_change_keep_days': 7}):
+            computer_changes.purge()
+        self.assertEqual(self.tables[CHANGE], {})
+
     def test_only_what_nobody_confirmed_goes_after_thirty_days(self):
         saved = self.start()['change']
         self.phone()

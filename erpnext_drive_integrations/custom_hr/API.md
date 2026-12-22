@@ -3700,8 +3700,9 @@ app on the key phone (`phone_only`, `not_allowed`). The same person must be sign
 | `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
 
 The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
-owner only, 5, 2 to 10). A try from another person's phone, or with other values, is written in the Activity Log once an
-hour for the same person and change.
+owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
+A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
+and change.
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 

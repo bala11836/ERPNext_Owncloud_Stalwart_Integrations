@@ -350,6 +350,8 @@ SETTINGS = (
     Setting('computer_change_minutes', 5, 'number', 'Minutes a change started on a computer waits for the key phone',
             'after it the code on the computer no longer works and the admin starts again', 2, 10, owner_only=True,
             phone=False),
+    Setting('computer_change_keep_days', 30, 'number', 'Days a change from a computer that nobody confirmed is kept',
+            'then deleted; saved ones and those stopped with "Not me" stay as the record', 7, 90, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}

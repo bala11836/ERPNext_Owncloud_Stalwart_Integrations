@@ -16,7 +16,8 @@ The same person must be signed in on the computer and on the phone, the owner to
 only names a row, and the row changes nothing by itself. Owner-only settings are never started here, by anyone.
 
 A saved change is written in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer sign-in,
-on which phone sign-in) and stays as a row here; one nobody confirmed is deleted after `KEEP_DAYS`.
+on which phone sign-in) and stays as a row here; one nobody confirmed is deleted after the setting
+`computer_change_keep_days`.
 
 **Refusal codes:** `computer_only` (not a computer sign-in this page takes), `sign_in_again` (signed in too long ago),
 `not_allowed`, `list_unknown`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `reason_needed`,
@@ -49,7 +50,6 @@ TRIED_EVERY_S = 3600     # a refused try is written down once per person and cha
 JOINERS = '\u200c\u200d'   # zero width non-joiner and joiner
 VIRAMA = 9               # the combining class of the sign that joins two consonants in Indian scripts
 FILLERS = '\u115f\u1160\u3164\uffa0\u2800'  # Hangul fillers, the empty Braille pattern: letters that show nothing
-KEEP_DAYS = 30           # a change nobody confirmed; saved and stopped ones stay as the record
 
 # The lists the computer may read. The owner's answer to question 2 of the design changes this one line: `face_phones`
 # and `blocked_tablets` below are ready.
@@ -216,6 +216,12 @@ def _signatures_on():
                   'phone.'), 'signature_needed')
 
 
+def _owner_only():
+    """For everyone, the owner too: a security setting is only read on the computer."""
+    _refuse(_('Security settings cannot be changed from a computer. Change it on your key phone.'), 'owner_only',
+            frappe.PermissionError)
+
+
 def start(page, key, value, reason):
     """Keep one waiting change of this person and answer its QR code. No setting is saved. An older waiting change of
     the same person is cancelled (`replaced`)."""
@@ -226,7 +232,7 @@ def start(page, key, value, reason):
     _visible(reason)
     doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
     if owner_only:
-        _refuse(_('Only the owner can change this security setting.'), 'owner_only', frappe.PermissionError)
+        _owner_only()
     before, after = _stored(doctype, key), _checked(page, doctype, key, value)
     if _same(default, before, after):
         _refuse(_('This is the value now. Change it first.'), 'nothing_to_change')
@@ -313,7 +319,7 @@ def confirm(change, page, key, value, reason, before):
                 'change_mismatch')
     doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
     if owner_only:
-        _refuse(_('Only the owner can change this security setting.'), 'owner_only', frappe.PermissionError)
+        _owner_only()
     from erpnext_drive_integrations.portal import mobile
     phone, phone_at = binding['browser'][:12], _site_time(mobile.signed_in_at(binding))
     note = (f'Started on the computer signed in at {_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}), '
@@ -464,7 +470,7 @@ def _tell(name):
 
 
 def purge():
-    """Daily: a change nobody confirmed goes after KEEP_DAYS. Saved and stopped ones stay as the record."""
-    limit = frappe.utils.now_datetime() - datetime.timedelta(days=KEEP_DAYS)
+    """Daily: a change nobody confirmed goes after `computer_change_keep_days`. Saved and stopped ones stay as the record."""
+    limit = frappe.utils.now_datetime() - datetime.timedelta(days=int(presence.setting('computer_change_keep_days')))
     for filters in ({'state': WAITING}, {'state': CANCELLED, 'closed_because': ['in', [BY_COMPUTER, REPLACED]]}):
         frappe.db.delete(DOCTYPE, dict(filters, creation=['<', limit]))

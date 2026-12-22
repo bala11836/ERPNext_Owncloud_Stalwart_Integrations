@@ -274,8 +274,12 @@ phone's screens are later pull requests of P364; until then there is no screen f
   setting of the app or face page was changed outside its page, no setting of that page is saved from the phone or the
   computer, by the owner either: the save would make it official unseen. The page in the ERP shows it; the owner
   confirms or restores it there. The reason is shown as it was stored: Frappe may take markup out of it.
+- **After a save every empty field holds its default.** All seven settings pages write the default into a field that was
+  empty, at the first save of the page, whichever field was changed (a tick box is never empty: it is on or off). From then on the site keeps that value: **a later
+  change of a default in the code does not reach a site whose page was ever saved.** Such a change needs a patch, or
+  the new value set on each site.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
-  everyone, the owner included.
+  everyone, the owner included; the owner changes them on the key phone.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in
   `computer_changes.COMPUTER_DEVICES` (today: signed in by the key phone, `qr`), not older than
   `second_device_max_hours`; never an app token, an API key or a password session. Closed until known: the mark a
@@ -285,13 +289,14 @@ phone's screens are later pull requests of P364; until then there is no screen f
 - **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
   another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
-  once an hour for the same person and change. A change nobody confirmed is deleted after 30 days.
+  once an hour for the same person and change. A change nobody confirmed is deleted after
+  `computer_change_keep_days` (30, 7 to 90). The code in the QR and the computer's session are read by no role in the ERP.
 
 **Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
 computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`
 (`computer_list`, `computer_change_start`, `computer_change_status`, `computer_change_cancel`; for the phone
-`computer_change`, `computer_change_stop` and `admin_setting_set`), the setting `computer_change_minutes` in
-`custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+`computer_change`, `computer_change_stop` and `admin_setting_set`), the settings `computer_change_minutes` and
+`computer_change_keep_days` in `custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
 Tests: `tests/test_computer_changes.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
 
 **Setup checklist.** (1) The owner checks `computer_change_minutes` (Phone App Settings; 5, 2 to 10). (2)

@@ -521,9 +521,31 @@ tap leads to a finished screen. This folder currently holds the foundation every
     once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+  - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
+    the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
+    any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
+    finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
+    sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
+    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
+  - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
+    count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
+    question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
+    storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
+    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
+    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    first and do nothing. A note the storage refuses: the wipe runs
+    again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

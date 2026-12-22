@@ -219,7 +219,7 @@ class SiteMapsTest {
         File(folder, "a.map").writeText("sealed")
         File(folder, "a.info").writeText("sealed")
         File(folder, "open/x.pmtiles").writeText("plain")
-        Safe.wipe(app)
+        assertTrue("P323: the maps' part was done", Safe.wipe(app))
         assertFalse(folder.exists())
     }
 }

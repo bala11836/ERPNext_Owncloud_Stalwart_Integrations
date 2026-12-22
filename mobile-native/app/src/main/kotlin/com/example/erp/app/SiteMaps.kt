@@ -197,11 +197,10 @@ class ServerSiteMaps(
         @Volatile
         private var generation = 0L
 
-        /** Every wipe: the kept maps and their open copies go (deleting needs no key); never waits for a download. */
-        fun wipe(context: Context) = synchronized(LOCK) {
+        /** Every wipe: the kept maps and their open copies go (deleting needs no key); never waits for a download. P323: false when a file stays. */
+        fun wipe(context: Context): Boolean = synchronized(LOCK) {
             generation++
             dir(context).deleteRecursively()
-            Unit
         }
     }
 }

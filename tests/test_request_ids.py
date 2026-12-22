@@ -11,6 +11,7 @@ from datetime import datetime
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,6 +50,12 @@ from erpnext_drive_integrations.custom_hr import request_log  # noqa: E402
 
 RID = 'r' * 20
 OTHER = 's' * 20
+
+
+def block_alert(tell):
+    """`admin_tools.tell_unfinished`, which `once` calls for an undone block, without the rest of that module."""
+    name = 'erpnext_drive_integrations.custom_hr.admin_tools'
+    return mock.patch.dict(sys.modules, {name: types.SimpleNamespace(tell_unfinished=tell)})
 
 
 class Site:
@@ -297,6 +304,7 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
 
     def test_an_undone_call_is_never_answered_as_done_and_its_resend_is_carried_out(self):
         site, tries = Site(), []
+        frappe.db.commit = lambda: None
 
         def action():
             tries.append(1)
@@ -308,7 +316,8 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
                     site.log['LATER'] = Row(name='LATER', request_id=OTHER)  # written in the new transaction
             return {'code': 'done'}
         with self.assertRaises(InProgress) as raised:
-            request_log.once('person_block', RID, action)
+            with block_alert(lambda person: None):
+                request_log.once('person_block', RID, action)
         self.assertEqual(raised.exception.http_status_code, 409)
         self.assertEqual(frappe.local.response.get('code'), 'in_progress')
         self.assertTrue(site.rolled_back)
@@ -352,6 +361,46 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
         with self.assertRaises(InProgress):
             request_log.once('self_check_in', RID, action)
         self.assertEqual((value, frappe.local.response.get('code')), (['cue'], 'in_progress'))
+
+    def test_the_alert_of_an_undone_block_is_written_after_the_rollback_and_kept(self):
+        for fails in (False, True):
+            with self.subTest(fails=fails):
+                site, seen = Site(), []
+                rollback = frappe.db.rollback
+                frappe.db.rollback = lambda: (seen.append('rollback'), rollback())
+                frappe.db.commit = lambda: seen.append('commit')
+
+                def alert(person):
+                    seen.append((person, frappe.local.response.get('code')))
+                    if fails:
+                        raise RuntimeError('the alert inbox is off')
+
+                def action():
+                    site.log.clear()  # the database undid the call
+                    return {'code': 'done'}
+                with self.assertRaises(InProgress), block_alert(alert):
+                    request_log.once('person_block', RID, action, 'worker@x')
+                self.assertEqual(seen, ['rollback', ('worker@x', None), 'rollback' if fails else 'commit'])
+                self.assertEqual(frappe.local.response.get('code'), 'in_progress', 'the refusal stands either way')
+
+    def test_no_other_call_leaves_that_alert_or_commits(self):
+        site, told = Site(), []
+        frappe.db.commit = lambda: told.append('commit')
+
+        def refused():
+            raise Refused('no')
+
+        def undone():
+            site.log.clear()
+            return {'code': 'done'}
+        with block_alert(told.append):
+            request_log.once('person_block', RID, lambda: {'code': 'done'})
+            self.assertTrue(request_log.once('person_block', RID, dict)['repeated'])
+            with self.assertRaises(Refused):
+                request_log.once('person_block', RID + 'x', refused)
+            with self.assertRaises(InProgress):
+                request_log.once('check_in', RID + 'y', undone)
+        self.assertEqual(told, [])
 
     def test_a_resend_that_got_in_between_does_not_vouch_for_the_undone_call(self):
         # The database undid this call; its resend, which waited for the ID, wrote its own row. Not this call's row.
@@ -675,6 +724,8 @@ class Review(unittest.TestCase):
         # P332 follow-up (agreed by the owner's agent, 22 December 2026): the minute scheduler's automatic check-out
         # commits per entry so it holds one employee's locks at a time; never whitelisted, never a request.
         jobs |= {('checkout.py', 'close_due_entries')}
+        # P319 (agreed by the owner, 22 December 2026): the alert of a call the database undid, right after its rollback.
+        jobs |= {('request_log.py', '_tell_undone')}
         import ast
         for path in files:
             if path.exists():

@@ -33,7 +33,8 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
 3. Read the answer: each of the three steps (face phones, phone key, sessions) shows **done**, **nothing to do** or
    **failed** with a code. For every **failed** step, finish it by hand: remove the face phone in the Desk (Field Face
    Phone), suspend the key or end the sessions at the sign-in service. The admin also gets a critical alert when a
-   step failed.
+   step failed. When it says "Not done: this person's phone may still send waiting work. Block the person again.", do
+   just that: a send-only token is left (point 5), and the sign-in service cannot end it.
 4. Tell the person's project manager and HR.
 5. A lost or stolen phone may still hold entries made before it was lost and a send-only token that sends them while
    the phone is locked (owner, 6 December 2026; the guide's "Sending while the phone is locked"). Ending the
@@ -48,6 +49,10 @@ inbox without names; for an owner's account also a notice to every owner (no nam
 (none enabled, or the notice failed), a critical alert says so and the Activity Log entry reads "owners not told":
 tell the owner yourself.
 
+A block the database undid leaves none of these. It leaves one critical alert, without a name: "A block of a person was
+not finished. Open the app and block the person again." It closes by itself once that person is blocked with every step
+done.
+
 ## Lifting the block
 
 - Face phone: the admin's or HR's "Lift" (`face_phone_lift`), then the person registers the phone again.
@@ -58,8 +63,13 @@ tell the owner yourself.
 
 - **A step failed because the sign-in service could not be reached:** retry later; sessions in this system already
   ended, those in other applications may live until they expire.
-- **The phone says the block is still being carried out, or that it is saved and will send by itself:** the block is not
-  finished yet. When the server gives this answer because the database undid the block, the phone key is usually suspended
-  already, but the face phones are not removed. The same request finishes everything: leave it to the phone, or press
-  "Try again" when it is shown, and wait for the answer with the three steps.
+- **The phone says the block is still being carried out, or "Approval saved on the phone. It will send by itself.":**
+  the block is not finished yet. When the database undid it, the phone key is usually suspended already, but the face
+  phones are not removed. Make sure that it gets finished:
+  - "Try again" is shown: the phone did not keep the block and does not send it by itself. Press "Try again".
+  - The phone saved it: it sends the same block again by itself. Afterwards it says only "Approval
+    sent.", so read the three steps in the Activity Log entry.
+  - The alert "A block of a person was not finished" is still open, or there is no Activity Log entry: do not wait for
+    the phone. Block the person again, from another admin's phone if yours still keeps the first one. Blocking twice
+    does no harm.
 - **Blocked the wrong person:** lift as above and tell the person; the record stays.

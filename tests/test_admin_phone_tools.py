@@ -5,7 +5,7 @@ These checks fail if "block this person now" or a list works from anything but t
 is made for oneself or for the last admin with an enrolled key; if one failing step hides the others or is not
 named in the answer; if a step is skipped (face phones, the phone key, the sessions); if it is not recorded and
 alerted without a name; if a block the database undid half way (a deadlock) is answered as done or partly, or its
-resend does not finish it; if a list leaves out a field the app needs, or a sign-in service that cannot be read
+resend does not finish it, or nobody is alerted that it was not finished; if a list leaves out a field the app needs, or a sign-in service that cannot be read
 answers an empty list.
 """
 import copy
@@ -54,6 +54,11 @@ PHONES = {'FP-1': dict(name='FP-1', user=PERSON, state='Active', face_granted=1,
                        revoked_at='2026-12-02 09:00:00', revoked_by=ADMIN, revoked_reason='lost', revoked_kind='manual',
                        revocation_lifted=0, lifted_by=None, lifted_at=None, lift_reason=None)}
 REAL_ALERT = app_settings.alert
+# Both texts agreed by the owner, 22 December 2026.
+UNFINISHED = 'A block of a person was not finished. Open the app and block the person again.'
+TOKEN_LEFT = "Not done: this person's phone may still send waiting work. Block the person again."
+password = types.ModuleType('frappe.utils.password')
+password.get_encryption_key = lambda: 'the-site-secret'
 
 
 class AdminTools(gates.Site):
@@ -70,7 +75,8 @@ class AdminTools(gates.Site):
             mock.patch.object(fake, 'get_doc', side_effect=lambda doc: types.SimpleNamespace(
                 insert=lambda **_: self.records.append(doc))),
             mock.patch.object(app_settings, 'alert', side_effect=lambda key, title, detail, state='open',
-                              severity='warning': self.alerts.append((key, severity, title + ' ' + detail))),
+                              severity='warning': state == 'open' and self.alerts.append((key, severity, title + ' ' + detail))),
+            mock.patch.dict(sys.modules, {'frappe.utils.password': password}),
             mock.patch.object(fake.db, 'exists', side_effect=lambda d, f=None: d == 'User' and f in (ADMIN, ADMIN2, PERSON)),
             mock.patch.object(fake.db, 'get_value', side_effect=self.get_value),
             mock.patch.object(fake, 'get_all', side_effect=self.get_all, create=True),
@@ -345,7 +351,9 @@ class AdminTools(gates.Site):
 
         def upsert(app, values):
             meet('the alert')
-            self.inbox.append(values)
+            before = [a for a in self.inbox if a['key'] == values['key']]
+            if values['state'] == 'open' or before:  # one row per key, as the alert inbox keeps them
+                self.inbox[:] = [a for a in self.inbox if a not in before] + [values]
 
         def get_all(doctype, filters=None, fields=None, **kw):
             if doctype == send_token.DOCTYPE:
@@ -367,6 +375,10 @@ class AdminTools(gates.Site):
             patch.start()
             self.addCleanup(patch.stop)
 
+        def commit():
+            kept[0] = copy.deepcopy(tables)
+        log.on_rollback, log.on_commit = rollback, commit
+
         def send(request_id='b' * 20):
             log.response.clear()
             try:
@@ -375,16 +387,19 @@ class AdminTools(gates.Site):
             except request_log_site.InProgress:
                 rollback()
                 return log.response.get('code')
-            kept[0] = copy.deepcopy(tables)
+            commit()
             return answer
         return send
+
+    def open_alerts(self):
+        return [(a['severity'], a['title'], a['detail']) for a in self.inbox if a['state'] == 'open']
 
     def the_block_holds(self, target=PERSON):
         self.assertEqual({p['state'] for p in self.phones.values()}, {'Revoked'})
         self.assertEqual(self.tokens, {'ST-1': 'Ended'})
         self.assertEqual([r['subject'] for r in self.records if r.get('subject', '').startswith('block-person')],
                          [f'block-person: {target} blocked'])
-        self.assertEqual([a['severity'] for a in self.inbox], ['warning'])
+        self.assertEqual([severity for severity, *_ in self.open_alerts()], ['warning'], 'the "not finished" alert is closed')
 
     def test_a_block_the_database_undid_is_not_answered_as_done_and_its_resend_finishes_it(self):
         for where, target in (('the first phone', PERSON), ('the second phone', PERSON), ('the phone key', PERSON),
@@ -400,8 +415,10 @@ class AdminTools(gates.Site):
                 self.assertEqual(send(), 'in_progress', 'neither done nor partly: nothing of it is there')
                 self.assertEqual(self.met, [where], 'it really happened')
                 self.assertEqual(self.log.rolled_back, 1, 'what was written after the error is rolled back too')
-                self.assertEqual((self.phones['FP-1']['state'], self.tokens, self.records, self.inbox, self.log.rows),
-                                 ('Active', {'ST-1': 'Live'}, [], [], {}), 'and no answer is kept')
+                self.assertEqual((self.phones['FP-1']['state'], self.tokens, self.records, self.log.rows),
+                                 ('Active', {'ST-1': 'Live'}, [], {}), 'and no answer is kept')
+                self.assertEqual(self.open_alerts(), [('critical', UNFINISHED, '')], 'one alert stays, after the refusal')
+                self.assertNotIn(target.split('@')[0], str(self.inbox), 'no name, in the key neither')
                 self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'],
                                  'what lies outside the database is done at the first try, whichever step met the error')
                 self.assertIn(target, gates.CLEARED)
@@ -412,6 +429,77 @@ class AdminTools(gates.Site):
                 self.assertEqual([json.loads(r.outcome)['code'] for r in self.log.rows.values()], ['done'])
                 self.assertTrue(send()['repeated'], 'a third time gets the kept answer')
                 self.assertEqual(len(self.calls), 4)
+
+    def test_a_block_undone_twice_is_one_alert_and_another_request_closes_it(self):
+        # The admin never sends the first request again: the alert stays until the person is blocked, by whatever request.
+        self.as_admin()
+        send = self.database('the first phone')
+        self.assertEqual(send(), 'in_progress')
+        self.met.clear()
+        self.assertEqual(send(), 'in_progress')
+        self.assertEqual(self.open_alerts(), [('critical', UNFINISHED, '')])
+        self.assertEqual(send('c' * 20)['code'], 'done')
+        self.the_block_holds()
+
+    def test_a_block_that_is_not_done_leaves_the_unfinished_alert_open(self):
+        self.as_admin()
+        send = self.database('the first phone')
+        self.assertEqual(send(), 'in_progress')
+        self.revoke_error = True
+        self.assertEqual(send()['code'], 'partly')
+        self.assertIn(('critical', UNFINISHED, ''), self.open_alerts())
+
+    def test_the_block_call_names_the_person_that_alert_is_for(self):
+        api = (Path(admin_tools.__file__).parent / 'api.py').read_text(encoding='utf-8')
+        call = api.split('def person_block(')[1].split('\n\n\n')[0]
+        self.assertIn("once('person_block', request_id, lambda: admin_tools.block_person(user, reason), user,", call)
+
+    def test_a_token_that_cannot_be_read_never_keeps_the_sign_in_service_from_being_asked(self):
+        self.as_admin()
+        send = self.database(None)
+        with mock.patch.object(send_token, '_live', side_effect=RuntimeError('the database is away')):
+            answer = send()
+        self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'])
+        self.assertEqual(answer['steps']['sessions'],
+                         {'outcome': 'failed', 'code': 'send_token_not_ended', 'ended_here': False}, 'not known is not ended')
+
+    def test_the_token_is_looked_at_after_the_sign_in_service_was_asked(self):
+        self.as_admin()
+        send, order = self.database(None), []
+        with mock.patch.object(send_token, '_live', side_effect=lambda user: order.append('look') or []), \
+                mock.patch.object(signin_service, 'end_other_sessions', side_effect=lambda *_: order.append('ask')):
+            send()
+        self.assertEqual(order[-2:], ['ask', 'look'])
+
+    def test_the_alert_says_what_to_do_for_each_step_that_failed(self):
+        by_hand = 'Not done: {}. Finish it at the sign-in service by hand.'
+        off = signin_service.Unavailable('off')
+        for where, phones_fail, service, said in (
+                (None, False, None, 'Every step was done.'),
+                ('the send-only token', False, None, TOKEN_LEFT),
+                (None, False, off, by_hand.format('sessions')),
+                ('the send-only token', False, off, by_hand.format('sessions') + ' ' + TOKEN_LEFT),
+                ('the send-only token', True, None, by_hand.format('face_phones') + ' ' + TOKEN_LEFT)):
+            with self.subTest(said):
+                self.doCleanups()
+                self.tearDown()
+                self.setUp()
+                self.as_admin()
+                send, self.revoke_error = self.database(where, undoes=False), phones_fail
+                with mock.patch.object(signin_service, 'end_other_sessions', side_effect=service):
+                    send()
+                (_, _, detail), = self.open_alerts()
+                self.assertEqual(detail, 'Who and why is in the Activity Log (subject "block-person"). ' + said)
+
+    def test_the_sop_says_that_the_admin_blocks_again_when_a_block_was_not_finished(self):
+        # Review of #502. The app keeps a signed block and sends it again (SD6), or shows "Try again": neither is relied on.
+        sop = ' '.join((Path(__file__).parents[1] / 'docs/sop/block-a-person-now.md').read_text(encoding='utf-8').split())
+        case = sop.split('**The phone says the block is still being carried out')[1].split('- **')[0]
+        for words in ('Press "Try again"', 'do not wait for the phone. Block the person again'):
+            self.assertIn(words, case)
+        self.assertIn(admin_tools.UNFINISHED, sop)
+        self.assertIn(admin_tools.TOKEN_LEFT, sop)
+        self.assertNotIn('leave it to the phone', sop)
 
     def test_a_lock_wait_that_ran_out_loses_its_own_step_only(self):
         # The database undoes that one statement: the rest holds, and the answer says which part failed, as before.

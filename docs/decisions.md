@@ -23,9 +23,19 @@ discussion that led to a decision is not repeated here.
   statement only, so that step's own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
   step failed (`send_token_not_ended`); while one is left, `ended_here` is false in every answer. The log file names the
   undone call and its request ID, since the rollback removes the steps' own Error Log rows.
+- **A half-done block is not forgotten (owner's go, 22 December 2026):** the rollback also takes the block's Activity Log
+  row and alert. So after it one critical admin alert is written and kept, without a name: "A block of a person was not
+  finished. Open the app and block the person again." One per person; a block with every step done closes it. A send-only
+  token that is left cannot be ended at the sign-in service, so the alert of a failed step says for it: "Not done: this
+  person's phone may still send waiting work. Block the person again." Whether one is left is looked at after the sign-in
+  service was asked, and a look that fails counts as one left and stops nothing.
+- **Who sends the block again:** the app keeps a signed block answered `in_progress` and sends it again by itself, as
+  every signed decision (core `SignedDecision`, SD6); where it could not keep it, it shows "Try again". The alert is for
+  the case that neither happens. The sign-in service accepts a suspend of a key that is suspended already (tried on a
+  test sign-in service), so the block sent again answers `done`.
 - **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
   call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
-- **Where:** `custom_hr/request_log.py` (`once`), `custom_hr/admin_tools.py` (`_end_sessions`),
+- **Where:** `custom_hr/request_log.py` (`once`, `_tell_undone`), `custom_hr/admin_tools.py` (`_end_sessions`, `tell_unfinished`),
   `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
   `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).

@@ -261,7 +261,8 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
     still end with "done" for work that is no longer there. The row is therefore looked for before the answer goes out:
     gone, the call is answered `in_progress` and the app sends it again. Checked here, after the action, and not at each
     of those steps: what a call does outside the database (suspending a key, ending sessions) is then still done. A lock
-    wait that ran out undoes its own statement only: the row is there, and that step's own error stands."""
+    wait that ran out undoes its own statement only: the row is there, and that step's own error stands.
+    What must stay of an undone call, in case nobody sends it again, is written then (`_tell_undone`)."""
     request_id = clean(given(request_id, header))
     if request_id and part:
         request_id = f'{request_id}:{part}'
@@ -307,8 +308,23 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
         frappe.db.rollback()
         # The rollback removes the steps' own Error Log rows too. In the log file, at `error`: a live site keeps no less.
         frappe.logger().error(f'{method}: the database undid request {request_id}; answered in_progress')
+        if method == 'person_block':
+            _tell_undone(reference)
         in_progress()
     return answer(result, request_id)
+
+
+def _tell_undone(person):
+    """The admin alert of a block the database undid. The one commit of a call that keeps its ID, only right after the
+    rollback of all it did: nothing else is kept with it, and the refusal that follows rolls nothing of it back. It
+    never stops that refusal. Named here and not by `api.person_block`: that function is part of the apps' contract."""
+    try:
+        from erpnext_drive_integrations.custom_hr import admin_tools
+        admin_tools.tell_unfinished(person)
+        frappe.db.commit()
+    except Exception as error:  # noqa: BLE001
+        frappe.db.rollback()
+        frappe.logger().error(f'person_block: the alert of an undone block was not written ({type(error).__name__})')
 
 
 def fresh(earlier, refresh):

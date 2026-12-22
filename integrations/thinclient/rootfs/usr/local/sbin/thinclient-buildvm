@@ -18,7 +18,9 @@
     thinclient-buildvm proxy    thinclient-buildvm-proxy@.service (one per connection, user tcbuildproxy): log the
                                 source address, wait for the VM's SSH, pass the connection through (never logged)
     thinclient-buildvm idle     thinclient-buildvm-idle.timer, every minute while the VM runs: stop it after
-                                builds.idle_stop_minutes without a connection or work
+                                builds.idle_stop_minutes without a connection or work; its memory follows sign-in
+                                (tcbuildvm.memory_step: the night ceiling while nobody is signed in, given back by
+                                the balloon when someone signs in, or stopped)
     thinclient-buildvm stop     the VM service's ExecStop: ask the VM to shut down (QMP system_powerdown) and wait
     thinclient-buildvm status   the support report's "Build VM (P279)" section
 
@@ -40,13 +42,16 @@ sys.dont_write_bytecode = True
 import tcbuildvm  # noqa: E402
 import tchost  # noqa: E402
 import tcown  # noqa: E402
+import tcpower  # noqa: E402
 import tcsettings  # noqa: E402
+import tcweb  # noqa: E402
 
 STOP_SECONDS = 120        # how long stop waits for the VM to shut down (the unit's TimeoutStopSec is longer)
 STARTED_SECONDS = 60      # how long started waits for QEMU to run before it deletes the join key's copy anyway
 UPDATE_CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
 UPDATE_KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
 CHECK_UNIT = 'thinclient-buildvm-check.service'
+PROFILE_SOCK = os.environ.get('THINCLIENT_PROFILE_SOCK', os.path.join(tcweb.RUN, 'profile-ctl.sock'))
 
 
 def log(text):
@@ -65,12 +70,17 @@ def facts(cfg, mount=False):
     """What this PC offers the build VM: the disks are looked at read only; with mount, TC_BUILD is mounted in the
     service's own mount namespace (PrivateMounts) to read image.json."""
     name, short = tcbuildvm.machine()
+    line = tchost.cmdline()
+    # Next to Windows the running system is in memory (toram): the PC's disk is the one that holds TC_DATA (as P281's
+    # desks find it); the slot's mount does not name it ("the device this thin client started from is not known")
+    desktop = tchost.cmdline_value(line, 'tc_route') == 'desktop'
     out = {'selected': tcbuildvm.selected(cfg, name, short), 'name': name,
            'kvm': os.path.exists(tcbuildvm.KVM), 'qemu': os.access(tcbuildvm.QEMU, os.X_OK),
-           'mem_mb': tcbuildvm.memory_mb(), 'threads': tcbuildvm.threads(),
+           'mem_mb': tcbuildvm.memory_mb(), 'threads': tcbuildvm.threads(), 'chassis': tcbuildvm.chassis_type(),
+           'desktop': desktop, 'desktop_chosen': desktop and tcbuildvm.desktop_chosen(tchost.DATA),
            'disk': '', 'internal': False, 'build_part': '', 'build_bytes': 0, 'free_bytes': None, 'image': None}
     out['too_small'] = too_small()
-    disk = tcown.own_disk()
+    disk = tchost.desktop_disk(line) if desktop else tcown.own_disk()
     out['disk'] = disk
     out['short'] = short
     if not disk:
@@ -187,6 +197,46 @@ def drop_firewall():
     run(['nft', 'delete', 'table', 'inet', tcbuildvm.TABLE])
 
 
+def mark_offered(on, path=None):
+    """P251: the mark that keeps this PC from powering itself off while the build VM is offered (tcpower.busy)."""
+    path = path or tcpower.BUILDVM_ON_FILE
+    if on:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='ascii') as handle:
+            handle.write('on\n')
+        return
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def desks_running():
+    """P281's desks run on this PC (thinclient-host's mode): each has its own sign-in."""
+    return (tchost.read_json(tchost.MODE_FILE, {}) or {}).get('mode') == tchost.HOST
+
+
+def signed_in():
+    """Whether someone is signed in at the kiosk (thinclient-profile-ctl's presence, as P251's power-off asks it); None
+    when it does not answer (then the VM keeps its day share)."""
+    try:
+        answer, _ = tcweb.Client(PROFILE_SOCK).call('presence')
+    except (tcweb.CtlError, OSError, ValueError):
+        return None
+    value = answer.get('signed_in') if isinstance(answer, dict) else None
+    return value if isinstance(value, bool) else None
+
+
+def night_now():
+    return tcbuildvm.wants_night(signed_in(), desks_running())
+
+
+def write_json(path, data):
+    with open(path + '.new', 'w', encoding='utf-8') as handle:
+        json.dump(data, handle)
+    os.replace(path + '.new', path)
+
+
 def decision():
     cfg = tcbuildvm.settings()
     if not cfg['enabled']:     # off: nothing else is looked at
@@ -206,6 +256,9 @@ def cmd_check():
     if found and not found.get('image') and found.get('build_part') and tcbuildvm.qualifies(cfg, found):
         run(['systemctl', 'start', '--no-block', 'thinclient-buildvm-fetch.service'])
         reason = tcbuildvm.NO_IMAGE + ': fetching it now'
+    # P251 (owner, 21 December 2026: "suspend is set to off on systems with buildvm enabled. only screen off"): offered,
+    # or only its system still to come, and the PC stays on
+    mark_offered(state == tcbuildvm.READY or bool(found and tcbuildvm.qualifies(cfg, found)))
     if state == tcbuildvm.READY:
         if run(['nft', '-f', '-'], input=tcbuildvm.input_rules()).returncode:
             write_status(tcbuildvm.REFUSED, 'the build port\'s firewall rule could not be loaded')
@@ -239,7 +292,8 @@ def cmd_run():
         log(('not started: ' if state == tcbuildvm.REFUSED else '') + reason)
         return 0
     share = tcbuildvm.shares(cfg, found['mem_mb'], found['threads'])
-    done = run(['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT] + tcbuildvm.properties(share))
+    night = night_now()
+    done = run(['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT] + tcbuildvm.properties(share, night))
     if done.returncode:
         write_status(tcbuildvm.REFUSED, 'the ceilings could not be set: ' + (done.stderr.strip() or 'systemctl failed'))
         log('not started: the ceilings could not be set')
@@ -286,8 +340,13 @@ def cmd_run():
         os.unlink(tcbuildvm.IDLE_FILE)
     except FileNotFoundError:
         pass
-    log(f"starting: {share['cpus']} processors, {share['guest_mb']} MB, CPUQuota {share['cpu_quota']} %, "
-        f"MemoryMax {share['memory_max_mb']} MB, system {found['image'].get('version') or '(no version)'}, "
+    # memory follows sign-in: the day share is reached through the balloon once QEMU runs (started)
+    write_json(tcbuildvm.MEMORY_FILE, {'want': 'night', 'since': int(time.time()), 'pending': False} if night else
+               {'want': 'day', 'since': int(time.time()), 'pending': True})
+    held = 'nobody signed in' if night else f"{share['guest_mb']} MB through the balloon while someone is signed in"
+    log(f"starting: {share['cpus']} processors, {share['night_guest_mb']} MB ({held}), CPUQuota {share['cpu_quota']} %, "
+        f"MemoryMax {share['night_max_mb'] if night else share['memory_max_mb']} MB, "
+        f"system {found['image'].get('version') or '(no version)'}, "
         f"{len(cfg['admin_keys'])} admin key(s), name {tcbuildvm.builder_name(found.get('short', ''))}")
     os.execv(command[0], command)
     return 1
@@ -308,7 +367,8 @@ def forget_join_copy():
 
 
 def qmp(commands, timeout=5):
-    """Send QMP commands to the VM's control socket; the answers (dicts) in order. OSError when it does not answer."""
+    """Send QMP commands to the VM's control socket; the answers (dicts) in order. OSError when it does not answer. A
+    command is its name, or {'execute': name, 'arguments': {...}}."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout)
         sock.connect(tcbuildvm.QMP_SOCKET)
@@ -316,7 +376,7 @@ def qmp(commands, timeout=5):
         stream.readline()                                 # the greeting
         answers = []
         for command in ['qmp_capabilities'] + list(commands):
-            stream.write(json.dumps({'execute': command}).encode() + b'\n')
+            stream.write(json.dumps(command if isinstance(command, dict) else {'execute': command}).encode() + b'\n')
             stream.flush()
             while True:
                 line = json.loads(stream.readline() or b'{}')
@@ -340,7 +400,67 @@ def cmd_started():
         time.sleep(1)
     if forget_join_copy():
         log('the join key\'s copy is deleted from this thin client (the VM has it)')
+    try:
+        with open(tcbuildvm.MEMORY_FILE, encoding='utf-8') as handle:
+            want = json.load(handle).get('want')
+    except (OSError, ValueError, AttributeError):
+        want = 'day'
+    mem = tcbuildvm.memory_mb()
+    if want != 'night' and mem:      # someone is signed in: the VM starts at its day share (the balloon)
+        share = tcbuildvm.shares(tcbuildvm.settings(), mem, tcbuildvm.threads())
+        balloon(share['guest_mb'])
     return 0
+
+
+def balloon(guest_mb):
+    """Ask the VM to hold guest_mb of memory (QMP balloon); False when it did not answer."""
+    try:
+        answer = qmp([{'execute': 'balloon', 'arguments': {'value': guest_mb * tcbuildvm.MIB}}])
+        return 'error' not in answer[0]
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def balloon_mb():
+    """The VM's memory now (QMP query-balloon), None when unknown."""
+    try:
+        actual = qmp(['query-balloon'])[0].get('return', {}).get('actual')
+    except (OSError, ValueError, IndexError, AttributeError):
+        return None
+    return actual // tcbuildvm.MIB if isinstance(actual, int) else None
+
+
+def follow_signin(cfg, idle_state, now, usage):
+    """One round of memory following sign-in (tcbuildvm.memory_step), while the VM runs. True when it stopped the VM."""
+    try:
+        with open(tcbuildvm.MEMORY_FILE, encoding='utf-8') as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        state = {}
+    state = state if isinstance(state, dict) else {}
+    mem = tcbuildvm.memory_mb()
+    if not mem:          # the PC's memory unknown: nothing is changed
+        return False
+    share = tcbuildvm.shares(cfg, mem, tcbuildvm.threads())
+    state, act = tcbuildvm.memory_step(state, now, night_now(), tcbuildvm.working(idle_state, now, usage),
+                                       balloon_mb(), share, cfg['give_back_minutes'])
+    write_json(tcbuildvm.MEMORY_FILE, state)
+    if act['stop']:
+        log('stopping: ' + act['stop'] + '; the admin runs the build again')
+        run(['systemctl', 'stop', '--no-block', tcbuildvm.UNIT])
+        return True
+    if act['max'] and act['balloon'] and state['want'] == 'night':     # up: the ceiling first, then the memory
+        run(['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT] + tcbuildvm.memory_properties(act['max']))
+        balloon(act['balloon'])
+        log(f"nobody is signed in: the VM may use up to {act['max']} MB")
+    elif act['balloon']:
+        if state.get('since') == now:
+            log(f"someone signed in: the VM gives memory back, down to {act['balloon']} MB")
+        balloon(act['balloon'])
+    elif act['max']:                                                   # down: the memory first, then the ceiling
+        run(['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT] + tcbuildvm.memory_properties(act['max']))
+        log(f"the VM gave its memory back: ceiling {act['max']} MB again")
+    return False
 
 
 def cmd_proxy():
@@ -407,8 +527,11 @@ def cmd_idle():
             state = json.load(handle)
     except (OSError, ValueError):
         state = {}
-    state, stop = tcbuildvm.idle_step(state if isinstance(state, dict) else {}, time.time(), active, connections,
-                                      tcbuildvm.cpu_usage(), cfg['idle_stop_minutes'])
+    before = state if isinstance(state, dict) else {}
+    now, usage = time.time(), tcbuildvm.cpu_usage()
+    if follow_signin(cfg, before, now, usage):
+        return 0
+    state, stop = tcbuildvm.idle_step(before, now, active, connections, usage, cfg['idle_stop_minutes'])
     with open(tcbuildvm.IDLE_FILE + '.new', 'w', encoding='utf-8') as handle:
         json.dump(state, handle)
     os.replace(tcbuildvm.IDLE_FILE + '.new', tcbuildvm.IDLE_FILE)

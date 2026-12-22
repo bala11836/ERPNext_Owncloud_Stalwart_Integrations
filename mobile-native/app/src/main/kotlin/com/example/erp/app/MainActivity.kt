@@ -300,6 +300,9 @@ class MainActivity : FragmentActivity() {
     }
     private var door by mutableStateOf<Door>(Door.Out())
 
+    /** P331: the reports' notice stands before the app's screens until this person's OK ([Account.reportsNoticeDue]). */
+    private var noticeDue by mutableStateOf(false)
+
     /**
      * The one stand-in left at the door: a test build without a server has nobody to sign in, so a phone without
      * a key goes to "Make your key" as if someone had (cleanup list). Never in a real build, which signs in or
@@ -346,6 +349,7 @@ class MainActivity : FragmentActivity() {
         val changed = account.door
         runOnUiThread {
             door = account.door
+            noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             planStartAgain(changed)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
@@ -771,6 +775,7 @@ class MainActivity : FragmentActivity() {
         PrivateLink.signedIn = { account.signedIn }
         companyNetwork = PrivateLink.shown()
         door = account.door
+        noticeDue = account.reportsNoticeDue()
         planStartAgain(door) // P308: a stuck start from before this screen is tried at its front (StartTimer)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
@@ -840,6 +845,14 @@ class MainActivity : FragmentActivity() {
                     // Open, but nobody is signed in (or the app is too old): no screen of the app is shown.
                     Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
+                    }
+                } else if (view != null && noticeDue) {
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                        // Any build that is not a production release says "-test" after its version (build.gradle.kts).
+                        ReportsNotice("-test" in BuildConfig.VERSION_NAME, BuildConfig.REPORTS_CONTACT) {
+                            account.reportsNoticeRead()
+                            noticeDue = false
+                        }
                     }
                 } else if (view != null) AppFrame(
                     FrameState(

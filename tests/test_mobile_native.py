@@ -28,6 +28,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('resValues = true', build)
         self.assertIn('if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {', build)
         self.assertNotIn('erpAppName', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # P331 (the owner, 22 Dec 2026): whom the reports' notice names is private too: read as the app's name is, and an app
+        # with a server is not made without it; the message never repeats a value.
+        self.assertIn('val reportsContact = providers.gradleProperty("erpReportsContact").getOrElse("").trim()', build)
+        self.assertIn('buildConfigField("String", "REPORTS_CONTACT", "\\"$reportsContact\\"")', build)
+        self.assertIn('Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name)', build)
+        self.assertIn('?.let { throw GradleException(it) }\n    }\n}\n', build)
+        self.assertNotIn('erpReportsContact', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertEqual(activity.count('noticeDue = account.reportsNoticeDue()\n'), 2)
+        self.assertLess(activity.index('} else if (view != null && noticeDue) {'), activity.index('} else if (view != null) AppFrame('))
         # No name written in a resource: the launcher label comes only from the build value.
         for xml in (NATIVE / 'app/src').rglob('*.xml'):
             self.assertNotIn('name="app_name"', xml.read_text(encoding='utf-8'), xml)
@@ -992,10 +1002,11 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
-        # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file.
+        # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file;
+        # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice.
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
+                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)

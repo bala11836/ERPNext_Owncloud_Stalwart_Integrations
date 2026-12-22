@@ -228,6 +228,16 @@ class Account(
         }
     }
 
+    /**
+     * P331 (the owner, 22 Dec 2026): the reports' notice is due: someone is signed in in a build that sends reports (it
+     * has a [contact]) and has not tapped OK yet. Kept with the person's data: the wipe takes it, as everything of theirs.
+     */
+    fun reportsNoticeDue(contact: String = BuildConfig.REPORTS_CONTACT): Boolean =
+        contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(REPORTS_NOTICE, false)
+
+    /** The person tapped OK on the reports' notice. */
+    fun reportsNoticeRead() = prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
+
     private fun show(next: Door) {
         door = next
         onChange()
@@ -1242,6 +1252,9 @@ class Account(
 
         /** P331: a sign-out was asked for and the phone is not wiped yet; in [FILE], which the wipe clears. */
         internal const val SIGN_OUT_DUE = "sign-out-due"
+
+        /** P331: the person in [FILE] tapped OK on the reports' notice. */
+        private const val REPORTS_NOTICE = "reports-notice"
 
         private fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
 

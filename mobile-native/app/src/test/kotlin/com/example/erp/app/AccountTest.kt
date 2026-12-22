@@ -3601,6 +3601,34 @@ class AccountTest {
         }
     }
 
+    /** P331 (the owner, 22 Dec 2026): the reports' notice once for each person on this phone, only in a build with a contact. */
+    @Test
+    fun p331_theReportsNoticeIsDueOnceForEachPerson() = Pretend().use { server ->
+        val contact = "A Person, 00000 00000"
+        val account = account(server)
+        assertFalse("nobody signed in", account.reportsNoticeDue(contact))
+        signIn(account, server)
+        open(account)
+        assertTrue(account.reportsNoticeDue(contact))
+        assertFalse("a build that names nobody sends no reports", account.reportsNoticeDue(""))
+        account.reportsNoticeRead()
+        assertFalse(account.reportsNoticeDue(contact))
+        // The next start of the app, and the same person signing in again after the server ended the sign-in.
+        val later = account(server)
+        assertTrue(later.opened())
+        assertFalse("said once: the next start", later.reportsNoticeDue(contact))
+        serverEndsIt(server, later)
+        signIn(later, server)
+        assertEquals("a@example.com", person(later.door))
+        assertFalse("said once: the same person again", later.reportsNoticeDue(contact))
+        // Another person on the same phone reads it too.
+        serverEndsIt(server, later)
+        server.user = "b@example.com"
+        signIn(later, server)
+        assertEquals("b@example.com", person(later.door))
+        assertTrue(later.reportsNoticeDue(contact))
+    }
+
     /** P331 (the same review): one sign-out at a time in the process, and the screen in use is told of its end. */
     @Test
     fun p331_theSignOutStateIsTheProcessesAndItsEndIsTold() = Pretend().use { server ->

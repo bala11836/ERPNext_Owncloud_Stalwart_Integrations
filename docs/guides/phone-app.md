@@ -196,6 +196,10 @@ For the first 3 months the release app sends the app team a report of its own st
   A face withdrawal by role (a role without face work at a start, the attendance part's withdrawal) is not a wipe
   order: it keeps the reports.
 - **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
+- **The notice:** each person reads once, right after the sign-in and before the app's screens, what is sent, what is
+  blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). It is shown
+  wherever reports are switched on, test build or not; only the title differs. After a sign-out it is shown again at the
+  next sign-in. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
   screen to the app team. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed

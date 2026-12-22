@@ -21,6 +21,13 @@ discussion that led to a decision is not repeated here.
   attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
   server after a closed app: the tokens until they end by themselves (the phone's copies are erased) and the phone's
   alert address until the next person signs in there; a phone without its key shows no alert.
+- **The notice to the person (the owner, 22 December 2026: "go"; replaces the plan of 21 December 2026, which had it in
+  test builds only):** on every phone where reports are switched on, also production in the first 3 months, once for each
+  person, before the app's screens, with one OK button. The words are the owner's; the title is "This is a test app" in
+  a test build and "This app sends reports to the app team" in any other. Whom to ask (a name and a phone number) is a
+  private build value, `erpReportsContact`; an app made with a server and without it stops the build. That it was read is
+  kept with the person's data and goes with the wipe, so someone who signs out and in again reads it once more: keeping
+  it longer would leave a trace of a person after a sign-out.
 - **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
   screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
   of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the

@@ -1977,4 +1977,51 @@ class SignUpTest {
         assertEquals("no call to the sign-in service", before, sso.requests.size)
         assertFalse(desk.hasKey)
     }
+
+    /**
+     * P323 (Opus review of dadb92dd3): a wipe that finishes on its rerun at the invitation keeps this sign-up's request,
+     * so when the app is closed before the last answer, the next `status` (enrolled) still repairs the key.
+     */
+    @Test
+    fun p323_aWipeFinishedAtTheInvitationKeepsTheRequestForTheRepair() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        promptFails = 1
+        desk.poll(keys)
+        assertFalse("finished on the rerun", Account.wipeDue(app))
+        assertNotNull("the request survives the rerun", SignupStore(app).record)
+        assertFalse(desk.hasKey)
+        // The app is closed before the last answer; the service had finished, and the next status says enrolled.
+        promptFails = -1
+        statusState = "enrolled"
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
+        fresh.poll(keys)
+        assertTrue("repaired by status", fresh.hasKey)
+    }
+
+    /** P323 (Opus review of dadb92dd3, 2): no re-key request and no fingerprint question while a wipe cannot finish. */
+    @Test
+    fun p323_noRekeyWhileAWipeCannotFinish() {
+        wipeCannotFinish()
+        desk.rekey(rekeyForm, keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REKEY_REQUEST).isEmpty())
+        assertEquals("no fingerprint asked", 0, keys.asked)
+    }
+
+    /** P323 (Opus review of dadb92dd3, 3): once the wipe is finished, the earlier sentence goes; only the form's problems stay. */
+    @Test
+    fun p323_theSignOutSentenceGoesOnceTheWipeIsFinished() {
+        wipeCannotFinish()
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        Account.wipeStepFault = {}
+        desk.send(form, keys, size = 10 to 10) // a photo too small: a problem of the form
+        assertFalse(Account.wipeDue(app))
+        assertTrue("the form's problem is said", desk.problems.isNotEmpty())
+        assertNull("no sign-out sentence left beside it", desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REQUEST).isEmpty())
+    }
 }

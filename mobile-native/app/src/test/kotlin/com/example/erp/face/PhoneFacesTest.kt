@@ -1481,9 +1481,13 @@ class PhoneFacesTest {
             PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))
             assertTrue("revoked: no team copy left", com.example.erp.app.SendBox.ids(app)!!.isEmpty())
         } finally {
-            com.example.erp.app.SendSafe.wipe(app)
-            com.example.erp.app.OutboxStoreTest.newStore()
-            com.example.erp.app.SendSafe.chip = chipBefore // the chip as it was before (Opus review of 798c37461)
+            // The chip as it was before, also when the wipe throws (Opus reviews of 798c37461 and dadb92dd3).
+            try {
+                com.example.erp.app.SendSafe.wipe(app)
+                com.example.erp.app.OutboxStoreTest.newStore()
+            } finally {
+                com.example.erp.app.SendSafe.chip = chipBefore
+            }
         }
     }
 

@@ -62,10 +62,14 @@ class SendJobTest {
     @After
     fun tearDown() {
         SendJob.clock = phoneClock
-        SendSafe.wipe(app)
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
+        // (Opus reviews of 798c37461 and dadb92dd3).
+        try {
+            SendSafe.wipe(app)
+        } finally {
+            SendSafe.chip = chipBefore
+        }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
-        // The chip as it was before this test: a played chip left behind changes later classes (Opus review of 798c37461).
-        SendSafe.chip = chipBefore
     }
 
     /** A fresh outbox for this test's application (the store is one per process). */

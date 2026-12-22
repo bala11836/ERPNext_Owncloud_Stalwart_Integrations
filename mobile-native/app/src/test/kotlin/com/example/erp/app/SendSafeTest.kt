@@ -66,9 +66,13 @@ class SendSafeTest {
 
     @After
     fun tearDown() {
-        SendSafe.wipe(app)
-        // The chip as it was before this test: a played chip left behind changes later classes (Opus review of 798c37461).
-        SendSafe.chip = chipBefore
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
+        // (Opus reviews of 798c37461 and dadb92dd3).
+        try {
+            SendSafe.wipe(app)
+        } finally {
+            SendSafe.chip = chipBefore
+        }
     }
 
     private fun token() = assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))

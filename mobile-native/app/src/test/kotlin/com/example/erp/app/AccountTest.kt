@@ -1024,8 +1024,12 @@ class AccountTest {
                 assertFalse("$code: the send key goes", chip.made)
                 assertTrue("$code: the job goes", app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
             } finally {
-                SendSafe.wipe(app)
-                SendSafe.chip = chipBefore // the chip as it was before (Opus review of 798c37461)
+                // The chip as it was before, also when the wipe throws (Opus reviews of 798c37461 and dadb92dd3).
+                try {
+                    SendSafe.wipe(app)
+                } finally {
+                    SendSafe.chip = chipBefore
+                }
             }
         }
     }
@@ -1044,8 +1048,12 @@ class AccountTest {
                 assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
             }
         } finally {
-            SendSafe.wipe(app)
-            SendSafe.chip = chipBefore // the chip as it was before (Opus review of 798c37461)
+            // The chip as it was before, also when the wipe throws (Opus reviews of 798c37461 and dadb92dd3).
+            try {
+                SendSafe.wipe(app)
+            } finally {
+                SendSafe.chip = chipBefore
+            }
         }
     }
 

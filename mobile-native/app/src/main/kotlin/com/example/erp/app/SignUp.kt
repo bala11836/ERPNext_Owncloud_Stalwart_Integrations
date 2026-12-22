@@ -311,6 +311,7 @@ class SignupDesk internal constructor(
     fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {
         if (busy != null || http == null) return
         if (wipeHolds()) return
+        trouble = null // P323: no earlier "Sign-out is not finished" left next to the form's problems
         val (w, h) = size
         problems = Signup.problems(given, w, h)
         if (problems.isNotEmpty()) return
@@ -334,6 +335,7 @@ class SignupDesk internal constructor(
     fun rekey(given: RekeyForm, keys: KeyAsk) {
         if (busy != null || http == null) return
         if (wipeHolds()) return
+        trouble = null // P323: no earlier "Sign-out is not finished" left next to the form's problems
         problems = Signup.rekeyProblems(given)
         if (problems.isNotEmpty()) return
         trouble = null
@@ -617,7 +619,15 @@ class SignupDesk internal constructor(
     }
 
     private fun start(given: Invitation, keys: KeyAsk) {
+        val asked = record
         if (wipeHolds()) return
+        // P323 (Opus review of dadb92dd3; the MD's agent decided): a wipe that finished on its rerun took the sign-up's
+        // record too; the request open at this moment is this sign-up's own, so it is kept again (as [makeAgain] keeps it
+        // after an erase), and a lost last answer is still repaired by the next `status`.
+        if (store.record == null) asked?.takeIf { !it.state.closed }?.let {
+            store.keep(it)
+            record = it
+        }
         invitation = given
         making = false
         attempt++ // a question still open answers into nothing

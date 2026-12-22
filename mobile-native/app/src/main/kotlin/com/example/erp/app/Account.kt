@@ -1241,9 +1241,11 @@ class Account(
      */
     @Synchronized
     private fun wipeCleared(): Boolean {
-        if (!wipeDue(app) || wipe()) return true
-        show(Door.Out(SIGNOUT_UNFINISHED))
-        return false
+        if (!wipeDue(app)) return true
+        val done = wipe()
+        // Finished on a rerun: the door no longer says "not finished", which the page draws.
+        if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if ((door as? Door.Out)?.why == SIGNOUT_UNFINISHED) show(Door.Out(SIGNED_OUT))
+        return done
     }
 
     /**

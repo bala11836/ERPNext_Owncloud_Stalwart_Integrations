@@ -47,6 +47,7 @@ UNITS = ('thinclient-wifi-restore', 'thinclient-wifi', 'thinclient-vault', 'thin
          'thinclient-kiosk', 'thinclient-stick-update', 'thinclient-stick-good', 'thinclient-report',
          'thinclient-bluetooth-on@*', 'thinclient-enrol', 'thinclient-enrol-page',   # P235: the enrolment and migration
          'thinclient-power',   # P251
+         'thinclient-clock-rtc', 'thinclient-clock-net',   # the clock: Windows found or not, where the time came from
          'thinclient-buildvm', 'thinclient-buildvm-check', 'thinclient-buildvm-proxy@*',   # P279: starts, stops,
          'thinclient-buildvm-idle',   # connections' sources (never what passes)
          'thinclient-ssh',   # P287: every admin SSH session: the key, the source, the time

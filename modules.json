@@ -75,9 +75,9 @@
       "title": "Thin clients",
       "summary": "A Debian 13 system that a PC loads into memory from a USB stick or from its own desktop-option partition and that shows one full-screen browser on the Desk: the image build, the kiosk, printers by fixed address, the stick and the Windows desktop option, and the private-network node with the support screen. Network boot was built and tried out, then retired (7 December 2026).",
       "readme": "integrations/thinclient/README.md",
-      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py"],
+      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_deskroom.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py"],
       "depends_on": [],
-      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py"],
+      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_deskroom.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py"],
       "upstream": [
         {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
         {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
@@ -179,6 +179,8 @@
         "tests/test_portal_deep_link.py",
         "tests/test_app_signin_return.py",
         "erpnext_drive_integrations/portal/*",
+        "erpnext_drive_integrations/portal/patches/*",
+        "tests/test_site_locale.py",
         "erpnext_drive_integrations/public/session.js",
         "erpnext_drive_integrations/public/push-client.js",
         "erpnext_drive_integrations/public/push-worker.js",
@@ -206,6 +208,7 @@
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
         "tests/test_desk_app_switch.py",
+        "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
@@ -229,6 +232,7 @@
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
         "tests/test_desk_app_switch.py",
+        "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
         "tests/test_narrow_layout.py",
         "tests/test_loading_cover.py",
@@ -291,6 +295,7 @@
         "tests/test_custom_hr_face_rules.py",
         "tests/test_face_check_results.py",
         "tests/test_custom_hr_exception.py",
+        "tests/test_checkout_lock_order.py",
         "tests/test_custom_hr_hr_requests.py",
         "tests/test_custom_hr_approver_role.py",
         "tests/test_custom_hr_hr_writes.py",
@@ -324,6 +329,7 @@
       ],
       "tests": [
         "erpnext_drive_integrations/custom_hr/test_checkout.py",
+        "tests/test_checkout_lock_order.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_face.py",
         "tests/test_custom_hr_face_queue.py",
@@ -506,9 +512,9 @@
       "title": "Phone app server parts",
       "summary": "What the phone app needs from the server that is not attendance: crash reports with no personal data, kept only on our own server (P150), which of ERPNext's own Number Cards each role sees on Cockpit (read by the phone through ERPNext's own call, as the person), and the approved phone sign-up of ERP Mobile (P82: the project manager's identity check, the admin's approval, a single-use sign-in invitation for the app; P172: a re-key for a person who had a key, by the server's live face check against the registered face and the project manager's confirmation).",
       "readme": "erpnext_drive_integrations/phone_app/README.md",
-      "paths": ["erpnext_drive_integrations/phone_app/**", "erpnext_drive_integrations/www/erp_mobile_invite.*", "erpnext_drive_integrations/www/verify_my_number.*", "tests/test_phone_app_crash.py", "tests/test_phone_app_cockpit.py", "tests/test_app_home.py", "tests/test_phone_signup.py", "tests/test_number_check.py", "tests/test_vendor_number_check.py"],
+      "paths": ["erpnext_drive_integrations/phone_app/**", "erpnext_drive_integrations/www/erp_mobile_invite.*", "erpnext_drive_integrations/www/verify_my_number.*", "tests/test_phone_app_crash.py", "tests/test_phone_app_cockpit.py", "tests/test_app_home.py", "tests/test_phone_signup.py", "tests/test_number_check.py", "tests/test_vendor_number_check.py", "tests/test_phone_test_reports.py"],
       "depends_on": ["erp-addon-shell", "admin-alerts", "custom-hr", "notifications", "authentik-identity"],
-      "tests": ["tests/test_phone_app_crash.py", "tests/test_phone_app_cockpit.py", "tests/test_app_home.py", "tests/test_phone_signup.py", "tests/test_number_check.py", "tests/test_vendor_number_check.py"],
+      "tests": ["tests/test_phone_app_crash.py", "tests/test_phone_app_cockpit.py", "tests/test_app_home.py", "tests/test_phone_signup.py", "tests/test_number_check.py", "tests/test_vendor_number_check.py", "tests/test_phone_test_reports.py"],
       "upstream": [
         {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"}
       ]

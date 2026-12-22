@@ -937,7 +937,7 @@ class AppKeyTest {
     }
 
     @Test
-    fun aWipeClearsTheRecordsBeforeDeletingTheKeys() {
+    fun theLocksEraseClearsTheRecordsBeforeDeletingTheKeys() {
         registered()
         make(byteArrayOf(2))
         val seen = mutableListOf<Int>()
@@ -969,6 +969,106 @@ class AppKeyTest {
         assertTrue(records().isEmpty())
         val lock = java.io.File("src/main/kotlin/com/example/erp/app/PhoneLock.kt").readText()
         assertEquals(2, Regex("AppKey\\.forget\\(app\\)").findAll(lock).count())
+    }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): a wipe of the sign-in keys that was not whole says so: the chip
+     * does not delete, still lists a key or does not answer, or the records or the counts stay. The rest goes all the same.
+     */
+    @Test
+    fun p323_aWipeOfTheKeysThatWasNotWholeSaysSo() {
+        val counters = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        fun of(chip: KeyChip, records: SharedPreferences? = null) =
+            AppKey(app, chip, lockReady = { true }, owner = { null }, scope = { scope }, now = { clock }, records = records)
+        val alias = AppKey.PREFIX + "orphan"
+        fun fill() {
+            make()
+            chip.keys[alias] = chip.pair()
+        }
+        fill()
+        assertTrue("whole", key.forget())
+        assertTrue("nothing there is whole too", key.forget())
+
+        fill()
+        chip.onDelete = { if (it == alias) throw ProviderException("the chip failed") }
+        assertFalse("a key the chip does not delete", key.forget())
+        assertEquals("the other key went", setOf(alias), chip.keys.keys)
+        assertTrue(records().isEmpty())
+        assertFalse(counters.exists())
+        chip.onDelete = {}
+        assertTrue("then possible", key.forget())
+
+        fill()
+        assertFalse("a key still listed", of(object : KeyChip by chip { override fun delete(alias: String) = Unit }).forget())
+        assertFalse("no answer", of(object : KeyChip by chip { override fun aliases(): List<String> = throw ProviderException("no answer") }).forget())
+        assertTrue(key.forget())
+
+        fill()
+        val flaky = FlakyPrefs(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)).apply { failRemove = true }
+        assertFalse("the records stay", of(chip, flaky).forget())
+        assertTrue("the keys went", chip.keys.isEmpty())
+        assertTrue(key.forget())
+
+        fill()
+        counters.delete()
+        java.io.File(counters, "left").mkdirs() // a folder in its place cannot be deleted
+        try {
+            assertFalse("the counts stay", key.forget())
+            assertTrue("the keys went", chip.keys.isEmpty())
+        } finally {
+            counters.deleteRecursively()
+        }
+        assertTrue(key.forget())
+
+        // What a write of the counts stopped half-way left goes too, and is no whole wipe while it stays.
+        val half = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS + ".new")
+        half.writeText("name 1")
+        assertTrue(key.forget())
+        assertFalse("the half-written counts went", half.exists())
+        java.io.File(half, "left").mkdirs()
+        try {
+            assertFalse("the half-written counts stay", key.forget())
+        } finally {
+            half.deleteRecursively()
+        }
+    }
+
+    /**
+     * P323 (the owner's agent's re-review of 7bf1241f1): while a wipe is due, a key that was not deleted keeps its record, so
+     * the rerun deletes it by name though the chip lists nothing. Nobody can use the kept record, and the next person's key
+     * is made as on a new phone once the wipe finished.
+     */
+    @Test
+    fun p323_aKeyThatStayedKeepsItsRecordForTheRerunAndNobodyCanUseIt() {
+        val made = registered()
+        val blind = AppKey(app, object : KeyChip by chip { override fun aliases(): List<String> = emptyList() },
+            lockReady = { true }, owner = { owned }, scope = { scope }, now = { clock })
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            chip.onDelete = { throw ProviderException("the chip failed") }
+            repeat(2) { run ->
+                assertFalse("run $run", blind.forget())
+                assertEquals("the record stays", 1, records().size)
+            }
+            // The lock is there and the sign-up still names the key, the worst case: nothing is signed or asked.
+            val before = asked
+            assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, "{}".toByteArray()))
+            assertEquals(KeyOutcome.Gone, signIn(get(made.credentialId)))
+            assertEquals("no fingerprint asked", before, asked)
+            assertEquals("the start's clean-up leaves it to the wipe", 0, key.keepOnly(emptyList()))
+            assertEquals(1, records().size)
+            chip.onDelete = {}
+            assertTrue("then possible", blind.forget())
+            assertTrue(chip.keys.isEmpty())
+            assertTrue(records().isEmpty())
+        } finally {
+            chip.onDelete = {}
+            note.edit().clear().commit()
+        }
+        val next = registered(byteArrayOf(2))
+        assertTrue("the next person", signIn(get(next.credentialId)) is KeyOutcome.Done)
+        assertEquals(1, records().size)
     }
 
     @Test
@@ -1040,6 +1140,11 @@ private class FlakyPrefs(private val real: SharedPreferences) : SharedPreference
 
     private inner class Editor(private val e: SharedPreferences.Editor) : SharedPreferences.Editor by e {
         private var removing = false
+
+        override fun clear(): SharedPreferences.Editor = apply {
+            removing = true
+            e.clear()
+        }
 
         override fun remove(key: String?): SharedPreferences.Editor = apply {
             removing = true

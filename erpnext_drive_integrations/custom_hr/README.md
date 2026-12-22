@@ -189,7 +189,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
   and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
-  (`attendance_exception.allows_hr_attendance`).
+  (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
+  exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -211,8 +213,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
   exception is final. The first review of an open one puts it Under review.
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
-  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
-  written (`Process`, `Technical`, `Other`).
+  `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
+  (`Process`, `Technical`, `Other`).
+- **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
+  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  Heads and the site's HR Execs, checked on this exception and only those `allows_hr_attendance` lets record that day,
+  never the one who rejected): bell plus an `inform` record (reason
+  `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
+  that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
+  failing the rejection.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
@@ -974,6 +983,11 @@ list.
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
 | `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
+| `test_reports_per_hour` | 6 | 1 to 60 | P331 (owner and the MD, 21 December 2026): reports one phone may send in an hour, refused ones counted too; more wait on the phone (`report_rate_limited`, 429), so a crash loop cannot fill the disk. The admin. Not in `settings`. |
+| `test_reports_per_day` | 20 | 1 to 100 | P331: reports one phone may send in a day; more wait on the phone (`report_rate_limited`, 429). The admin. Not in `settings`. |
+| `test_reports_kept_per_phone` | 5 | 1 to 10 | P331: reports kept per phone (per person); the oldest is deleted when a new one arrives. The admin. Not in `settings`. |
+| `test_report_store_mb` | 1024 | 100 to 4096 | P331: the largest store of reports on the site; a report that would pass it waits on the phone (`report_store_full`, 429). The admin. Not in `settings`. |
+| `phone_report_screens` | yes | yes or no | P331 (the owner's agent, 21 December 2026): no: reports carry only the log, stored screens are deleted and none is served (`screens_off`); the log part is untouched. The owner only; every change is in the version history and a settings version. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

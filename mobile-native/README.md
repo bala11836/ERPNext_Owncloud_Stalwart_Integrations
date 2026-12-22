@@ -225,10 +225,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   back, never followed, and reads as "signed out"), encrypted only (the device's own loopback address is the single
   exception, for the tests' pretend server; the manifest forbids cleartext as well), sends the tracking number with
   every call (`X-Request-ID`), the app's version on every call (`X-App-Version`, P158: from this client only, never
-  from a web page) and the sign-in token only as a header. Every call but a face file has a total time limit (b59,
+  from a web page) and the sign-in token only as a header. Every call but the pages of the workers' face numbers (`FacePhone.DOWNLOAD`) has a total time limit (b59,
   `core` `CallLimits`: 20 s for a read or a sign-in step, 60 s for a save or the token endpoint; b83: a file streamed to the phone
   30 s plus 1 s for every 32 KiB of its expected size (8 KiB for a Drive file or a mail attachment, which start again), at most 30 minutes; its part file kept for the next try's resume and never written after the limit), name lookup and request body included;
-  past it the connection is ended and the call answers as "no answer", as a lost connection does. A token renewal holds
+  past it the connection is ended and the call answers as "no answer", as a lost connection does. P333: at most 6 calls
+  run at once, 4 ordinary ones and 2 kept for decisions and sign-in steps (so those never wait behind photo saves or file
+  downloads; the start call counts as one after a sign-in, an unlock or a refused write, not when a screen reads it). The
+  face-number pages, one at a time, run outside both pools, so there can be a 7th call; the rest wait their turn (never refused), and a call's limit starts at its turn, the wait having its own
+  allowance (its limit, at least 60 s), so a call can take its limit plus that wait (a save up to 2 minutes); one that
+  gets no turn ends as "no answer", nothing sent, and never runs later. A token renewal holds
   no lock during its network call: a call that needs the same renewal waits for it at most 25 s. Every write the app makes carries its request ID under
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
@@ -389,6 +394,28 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
+- **A backup for a lost approval alert** (P321 = b127, A1, A2, A4; the owner's field `alert_id`, P299; `core` `Alerts.missed`, `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; app
+  `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
+  for me" (`waiting`) with the send-only token every 15 minutes (5-minute flex, no early retry) with a validated network
+  (one missed while offline runs when the network is back), and once after Google threw this phone's pushes away
+  (`onDeletedMessages`). Something new that no shown alert stands for and that was not in the last list read (by this
+  check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
+  opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
+  alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
+  now), which always rings, and a document's next step (the same mark, a higher `seq`), which rings also when the first
+  step's alert and removal were both lost. "Higher" is measured against the alert kept for the mark and against the time
+  kept with the list, in `seq`'s own unit (microseconds of the **site's wall clock**, not UTC): for the check the FIRST
+  reading that listed the mark (the answer's `Date` less the call's duration, in `bootstrap`'s `time_zone`; a later
+  reading never raises it), for Inbox the row's own `waiting_since`. Not known (a list from an earlier version, no
+  `Date` or one more than 2 minutes from the server time the phone expects, no zone, another zone since): it rings. What is new while the app just opened or its alerts are off is
+  not kept as seen, so a later check rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
+  alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
+  followed by one more ring.
+  Nothing runs signed out, for another person, past the offline hours, without the lock's key, with the app open, or
+  while the server asks to wait. A push sent twice (a server retry) shows once: by the server's `alert_id`, else by kind,
+  mark and `seq`; one without either always shows. The plain entry is always shown from the push alone, before anything
+  is fetched. Planned only while the server lists `waiting` among the send-only token's `calls` (P297): removing it there
+  stops every phone's check at its next start.
 - **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
@@ -424,7 +451,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   then if the phone's clock says too long; the server is told as at a sign-out). Without
   a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
 
-- **Offline copies for reading** (`core` `OfflineCopies`, path table OC1-OC11; `app` `KeptCopies.kt`; b34, MD 6 Dec):
+- **Offline copies for reading** (`core` `OfflineCopies`, path table OC1-OC13; `app` `KeptCopies.kt`; b34, MD 6 Dec):
   after a good, whole read of a covered screen, each answer is kept as received with the server's time of that answer,
   sealed with the data key in the safe's own file (`Safe.COPIES`, `Seal`), named by a hash of the signed-in user and
   the call with its arguments. Without a connection (never on a refusal, a failure or a sign-out) the screen shows the
@@ -435,7 +462,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answers as copies too, as the screens' own readings do (the same calls, the same user and the same checks).
   So the bar's background reading now saves the Inbox (and Tasks) list's offline copy under these same rules: the same
   user, the same checks, hidden after the offline hours, wiped at sign-out (b120, P286). Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
-  one already on screen, until the server answers again. Covered: Cockpit's attendance cards and figures; Tasks (Mine,
+  one already on screen, until the server answers again. Covered: Cockpit's attendance cards and those of its figures that are counts (never an amount: OC13, P141); Tasks (Mine,
   Team, a task page already opened); Inbox's waiting list and an attendance entry already opened; My attendance; My
   team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and
   faces, request states, sign-up and number checks, the other approvals' details, a field named like a token or
@@ -487,12 +514,38 @@ tap leads to a finished screen. This folder currently holds the foundation every
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
     renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
-    data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
+    data on this phone will be erased." with "Sign out" and "Cancel") first tries once, for at most 5 seconds, to send
+    the test reports that wait (P331; no try with none waiting, or from the stuck screen or while locked). It is marked
+    on the phone's storage before that, so an app closed meanwhile is wiped at the next start of its process, before any
+    screen, job or alert, with nothing sent (the server is then not told); a mark the storage refuses: no try, wiped at
+    once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+  - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
+    the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
+    any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
+    finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
+    sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
+    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
+  - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
+    count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
+    question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
+    storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
+    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
+    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    first and do nothing. A note the storage refuses: the wipe runs
+    again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,
@@ -728,7 +781,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
-  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, kept only as an offline copy for reading (b34). A card without a screen
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping; only a count is kept, as an offline copy for reading (b34, OC13). A card without a screen
   of its own opens its list in the app (R20, MD 13 Dec 2026: everything in the app; `core` `DocLists`, `app`
   `DocListPage.kt`): its document type with the card's own filters, exactly as the figure counts them, read live as
   the person through `frappe.client.get_list` (never kept), 20 rows at a time with "Show more"; a row opens the whole
@@ -1253,7 +1306,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Signing in on a computer, the own QR route (P82; ported from the owner's trial `Hybrid.kt`, 2 Dec; switched off again
   9 Dec, b66, until the live test):** the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core`
   `hybrid/` (the QR code, the advert, the Noise KNpsk0 handshake, the encrypted channel, CTAP2 getAssertion, the time
-  limits, one sign-in at a time, each code once; path table H1-H23) and `app` `hybrid/` (the relay's WebSocket over
+  limits, one sign-in at a time, each code once; path table H1-H24) and `app` `hybrid/` (the relay's WebSocket over
   the phone's own TLS, the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The
   crypto is the platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and
   tested, also against fixed outside values: RFC 5869 cases 1-3, Chromium's KnownQRs point in full and SEC 2's base
@@ -1268,10 +1321,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
   ("invalid option"); getInfo claims only "FIDO_2_0"; the tunnel ID is upper-case hex as Chromium writes it; list
   entries of another type than "public-key" are skipped; the end fills the code's secret, the handshake's keys and
-  the channel's keys with zeros. One switch (`HybridRoute.ON`, now false: More and Cockpit's QR button say it is not
-  ready); when on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner
-  says otherwise) that can send Bluetooth LE adverts. It goes back on only after a live sign-in against current
-  Chrome on the Samsung passes (Android 13 and 15; CLEANUP-AND-TEMPORARY.md). Whether the test site's sign-in service
+  the channel's keys with zeros. One switch, a per-build setting since the owner's agent's K11 review (17 Dec 2026,
+  b130): `HybridRoute.ON` is `BuildConfig.QR_ROUTE`, from the Gradle property `erpQrRoute` (`on` or `off`, default
+  `off`; anything else stops the build). Off, More and Cockpit's QR button say it is not ready. A test build is made
+  with `-PerpQrRoute=on`; `checkAll` runs without it (the tests check the default is off), and a production release
+  refuses it (RC5) until the owner decides. Any build with it on stops unless `erpServer` is the test site (its host
+  is `erpTestServer`'s, and `erpSignInHost` is `erpTestSignInHost` when that is set; owner's agent, 22 Dec 2026; with
+  no test sign-in host set, the build cannot tell the sign-in service apart; the test site shares it), and
+  `HybridRun.start` refuses while it is off. When on, offered where `erpSignInHost` is set, on a phone (never a
+  tablet: K15c, refused until the owner says otherwise) that can send Bluetooth LE adverts. After the K11 review also:
+  a code of a kind other than "ga" is refused when scanned (a code without a kind counts as a sign-in) ("mc", make a
+  key, with its own sentence), before the relay or the advert (H24); a fault while starting opens the one-at-a-time
+  gate again; the handshake is tested against a computer without the QR code's private key (its frames are never
+  accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
+  made again with `tools/noise_vector.py`, not run by `checkAll`). Whether the test site's sign-in service
   accepts a computer signed in through the app's key is not known here.
   Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
   the room: someone with a Bluetooth relay near the phone can forward the advert to a computer far away, and the
@@ -1396,6 +1459,13 @@ repository, because it is the company's name. Letters, digits, spaces, dots and 
 is called "ERP". A production build (a release with `erpServer` set) without `erpAppName` stops with a message that
 says so. Nothing the app does depends on the name.
 
+Whom the notice about the phone reports (P331) names, a name and a phone number, is private in the same way:
+`erpReportsContact=...` in the user's own Gradle properties, never in this repository and never on the command line
+(command lines are logged). Letters, digits, spaces and `. , ( ) + -`, at most 80. An app that is made with `erpServer`
+set, a test build too, sends reports, so without a contact (letters and at least 10 digits) it stops with a message that
+says so and never repeats the value (`reportsContactProblem`, tried by `checkProductionGuard`). Without `erpServer`, as in
+the public checks, none is needed and no notice is shown.
+
 The server address is set privately as well (`erpServer=https://...` in the user's own Gradle properties, outside
 this repository). Without it the build reaches no server. The same holds for alerts: `erpAlertsApp`,
 `erpAlertsKey`, `erpAlertsProject` and `erpAlertsSender` (the app's values in the deployment's Google project).
@@ -1427,7 +1497,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
   test builds only. A release never reads it.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
-  readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
   `app/build/outputs/mapping/release/mapping.txt` is kept privately with each production release to read reports
   with `retrace` (R8 ignores `-optimizations`; its no-merging options are test-only). Protocol buffer messages keep
@@ -1455,8 +1525,10 @@ It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignI
 or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
 server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
 private) (compared in any letter case, a port, a path or a final
-dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
-runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
+dot ignored), when `erpFaceModels` is set (RC16: the regular app only), or when `erpQrRoute` is `on` (the QR route,
+until the owner decides). `checkProductionGuard` (part of `checkAll`)
+runs the guard over made-up cases, and the QR route's own guard (any build with `erpQrRoute=on` must have `erpServer`
+on the test site's host). The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.
 
 `checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material
@@ -1539,8 +1611,8 @@ when the signal returns are sent one at a time. Verify my number and a sign-up's
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
 **The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
-lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) goes at
-once, one try; background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
+lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
+in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
 busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
 sent again unless the person tapped, a save went through or something arrived in between; one recovery pass runs at the hold's end (core `Recovery` R15: "It is read again by itself shortly."); big transfers (lane 4: the face files, through

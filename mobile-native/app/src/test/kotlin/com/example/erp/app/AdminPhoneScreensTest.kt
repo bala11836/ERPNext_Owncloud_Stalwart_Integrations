@@ -153,7 +153,7 @@ class AdminPhoneScreensTest {
         absent("@example.com")
         checkLayout("people")
         tap("Admin Me")
-        shown("Another admin changes your own account.")
+        shown(AdminPhone.OWN_ACCOUNT)
         absent("Turn off company system access")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         compose.waitForIdle()
@@ -213,23 +213,123 @@ class AdminPhoneScreensTest {
         shown(AdminPhone.refusal("last_admin")!!)
     }
 
+    /** AD15: the value now beside the new one, then the reason and one fingerprint, then what was saved with its request ID. */
     @Test
-    fun settings_ownerOnlyReadOnly_aChangeSigned() {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+    fun settings_aChangeSigned_oldToNewAndTheRequestId() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}, settingsVersion = 42) } }
         shown("Phone app")
-        shown("Grace minutes")
-        shown("Allowed: 0 to 120")
-        shown(AdminPhone.OWNER_ONLY)
+        shown("This phone has settings version 42.")
+        shown("Changed (1)")
+        shown("Owner only (1)")
+        // The server sends no scope yet, so nothing says it.
+        absent("One site only")
         checkLayout("settings")
-        // The owner's security setting opens nothing.
-        assertEquals(0, compose.onAllNodes(hasText("Signed decisions", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         tap("Grace minutes")
+        shown("Allowed: 0 to 120")
+        shown("Default: 10")
+        // Nothing new typed yet: a sentence in the place of the button.
+        shown("This is the value now. Change it first.")
+        assertEquals(0, compose.onAllNodes(hasText("Next") and hasClickAction()).fetchSemanticsNodes().size)
         reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("20")
+        shown("After")
+        checkLayout("a setting")
+        tap("Next")
+        tap("Change it with your fingerprint")
+        assertTrue("no reason, nothing signed", signed.isEmpty())
         type("Reason", "Traffic in the rains")
-        tap("Save with your fingerprint")
-        shown("Saved. The new value applies from now.")
+        checkLayout("the confirm step")
+        tap("Change it with your fingerprint")
+        shown("Saved. Grace minutes: 15 -> 20.")
         val change = writes().single()
+        shown("Request ID: ${change.id}")
         assertEquals(mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "before" to "15", "reason" to "Traffic in the rains", "request_id" to change.id), change.args)
+        assertEquals("Change Grace minutes: 15 -> 20. Reason: Traffic in the rains", signed.single())
+        tap("Back to settings")
+        shown("Owner only (1)")
+    }
+
+    @Test
+    fun settings_theOwnersOpensToReadOnly() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        tap("Signed decisions")
+        shown("Now: yes")
+        shown(AdminPhone.OWNER_ONLY)
+        shown(AdminPhone.OWNER_ONLY_READ)
+        absent("Next")
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        checkLayout("the owner's setting")
+    }
+
+    @Test
+    fun settings_searchAndFilters() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        shown("Grace minutes")
+        tap("Owner only (1)")
+        absent("Grace minutes")
+        shown("Signed decisions")
+        type("Search: lock", "grace")
+        shown("No setting found.")
+        tap("Owner only (1)")
+        shown("Grace minutes")
+        absent("Signed decisions")
+    }
+
+    /** One value of the approval rules is picked from what the server allows, never typed. */
+    @Test
+    fun settings_theApprovalRulesArePicked() {
+        val approvals = Transport { method, _, _ ->
+            if (method != AdminPhone.SETTINGS) Reply.Answer(404) else Reply.Answer(200, fields = mapOf("owner" to "false", "pages" to """[
+                {"page": "app", "items": [{"key": "grace_minutes", "label": "Grace minutes", "value": 15, "default": 10, "range": "0 to 120", "owner_only": false, "may_change": true}]},
+                {"page": "approvals", "items": [{"key": "team_first", "label": "A worker's first team", "value": "Project manager", "default": "Project manager",
+                "range": "Project manager, HR Head, Either", "owner_only": false, "may_change": true}]}]"""))
+        }
+        val only = ServerAdminLists(approvals, writer, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(only, sign, onLeave = {}, page = AdminPhone.APPROVALS, title = "Approval rules") } }
+        tap("A worker's first team")
+        absent("Grace minutes")
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        reach(compose.onNode(hasText("HR Head") and isSelectable())).performClick()
+        compose.waitForIdle()
+        tap("Next")
+        type("Reason", "The HR Head knows them")
+        tap("Change it with your fingerprint")
+        shown("Saved. A worker's first team: Project manager -> HR Head.")
+        assertEquals("HR Head", writes().single().args["value"])
+    }
+
+    /** A block done only in part: each step with its own mark, and "Try again" under a new request ID with a new fingerprint. */
+    @Test
+    fun people_aBlockDoneInPart_triedAgain() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "partial", "steps" to """{"face_phones": {"outcome": "done"}, "phone_key": {"outcome": "done"}, "sessions": {"outcome": "failed"}}"""))
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "steps" to """{"face_phones": {"outcome": "nothing_to_do"}, "phone_key": {"outcome": "nothing_to_do"}, "sessions": {"outcome": "done"}}"""))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Block this person now")
+        type("Reason", "Left with the keys")
+        tap("Block this person now with your fingerprint")
+        shown("Partly done. See what failed below.")
+        shown("Their phone key is stopped.")
+        shown("Back to the list")
+        checkLayout("partly blocked")
+        tap("Try again")
+        shown("Blocked. Each step is listed below.")
+        absent("Partly done.")
+        absent("Try again")
+        assertEquals(2, signed.size)
+        assertEquals(2, writes().map { it.id }.toSet().size)
+        assertEquals(listOf("Left with the keys", "Left with the keys"), writes().map { it.args["reason"] })
+    }
+
+    @Test
+    fun people_theFilters() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Admins (1)")
+        shown("Admin Me")
+        absent("Engineer One")
+        tap("Admins (1)")
+        shown("Engineer One")
+        tap("Access off (0)")
+        shown("Nobody found.")
     }
 
     @Test
@@ -352,16 +452,18 @@ class AdminPhoneScreensTest {
         }
         compose.onNode(hasText("More") and isSelectable()).performClick()
         compose.waitForIdle()
-        for (tool in listOf(Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES, Tool.RECEIVERS)) shown(tool.title)
+        for (tool in listOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES, Tool.RECEIVERS)) shown(tool.title)
         absent("Done on a computer")
         calls = AdminPhone.server("2fcbbe845df8")
         compose.waitForIdle()
+        absent(Tool.ADMIN_HOME.title)
         absent(Tool.PEOPLE.title)
         absent(Tool.SITES.title)
         shown(Tool.RECEIVERS.title)
         calls = true
         who = facts("employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "approver" to true)))
         compose.waitForIdle()
+        absent(Tool.ADMIN_HOME.title)
         absent(Tool.PEOPLE.title)
         absent(Tool.SITES.title)
     }

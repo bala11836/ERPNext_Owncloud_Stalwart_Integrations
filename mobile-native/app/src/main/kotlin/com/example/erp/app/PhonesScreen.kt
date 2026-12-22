@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -175,17 +176,20 @@ internal fun adminTone(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build. */
+/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build. [foot] stays under it, never scrolled away. */
 @Composable
-internal fun AdminPage(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     KeepOffScreenshots()
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopBar(onBack = onBack)
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            content()
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TopBar(onBack = onBack)
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                content()
+            }
         }
+        foot?.invoke()
     }
 }
 

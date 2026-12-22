@@ -1,11 +1,26 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,16 +30,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.erp.core.AdminLists
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminSetting
 import com.example.erp.core.AdminUser
+import com.example.erp.core.BlockLine
 import com.example.erp.core.Outcome
 import com.example.erp.core.PeopleStep
 import com.example.erp.core.Presence
 import com.example.erp.core.Requests
 import com.example.erp.core.SAVED_BEFORE
+import com.example.erp.core.SettingFilter
 import com.example.erp.core.SetupChoice
 import com.example.erp.core.SetupOptions
 import com.example.erp.core.SignedDecision
@@ -59,6 +83,13 @@ internal fun ChangePage(
     refusal: (String?, String) -> String = { code, sentence -> AdminPhone.refusal(code) ?: sentence },
     /** The kept-notice in this page's own words (HR's writes: when it was made offline, core HrWrites HW17); null: SignedDecision.KEPT. */
     keptWords: (() -> String)? = null,
+    doneLabel: String = "Back to the list",
+    /** The parts of a done answer, each with its own mark (the three steps of a block). */
+    parts: (Map<String, String?>) -> List<BlockLine> = { emptyList() },
+    /** A change done only in part may be sent again under a new request ID, with the same reason and a new fingerprint. */
+    againWhenPartly: Boolean = false,
+    /** Says the request ID under the answer, so support can find the change. */
+    showId: Boolean = false,
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -69,6 +100,9 @@ internal fun ChangePage(
     var onWay by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var kept by remember { mutableStateOf<AdminChange?>(null) }
+    var partly by remember { mutableStateOf<AdminChange?>(null) }
+    var lines by remember { mutableStateOf<List<BlockLine>>(emptyList()) }
+    var sentId by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
@@ -86,8 +120,13 @@ internal fun ChangePage(
             }
             sent = true
             onWay = true
+            done = false
+            partly = null
+            lines = emptyList()
+            answer = null
             // The request ID only now (signed): a change never sent leaves none behind. A retry finds the same one.
             val id = AdminListIds.of(change.key)
+            sentId = id
             scope.launch {
                 try {
                     val (got, code) = withContext(Dispatchers.IO) { server.change(id, change.label, change.method, change.args + ("request_id" to id)) }
@@ -102,6 +141,8 @@ internal fun ChangePage(
                             kept = null
                             done = true
                             val (ok, words) = result(got.fields)
+                            lines = parts(got.fields)
+                            if (!ok && againWhenPartly) partly = change
                             answer = (if (ok) StatusKind.OK else StatusKind.WARN) to (if (ok && Requests.repeated(got.fields)) SAVED_BEFORE else words)
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (got.unsafe) {
@@ -131,10 +172,16 @@ internal fun ChangePage(
 
     AdminPage(back, title) {
         answer?.let { (kind, words) -> Notice(kind, words) }
+        for (line in lines) Status(if (line.ok) StatusKind.OK else StatusKind.BAD, line.words)
+        if (showId && done) sentId?.let { SelectionContainer { Text("Request ID: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) } }
         val again = kept
+        val rest = partly
         when {
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
-            done -> MainButton("Back to the list", back)
+            done -> {
+                if (rest != null) MainButton("Try again", { send(rest) })
+                if (rest != null) OutlineButton(doneLabel, back) else MainButton(doneLabel, back)
+            }
             stale -> MainButton("Read the list again", back)
             held -> Notice(StatusKind.WAIT, keptWords?.invoke() ?: SignedDecision.KEPT)
             again != null -> {
@@ -169,6 +216,11 @@ private fun line(person: AdminUser): String = listOfNotNull(
 // P242 (owner, 14 December 2026): "ERP access off", in the app's plain words "company system access" (the words check forbids "ERP"); never the person's sign-in.
 private fun state(person: AdminUser) = if (person.enabled) StatusKind.OK to "Company system access on" else StatusKind.NONE to "Company system access off"
 
+/** The filters above the people, from what the list already holds: no call of their own. */
+private enum class PeopleFilter(val word: String, val takes: (AdminUser) -> Boolean) {
+    ON("Access on", { it.enabled }), OFF("Access off", { !it.enabled }), ADMINS("Admins", { it.admin })
+}
+
 /** Admin: People (A1). Search a person, give or take a role from the allowed list, switch the account off or on. */
 @Composable
 fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
@@ -178,6 +230,7 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
     val read = rememberListed(version) { server.users(asked) }
     var opened by remember { mutableStateOf<String?>(null) }
     var step by remember { mutableStateOf<PeopleStep?>(null) }
+    var filter by remember { mutableStateOf<PeopleFilter?>(null) }
     val again: () -> Unit = { version++ }
     val users = read?.value
     val person = users?.items?.firstOrNull { it.user == opened }
@@ -192,11 +245,14 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
             Status(kind, words)
             Text(line(person), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             val steps = AdminPhone.steps(person, users.assignable)
-            if (person.own) Text("Another admin changes your own account.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+            if (person.own) LockedLine(AdminPhone.OWN_ACCOUNT)
             val roles = steps.filter { it.role != null }
             if (roles.isNotEmpty()) SectionHeader("Roles")
             else if (!person.own) Text("No role may be given or taken on the phone. The owner decides which roles are on that list.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             for (each in roles) OutlineButton(each.button, { step = each }, danger = each.kind == PeopleStep.Kind.TAKE)
+            // The roles they hold that nobody gives or takes here: readable, with the padlock.
+            val fixed = person.roles.filterNot { it in users.assignable }
+            if (!person.own && fixed.isNotEmpty()) LockedLine("Not changed here: ${fixed.joinToString(", ")}. ${AdminPhone.PROFILE_NOTE}")
             val account = steps.filter { it.role == null }
             if (account.isNotEmpty()) SectionHeader("Account")
             for (each in account) OutlineButton(each.button, { step = each }, danger = each.kind == PeopleStep.Kind.OFF || each.kind == PeopleStep.Kind.BLOCK)
@@ -212,9 +268,13 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
             else -> {
                 if (read.problem != null) ActionMessage(StatusKind.NONE, read.problem, "Try again", onAct = again)
                 if (users.assignable.isNotEmpty()) Text("Roles you can give or take here: ${users.assignable.joinToString(", ")}.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                if (users.items.isEmpty()) Notice(StatusKind.INFO, "Nobody found.")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (each in PeopleFilter.entries) ChoiceChip("${each.word} (${users.items.count(each.takes)})", each == filter, { filter = each.takeIf { it != filter } })
+                }
+                val rows = users.items.filter { filter?.takes?.invoke(it) != false }
+                if (rows.isEmpty()) Notice(StatusKind.INFO, "Nobody found.")
                 if (users.count >= users.limit && users.limit > 0) Notice(StatusKind.INFO, "Only the first ${users.limit} are shown. Search by name to find someone.")
-                for (row in users.items) {
+                for (row in rows) {
                     RowCard(R.drawable.ic_person, row.person, line(row), pill = state(row), chevron = true, onClick = if (read.problem == null) ({ opened = row.user }) else null)
                 }
             }
@@ -222,24 +282,30 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
     }
 }
 
+private fun blocked(fields: Map<String, String?>) = AdminLists.blockResult(fields["code"], ServerAttendance.nested(fields["steps"]))
+
+/** What cannot be changed here, in full ink with the padlock: never a pale grey button. */
+@Composable
+private fun LockedLine(text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Icon(painterResource(R.drawable.ic_lock_owner), contentDescription = null, modifier = Modifier.padding(top = 2.dp).size(20.dp), tint = Look.Muted)
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+}
+
 @Composable
 private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser, step: PeopleStep, assignable: List<String>, onBack: () -> Unit, onFresh: () -> Unit) {
     var reason by remember { mutableStateOf("") }
-    val held = heldDecision(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, com.example.erp.core.AdminLists.BLOCK), person.user, "user")
+    val held = heldDecision(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminLists.BLOCK), person.user, "user")
     val block = step.kind == PeopleStep.Kind.BLOCK
     ChangePage(
         server, sign, "${step.button}: ${person.person}", held, onBack, onFresh,
-        // The block's answer step by step, as on Phones (core AdminLists.blockResult).
-        result = { fields ->
-            if (!block) AdminPhone.peopleResult(step, fields)
-            else com.example.erp.core.AdminLists.blockResult(fields["code"], ServerAttendance.nested(fields["steps"])).let { read ->
-                !read.partly to (listOf(read.headline(false)) + read.lines.map { it.words }).joinToString(" ")
-            }
-        },
-        refusal = { code, sentence -> (if (block) com.example.erp.core.AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
+        // The block's answer step by step, as on Phones (core AdminLists.blockResult): each step with its own mark, and
+        // what failed may be tried again (the server answers "nothing to do" for the steps already done).
+        result = { fields -> if (block) blocked(fields).let { !it.partly to it.headline(false) } else AdminPhone.peopleResult(step, fields) },
+        parts = { fields -> if (block) blocked(fields).lines else emptyList() }, againWhenPartly = block, showId = true,
+        refusal = { code, sentence -> (if (block) AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
     ) { submit ->
         when (step.kind) {
-            PeopleStep.Kind.BLOCK -> Notice(StatusKind.WARN, com.example.erp.core.AdminLists.BLOCK_WARNING)
+            PeopleStep.Kind.BLOCK -> Notice(StatusKind.WARN, AdminLists.BLOCK_WARNING)
             PeopleStep.Kind.OFF -> Notice(StatusKind.WARN, AdminPhone.OFF_WARNING)
             PeopleStep.Kind.TAKE -> Notice(StatusKind.WARN, "They lose what this role lets them do, at once.")
             else -> Unit
@@ -255,59 +321,207 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
     }
 }
 
-/** Admin: Settings (A4). Every page and setting with its value; a change signed; the owner's security settings read only. */
+/**
+ * Admin: Settings (A4, AD15). Every setting under its topic (the server's, else its page), found by words and filters; one
+ * setting's own page, then the reason and the fingerprint, then what was saved. The owner's settings open read only.
+ *
+ * @param settingsVersion the number of the settings this phone works with; null: the server sent none.
+ * @param page only this settings page (the approval rules, the face settings), under [title]; null: all of them.
+ * @param more what stands under the settings of [page].
+ */
 @Composable
-fun AdminSettingsScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
+fun AdminSettingsScreen(
+    server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, settingsVersion: Int? = null, page: String? = null, title: String = "Settings",
+    more: @Composable ColumnScope.() -> Unit = {},
+) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.settings() }
     var opened by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var typed by remember { mutableStateOf("") }
+    var filters by remember { mutableStateOf<Set<SettingFilter>>(emptySet()) }
     val again: () -> Unit = { version++ }
-    val item = read?.value?.flatMap { it.items }?.firstOrNull { it.page to it.key == opened }
-    if (item != null && item.mayChange && read.problem == null) {
-        SettingChange(server, sign, item, onBack = { opened = null }, onFresh = { opened = null; again() })
+    val pages = read?.value?.filter { page == null || it.page == page }
+    val items = pages?.flatMap { it.items }.orEmpty()
+    val item = items.firstOrNull { it.page to it.key == opened }
+    if (item != null && read?.problem == null) {
+        SettingPage(server, sign, item, onBack = { opened = null }, onFresh = { opened = null; again() })
         return
     }
-    AdminPage(onLeave, "Settings") {
+    AdminPage(onLeave, title) {
+        if (settingsVersion != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_rollout_pulse), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Accent)
+            Text("This phone has settings version $settingsVersion.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        }
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the settings.")
-            read.value == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)
+            pages == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)
             else -> {
                 if (read.problem != null) ActionMessage(StatusKind.NONE, read.problem, "Try again", onAct = again)
-                if (read.value.isEmpty()) Notice(StatusKind.INFO, "No settings to show.")
-                for (page in read.value) {
-                    SectionHeader(page.title)
-                    for (each in page.items) {
-                        val text = listOfNotNull(AdminPhone.valueWords(each), each.range?.let { "Allowed: $it" }, AdminPhone.OWNER_ONLY.takeIf { !each.mayChange }).joinToString("\n")
-                        RowCard(
-                            R.drawable.ic_fact_check, each.label, text, pill = if (each.ownerOnly) StatusKind.WARN to "Security" else null,
-                            chevron = each.mayChange, onClick = if (each.mayChange && read.problem == null) ({ opened = each.page to each.key }) else null,
-                        )
+                // A short page needs no search.
+                if (page == null || items.size > 10) {
+                    SearchField(typed, "Search: lock, photo, check-in") { typed = it }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (filter in AdminPhone.filters(items)) {
+                            val icon = when (filter) {
+                                SettingFilter.CHANGED -> R.drawable.ic_filter_lines
+                                SettingFilter.OWNER -> R.drawable.ic_lock_owner
+                                SettingFilter.SITE -> R.drawable.ic_site_pin
+                            }
+                            ChoiceChip("${filter.word} (${items.count(filter.takes)})", filter in filters, { filters = if (filter in filters) filters - filter else filters + filter }, icon = icon)
+                        }
                     }
                 }
+                val found = AdminPhone.found(pages, typed, filters)
+                if (items.isEmpty()) Notice(StatusKind.INFO, "No settings to show.")
+                else if (found.isEmpty()) Notice(StatusKind.INFO, "No setting found. Try another word, or take a filter away.")
+                for ((heading, settings) in found) {
+                    // One page on its own already says its name above.
+                    if (page == null || found.size > 1) SectionHeader(heading)
+                    GroupCard(rows = settings.map { each -> { SettingRow(each, if (read.problem == null) ({ opened = each.page to each.key }) else null) } })
+                }
             }
+        }
+        more()
+    }
+}
+
+/** One setting in the list: its name, its meaning once the server sends it, what is special about it, and its value now. */
+@Composable
+private fun SettingRow(item: AdminSetting, onOpen: (() -> Unit)?) {
+    val value = AdminPhone.valueWords(item)
+    // A long value (a list of roles) or large text: under the name, so neither is squeezed.
+    val below = value.length > 12 || LocalDensity.current.fontScale >= 1.3f
+    val shown = @Composable { Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = Look.Ink) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(item.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            item.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+            if (below) shown()
+            SettingTags(item)
+        }
+        if (!below) shown()
+        if (onOpen != null) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(24.dp), tint = Look.Muted)
+    }
+}
+
+/** "Owner only" with the padlock, "Changed" with the tick; "One site only" once the server says so. Nothing to say: nothing. */
+@Composable
+private fun SettingTags(item: AdminSetting) {
+    val site = SettingFilter.SITE.takes(item)
+    if (!item.ownerOnly && !item.changed && !site) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (item.ownerOnly) IconTag(R.drawable.ic_lock_owner, SettingFilter.OWNER.word)
+        if (item.changed) IconTag(R.drawable.ic_tick, SettingFilter.CHANGED.word, ink = Look.Accent, ground = Look.Soft)
+        if (site) IconTag(R.drawable.ic_site_pin, SettingFilter.SITE.word)
+    }
+}
+
+/**
+ * One setting (AD15b to AD15d): what it is and its value; for who may change it, the new value beside the one now and
+ * "Next", which leads to the reason and the fingerprint. The result stays until the admin leaves it.
+ */
+@Composable
+private fun SettingPage(server: ServerAdminLists, sign: Sign, item: AdminSetting, onBack: () -> Unit, onFresh: () -> Unit) {
+    var value by remember { mutableStateOf(item.value) }
+    var confirming by remember { mutableStateOf(false) }
+    // Review 7: held by page and key (two pages may share a key).
+    val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
+    if (item.mayChange && (confirming || held)) {
+        SettingConfirm(server, sign, item, value, held, onBack = { if (confirming) confirming = false else onBack() }, onFresh)
+        return
+    }
+    AdminPage(onBack, item.label, foot = if (item.mayChange) ({ NextBar(AdminPhone.valueProblem(item, value)) { confirming = true } }) else null) {
+        SettingTags(item)
+        if (item.why != null || item.example != null) Panel {
+            item.why?.let { Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = Look.Ink) }
+            item.example?.let { Text("Example: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+        }
+        if (!item.mayChange) {
+            Text("Now: ${AdminPhone.valueWords(item)}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            SettingLimits(item)
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = Look.Track, contentColor = Look.Muted, border = BorderStroke(Look.LineWidth, Look.Line)) {
+                Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LockedLine(AdminPhone.OWNER_ONLY)
+                    Text(AdminPhone.OWNER_ONLY_READ, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            return@AdminPage
+        }
+        SettingLimits(item)
+        if (item.ownerOnly) Notice(StatusKind.WARN, "This is a security setting.")
+        if (item.choices.isNotEmpty()) {
+            for (choice in item.choices) Choice(choice, choice == value.trim(), { value = choice })
+            if (item.default.isNotEmpty()) Choice("Default (${item.default})", value.isBlank(), { value = "" })
+        } else {
+            if (item.default.isNotEmpty()) Text("Leave it empty to use the default.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            Field(if (item.list) "New value (one per line)" else "New value", value, { value = it.take(2000) }, lines = item.list)
+        }
+        NowAndAfter(item, value)
+    }
+}
+
+@Composable
+private fun SettingLimits(item: AdminSetting) {
+    item.range?.let { Text("Allowed: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    if (item.default.isNotEmpty()) Text("Default: ${item.default.replace("\n", ", ")}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+}
+
+/** The value now and the one after it, side by side; one above the other for long values and large text. */
+@Composable
+private fun NowAndAfter(item: AdminSetting, value: String) {
+    val now = AdminPhone.valueWords(item)
+    val after = AdminPhone.valueWords(item, value)
+    val box = @Composable { modifier: Modifier, title: String, words: String, next: Boolean ->
+        Surface(modifier, shape = RoundedCornerShape(Look.Control), color = if (next) Look.Soft else Look.Track, border = BorderStroke(Look.LineWidth, if (next) Look.Accent else Look.Line)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = if (next) Look.Accent else Look.Muted)
+                Text(words, style = MaterialTheme.typography.titleMedium, color = if (next) Look.Accent else Look.Ink)
+            }
+        }
+    }
+    if (LocalDensity.current.fontScale >= 1.5f || maxOf(now.length, after.length) > 16) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            box(Modifier.fillMaxWidth(), "Now", now, false)
+            box(Modifier.fillMaxWidth(), "After", after, true)
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            box(Modifier.weight(1f), "Now", now, false)
+            Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Muted)
+            box(Modifier.weight(1f), "After", after, true)
+        }
+    }
+}
+
+/** The page's one step, fixed at its foot: "Next", or in its place why not yet (a readable line, never a pale button). */
+@Composable
+private fun NextBar(problem: String?, onNext: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Look.Surface)) {
+        HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = Look.Touch), contentAlignment = Alignment.CenterStart) {
+            if (problem == null) MainButton("Next", onNext, forward = true)
+            else Text(problem, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         }
     }
 }
 
 @Composable
-private fun SettingChange(server: ServerAdminLists, sign: Sign, item: AdminSetting, onBack: () -> Unit, onFresh: () -> Unit) {
-    var value by remember { mutableStateOf(item.value) }
+private fun SettingConfirm(server: ServerAdminLists, sign: Sign, item: AdminSetting, value: String, held: Boolean, onBack: () -> Unit, onFresh: () -> Unit) {
     var reason by remember { mutableStateOf("") }
-    // Review 7: held by page and key (two pages may share a key).
-    val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     ChangePage(
-        server, sign, item.label, held, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
+        server, sign, item.label, held, onBack, onFresh, result = { AdminPhone.settingResult(item, value, it) },
+        refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence }, doneLabel = "Back to settings", showId = true,
     ) { submit ->
-        Text("Now: ${AdminPhone.valueWords(item)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-        item.range?.let { Text("Allowed: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
-        if (item.default.isNotEmpty()) Text("Default: ${item.default.replace("\n", ", ")}. Leave it empty to use the default.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        NowAndAfter(item, value)
         if (item.ownerOnly) Notice(StatusKind.WARN, "This is a security setting.")
-        Field(if (item.list) "New value (one per line)" else "New value", value, { value = it.take(2000) }, lines = item.list)
         Reason(reason) { reason = it }
-        OutlineButton("Save with your fingerprint", {
+        MainButton("Change it with your fingerprint", {
             val args = AdminPhone.settingArgs(item, value, reason)
             submit(
-                args?.let { AdminChange(AdminPhone.settingKey(item, value, reason), AdminPhone.SETTING_SET, "Change a setting", it, "Change ${item.label} to \"${it["value"].orEmpty().ifEmpty { "the default" }}\". Reason: ${it["reason"]}") },
+                args?.let { AdminChange(AdminPhone.settingKey(item, value, reason), AdminPhone.SETTING_SET, "Change a setting", it, "Change ${AdminPhone.change(item, value)}. Reason: ${it["reason"]}") },
                 AdminPhone.settingProblem(item, value, reason),
             )
         })

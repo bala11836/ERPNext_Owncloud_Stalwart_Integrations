@@ -13575,6 +13575,8 @@ check themselves in keep their existing workflows.
   - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
     sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
     model files are also listed for a person offered the hint (public model files only).
+  - `own_face` allows at most 30 calls an hour per person, fixed in code and not a setting (the owner's agent, 22
+    December 2026): a rate limit protecting the face service is a safety limit, not an operating choice.
 - **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
   (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
   `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP

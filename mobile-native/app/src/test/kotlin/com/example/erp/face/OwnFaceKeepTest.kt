@@ -213,6 +213,15 @@ class OwnFaceKeepTest {
         assertNull("the card asks again: the way back to a yes", OwnFaceKeep.consent(app))
     }
 
+    @Test fun theFullWipeDropsTheHintsCachedEngine() {
+        // An Engine cannot be made in a unit test (no models); an empty instance stands in for the cached one.
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val stale = unsafe.javaClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, Engine::class.java) as Engine
+        FaceKit.made = stale
+        FaceKit.forget(app)
+        assertNull("a model update after the wipe gets a new engine, never the stale one", FaceKit.made)
+    }
+
     @Test fun anEngineThatThrowsGivesNoHintAndNeverCrashes() {
         val thrown = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
         val before = Thread.getDefaultUncaughtExceptionHandler()

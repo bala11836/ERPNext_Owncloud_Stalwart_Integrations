@@ -107,6 +107,8 @@ def face_addon_file(name):
     return face_phone.addon_file(name)
 
 
+# The limit below is fixed in code, not a setting: a safety limit against abuse of the face service, not an operating
+# choice (owner's agent, 22 December 2026).
 @frappe.whitelist(methods=['GET'])
 @face_settings.limited(30, methods=('GET',))  # a phone asks at app start and after a yes
 def own_face(version=None, consent_version=None):

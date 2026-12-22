@@ -100,8 +100,11 @@ object FaceKit {
 
     private val engineLock = Any()
 
-    /** The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. */
-    private var made: Engine? = null
+    /**
+     * The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. [forget]
+     * drops it, so the next one is made from the files then on the phone (a model update never meets a stale engine).
+     */
+    @Volatile internal var made: Engine? = null
 
     /** Set when [start] runs (the voice, the stores and Kokoro are made); only the tests read and reset it. */
     @Volatile internal var startedFull = false
@@ -147,6 +150,7 @@ object FaceKit {
     fun forget(context: Context) {
         // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
         OwnFaceKeep.forgetWork(context)
+        synchronized(engineLock) { made = null }
         Store.wipe(context.applicationContext)
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
         // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.

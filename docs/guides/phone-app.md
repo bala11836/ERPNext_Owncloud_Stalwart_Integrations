@@ -96,7 +96,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   "No, thanks", a tap on "Remove my face from this phone" (My attendance), and after `days_without_contact_wipe`
   days without the server. A person without face work keeps the plain check-in camera. The server sends the copy only
   to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
-  record whose user link counts (#391's stamp).
+  record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
+  protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

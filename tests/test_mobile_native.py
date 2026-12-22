@@ -2334,7 +2334,8 @@ class MobileNativeTests(unittest.TestCase):
         # Owner's agent, review of P322: any build with the QR route on must talk to the test site; checkAll runs the cases.
         self.assertIn('qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }', build)
         self.assertIn('if (server == null || server != hostOf(value("erpTestServer"))) {', build)
-        for case in ('on, server is the test site', 'on, server elsewhere', 'on, no test site set', 'on, no server set'):
+        self.assertIn('erpSignInHost must be the test sign-in host (erpTestSignInHost)', build)
+        for case in ('on, server is the test site', 'on, server elsewhere', 'on, no test site set', 'on, no server set', 'on, sign-in host is the test sign-in host', 'on, sign-in host elsewhere', 'on, test sign-in host set, no sign-in host'):
             self.assertIn(f'"{case}" to', cases)
         # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
         self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)

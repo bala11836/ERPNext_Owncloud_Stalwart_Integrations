@@ -1273,12 +1273,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `off`; anything else stops the build). Off, More and Cockpit's QR button say it is not ready. A test build is made
   with `-PerpQrRoute=on`; `checkAll` runs without it (the tests check the default is off), and a production release
   refuses it (RC5) until the owner decides. Any build with it on stops unless `erpServer` is the test site (its host
-  is `erpTestServer`'s; owner's agent, 22 Dec 2026), and `HybridRun.start` refuses while it is off. When on, offered
-  where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner says otherwise) that can
-  send Bluetooth LE adverts. After the K11 review also: a code of kind other than "ga" is refused when scanned ("mc",
-  make a key, with its own sentence), before the relay or the advert (H24); a fault while starting opens the
-  one-at-a-time gate again; the handshake is tested against a computer without the QR code's private key (its frames
-  are never accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
+  is `erpTestServer`'s, and `erpSignInHost` is `erpTestSignInHost` when that is set; owner's agent, 22 Dec 2026; with
+  no test sign-in host set, the build cannot tell the sign-in service apart; the test site shares it), and
+  `HybridRun.start` refuses while it is off. When on, offered where `erpSignInHost` is set, on a phone (never a
+  tablet: K15c, refused until the owner says otherwise) that can send Bluetooth LE adverts. After the K11 review also:
+  a code of a kind other than "ga" is refused when scanned (a code without a kind counts as a sign-in) ("mc", make a
+  key, with its own sentence), before the relay or the advert (H24); a fault while starting opens the one-at-a-time
+  gate again; the handshake is tested against a computer without the QR code's private key (its frames are never
+  accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
   made again with `tools/noise_vector.py`, not run by `checkAll`). Whether the test site's sign-in service
   accepts a computer signed in through the app's key is not known here.
   Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in

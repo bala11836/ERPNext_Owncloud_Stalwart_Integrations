@@ -13577,13 +13577,15 @@ check themselves in keep their existing workflows.
 - **What:** the Gradle property `erpQrRoute` (`on` or `off`, default `off`; anything else stops the build) sets
   `BuildConfig.QR_ROUTE`, which `HybridRoute.ON` reads. A test build is made with `-PerpQrRoute=on`; `checkAll` runs
   without it and the tests check the default is off. The production guard (RC5) refuses a release with it on, and
-  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its
-  host is `erpTestServer`'s); `checkProductionGuard` runs those cases too. `HybridRun.start` itself refuses while the
-  switch is off, not only the screen. H24: every kind other than "ga" is refused when scanned (no kind counts as a
-  sign-in), before the relay or the advert: "mc" (make a key) with its own sentence, any other kind as "not a sign-in
-  code". A fault after the gate is entered abandons the run, wipes the code and opens the gate. New tests: a computer
-  without the QR code's private key never gets a frame accepted; one fixed-key handshake vector from an independent
-  Noise library (noiseprotocol 0.3.1), made again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
+  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its host
+  is `erpTestServer`'s) and, when `erpTestSignInHost` is set, `erpSignInHost` is that host; `checkProductionGuard`
+  runs those cases too. Limit: with no test sign-in host set, the build cannot tell the sign-in service apart; the
+  test site shares it. `HybridRun.start` itself refuses while the switch is off, not only the screen. H24: every kind
+  other than "ga" is refused when scanned (a code without a kind counts as a sign-in), before the relay or the advert:
+  "mc" (make a key) with its own sentence, any other kind as "not a sign-in code". A fault after the gate is entered
+  abandons the run, wipes the code and opens the gate. New tests: a computer without the QR code's private key never
+  gets a frame accepted; one fixed-key handshake vector from an independent Noise library (noiseprotocol 0.3.1), made
+  again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
 - **Why:** the test site needs a phone build with the route on to prove the QR sign-in end to end, while every
   production build stays off.
 - **Server:** no change; the app contract and its fingerprint are unchanged.

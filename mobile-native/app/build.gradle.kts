@@ -112,6 +112,11 @@ fun qrRouteProblem(value: (String) -> String): String? {
     if (server == null || server != hostOf(value("erpTestServer"))) {
         return "The QR route (erpQrRoute=on) is for test builds only: erpServer must be the test site (erpTestServer)"
     }
+    // The QR sign-in's key is for erpSignInHost. With erpTestSignInHost set it must be that host; with none set the
+    // build cannot tell the sign-in service apart (the test site shares it).
+    if (value("erpTestSignInHost").isNotEmpty() && hostOf(value("erpSignInHost")).let { it == null || it != hostOf(value("erpTestSignInHost")) }) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpSignInHost must be the test sign-in host (erpTestSignInHost)"
+    }
     return null
 }
 
@@ -164,6 +169,9 @@ tasks.register("checkProductionGuard") {
             "on, no server set" to (onTest - "erpServer" to true),
             "off, server elsewhere" to (onTest + ("erpQrRoute" to "off") + ("erpServer" to web("erp.example.com")) to false),
             "not set, nothing else" to (emptyMap<String, String>() to false),
+            "on, sign-in host is the test sign-in host" to (onTest + ("erpSignInHost" to "test-sso.example.com") + ("erpTestSignInHost" to "TEST-SSO.example.com.") to false),
+            "on, sign-in host elsewhere" to (onTest + ("erpSignInHost" to "sso.example.com") + ("erpTestSignInHost" to "test-sso.example.com") to true),
+            "on, test sign-in host set, no sign-in host" to (onTest + ("erpTestSignInHost" to "test-sso.example.com") to true),
         )
         for ((name, case) in qrCases) {
             val got = qrRouteProblem { case.first[it].orEmpty().trim() }

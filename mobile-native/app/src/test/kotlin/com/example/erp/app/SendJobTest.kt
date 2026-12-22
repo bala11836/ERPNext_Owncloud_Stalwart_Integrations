@@ -32,6 +32,8 @@ class SendJobTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val me = "a@example.com"
     private val token = "T".repeat(43)
+    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
+    private val chipBefore = SendSafe.chip
     private val calls = mutableListOf<Triple<String, String, Map<String, String?>>>()
     private var reply: (String) -> Reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
 
@@ -60,6 +62,7 @@ class SendJobTest {
     fun tearDown() {
         SendJob.clock = phoneClock
         SendSafe.wipe(app)
+        SendSafe.chip = chipBefore
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 

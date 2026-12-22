@@ -31,6 +31,9 @@ class FenceWatchTest {
     private var watched: List<FenceTimes.Site>? = null
     private var stopped = 0
 
+    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
+    private val chipBefore = SendSafe.chip
+
     private val start: Map<String, Any?> = mapOf(
         "fence_times" to true,
         "check_in_sites" to listOf(
@@ -51,7 +54,10 @@ class FenceWatchTest {
     }
 
     @After
-    fun tearDown() = SendSafe.wipe(app)
+    fun tearDown() {
+        SendSafe.wipe(app)
+        SendSafe.chip = chipBefore
+    }
 
     private fun ms(at: String) = LocalDateTime.parse(at).atZone(zone).toInstant().toEpochMilli()
 

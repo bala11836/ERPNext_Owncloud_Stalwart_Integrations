@@ -46,6 +46,9 @@ import org.robolectric.annotation.Config
 class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
+
+    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
+    private val chipBefore = SendSafe.chip
     private var wall = START_MS
     private var running = 50_000L
     private val ping = "frappe.ping"
@@ -335,6 +338,7 @@ class AccountTest {
         DECISIONS.forget()
         Session.lock()
         SettingsInUse.now = settingsBefore
+        SendSafe.chip = chipBefore
         forgetHrDraft()
         forgetTaskDraft()
     }

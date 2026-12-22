@@ -65,6 +65,11 @@ class CallBudgetTest {
 
         /** How long the pretend server takes for each answer, so calls sent together are seen on their way together. */
         const val ANSWER_MS = 150L
+
+        /** An app open on Cockpit (CB1), which every test that opens the frame waits for before its first step. */
+        val OPEN = mapOf(
+            "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
+        )
     }
 
     @get:Rule
@@ -185,7 +190,20 @@ class CallBudgetTest {
         assertTrue("Call budget for \"$case\": ${meter.most.get()} calls on their way at once, at most $limit allowed (b58 adds the lanes).", meter.most.get() <= limit)
     }
 
-    /** Until nothing is on its way and nothing new started for a while (the screens' readings have all answered). */
+    /**
+     * Until each call of [expected] was made since [from] and nothing is on its way. A call that follows another one (Inbox's
+     * `phone_pending`, Cockpit's figures) starts only once the answer before it was written to the phone and handed to the
+     * screen: on a busy computer longer than [settle]'s quiet time. A call that never comes: the budget names it.
+     */
+    private fun arrived(from: Int, expected: Map<String, Int>) {
+        try {
+            compose.waitUntil(WAIT_MS) { meter.onWay.get() == 0 && meter.since(from).let { made -> expected.all { (name, times) -> (made[name] ?: 0) >= times } } }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            println("b57 calls: not all of $expected came in $WAIT_MS ms (${e.message})")
+        }
+    }
+
+    /** Until nothing is on its way and nothing new started for a while: a call too many is seen here. */
     private fun settle() {
         var seen = -1
         var quiet = 0
@@ -235,15 +253,26 @@ class CallBudgetTest {
         compose.onNode(hasText(title) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
     }
 
-    /** One step and what it cost: the calls by name, and the most on their way at once during it. */
-    private fun step(action: () -> Unit): Map<String, Int> {
-        settle()
-        val from = meter.calls.size
+    /** The calls the steps so far have counted: one that comes only after its step ended counts in the next, never in none. */
+    private var counted = 0
+
+    /** One step and what it cost: the calls by name, and the most on their way at once during it; [expected] is waited for. */
+    private fun step(expected: Map<String, Int> = emptyMap(), action: () -> Unit): Map<String, Int> {
+        val from = counted
         meter.reset()
         action()
+        arrived(from, expected)
         settle()
-        return meter.since(from).also { println("b57 calls: $it, at most ${meter.most.get()} at once") }
+        val all = meter.calls.toList()
+        counted = all.size
+        return all.drop(from).groupingBy { it }.eachCount().toSortedMap().also { println("b57 calls: $it, at most ${meter.most.get()} at once") }
     }
+
+    /** One step, exactly within its budget. */
+    private fun budget(case: String, expected: Map<String, Int>, action: () -> Unit) = budget(case, expected, step(expected, action))
+
+    /** The frame opened on Cockpit, all its calls made. */
+    private fun openFrame(testBuild: Boolean = false) = budget("app open", OPEN) { showFrame(testBuild); waitFor("Tasks Today") }
 
     /** CB1: the first screen of an open (Cockpit): the start answer once, not once for each half of the attendance cards. */
     @Test
@@ -260,44 +289,41 @@ class CallBudgetTest {
         meter.reset()
         held.countDown()
         waitFor("Tasks Today")
+        arrived(0, OPEN)
         settle()
         atOnce("app open, Cockpit, second wave", Lanes.READS)
-        budget(
-            "app open, Cockpit", mapOf(
-                "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
-            ), meter.since(0),
-        )
+        budget("app open, Cockpit", OPEN, meter.since(0))
     }
 
     /** CB2: each place from the bar, after the open: its own reads only. */
     @Test
     fun cb2_eachPlaceFromTheBar() {
-        step { showFrame(); waitFor("Tasks Today") }
-        budget("open Tasks", mapOf("mine" to 1, "board" to 1, "people" to 1), step { bar(Place.TASKS) })
+        openFrame()
+        budget("open Tasks", mapOf("mine" to 1, "board" to 1, "people" to 1)) { bar(Place.TASKS) }
         // Leaving Tasks reads the person's tasks again for the bar (a task may have been done there): one `mine`.
         // R8 (b114): every reading of Inbox's list asks `team_requests` beside `waiting` (the server lists none there).
-        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1), step { bar(Place.INBOX) })
+        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1)) { bar(Place.INBOX) }
         // Cockpit reads all its parts again (seconds after the open; b58), and Inbox, just left, once for the bar.
-        budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "cockpit_cards" to 1, "get_result" to 1), step { bar(Place.COCKPIT) })
+        budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "cockpit_cards" to 1, "get_result" to 1)) { bar(Place.COCKPIT) }
         // b104 (R16): More asks `pending` once: a line manager told of a new phone sees Access requests only while it lists one.
-        budget("open More", mapOf("pending" to 1), step { bar(Place.MORE) })
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
     }
 
     /** CB3: My attendance from More: the start answer and the person's days. */
     @Test
     fun cb3_myAttendance() {
-        step { showFrame(); waitFor("Tasks Today") }
-        step { bar(Place.MORE) }
-        budget("open My attendance", mapOf("bootstrap" to 1, "my_attendance" to 1), step { row("My attendance"); waitFor("Pretend Site") })
+        openFrame()
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+        budget("open My attendance", mapOf("bootstrap" to 1, "my_attendance" to 1)) { row("My attendance"); waitFor("Pretend Site") }
     }
 
     /** CB4: Chat and Mail are stand-ins in test builds and absent in a real one; Drive has no screen: no server call. */
     @Test
     fun cb4_chatAndMailCallNothing() {
-        step { showFrame(testBuild = true); waitFor("Tasks Today") }
-        budget("open Chat (stand-in)", emptyMap(), step { bar(Place.CHAT) })
-        step { bar(Place.MORE) }
-        budget("open Mail (stand-in)", emptyMap(), step { row("Mail") })
+        openFrame(testBuild = true)
+        budget("open Chat (stand-in)", emptyMap()) { bar(Place.CHAT) }
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+        budget("open Mail (stand-in)", emptyMap()) { row("Mail") }
     }
 
     // ---- One check-in (signed, with a selfie: a stand-in string here; no camera is started).
@@ -396,12 +422,12 @@ class CallBudgetTest {
      */
     @Test
     fun cb8_theStartAnswerInOneSession() {
-        step { showFrame(); waitFor("Tasks Today") }
+        openFrame()
         var reads = meter.calls.count { it == "bootstrap" }
         val each = mutableMapOf<String, Int>()
         for (screen in listOf("My attendance", "My team", "HR")) {
-            step { bar(Place.MORE) }
-            step { row(screen) }
+            budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+            step(mapOf("bootstrap" to 1)) { row(screen) }
             val now = meter.calls.count { it == "bootstrap" }
             each[screen] = now - reads
             reads = now

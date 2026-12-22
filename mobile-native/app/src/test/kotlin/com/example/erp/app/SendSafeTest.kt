@@ -49,6 +49,8 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
 @Config(sdk = [35])
 class SendSafeTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
+    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
+    private val chipBefore = SendSafe.chip
     private lateinit var chip: PlayedChip
     private val me = "a@example.com"
 
@@ -64,6 +66,7 @@ class SendSafeTest {
     @After
     fun tearDown() {
         SendSafe.wipe(app)
+        SendSafe.chip = chipBefore
     }
 
     private fun token() = assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))

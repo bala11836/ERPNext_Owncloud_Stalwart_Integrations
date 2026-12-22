@@ -3464,7 +3464,7 @@ owner's `decision_signature` is no. **Answers:**
 | `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `decision_too_old` | 417 | the phone key's signature over this request is missing or does not hold (as for a decision) |
 | `key_check_unavailable` | 417 | the sign-in service could not say which phone key is enrolled |
 | `key_suspended` | 401 | the person's key is suspended |
-| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them |
+| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them, or the person has an Employee record and none is Active |
 | `sign_in_ending` | 401 | the phone sign-in ends within a minute, or it ended while the key was made (the key is expired): sign in again |
 | `too_many_joins` | 417 | `private_network_joins_per_day` keys today already (admin, default 6, 1 to 48) |
 | `control_unavailable` | 417 | the control server could not make a key |

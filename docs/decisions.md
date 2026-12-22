@@ -36,6 +36,11 @@ discussion that led to a decision is not repeated here.
     sign-in again after its record is committed; `pn_join` needs its signature also while `decision_signature` is no;
     reports from phones lose any `hskey-…` key; a pin must be the exact base64 of 32 bytes; the own relay serves this
     server's own nodes only, written in the config and not left to Headscale's default.
+  - **After its second review (22 December 2026):** a removal that fails is tried again until it succeeds, by the
+    key service (its pending file) and by the ERP (marks on the key's record, every 5 minutes, an alert after an hour),
+    because nobody would see one log line; a person with an Employee record joins only while one is Active, people
+    without a record stay allowed. **Open:** the ERP cannot tell whether an app carries the node library, so
+    `private_network_fallback` stays yes until the app says so (guide, switch-on item 9).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;

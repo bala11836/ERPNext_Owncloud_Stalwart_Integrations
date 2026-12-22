@@ -49,14 +49,15 @@ that second token, and `/approve` and `/reject` only the first, so a leaked toke
   POST /phone-key-expire   {"id"}: only a key this service made (never a thin client's or a hand-made one)
   POST /phone-nodes-remove {"keys": [{"id", "created"}, ...]}: expires those of these keys that may still be used, then
                            deletes the nodes tagged exactly `tag:phone` that joined with one of these keys, matched on
-                           the key's id **and** its `createdAt` (a rebuilt Headscale restarts its ids)
+                           the key's id **and** its `createdAt` (a rebuilt Headscale restarts its ids). What fails is
+                           kept in the pending file and tried again at every check until it succeeds
 
   PHONE_KEY_USER          phone-keys: a dedicated Headscale user outside group:admins (never `admin`, never a person's
                           sign-in name), so a node that ever came up untagged has no rights
   PHONE_KEYS_PER_DAY_MAX  100 (1 to 1000): every key made counts, in its own counter file
 
-The pending file in the state folder holds each key's id, `createdAt`, expiry and whether it was acknowledged; never a
-key.
+The pending file in the state folder holds each key's id, `createdAt`, expiry and whether it was acknowledged, and the
+id and `createdAt` of every key whose removal is not finished (`end`); never a key.
 """
 import datetime
 import hashlib
@@ -461,7 +462,8 @@ def phone_key(config, client, counter, pending, seconds, now=None):
 
 def _held(pending, key_id):
     entries = pending.load()
-    entry = next((e for e in entries if str(e['id']) == key_id), None)
+    # One whose person's access ended (`end`) is no longer given out: the service expires it itself.
+    entry = next((e for e in entries if str(e['id']) == key_id and not e.get('end')), None)
     if entry is None:
         raise Refused(404, 'unknown_key', 'this service made no such key, or no longer holds it')
     return entries, entry
@@ -469,8 +471,6 @@ def _held(pending, key_id):
 
 def phone_key_ack(pending, key_id):
     entries, entry = _held(pending, key_id)
-    if entry.get('end'):   # its person's access ended: `_end_keys`
-        raise Refused(404, 'unknown_key', 'this key is being expired')
     entry['acked'] = True
     pending.save(entries)
     log(f'phone key {key_id} acknowledged')
@@ -478,76 +478,103 @@ def phone_key_ack(pending, key_id):
 
 
 def phone_key_expire(client, pending, key_id):
-    entries, _ = _held(pending, key_id)
+    entries, entry = _held(pending, key_id)
     _expire_key(client, key_id)
-    pending.save([e for e in entries if str(e['id']) != key_id])
+    pending.save([e for e in entries if e is not entry])
     log(f'phone key {key_id} expired')
     return {'ok': True}
 
 
+def _pair(entry):
+    return str(entry['id']), created_at(entry.get('created'))
+
+
 def sweep(client, pending, now=None):
-    """Expire every key not acknowledged within PHONE_ACK_SECONDS and every one still to end (`_end_keys`); forget keys
-    past their own expiry."""
+    """Expire every key not acknowledged within PHONE_ACK_SECONDS, forget keys past their own expiry, and go on with the
+    removals that are not finished (`end`). Headscale not answering ends the pass: the next one tries again."""
     now = (now or datetime.datetime.now(datetime.timezone.utc)).timestamp()
-    entries = pending.load()
-    keep = []
+    entries, keep, down = pending.load(), [], False
     for entry in entries:
-        if (entry.get('end') or (not entry.get('acked') and now - float(entry.get('made') or 0) > PHONE_ACK_SECONDS)) \
-                and now < float(entry.get('expires') or 0):
+        is_open = now < float(entry.get('expires') or 0)
+        if is_open and not down and not entry.get('end') and not entry.get('acked') \
+                and now - float(entry.get('made') or 0) > PHONE_ACK_SECONDS:
             try:
                 _expire_key(client, str(entry['id']))
-                log(f'phone key {entry["id"]} expired: ' + ('access ended' if entry.get('end') else 'not acknowledged'))
+                log(f'phone key {entry["id"]} expired: not acknowledged')
                 continue
             except Refused as error:
                 log(f'phone key {entry["id"]} not expired: {error.code}')
-        if now < float(entry.get('expires') or 0):
+                down = error.code == 'headscale_unreachable'
+        if is_open or entry.get('end'):
             keep.append(entry)
     if keep != entries:
         pending.save(keep)
+    ended = {_pair(e) for e in keep if e.get('end')}
+    if ended and not down:
+        try:
+            _end_access(client, pending, keep, ended, now)
+        except Refused as error:
+            log(f'phone nodes not removed yet: {error.code}')
 
 
-def _end_keys(client, pending, keys):
-    """Expire each held key whose (id, createdAt) is in `keys`, acknowledged or not: a key given a moment ago would
-    otherwise let the phone join again. One Headscale does not expire now is marked, so it is never acknowledged and
-    every sweep tries it again. Answers how many failed."""
-    entries, keep, failed = pending.load(), [], 0
-    for entry in entries:
-        if (str(entry['id']), created_at(entry.get('created'))) in keys:
-            try:
-                _expire_key(client, str(entry['id']))
+def _end_access(client, pending, entries, keys, now):
+    """For each of `keys`, (id, createdAt): expire it where it may still be used, acknowledged or not (a key given a
+    moment ago would let the phone join again), then delete each node tagged exactly `tag:phone` that joined with it;
+    nothing else. In this order, one request at a time: a phone that joined before its key expired is in the list of
+    nodes read afterwards. What is finished leaves the pending file; the rest stays for the next sweep. Stops, and
+    raises, when Headscale does not answer or gives no list of nodes."""
+    removed, left, problem = [], set(), None
+
+    def tried(pair, call):
+        try:
+            call()
+            return True
+        except Refused as error:
+            if error.code == 'headscale_unreachable':
+                raise
+            left.add(pair)
+            log(f'phone key {pair[0]}: not ended yet: {error.code}')
+            return False
+    try:
+        for entry in entries:
+            if _pair(entry) in keys and now < float(entry.get('expires') or 0) \
+                    and tried(_pair(entry), lambda: _expire_key(client, str(entry['id']))):
+                entry['expires'] = 0
                 log(f'phone key {entry["id"]} expired: access ended')
+        for node in client.call('GET', 'node').get('nodes') or []:
+            if not isinstance(node, dict) or node.get('tags') != [PHONE_TAG]:   # never a node with any other tag
                 continue
-            except Refused as error:
-                log(f'phone key {entry["id"]} not expired: {error.code}')
-                entry['end'], failed = True, failed + 1
-        keep.append(entry)
-    if failed or keep != entries:
-        try:
-            pending.save(keep)
-        except OSError:   # the nodes still go; an unmarked key is counted as failed above
-            log('the pending file could not be written')
-    return failed
+            made = node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}
+            node_id, pair = str(node.get('id') or ''), (str(made.get('id') or ''), created_at(made.get('createdAt')))
+            if pair in keys and KEY_ID.fullmatch(node_id) \
+                    and tried(pair, lambda: client.call('DELETE', f'node/{node_id}')):
+                removed.append(node_id)
+    except Refused as error:
+        problem, left = error, keys
+    try:
+        pending.save([e for e in entries if _pair(e) not in keys or _pair(e) in left])
+    except OSError:   # the ERP is told below, or asks again by itself
+        log('the pending file could not be written')
+    log(f'phone nodes removed: {len(removed)}, not finished: {len(left)}')
+    if problem:
+        raise problem
+    return {'ok': True, 'removed': removed, 'failed': len(left)}
 
 
-def remove_phone_nodes(client, pending, keys):
-    """Expire the open ones of these join keys, then delete each node tagged exactly `tag:phone` whose join key's (id,
-    createdAt) is in `keys`; nothing else. In this order, one request at a time: a phone that joined before its key
-    expired is in the list of nodes read afterwards."""
-    removed, failed = [], _end_keys(client, pending, keys)
-    for node in client.call('GET', 'node').get('nodes') or []:
-        if not isinstance(node, dict) or node.get('tags') != [PHONE_TAG]:   # never a node with any other tag
-            continue
-        made = node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}
-        node_id = str(node.get('id') or '')
-        if (str(made.get('id') or ''), created_at(made.get('createdAt'))) not in keys or not KEY_ID.fullmatch(node_id):
-            continue
-        try:
-            client.call('DELETE', f'node/{node_id}')
-            removed.append(node_id)
-        except Refused:
-            failed += 1
-    log(f'phone nodes removed: {len(removed)}, failed: {failed}')
-    return {'ok': True, 'removed': removed, 'failed': failed}
+def remove_phone_nodes(client, pending, keys, now=None):
+    """End these join keys and the phone nodes that joined with them (`_end_access`). Marked in the pending file
+    first, so whatever happens then, the sweep goes on until it is done. Answers how many are not finished."""
+    entries = pending.load()
+    for entry in entries:
+        if _pair(entry) in keys:
+            entry['end'] = True
+    entries += [{'id': i, 'created': c, 'end': True} for i, c in sorted(keys - {_pair(e) for e in entries})]
+    try:
+        pending.save(entries)
+    except OSError:
+        log('the pending file could not be written')
+    return _end_access(client, pending, entries, keys,
+                       (now or datetime.datetime.now(datetime.timezone.utc)).timestamp())
 
 
 def log(text):

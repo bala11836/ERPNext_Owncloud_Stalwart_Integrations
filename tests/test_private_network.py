@@ -9,6 +9,7 @@ import types
 import unittest
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -286,6 +287,9 @@ class KeyService(unittest.TestCase):
         with self.assertRaises(thinclient_approval.RuleError) as caught:
             service.expire_phone_key('17')
         self.assertEqual(caught.exception.code, 'approval_service_error')
+        with self.assertRaises(thinclient_approval.RuleError) as caught:
+            self.call(404, {'code': 'unknown_key'})[0].expire_phone_key('17')
+        self.assertEqual(caught.exception.code, 'unknown_key')
         self.assertNotIn('one-time-key-value', str(caught.exception))
         for answer in ({'ok': True}, {'ok': True, 'key': 'k', 'id': 17}, {'ok': True, 'key': 'k', 'created': '2026-12-13T09:59:00Z'}):
             service, _ = self.call(200, answer)
@@ -311,12 +315,17 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.whitelist = lambda **_: (lambda fn: fn)
     frappe.log_error = lambda title=None, message=None: frappe.logged.append((title, message))
     frappe.activity = []  # Activity Log rows: subject, user
+    frappe.employee = ['Active']  # the statuses of the person's Employee records
 
     frappe.keys = []      # Phone Network Key rows: name, key_id, user, made_at
     frappe.events = []    # inserts, commits and the key service's acknowledgements, in order
 
     def get_all(doctype, filters=None, fields=None, **_):
+        if doctype == 'Employee':
+            return list(frappe.employee)
         if doctype == 'Phone Network Key':
+            if 'removal' in filters:
+                return [dict(r) for r in frappe.keys if r.get('removal')]
             if 'user' in filters:
                 return [dict(r) for r in reversed(frappe.keys) if r['user'] == filters['user']]
             return [dict(r) for r in frappe.keys if r['name'] in set(filters['name'][1])]
@@ -557,7 +566,12 @@ class Join(unittest.TestCase):
         self.counters = counters
         frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs))
 
-        def set_value(doctype, name, field, value, update_modified=True):
+        def set_value(doctype, name, field, value=None, update_modified=True):
+            if doctype == 'Phone Network Key':
+                for row in frappe.keys:
+                    if row['name'] in name['name'][1] and not ('removal' in name and row.get('removal')):
+                        row.update(field)
+                return
             next(row for row in frappe.activity if row['name'] == name)[field] = value
         self.set_value_fails = False
 
@@ -569,6 +583,7 @@ class Join(unittest.TestCase):
         def commit():
             frappe.events.append('commit')
             self.state.update(self.state['after_record'])   # what another request changed meanwhile
+            frappe.employee = self.state['after_record'].get('employee', frappe.employee)
         frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=commit)
         self.record_fails = self.key_record_fails = False
 
@@ -590,7 +605,7 @@ class Join(unittest.TestCase):
                 frappe.activity.append(dict(self, name=self.name, creation=self_.NOW))
         self_ = self
         frappe.get_doc = Doc
-        self.frappe = frappe
+        self.frappe, self.alerts = frappe, []
         state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
                               'mark': 'f' * 64, 'active': True, 'after_record': {},
                               'signature': None, 'signed': [], 'ends': self.NOW + datetime.timedelta(days=30)}
@@ -601,6 +616,8 @@ class Join(unittest.TestCase):
                 refuse('signature', state['signature'])
         fakes = {
             'erpnext_drive_integrations.custom_hr.app_settings': {
+                'alert': lambda key, title, detail, state='open', severity='warning':
+                    self.alerts.append((key, state, severity)),
                 'values': lambda: dict(self.SETTINGS, **(settings or {}))},
             'erpnext_drive_integrations.custom_hr.presence': {
                 'request_device': lambda: state['device'], 'suspended': lambda user: state['suspended'],
@@ -790,7 +807,7 @@ class Join(unittest.TestCase):
 
     def test_access_that_ends_while_the_key_is_made_expires_the_key(self):
         # Review of #487, 2: the removal job may have read the person's keys just before this one was recorded.
-        for change in ({'active': False}, {'suspended': True}, {'mark': 'e' * 64}):
+        for change in ({'active': False}, {'suspended': True}, {'mark': 'e' * 64}, {'employee': ['Left']}):
             phone = self.load()
             self.state['after_record'] = change
             with self.assertRaises(self.frappe.AuthenticationError):
@@ -798,6 +815,27 @@ class Join(unittest.TestCase):
             self.assertEqual(self.frappe.local.response.get('code'), 'sign_in_ending', change)
             self.assertEqual((self.maker.expired, self.maker.acked), (['17'], []), change)
             self.assertEqual(len(self.frappe.keys), 1, 'the record is there for a removal that starts now')
+
+    def test_a_leaver_whose_user_is_still_enabled_joins_no_more(self):
+        # Second review of #487, 3.
+        values = dict(self.SETTINGS, private_network_pins=['A' * 43 + '='])
+        for states, allowed in ((['Active'], True), ([], True), (['Left', 'Active'], True), (['Left'], False),
+                                (['Inactive', 'Suspended'], False)):
+            phone = self.load()
+            self.frappe.employee = states
+            self.assertEqual(phone.open_to('worker@example.com', values), allowed, states)
+            if allowed:
+                self.assertTrue(phone.join()['key'], states)
+            else:
+                self.refused(phone, 'private_network_not_allowed')
+
+    def test_a_key_already_gone_is_no_error(self):
+        phone = self.load()
+        self.state['after_record'] = {'active': False}
+        self.maker.expire_phone_key = mock.Mock(side_effect=thinclient_approval.RuleError('gone', 'unknown_key'))
+        with self.assertRaises(self.frappe.AuthenticationError):
+            phone.join()
+        self.assertEqual(self.frappe.logged, [])
 
     def test_bootstrap_says_yes_only_to_a_phone_that_can_join(self):
         # Review of #487, 1: with the fallback "no" the app holds every call until it has joined.
@@ -870,6 +908,34 @@ class Join(unittest.TestCase):
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 1)
         self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed', 'user_disabled: 2 failed')])
         self.assertIn('5', self.frappe.activity[-1]['content'])
+        self.assertEqual(self.frappe.keys[0]['removal'], 'user_disabled', 'not finished: tried again')
+
+    def test_a_failed_removal_is_tried_again_until_it_succeeds_with_an_alert_after_an_hour(self):
+        # Second review of #487, 1: it was logged and forgotten.
+        phone = self.load()
+        self.record('17', 'worker@example.com')
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual((self.maker.removals, self.alerts), ([], []), 'nothing waits: nothing asked')
+        self.maker.remove_fails = True
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 0)
+        self.record('30', 'worker@example.com')   # a key of a later, proper sign-in: never touched by the retry
+        self.assertEqual(phone.retry_removals(), 1)
+        self.assertEqual(self.alerts, [], 'not in the first hour')
+        later = self.NOW + datetime.timedelta(hours=1)
+        self.frappe.utils.now_datetime = lambda: later
+        phone.remove_nodes_job('worker@example.com', 'user_disabled')
+        self.assertEqual(self.frappe.keys[0]['removal_since'], self.NOW, 'counted from the first failure')
+        self.frappe.keys[1].update(removal=None, removal_since=None)
+        self.assertEqual(phone.retry_removals(), 1)
+        self.assertEqual(self.alerts, [('phone-nodes-not-removed', 'open', 'critical')])
+        self.maker.remove_fails = False
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual(self.maker.removals, [[('17', '2026-12-13T09:59:00Z')]])
+        self.assertEqual(self.alerts[-1], ('phone-nodes-not-removed', 'resolved', 'warning'))
+        self.assertIsNone(self.frappe.keys[0]['removal'])
+        self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
+        self.assertIn('*/5 * * * *"].append("erpnext_drive_integrations.private_network.phone.retry_removals")',
+                      (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8'))
 
     def test_removal_needs_only_the_key_services_phone_token(self):
         phone = self.load(conf={})  # phones switched off since (no private-network settings): their nodes still go

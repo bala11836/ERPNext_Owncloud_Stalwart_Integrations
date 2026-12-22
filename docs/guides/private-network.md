@@ -195,9 +195,12 @@ the admin key: without the service configured phones never join, whatever else i
    `private_network_off` and `bootstrap` says no.
 2. The owner sets **Phones connect through the company's private network** (`private_network`) to yes in Phone App
    Settings. `bootstrap` tells a phone yes only when it can join: the phones' values are valid, the certificate pins are
-   set, the request comes from the app on the key phone and the person has a role that may join. Everyone else is told
-   no, so `private_network_fallback` = no never holds the calls of an app that cannot join. The admin may name roles in
-   `private_network_roles`; empty means everyone with the app on their key phone.
+   set, the request comes from the app on the key phone and the person may join (a role that may, and an Active Employee
+   where the person has an Employee record). Everyone else is told no, and `private_network_fallback` = no holds nothing
+   for them. The admin may name roles in `private_network_roles`; empty means everyone with the app on their key phone.
+   **The ERP does not know yet whether the app on the phone carries the node library** (an app built without it, or a
+   phone whose processor cannot load it, sends the same version): such an app is told yes and can never join, so with
+   the fallback on no it would hold nearly every call. The fallback stays yes until switch-on item 9 is done.
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
    across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves and a later sign-in asks again.
@@ -209,9 +212,14 @@ the admin key: without the service configured phones never join, whatever else i
    is disabled or the Employee is no longer Active, and when a new phone key is enrolled. The job asks the key
    service to expire the person's join keys that may still be used (one stays valid for up to 60 minutes) and then to
    delete the nodes; the Devices page's admin key is not used. It runs at once and again after the commit. A `pn_join` at
-   the same moment checks once more, after its key's record is committed, that the person is still signed in with the
-   same key; if not, it expires the key and answers `sign_in_ending`. A key the control server does not expire is
-   never acknowledged and is tried again at every check of the service. An Activity Log row records each removal.
+   the same moment checks once more, after its key's record is committed, that the person may still join and is still
+   signed in with the same key; if not, it expires the key and answers `sign_in_ending`. An Activity Log row records
+   each removal.
+   **A removal that fails goes on by itself.** The key service keeps the keys it could not finish in its pending file,
+   never gives them out again, and tries them at every check until their nodes are gone. The ERP marks them on their
+   **Phone Network Key** records (Removal, Removal since) and asks again every 5 minutes, which also covers a key
+   service that did not answer at all. After an hour the admin alert inbox says so (`phone-nodes-not-removed`), and the entry
+   closes by itself when the removal is done. Only the marked keys are asked for, never one the person gets later.
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
@@ -239,7 +247,7 @@ the admin key: without the service configured phones never join, whatever else i
   ends the other sessions; an old phone's node goes at the new key (`rekeyed`).
 
 **In the code.** `private_network/phone.py` (`join`, `people`, `keys_of`, `ready`, `remove_nodes_later`,
-`remove_nodes_job`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,
+`remove_nodes_job`, `retry_removals`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,
 `thinclient_approval.Service.phone_key`, `ack_phone_key`, `expire_phone_key` and `remove_phone_nodes` (the ERP's
 side); the key service's phone paths in `integrations/headscale/thinclient_approval.py` (`/phone-key`,
 `/phone-key-ack`, `/phone-key-expire`, `/phone-nodes-remove`), switched on by the drop-in
@@ -279,11 +287,13 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    network: the join key and the service's token must not cross it in clear. The Devices page's one-time key refuses
    `tag:phone` (a key made by hand would have no key-id record and its node would never be removed).
 2. **The key id to person record (built, B3; owner, 21 December 2026).** The doctype **Phone Network Key** (Key ID,
-   Person, Made at, Control server), named `<key id> <createdAt>` because Headscale's key ids restart if its
+   Person, Made at, Control server; Removal and Removal since while one is not finished), named `<key id> <createdAt>` because Headscale's key ids restart if its
    database is recreated; written by the server only, read-only for System Manager, outside the log clean-up. The
    Devices list and the removal read only this record, so a planted Activity Log row names nobody.
-3. **Removal must not fail open.** Today a control server that is down gives one Error Log line, with no retry. Add a
-   daily sweep of `tag:phone` nodes without a live phone sign-in, and an alert into the one alert inbox.
+3. **Removal must not fail open (retry and alert built; the daily sweep not).** A removal that fails is tried again
+   until it succeeds, by the key service and by the ERP, with an alert after an hour (workflow step 5). On the test
+   site: stop the control server, end a person's access, start it again, and see the node go by itself. Still to build:
+   a daily sweep of `tag:phone` nodes without a live phone sign-in, for an end of access that never asked for a removal.
 4. **The key in a log line (code built):** `headscale._call` errors carry only the HTTP status, the key service's
    errors only its code, and any error between making the key and returning it expires the key and drops it from the
    frame. On the test site, check that the service's error text never holds a key.
@@ -310,6 +320,13 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    without these values); 3e the certificate pins the app carries (for test, the four root keys the app already
    trusts: that adds nothing beyond normal certificate checks; the narrower pin is a production point); 3f when the public address closes; 3g the background-running page; PN-4 the PC
    tether; B71 the switch.
+8. **The way the app updates stays outside the private network.** Today the notice of a new version comes with
+   `bootstrap`, which the app never holds, and the download page opens in the phone's own browser. If the app later
+   downloads its update itself, that address must be among those it never holds, or a phone that cannot join could not
+   get the version that repairs it.
+9. **Before `private_network_fallback` is set to no: the app says that it can join.** Not built; it needs an agreed
+   change of the app and the ERP (a header sent only while the node library is loaded; without it `bootstrap` says no).
+   Until then the fallback stays yes while any phone has an app without the library or a processor that cannot load it.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

@@ -2,6 +2,7 @@ package com.example.erp.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -251,6 +252,18 @@ class AlertsTest {
             assertEquals(bad.toString().take(120), null, Alerts.chatPush(bad))
             assertEquals(bad.toString().take(120), held to AlertAction.Ignore, Alerts.handle(bad, held))
         }
+        // A `room` beside the checked IDs is nobody's: the tap gets the room ID, and "nothing unread" still clears all.
+        val beside = "room" to "x".repeat(150)
+        assertEquals("!abc:chat.example.com", (Alerts.handle(message + beside, AlertState()).second as AlertAction.Show).item)
+        assertEquals(Alerts.handle(message, AlertState()), Alerts.handle(message + beside, AlertState()))
+        assertEquals(AlertState() to AlertAction.Remove(Slot.MESSAGE), Alerts.handle(mapOf("unread" to "0", beside), held))
+        // The same message pushed twice has one repeat key, whatever its counts say by then; a "nothing unread" has none.
+        val key = Alerts.repeatKey(message)
+        assertTrue(key != null && message.getValue("event_id") !in key && message.getValue("room_id") !in key)
+        assertEquals(key, Alerts.repeatKey(message + ("unread" to "3")))
+        assertNotEquals(key, Alerts.repeatKey(message + ("event_id" to "\$other")))
+        assertEquals(null, Alerts.repeatKey(mapOf("unread" to "0")))
+        assertEquals(null, Alerts.repeatKey(message + ("room_id" to "abc")))
         // A signal that names its kind is the ERP's, whatever else it carries.
         assertEquals(null, Alerts.chatPush(message + ("kind" to "approval")))
         assertEquals(null, Alerts.chatPush(message + ("kind" to "")))

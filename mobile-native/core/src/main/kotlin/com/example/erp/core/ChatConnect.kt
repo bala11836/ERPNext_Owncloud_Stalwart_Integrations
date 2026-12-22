@@ -50,7 +50,8 @@ import java.util.Base64
  * |     |                                                                    | dates: the wrong-clock sentence; any other failure: nothing     | |
  * | C23 | The start answer's `chat_name` (S3, CH-T2)                         | the person's chat name; null, blank or absent: none (C4)        | c23 |
  * | C24 | Chat wiped (C10, C19) with the safe open                           | the session read first; then, best effort and off the wipe's    | c24; ChatLinkTest.c24; AccountTest.chat* |
- * |     |                                                                    | thread, the pusher removed and the chat sign-in ended           | |
+ * |     |                                                                    | thread, the pusher removed and the chat sign-in ended. Not at   | |
+ * |     |                                                                    | the key's erasure after five misses: the safe is empty by then  | |
  * | C25 | Chat wiped while the app is locked                                 | nothing sent (the session cannot be read); a push that still    | ChatLinkTest.c24; AlertCenterTest.c26 |
  * |     |                                                                    | comes is dropped (C26)                                          | |
  * | C26 | A chat push: signed out, a sign-out due, no key, chat not signed   | nothing shown, nothing kept                                     | AlertCenterTest.c26 |

@@ -157,11 +157,12 @@ object ChatStore {
      * C24: before a wipe of chat: the session is read now, while the safe is open (locked: nothing is told, C25). What it
      * returns goes after the wipe: the pusher removed and the chat sign-in ended, best effort, on a thread of its own, so
      * the wipe never waits for the network and never fails by it.
+     * The safe is read before this store's lock is taken, never under it: [Session.lock] holds the key's lock and then
+     * takes this one ([locked]), so the opposite order could stop both for good.
      */
-    @Synchronized
     fun goodbye(context: Context): () -> Unit {
         val session = runCatching { ChatSession.parse(Safe(context).get(SESSION)) }.getOrNull() ?: return {}
-        val (address, tell) = address to tell
+        val (address, tell) = synchronized(this) { address to tell }
         return { closing.launch { runCatching { tell(session, address) } } }
     }
 
@@ -195,12 +196,21 @@ object ChatStore {
      * Works while locked. A folder that could not be deleted is unreadable all the same: its key is gone.
      * S2: the folder is deleted only once the client closed its store (at once when none was open, else when its
      * shutting down ends, off the main thread); a new store cannot be made before that ([ChatLink.storeKey]).
-     * C24: the chat server is told afterwards ([goodbye]); a chat alert still shown goes.
+     * C24: the chat server is told afterwards ([goodbye]); a chat alert still shown goes, and that can fail without
+     * stopping anything here.
      */
-    @Synchronized
     fun forget(context: Context): Boolean {
+        val goodbye = goodbye(context) // before this store's lock (see there)
+        val done = emptied(context)
+        goodbye()
+        runCatching { AlertCenter.receive(context, mapOf("kind" to "read", "what" to "chat"), tell = false) }
+        return done
+    }
+
+    /** [forget]'s own part, under this store's lock: it never opens the safe, only takes out of it. */
+    @Synchronized
+    private fun emptied(context: Context): Boolean {
         wipes++
-        val goodbye = goodbye(context)
         unsent.clear()
         close()
         signingIn?.close()
@@ -208,8 +218,6 @@ object ChatStore {
         ChatAttempt.forget()
         Safe(context).remove(SESSION)
         Safe(context).remove(STORE_KEY)
-        goodbye()
-        AlertCenter.receive(context, mapOf("kind" to "read", "what" to "chat"), tell = false)
         val dir = dir(context)
         val open = shutting()
         // P323: false when the store's folder could not be deleted now; a store still closing deletes it when it is shut

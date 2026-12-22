@@ -121,6 +121,32 @@ class SignOutPageTest {
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 
+    /** P73: an alert tapped and waiting for the unlock is never followed for the next person; for the same one it waits on. */
+    @Test
+    fun aTappedAlertGoesWithItsPerson() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        fun kept() = wish.map { it.invoke(screen!!.get()) }
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").commit()
+        assertEquals("a@example.com", account.user)
+        screen = Robolectric.buildActivity(MainActivity::class.java, AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")).setup()
+        compose.waitForIdle()
+        val tapped = listOf(Place.CHAT, null, InboxJump("!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        account.onChange() // anything about the same person: the door is Out here too, before the unlock
+        compose.waitForIdle()
+        assertEquals("still waiting for the unlock", tapped, kept())
+        account.signOut(null)
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+        // Signed in meanwhile as someone else, without this screen hearing of the sign-out between.
+        screen!!.newIntent(AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "b@example.com").commit()
+        account.onChange()
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+    }
+
     private companion object {
         const val REQUEST = "Your phone becomes your key." // the lead of "Request access"
     }

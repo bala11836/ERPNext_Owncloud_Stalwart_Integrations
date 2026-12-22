@@ -30,6 +30,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -251,8 +252,8 @@ class MatrixChat internal constructor(
         changed.trySend(Unit)
     }
 
-    /** C21: the address to register, the newest only; null: the one registered here is removed. */
-    private val addresses = Channel<String?>(Channel.CONFLATED)
+    /** C21: the address to register, the newest only; null: none, and one registered here is removed. */
+    private val address = MutableStateFlow<String?>(null)
 
     /** [pushers]' own job: a call without an answer must hold up neither the reads nor a send ([guard]). */
     private var pushing: Job? = null
@@ -638,28 +639,42 @@ class MatrixChat internal constructor(
 
     /**
      * C21: hands [address] to [pushers] and returns at once. False: chat closes, or this build has no alert gateway
-     * (C27). A call that fails is not repeated here: the next start gives the address again.
+     * (C27).
      */
-    override fun pusher(address: String?): Boolean =
-        !closed && alertsUrl.isNotEmpty() && alertsApp.isNotEmpty() && addresses.trySend(address).isSuccess
+    override fun pusher(address: String?): Boolean {
+        if (closed || alertsUrl.isEmpty() || alertsApp.isEmpty()) return false
+        this.address.value = address
+        return true
+    }
 
     /**
      * Registers each address as this phone's pusher, one after the other, once the session is there. The gateway gets IDs
-     * only (`event_id_only`). `append` is false, so the chat server drops the same phone's pusher of anyone else. The
-     * two names are for the person's own list of devices at the chat server: fixed words, nothing about the phone.
+     * only (`event_id_only`). `append` is false, so the chat server drops the same phone's pusher of anyone else: until
+     * this call arrived, that person's messages still reach this phone. So one that fails is made again while chat runs,
+     * [PUSHER_RETRIES] times, after [retryMs] and each time twice as long (never all phones together, no storm at weak
+     * signal); then at a new address or chat's next start. The two names are for the person's own list of devices at the
+     * chat server: fixed words, nothing about the phone.
      */
     private suspend fun pushers(c: Client) {
         var registered: String? = null
-        for (address in addresses) {
-            registered?.takeIf { it != address }?.let { old ->
+        var last: String? = null
+        var failures = 0
+        while (true) {
+            val now = address.value
+            if (now != last) failures = 0
+            last = now
+            registered?.takeIf { it != now }?.let { old ->
                 val id = PusherIdentifiers(old, alertsApp)
                 tried(::failed) { held(c, id) { c.deletePusher(id) } }
                 registered = null
             }
-            if (address == null) continue
-            val id = PusherIdentifiers(address, alertsApp)
-            val kind = PusherKind.Http(HttpPusherData(alertsUrl, PushFormat.EVENT_ID_ONLY, null))
-            tried(::failed) { held(c, id, kind) { c.setPusher(id, kind, "ERP", "Phone", null, "en", false) } }?.let { registered = address }
+            if (now != null && registered == null) {
+                val id = PusherIdentifiers(now, alertsApp)
+                val kind = PusherKind.Http(HttpPusherData(alertsUrl, PushFormat.EVENT_ID_ONLY, null))
+                tried(::failed) { held(c, id, kind) { c.setPusher(id, kind, "ERP", "Phone", null, "en", false) } }?.let { registered = now }
+            }
+            if (registered == now || failures == PUSHER_RETRIES) address.first { it != now }
+            else withTimeoutOrNull(retryMs() shl failures++) { address.first { it != now } }
         }
     }
 
@@ -723,6 +738,9 @@ class MatrixChat internal constructor(
 
         /** A failed read is tried again after this, plus up to as much again at random (only while Chat is in front). */
         const val RETRY_MS = 30_000L
+
+        /** C21: how often a failed pusher call is made again, after 1, 2, 4, 8 and 16 times [retryMs]: over about 15 to 30 minutes. */
+        const val PUSHER_RETRIES = 5
 
         /** The longest the take-down waits for the sync to stop (it closes the store either way). */
         const val STOP_MS = 10_000L

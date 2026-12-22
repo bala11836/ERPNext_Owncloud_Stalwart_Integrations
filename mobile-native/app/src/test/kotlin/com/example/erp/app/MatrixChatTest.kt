@@ -298,21 +298,41 @@ class MatrixChatTest {
         assertEquals(4, server.pushers.size)
     }
 
-    /** C21: no signal, or a call that never ends, holds up neither the rooms, nor a later address, nor the closing. */
+    /** C21: no signal, or a call that never ends, holds up neither the rooms nor the closing. */
     @Test
     fun c21APusherCallWithoutAnAnswerHoldsNothingUp() {
         val server = Server()
         server.pusherGate = { throw ClientException.Generic("no signal", null) }
         val chat = chat(server)
         assertTrue(chat.pusher("address-1"))
-        waitFor("the failed call") { server.pushers.size == 1 }
+        waitFor("the failed call") { server.pushers.isNotEmpty() }
         server.pusherGate = { kotlinx.coroutines.awaitCancellation() }
         assertTrue(chat.pusher("address-2"))
-        waitFor("the next address, nothing to delete") { server.pushers.toList() == listOf(set("address-1"), set("address-2")) }
+        waitFor("a call that hangs") { server.pushers.size >= 2 }
         waitFor("the rooms") { rooms(chat).size == 2 }
         assertEquals("a failed registration is no trouble the person reads", null, chat.trouble)
         runBlocking { kotlinx.coroutines.withTimeout(5_000) { chat.close().join() } }
         assertEquals("everything closed", emptyList<String>(), unclosed())
+    }
+
+    /** C21: a registration that failed is made again while chat runs, a few times only; a new address starts again. */
+    @Test
+    fun c21AFailedRegistrationIsMadeAgainAFewTimes() {
+        val server = Server()
+        server.pusherGate = { if (server.pushers.size < 3) throw ClientException.Generic("no signal", null) }
+        val chat = chat(server)
+        chat.pusher("address-1")
+        waitFor("the third call worked") { server.pushers.size == 3 }
+        server.pusherGate = { throw ClientException.Generic("no signal", null) }
+        chat.pusher("address-2")
+        val all = List(3) { set("address-1") } + "delete address-1 com.example.app" + List(1 + MatrixChat.PUSHER_RETRIES) { set("address-2") }
+        waitFor("the last try") { server.pushers.size == all.size }
+        Thread.sleep(700) // the next pause would be 320 ms
+        assertEquals("no more after the last", all, server.pushers.toList())
+        server.pusherGate = {}
+        chat.pusher("address-3")
+        waitFor("a new address starts again, nothing to delete") { server.pushers.toList() == all + set("address-3") }
+        runBlocking { chat.close().join() }
     }
 
     /** C27: a build without the gateway's address or the app's ID there sets no pusher, and chat runs as before. */

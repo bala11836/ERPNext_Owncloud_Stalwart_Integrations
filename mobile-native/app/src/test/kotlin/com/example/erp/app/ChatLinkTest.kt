@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.example.erp.core.ChatGate
 import com.example.erp.core.ChatReturned
 import com.example.erp.core.ChatSession
@@ -455,6 +456,53 @@ class ChatLinkTest {
         assertTrue(told.isEmpty())
     }
 
+    /**
+     * C24: the lock holds the key's lock and then takes the chat store's; a wipe that held the store's while it waited for
+     * the key's would stop both for good, with the lock on the main thread.
+     */
+    @Test
+    fun c24AWipeWaitingForTheSafeNeverHoldsTheChatStore() {
+        for ((what, wipe) in listOf<Pair<String, () -> Unit>>("goodbye" to { ChatStore.goodbye(app) }, "forget" to { ChatStore.forget(app) })) {
+            assertTrue(signIn(link()))
+            val held = java.util.concurrent.CountDownLatch(1)
+            val go = java.util.concurrent.CountDownLatch(1)
+            kotlin.concurrent.thread(isDaemon = true) { synchronized(Session) { held.countDown(); go.await() } }
+            held.await()
+            val wiping = kotlin.concurrent.thread(isDaemon = true) { wipe() }
+            try {
+                until("$what waits for the key") { wiping.stackTrace.any { it.methodName == "withKey" } }
+                val other = kotlin.concurrent.thread(isDaemon = true) { ChatStore.client() }
+                other.join(2_000)
+                assertFalse("$what holds the chat store meanwhile", other.isAlive)
+            } finally {
+                go.countDown()
+            }
+            wiping.join(5_000)
+            assertFalse(what, wiping.isAlive)
+        }
+        assertNull(Safe(app).get(ChatStore.SESSION))
+    }
+
+    /** C19: the wipe of chat is done, and said to be done, also when its alert could not be taken away. */
+    @Test
+    fun c19AnAlertThatCannotBeRemovedStopsNothing() {
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString("wrapped", "x").commit()
+        try {
+            assertTrue(signIn(link()))
+            folder.mkdirs()
+            var asked = 0
+            val broken = object : android.content.ContextWrapper(app) {
+                override fun getSharedPreferences(name: String, mode: Int) = if (name == "alerts") { asked++; error("broken") } else super.getSharedPreferences(name, mode)
+            }
+            assertTrue(ChatStore.forget(broken))
+            assertEquals("the alert was tried", 1, asked)
+            assertFalse(folder.exists())
+            assertNull(Safe(app).get(ChatStore.SESSION))
+        } finally {
+            app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
     /** C24: on the wire: the pusher's removal with the session's token at the chat server, then the sign-in's revoke. */
     @Test
     fun c24TheRemovalAndTheRevokeAsTheyGoOut() {
@@ -518,6 +566,43 @@ class ChatLinkTest {
         compose.waitForIdle()
         assertEquals("asked once, then let go", 2, opened)
         assertTrue("where the person was", shows("Concrete at 11:00"))
+    }
+
+    /** P73: what a tapped chat alert asked for is Chat's alone: it never comes out in Inbox, nor later in Chat. */
+    @Test
+    fun p73TheTappedRoomIsForgottenWhenChatIsLeft() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        empty = true
+        val here = ChatHere(chat, 0, start = { start(chat) }, open = { true })
+        val wish = androidx.compose.runtime.mutableStateOf<InboxJump?>(InboxJump("payment")) // Inbox's stand-in knows this one
+        compose.setContent {
+            ErpTheme(com.example.erp.core.Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(com.example.erp.core.Palettes.LIGHT, testBuild = true, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = STAND_IN_SETTINGS.settings, chat = here),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    goTo = wish.value?.let { Place.CHAT }, goItem = wish.value, onWent = { wish.value = null },
+                )
+            }
+        }
+        fun place(place: Place) {
+            compose.onNode(androidx.compose.ui.test.hasText(place.label) and androidx.compose.ui.test.isSelectable()).performClick()
+            compose.waitForIdle()
+        }
+        compose.waitUntil(5_000) { made.isNotEmpty() }
+        compose.waitForIdle()
+        place(Place.INBOX)
+        assertFalse("not opened in Inbox", shows("I have looked at everything above"))
+        assertTrue("Inbox's own list", shows("Payment to a supplier"))
+        compose.runOnIdle { wish.value = InboxJump("r1") }
+        compose.waitForIdle()
+        place(Place.INBOX)
+        empty = false
+        made.single().changes.value++
+        place(Place.CHAT)
+        assertFalse("left: not opened later either", shows("Concrete at 11:00"))
+        compose.runOnIdle { wish.value = InboxJump("r1") }
+        compose.waitUntil(5_000) { shows("Concrete at 11:00") }
     }
 
     /** The stand-in has read no rooms yet. */

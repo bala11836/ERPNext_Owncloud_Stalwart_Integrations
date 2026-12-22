@@ -351,6 +351,9 @@ class MainActivity : FragmentActivity() {
         val changed = account.door
         runOnUiThread {
             door = account.door
+            // A tap waiting for the unlock goes with its person: signed out, or someone else. Not by the door alone: it is
+            // Out also in a just started app that still waits for the same person's fingerprint.
+            if (account.user != wishOf) wentThere()
             noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             planStartAgain(changed)
@@ -494,6 +497,15 @@ class MainActivity : FragmentActivity() {
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
+    /** Whose phone it was when an alert was tapped ([Account.user]; null: nobody's): the wish is never followed for another. */
+    private var wishOf: String? = null
+
+    private fun wentThere() {
+        goTo = null
+        goTool = null
+        goItem = null
+    }
+
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
 
@@ -582,6 +594,7 @@ class MainActivity : FragmentActivity() {
                     // too, in place of the Welcome screens).
                     // Signed out, the page stands in for Welcome itself (core `inviteInstead`): no jump is left behind.
                     desk.offered != null && account.user != null -> {
+                        wishOf = account.user
                         goTo = Place.MORE
                         goTool = Tool.INVITE
                     }
@@ -592,6 +605,7 @@ class MainActivity : FragmentActivity() {
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
         AlertCenter.placeAsked(this, intent)?.let { lead ->
             val (place, tool) = alertPlace(lead)
+            wishOf = account.user
             goTo = place
             goTool = tool
         }
@@ -945,13 +959,14 @@ class MainActivity : FragmentActivity() {
                     goTo = goTo,
                     goTool = goTool,
                     goItem = goItem,
-                    onWent = { goTo = null; goTool = null; goItem = null },
+                    onWent = ::wentThere,
                     line = line?.words,
                     inboxChanged = inboxChanged,
                     onLine = { open ->
                         val alert = line
                         line = null
                         if (open && alert != null) {
+                            wishOf = account.user
                             goTo = Place.INBOX
                             goItem = alert.item?.let { InboxJump(it, about = alert.about) }
                         }

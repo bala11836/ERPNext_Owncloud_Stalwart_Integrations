@@ -138,7 +138,7 @@ class AlertCenterTest {
             assertEquals(com.example.erp.core.Lead.CHAT, AlertCenter.placeAsked(app, tap))
             assertEquals("!abc", AlertCenter.asked(app, tap)?.id)
             // Another chat: the same one alert; no single room to open. A busy room makes no sound.
-            pushed(message + ("room_id" to "!two") + ("prio" to "normal"))
+            pushed(message + ("event_id" to "$3") + ("room_id" to "!two") + ("prio" to "normal"))
             assertEquals(mapOf<Int, String?>(Slot.MESSAGE.id to "New messages in 2 chats"), shown())
             assertNull(AlertCenter.asked(app, shadowOf(entry().contentIntent).savedIntent))
             assertEquals("silent", androidx.core.app.NotificationCompat.GROUP_KEY_SILENT, entry().group)
@@ -147,6 +147,26 @@ class AlertCenterTest {
             assertEquals(emptyMap<Int, String?>(), shown())
         } finally {
             org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+            signedInToChat(erp = false, chat = false)
+        }
+    }
+
+    /** P73: the same message pushed twice (a sender's retry) shows and sounds once, also after it was swiped away or read. */
+    @Test
+    fun p73_aRepeatedChatPushShowsOnce() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        try {
+            signedInToChat()
+            pushed(message)
+            assertEquals("New message", shown()[Slot.MESSAGE.id])
+            manager.cancelAll()
+            pushed(message + ("unread" to "2"))
+            pushed(mapOf("unread" to "0"))
+            pushed(message)
+            assertEquals(emptyMap<Int, String?>(), shown())
+            pushed(message + ("event_id" to "$2"))
+            assertEquals("another message is new", "New message", shown()[Slot.MESSAGE.id])
+        } finally {
             signedInToChat(erp = false, chat = false)
         }
     }

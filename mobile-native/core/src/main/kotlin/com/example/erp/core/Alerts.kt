@@ -162,9 +162,10 @@ object Alerts {
     /**
      * A4: what a repeat of one push has in common: its kind with the server's [ALERT_ID]; until the server sends it, the
      * kind, mark and `seq` together (one waiting record's one alert). Null: never taken for a repeat (no usable kind, a
-     * damaged id, no `seq`).
+     * damaged id, no `seq`). A chat push ([chatPush]) has no kind: its checked event ID, as a fingerprint.
      */
     fun repeatKey(data: Map<String, String>): String? {
+        if (chatPush(data) == "message") return "chat:" + fingerprint(data.getValue("event_id"))
         val kind = data["kind"]?.takeIf(KIND_TEXT::matches) ?: return null
         val id = data[ALERT_ID]
         if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$kind:$it" }
@@ -479,7 +480,8 @@ object Alerts {
                 }
             }
             "message" -> {
-                val room = reference(data["room"] ?: data["room_id"])
+                // Without a `kind` only the room ID that [chatPush] checked counts, never a `room` beside it.
+                val room = reference(data["room"].takeIf { "kind" in data } ?: data["room_id"])
                 // One alert for all chats, counting the chats, not the messages. A chat without a number counts once.
                 val chats = if (state.chats.size >= MAX_MARKS) state.chats else state.chats + (room?.let { fingerprint(it) } ?: "?")
                 // A message in a busy room makes no sound; one to me alone, or one that names me, does.
@@ -506,7 +508,7 @@ object Alerts {
             // asked for (ML-A1). Nothing is guessed from the mark.
             "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"]) {
                 "chat" -> {
-                    val room = reference(data["room"])
+                    val room = reference(data["room"].takeIf { "kind" in data })
                     val left = if (room == null) emptySet() else state.chats - fingerprint(room)
                     return state.copy(chats = left) to if (left.isEmpty()) AlertAction.Remove(Slot.MESSAGE) else AlertAction.Show(Slot.MESSAGE, chatWords(left.size), Strength.QUIET)
                 }

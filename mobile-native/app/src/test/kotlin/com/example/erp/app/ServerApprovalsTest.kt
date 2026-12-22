@@ -1025,9 +1025,11 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor("Someone else is deciding this right now.")
-        // b137: not kept here (no outbox in this test): asked by itself; the server never got it, so Try again.
-        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
-        tap("Try again")
+        // P319 (owner's review): not kept here (no outbox in this test): never a "Try again"; the page sends the same
+        // request again by itself at the app's next pass, with no new fingerprint.
+        absent("Try again")
+        assertEquals(1, sent.size)
+        compose.runOnIdle { Recover.pulse++ }
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])

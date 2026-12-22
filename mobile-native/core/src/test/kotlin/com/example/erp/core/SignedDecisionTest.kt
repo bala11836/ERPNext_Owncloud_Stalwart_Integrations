@@ -253,6 +253,14 @@ class SignedDecisionTest {
         assertEquals("2 hours before the first one ends", t0 + SignedDecision.RESEND_MS - 2 * 3_600_000L, waiting.remindAt)
         assertEquals("the last one's end", t0 + 60_000 + SignedDecision.RESEND_MS, waiting.until)
         assertEquals(KEPT_WORDS, SignedDecision.KEPT)
+        // Owner's review of P319: one whose own window ended is never counted, now or later.
+        val after = SignedDecision.waiting(listOf(kept(), later), null, t0 + SignedDecision.RESEND_MS + 1)
+        assertEquals(1, after.count)
+        assertEquals(t0 + 60_000 + SignedDecision.RESEND_MS, after.until)
+        assertEquals(2, SignedDecision.stillWaiting(waiting.ends, t0))
+        assertEquals("the first one ended", 1, SignedDecision.stillWaiting(waiting.ends, t0 + SignedDecision.RESEND_MS + 1))
+        assertEquals(0, SignedDecision.stillWaiting(waiting.ends, t0 + 60_000 + SignedDecision.RESEND_MS))
+        assertEquals("no end: still waiting", 1, SignedDecision.stillWaiting(listOf(0L), Long.MAX_VALUE))
     }
 
     private companion object {

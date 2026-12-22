@@ -867,10 +867,11 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: a count and a time only (b137)
-        # b137: the reminder keeps a count of waiting decisions and the last window's end, never content.
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137)
+        # b137: the reminder keeps only the waiting decisions' window ends (times), never content.
         reminder = kotlin['DecisionReminder.kt']
-        self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['Int', 'Long'])
+        self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['String'])
+        self.assertIn('putString(ENDS, waiting.ends.joinToString(","))', reminder)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.
@@ -1214,12 +1215,20 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (readFor !== asked || sending) return@LaunchedEffect', screen)
         # While a decision is on its way no button shows, and the line says why Back waits.
         self.assertIn('sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")', screen)
-        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, verdict, args)'))
+        # P319: the one send is reached from the fingerprint's answer, or again (the same ID and arguments, so the header
+        # made at the tap, never a new signature) for a `busy` decision the phone could not keep.
+        self.assertLess(decide.index('if (!signed) {'), decide.index('send(verdict, key, id, args, cause)'))
+        self.assertIn('resend = { send(verdict, key, id, args, cause) }', decide)
         self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(screen.count('send(verdict, key, id, args, cause)'), 2)
+        self.assertIn('if (words.busy && !words.kept && again != null) {\n                    AutoRecover(!sending) { again() }', screen)
+        self.assertEqual(screen.count('again()'), 1)
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for a retry until the server answered for good, wiped at sign-out.
+        sending = screen.split('fun send(verdict: Verdict, key: String, id: String, args: Map<String, String?>, cause: String?) {')[1].split('\n    }\n')[0]
         self.assertIn('val id = InboxIds.of(key)', decide)
-        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', sending)
+        self.assertIn('server.decide(id, verdict, args)', sending)
         self.assertIn('InboxIds.clear()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1])
         # The same for Tasks: unsent new tasks and the IDs of unanswered actions go at sign-out.
         self.assertIn('forgetServerTasks()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0])
@@ -1359,13 +1368,19 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing goes before the fingerprint matched, and only an action the server gave this person.
         self.assertLess(decide.index('OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)'), decide.index(ask))
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
-        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, decision)'))
+        # P319: the one send is reached from the fingerprint's answer, or again under the same request ID (the header
+        # made at the tap, never a new signature) for a `busy` decision the phone could not keep.
+        self.assertLess(decide.index('if (!signed) {'), decide.index('send(decision, again)'))
         self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(re.findall(r'\bsend\(decision, again(?: = false)?\)', screen), ['send(decision, again)', 'send(decision, again = false)'])
+        self.assertIn('if (words.busy && !words.kept) {\n                    AutoRecover(!sending) { send(decision, again = false) }', screen)
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for Try again; a lost answer asks request_status first.
-        self.assertIn('val id = InboxIds.of(key)', decide)
-        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
-        self.assertIn('server.firstAnswer(id)', decide)
+        sending = screen.split('fun send(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
+        self.assertIn('val id = InboxIds.of(key)', sending)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', sending)
+        self.assertIn('server.firstAnswer(id)', sending)
+        self.assertIn('server.decide(id, decision)', sending)
         # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
         self.assertIn('val back = { if (!sending) onBack() }', screen)
         # Nothing of it is written to the phone; money only through Money.

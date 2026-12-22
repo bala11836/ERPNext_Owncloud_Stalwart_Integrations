@@ -403,7 +403,9 @@ class AccountTest {
             val said = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
             assertEquals(com.example.erp.core.SignedDecision.BUSY_TRIES + 1, server.requests.count { it.path.endsWith(method) })
             assertFalse("never kept", said.kept)
-            assertEquals(com.example.erp.core.SignedDecision.NOT_KEPT, said.sentence)
+            // Owner's review of P319: its own words, not the "needs signal" ones (signal is not the problem).
+            assertEquals(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, said.sentence)
+            assertEquals("Someone else is deciding this right now. Try again in a minute.", said.sentence)
             assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
         } finally {
             SettingsInUse.windows = TestWindows.ALL

@@ -289,6 +289,32 @@ internal fun ApprovalPage(
     }
 
     /**
+     * [decision] sent under its request ID; [again]: its first answer first. P319: also the page's own resend of a
+     * `busy` decision, with no new fingerprint (the same request ID and header, SD5).
+     */
+    fun send(decision: OtherDecision, again: Boolean) {
+        val action = decision.action
+        val key = OtherApprovals.key(decision)
+        val id = InboxIds.of(key)
+        onSending(true)
+        scope.launch {
+            try {
+                val (answer, next) = withContext(Dispatchers.IO) {
+                    // A done first answer stands; anything else is the same call again with the same ID (the
+                    // server carries it out once, or answers its first answer).
+                    (if (again) server.firstAnswer(id)?.let { OtherApprovals.accepted(action, it) }?.let { it to null } else null)
+                        ?: server.decide(id, decision).let { OtherApprovals.said(action, it.result, it.code, it.now, now) to OtherApprovals.next(it.code) }
+                }
+                step = next
+                if (!answer.keepId) InboxIds.forget(key)
+                show(decision, answer)
+            } finally {
+                onSending(false)
+            }
+        }
+    }
+
+    /**
      * [decision] as first sent; [again]: Try again after an answer that may have been done: `request_status` first,
      * then exactly the same request with the same ID.
      */
@@ -306,24 +332,7 @@ internal fun ApprovalPage(
                 trouble = why
                 return@sign
             }
-            val key = OtherApprovals.key(decision)
-            val id = InboxIds.of(key)
-            onSending(true)
-            scope.launch {
-                try {
-                    val (answer, next) = withContext(Dispatchers.IO) {
-                        // A done first answer stands; anything else is the same call again with the same ID (the
-                        // server carries it out once, or answers its first answer).
-                        (if (again) server.firstAnswer(id)?.let { OtherApprovals.accepted(action, it) }?.let { it to null } else null)
-                            ?: server.decide(id, decision).let { OtherApprovals.said(action, it.result, it.code, it.now, now) to OtherApprovals.next(it.code) }
-                    }
-                    step = next
-                    if (!answer.keepId) InboxIds.forget(key)
-                    show(decision, answer)
-                } finally {
-                    onSending(false)
-                }
-            }
+            send(decision, again)
         }
     }
 
@@ -346,8 +355,11 @@ internal fun ApprovalPage(
                 val (decision, words) = answer
                 if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (!words.done) then(step)
-                // b137 (G5): a result not known is checked by itself; "Try again" only when the server never got it.
-                if (words.unknown && !words.kept) {
+                // P319 (owner's review): busy and not kept here: the same request again by itself at the app's passes.
+                if (words.busy && !words.kept) {
+                    AutoRecover(!sending) { send(decision, again = false) }
+                } else if (words.unknown && !words.kept) {
+                    // b137 (G5): a result not known is checked by itself; "Try again" only when the server never got it.
                     UnknownResult(InboxIds.of(OtherApprovals.key(decision)), sending, { server.status(it).first }, stuck, { arrived(decision) }) { said = null; stuck = false; decide(decision, again = true) }
                 } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
                 // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.

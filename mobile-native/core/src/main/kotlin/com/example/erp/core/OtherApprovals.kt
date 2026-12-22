@@ -372,7 +372,7 @@ object OtherApprovals {
             accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true, unknown = true)
         code == "decided" -> Said(decidedLine(now, clock), false, reread = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. It has been read again: look at it, then decide.", false, lookAgain = true)
-        code == SignedDecision.BUSY -> Said("Someone else is deciding this right now. Nothing was decided by you yet. The app checks by itself: it is the same request, so it happens once.", false, keepId = true, unknown = true)
+        code == SignedDecision.BUSY -> Said(SignedDecision.BUSY_AGAIN, false, keepId = true, unknown = true, busy = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         else -> refusalSaid(code) ?: when {
             result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
@@ -400,6 +400,8 @@ object OtherApprovals {
         // P311 (SignedDecision SD15): a kind that needs signal; not kept on the phone, so the list is read again.
         code == SignedDecision.NOT_KEPT_CODE -> Said(SignedDecision.NOT_KEPT, false, reread = true)
         code == SignedDecision.SIGNAL_ONLY_CODE -> Said(SignedDecision.SIGNAL_ONLY, false)
+        // P319 (owner's review): a payment still busy is not kept; nothing was decided, so the person decides again.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false)
         code == "no_workflow" -> Said("This has no approval steps any more. Nothing was decided.", false, reread = true)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.", false)

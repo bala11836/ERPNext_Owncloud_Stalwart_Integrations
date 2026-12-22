@@ -377,8 +377,11 @@ class OtherApprovalsTest {
             assertTrue(code, said.keepId)
             assertFalse(said.done)
         }
-        assertEquals("Someone else is deciding this right now. Nothing was decided by you yet. The app checks by itself: it is the same request, so it happens once.",
+        assertEquals("Someone else is deciding this right now. Nothing was decided by you yet. The app sends it again by itself: it is the same request, so it happens once.",
             OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).sentence)
+        assertTrue("P319: the page sends it again by itself", OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).busy)
+        // P319 (owner's review): a payment still busy and not kept: its own words, nothing decided.
+        assertEquals(Said(SignedDecision.BUSY_NOT_KEPT, false), OtherApprovals.refusalSaid(SignedDecision.BUSY_NOT_KEPT_CODE))
         assertTrue("b137: checked by itself when the outbox could not keep it", OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).unknown)
     }
 

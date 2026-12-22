@@ -133,6 +133,12 @@ object SignedDecision {
 
     fun busy(reply: Reply): Boolean = reply is Reply.Answer && reply.fields["code"] == BUSY
 
+    /**
+     * SD17 (owner's review of P319): `busy` on a decision page that could not keep it: the page sends the same request
+     * again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first.
+     */
+    const val BUSY_AGAIN = "Someone else is deciding this right now. Nothing was decided by you yet. The app sends it again by itself: it is the same request, so it happens once."
+
     /** SD9. */
     const val USED = "signature_used"
 
@@ -193,6 +199,7 @@ object SignedDecision {
         USED_LOST_CODE -> USED_LOST
         NOT_KEPT_CODE -> NOT_KEPT
         SIGNAL_ONLY_CODE -> SIGNAL_ONLY
+        BUSY_NOT_KEPT_CODE -> BUSY_NOT_KEPT
         else -> null
     }
 
@@ -211,12 +218,20 @@ object SignedDecision {
     const val SIGNAL_ONLY = "This needs signal. Nothing was decided. Do it again where there is signal."
 
     /**
+     * SD17 with SD15 (owner's review of P319): a kind with 0 hours still `busy` after the tries: nothing was decided
+     * (the server kept nothing), and signal is not the problem, so not [NOT_KEPT]'s words. The phone's own code.
+     */
+    const val BUSY_NOT_KEPT_CODE = "phone_busy_not_kept"
+    const val BUSY_NOT_KEPT = "Someone else is deciding this right now. Try again in a minute."
+
+    /**
      * SD15 (P311): [reply] of a decision whose kind has [hours]. With 0: an answer the outbox would keep is [NOT_KEPT]
      * (it may have been carried out, so the list is read again), `signature_expired` is [SIGNAL_ONLY], except when the
      * server's `reason` says the phone's clock is ahead ([CLOCK_AHEAD]: its own sentence stays); else unchanged.
      */
     fun onlyWithSignal(reply: Reply, hours: Int): Reply = when {
         hours > 0 -> reply
+        busy(reply) -> Reply.Answer(NOT_SIGNED_STATUS, BUSY_NOT_KEPT, mapOf("code" to BUSY_NOT_KEPT_CODE))
         keeps(reply) -> Reply.Answer(NOT_SIGNED_STATUS, NOT_KEPT, mapOf("code" to NOT_KEPT_CODE))
         reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE && reply.fields["reason"] != CLOCK_AHEAD ->
             Reply.Answer(reply.status, SIGNAL_ONLY, mapOf("code" to SIGNAL_ONLY_CODE))
@@ -272,15 +287,24 @@ object SignedDecision {
     /** SD19: the reminder comes once more this long before the first kept decision's resend window ends (SD7). */
     const val REMIND_BEFORE_MS = 2 * 3_600_000L
 
-    /** SD19: how many kept decisions wait, when the reminder comes again ([REMIND_BEFORE_MS]), and when the last one ends. */
-    data class Waiting(val count: Int, val remindAt: Long?, val until: Long?)
+    /**
+     * SD19: how many kept decisions wait, when the reminder comes again ([REMIND_BEFORE_MS]), when the last one ends,
+     * and each one's own end ([ends], 0: none), so a later count leaves out those whose window ended ([stillWaiting]).
+     */
+    data class Waiting(val count: Int, val remindAt: Long?, val until: Long?, val ends: List<Long> = emptyList())
 
-    /** SD19: the kept decisions among [items] (the outbox's, one person's), their windows on the server offset [offsetNowS]. */
-    fun waiting(items: List<Pending>, offsetNowS: Long?): Waiting {
-        val kept = items.filter { it.decision != null }
-        val ends = kept.mapNotNull { Outbox.deadline(it, offsetNowS) }
-        return Waiting(kept.size, ends.minOrNull()?.minus(REMIND_BEFORE_MS), ends.maxOrNull())
+    /**
+     * SD19: the kept decisions among [items] (the outbox's, one person's) whose own window is still open at [nowMs] (the
+     * owner's review of P319: an ended one is never counted), their windows on the server offset [offsetNowS].
+     */
+    fun waiting(items: List<Pending>, offsetNowS: Long?, nowMs: Long = Long.MIN_VALUE): Waiting {
+        val open = items.filter { it.decision != null }.map { Outbox.deadline(it, offsetNowS) }.filter { it == null || it > nowMs }
+        val known = open.filterNotNull()
+        return Waiting(open.size, known.minOrNull()?.minus(REMIND_BEFORE_MS), known.maxOrNull(), open.map { it ?: 0L })
     }
+
+    /** SD19: how many of [ends] (0: no end) are still open at [nowMs]. */
+    fun stillWaiting(ends: List<Long>, nowMs: Long): Int = ends.count { it == 0L || it > nowMs }
 
     /** SD10: the send-only job (no session of the person) never sends a decision. */
     fun sendOnlyMay(item: Pending): Boolean = item.decision == null

@@ -13529,13 +13529,20 @@ check themselves in keep their existing workflows.
     kept in the outbox before the first wait (a stopped app loses nothing; the server does one request ID once);
     in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
     online only, never kept;
-  - a kept decision that someone else decided first (`decided`, `already_decided`) is told by its document, from its
-    own arguments: "Not accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18);
-  - on the other approvals and attendance pages an answer that cannot be read is checked with `request_status` by
-    itself; "Try again" only when the server never got it;
+  - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
+    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words;
+  - on a page that could not keep a `busy` decision, the page sends the same request again by itself at the app's
+    passes (same ID and header, no new fingerprint), never a "Try again" first (MD, 9 December 2026: never ask the
+    worker to tap again);
+  - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
+    `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
+    was already decided by someone else."; G5, on the other approvals and attendance pages an answer that cannot be
+    read is checked with `request_status` by itself, "Try again" only when the server never got it;
   - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
-    document, name or amount), again when a network returns and 2 hours before the window ends; the app still sends
-    them only while open (SD10); "Approval saved on the phone. It sends by itself while the app is open."
+    document, name or amount), again when a network returns and 2 hours before the window ends; a decision whose own
+    window ended is never counted; the app still sends them only while open (SD10); "Approval saved on the phone. It
+    sends by itself while the app is open." The 2 hours are fixed in code here; making them an admin setting is on the
+    weekly list.
 - **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
   P311, the send-only job (it never sends a decision).
 - **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP

@@ -133,6 +133,30 @@ class DecisionReminderTest {
         assertTrue("the job's entry may sound", late.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY)
     }
 
+    /** Owner's review of P319: a decision whose own window ended is left out of the count, not only after the last one. */
+    @Test
+    fun aDecisionWhoseWindowEndedIsNotCounted() {
+        val method = OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Purchase Order" to "purchases", "Leave Application" to "other"), "by_document" to "by_document",
+        ))
+        try {
+            val second = "req-0000000000000002"
+            assertTrue(box().keepDecision(method, mapOf("doctype" to "Purchase Order", "name" to "PO-1", "action" to "Approve", "request_id" to id), id, "eyJ1Ijoi.MEUCIQ"))
+            assertTrue(box().keepDecision(method, mapOf("doctype" to "Leave Application", "name" to "LA-1", "action" to "Approve", "request_id" to second), second, "eyJ1Ijoi.MEUCIQ"))
+            DecisionReminder.left(app)
+            assertEquals("2 decisions are waiting to send. Open the app to send them.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+            Session.lock()
+            // Five hours on: the purchase's 4 hours have ended, the leave's 24 have not.
+            DecisionReminder.now = { System.currentTimeMillis() + 5 * 3_600_000L }
+            DecisionReminder.remind(app)
+            assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+    }
+
     /** Opus P319: a job that runs while the app is in front but locked is not lost: its sounding entry comes. */
     @Test
     fun aJobWhileInFrontButLockedStillReminds() {

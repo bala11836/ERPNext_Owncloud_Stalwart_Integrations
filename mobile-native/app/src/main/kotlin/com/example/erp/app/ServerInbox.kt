@@ -554,6 +554,8 @@ private fun ItemView(
     var sentId by remember(item.mark) { mutableStateOf<String?>(null) }
     // Opus P319: its key, forgotten once it arrived, so a later decision of the same entry gets a new request ID.
     var sentKey by remember(item.mark) { mutableStateOf<String?>(null) }
+    // P319 (owner's review): the last decision as sent, for the page's own resend of a `busy` one (no new fingerprint).
+    var resend by remember(item.mark) { mutableStateOf<(() -> Unit)?>(null) }
     // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
@@ -581,6 +583,31 @@ private fun ItemView(
     // "I have looked" belongs to one version of one entry.
     var seen by remember(item.mark, page?.revision, sentVersion) { mutableStateOf(false) }
 
+    /** [verdict] sent under [id] with [args]: the first send, and the page's own resend of a `busy` one (SD5: the same request). */
+    fun send(verdict: Verdict, key: String, id: String, args: Map<String, String?>, cause: String?) {
+        onSending(true)
+        scope.launch {
+            try {
+                val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
+                val answer = Approvals.said(verdict, result, code, cause)
+                if (!answer.keepId) InboxIds.forget(key)
+                // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
+                if (answer.reason) {
+                    whyStep = false
+                    rejecting = verdict
+                    trouble = answer.sentence
+                } else {
+                    step = OtherApprovals.next(code).takeIf { !answer.done }
+                    said = verdict to answer
+                }
+                // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
+                if (answer.done || answer.reread) onDecided()
+            } finally {
+                onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
+            }
+        }
+    }
+
     fun decide(verdict: Verdict) {
         val entry = page ?: return
         if (busy || asOf != null || !Approvals.decidable(entry)) return
@@ -604,27 +631,8 @@ private fun ItemView(
             val args = Approvals.args(verdict, entry, words, id, cause)
             sentId = id
             sentKey = key
-            onSending(true)
-            scope.launch {
-                try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
-                    val answer = Approvals.said(verdict, result, code, cause)
-                    if (!answer.keepId) InboxIds.forget(key)
-                    // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
-                    if (answer.reason) {
-                        whyStep = false
-                        rejecting = verdict
-                        trouble = answer.sentence
-                    } else {
-                        step = OtherApprovals.next(code).takeIf { !answer.done }
-                        said = verdict to answer
-                    }
-                    // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
-                    if (answer.done || answer.reread) onDecided()
-                } finally {
-                    onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
-                }
-            }
+            resend = { send(verdict, key, id, args, cause) }
+            send(verdict, key, id, args, cause)
         }
     }
 
@@ -644,8 +652,12 @@ private fun ItemView(
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                // b137 (G5): a result not known is checked by itself; arrived: the list is read again; "Try again" only when the server never got it.
-                if (words.unknown && !words.kept && sentId != null) {
+                // P319 (owner's review): busy and not kept here: the same request again by itself at the app's passes.
+                val again = resend
+                if (words.busy && !words.kept && again != null) {
+                    AutoRecover(!sending) { again() }
+                } else if (words.unknown && !words.kept && sentId != null) {
+                    // b137 (G5): a result not known is checked by itself; arrived: the list is read again; "Try again" only when the server never got it.
                     UnknownResult(sentId.orEmpty(), sending, server::status, stuck = false,
                         arrived = { sentKey?.let(InboxIds::forget); said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
                 } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })

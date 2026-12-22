@@ -48,8 +48,8 @@ class DecisionReminder : JobService() {
         const val ENTRY_ID = 310
         const val CHANNEL = "decisions-waiting"
         private const val PREFS = "decision-reminder"
-        private const val COUNT = "count"
-        private const val UNTIL = "until"
+        /** Each kept decision's own window end, comma-separated (0: none): times only, never content. */
+        private const val ENDS = "ends"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
         /**
@@ -106,9 +106,9 @@ class DecisionReminder : JobService() {
         internal fun refresh(context: Context, store: OutboxStore = OutboxStore.of(context)): SignedDecision.Waiting? {
             val app = context.applicationContext
             if (!Session.isOpen) return null
-            val waiting = SignedDecision.waiting(store.waiting, store.clockOffsetS)
+            val waiting = SignedDecision.waiting(store.waiting, store.clockOffsetS, now())
             if (waiting.count == 0) return null.also { cancel(app) }
-            prefs(app).edit(commit = true) { putInt(COUNT, waiting.count); putLong(UNTIL, waiting.until ?: 0L) }
+            prefs(app).edit(commit = true) { putString(ENDS, waiting.ends.joinToString(",")) }
             return waiting
         }
 
@@ -135,8 +135,9 @@ class DecisionReminder : JobService() {
         @SuppressLint("MissingPermission") // checked by AlertCenter.allowed()
         private fun post(app: Context, silent: Boolean): Boolean {
             val prefs = prefs(app)
-            val until = prefs.getLong(UNTIL, 0L)
-            val words = SignedDecision.waitingWords(prefs.getInt(COUNT, 0)).takeIf { until == 0L || now() < until } ?: return false.also { cancel(app) }
+            // Owner's review of P319: decisions whose own window ended are left out of the count.
+            val ends = prefs.getString(ENDS, null).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+            val words = SignedDecision.waitingWords(SignedDecision.stillWaiting(ends, now())) ?: return false.also { cancel(app) }
             if (!PhoneLock.hasKey(app) || !AlertCenter.allowed(app)) return false
             app.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "Approvals: waiting to send", NotificationManager.IMPORTANCE_DEFAULT).apply {

@@ -105,7 +105,13 @@
   "boundary_corner_points",
   "boundary_corner_offset_max_m",
   "boundary_corner_offset_manual_max_m",
-  "boundary_corner_min_stood"
+  "boundary_corner_min_stood",
+  "section_test_reports",
+  "test_reports_per_hour",
+  "test_reports_per_day",
+  "test_reports_kept_per_phone",
+  "test_report_store_mb",
+  "phone_report_screens"
  ],
  "fields": [
   {
@@ -837,6 +843,48 @@
    "fieldtype": "Int",
    "default": "3",
    "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
+  },
+  {
+   "fieldname": "section_test_reports",
+   "fieldtype": "Section Break",
+   "label": "Reports from phones (P331)"
+  },
+  {
+   "fieldname": "test_reports_per_hour",
+   "label": "Reports one phone may send in an hour",
+   "fieldtype": "Int",
+   "default": "6",
+   "description": "Default 6; allowed 1 to 60. Refused ones counted too; more wait on the phone (report_rate_limited), so a crash loop cannot fill the disk."
+  },
+  {
+   "fieldname": "test_reports_per_day",
+   "label": "Reports one phone may send in a day",
+   "fieldtype": "Int",
+   "default": "20",
+   "description": "Default 20; allowed 1 to 100. More wait on the phone (report_rate_limited)."
+  },
+  {
+   "fieldname": "test_reports_kept_per_phone",
+   "label": "Reports kept per phone",
+   "fieldtype": "Int",
+   "default": "5",
+   "description": "Default 5; allowed 1 to 10. The newest; an older one is deleted when a new one arrives."
+  },
+  {
+   "fieldname": "test_report_store_mb",
+   "label": "Largest store of reports on this site (MB)",
+   "fieldtype": "Int",
+   "default": "1024",
+   "description": "Default 1024; allowed 100 to 4096. A report that would pass it waits on the phone (report_store_full)."
+  },
+  {
+   "fieldname": "phone_report_screens",
+   "label": "Reports from phones carry a screen picture",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
   }
  ],
  "permissions": [

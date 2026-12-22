@@ -154,8 +154,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `record_day` checks that one exception, and the Desk's Attendance form accepts any matching problem of that worker
   and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
   any of that worker's entries of that day, at any site, is refused (`own_record`) on the phone and in the Desk,
-  whichever problem they use, and is not told of it; an HR Head, or another HR Exec of the site, who did neither
-  records it. The other three open it **Under review** until
+  whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
+  shown to them); an HR Head, or another HR Exec of the site, who did neither records it. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

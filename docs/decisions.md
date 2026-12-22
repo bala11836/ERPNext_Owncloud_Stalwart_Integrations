@@ -13546,7 +13546,9 @@ check themselves in keep their existing workflows.
   `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
   and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
   people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
-  marked and verified nothing for that worker that day records it.
+  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  attendance), a face capture that was rejected before it became an entry, and who submits a draft Attendance that
+  someone else saved.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
   `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,

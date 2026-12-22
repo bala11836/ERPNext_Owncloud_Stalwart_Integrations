@@ -458,8 +458,12 @@ object SignIn {
         "bfb2db5c9d8d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
+        "cf96263c3e3f", "98e28489cc68",
         // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
         "dc89fc661a31",
+        // 22 Dec 2026 (additive): e3f44921a022, P331 (98e28489cc68) merged with the owner's main 9fdbc5a1 (P310, dc89fc661a31); both sides kept.
+        "e3f44921a022",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

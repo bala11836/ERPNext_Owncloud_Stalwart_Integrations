@@ -86,6 +86,31 @@ discussion that led to a decision is not repeated here.
   `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
   `tests/test_thinclient_locale.py`.
 
+### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
+
+- **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
+  months on production the app sends full reports, its log and one screen picture (sensitive screens included) as two
+  separate parts, after a crash or when the reader account asks; deleted after 14 days; per-phone limits; a visible
+  "Reporting on" line and a notice when a person joins. Only one reader account, used by the agents, reads them;
+  no desk screen, admins do not browse them. The screen part ends by the owner's setting `phone_report_screens` three
+  months after the app first sends from production (the date is written here as an exception when it is known); then
+  logs only, for good. The wake-up push goes at normal priority and "send a report" is the only remote action.
+- **Server rules:** `phone_app.api.upload_test_report` takes JSON fields from the app's own people and goes the way
+  `report_crash` goes; the reader's calls answer only from the listed private address ranges (checked in code). Refusals for good answer 417,
+  limits and a full store answer 429 (the phone keeps the report). The two parts are encrypted with the site's key in
+  the site's private folder, outside every served folder and not a doctype. The reader is the one account named
+  in the server's site config (`phone_report_reader`), holding only `Phone Report Reader`, a Website User, signed in
+  by its API key only, from an address in `phone_report_reader_networks`; only an owner gives the role or changes its
+  keys. Every reader call is logged in a separate file kept one year (`read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
+  every change is in the version history. Reports older than 14 days are deleted daily and by every upload and reader
+  call, since nothing watches the scheduler. The reader's API key is never in the repository, a pull request or a log.
+- **Why:** a USB cable ties a phone to one desk; with reports sent by the app, problems on real phones are seen at once.
+  Agents only and a short life, because a screen picture can show anything the person sees.
+- **Where:** `phone_app/test_reports.py`, `phone_app/test_report_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`,
+  `hooks.py`, `mobile_push/rules.py`, `custom_hr/app_settings.py`, Phone App Settings; contract renewed (additive, no
+  minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
+  [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
+
 ### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
 
 - **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
@@ -13655,6 +13680,44 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
+  the owner's agent's text change (the sentence carries the next step), recipients the HR Heads and that site's HR
+  Execs, nothing after that day's payroll, and option B (an information list in the app's Inbox).
+- **What:** when a `Supervisor` cause given with Reject closes the exception at once, the people who may still record
+  that worked day (the HR Heads and the site's HR Execs whom `allows_hr_attendance` lets record it) get one silent notice: bell,
+  Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
+  closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
+  admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the
+  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing.
+  The app's Inbox shows "For my information" under "Waiting for me" (`team_tasks.inbox.items`): such notices of one
+  day fold into one row ("3 rejected days were closed as the supervisor's mistake. Record the days the workers
+  worked, before payroll."), one opens its attendance problem ("Open the problem"); opening or "Mark all as read"
+  marks them read (`team_tasks.inbox.read`).
+- **Small fix outside P325, in the same change:** reading a notification in the Inbox (`team_tasks.inbox.read`) also
+  reads the person's `inform` records about that thing, so no 4-hour notice mail follows a notice already read. This
+  also fixes the project manager change notice, which had the same gap.
+- **Two sites, one day (owner, 22 December 2026, #225):** "fix it now, in #484, as your PR body proposes. Pass the
+  exception from record_day, and accept any matching exception in the Desk guard. Add a test with two sites'
+  exceptions on one day." `allows_hr_attendance` no longer takes the worker's first open exception of the day: the Desk
+  guard accepts any matching one, and `record_day` (and the notice) ask about their own exception only, so one site's
+  open problem never keeps another site's HR Exec from being told and from recording.
+- **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
+  any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
+  `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
+  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
+  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  attendance), a face capture that was rejected before it became an entry, and who submits a draft Attendance that
+  someone else saved.
+- **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
+- **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
+  `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
+  `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
+  `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
+  AI-assisted by Claude Code.
+
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
@@ -14031,3 +14094,32 @@ check themselves in keep their existing workflows.
   `custom_hr/API.md` ("review and review_many"), guide
   `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
   `SheetReviewTest.kt`. AI-assisted by Claude Code.
+
+### The automatic check-out locks as a batch does: the Employee row first, one entry at a time (P332 follow-up, 22 December 2026)
+
+- **Asked (owner's agent, 22 December 2026, after #477):** "the auto check-out job `close_due_entries`
+  (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
+  that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
+  first there too, in a later PR, or tell me why it can't deadlock."
+- **Agreed (owner's agent, 22 December 2026):** "agreed, as a P332 follow-up bug fix with no new behaviour for
+  anyone", with three conditions: a row whose entry changed between the read and the lock (already checked out by
+  hand, or rejected) is skipped, not written; one row's error never ends the job early; the test covers one row
+  failing while the next row is still written. All three hold: the re-check runs after both locks, a failing row is
+  rolled back, logged and the loop goes on, and the test fails the second of four rows, sees the third written and
+  the fourth (checked out by hand meanwhile) skipped.
+- **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
+  transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
+  entries. The two orders could form a cycle.
+- **What:** each due entry is closed in its own transaction: the entry's Employee row (`FOR UPDATE`, never refusing a
+  former employee, as `hr_writes._lock`), then the entry, the same re-check as before, the write, a commit. A row
+  that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
+  on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
+  order stay.
+- **From the review (22 December 2026):** an entry whose employee is no longer the one locked is skipped, as
+  `review_many` refuses it; the next run takes it with the right lock. A job timeout (rq's `JobTimeoutException`) is
+  not a row's error: the current row is rolled back and the job stops; the next run goes on with the rest. A failed
+  row's Error Log entry is committed at once, so the next row's rollback cannot remove it.
+- **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
+  (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
+  `tests/test_request_ids.py` (scheduler only, never a request).
+  AI-assisted by Claude Code.

@@ -175,7 +175,17 @@ the online face checks went, by day and site or one failed check at a time:
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
 - **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
   exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
-  follow-up: the exception opens **Closed** at once and nobody is told. The other three open it **Under review** until
+  follow-up: the exception opens **Closed** at once and nobody reviews it; the HR Heads and the site's HR Execs, who
+  may still record that worked day, get one silent notice "A rejected day was closed as the supervisor's mistake. If
+  the worker worked that day, record it before payroll." (P325; owner and MD, 21 December 2026): bell, Inbox "For my
+  information" (web and app), the 4-hour notice mail; none after that day's payroll, and a failure to tell never
+  fails the rejection. **Two sites, one day** (P325; owner, 22 December 2026): when a worker has problems at two
+  sites on the same day, each site's HR Exec is told of, and records, the day of their own site's problem:
+  `record_day` checks that one exception, and the Desk's Attendance form accepts any matching problem of that worker
+  and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
+  any of that worker's entries of that day, at any site, is refused (`own_record`) on the phone and in the Desk,
+  whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
+  shown to them); an HR Head, or another HR Exec of the site, who did neither records it. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.
@@ -228,6 +238,9 @@ the online face checks went, by day and site or one failed check at a time:
   was given, never more than `check_in_cue_seconds` before arrival, never after its arrival. Why:
   the person checked in when they did; a lost answer should not move the time. Limit: past the step's window the
   check-in is still refused (`cue_expired`) and the person checks in again.
+- **The automatic check-out** (P141; P332 follow-up, 22 December 2026): a present entry left open is checked out at the
+  time fixed at its check-in (`auto_check_out_hours`, default 12). A job looks every minute and closes each due entry on
+  its own; one that fails is logged and tried again at the next run, and the others are still closed.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody

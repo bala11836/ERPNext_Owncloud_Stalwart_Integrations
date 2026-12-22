@@ -13763,9 +13763,11 @@ check themselves in keep their existing workflows.
   limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
   The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
   limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
-- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The app asks one start
-  at a time, a refused write asks one read, each ends within 20 s, and a decision waits at least 60 s for its turn: it
-  would lose it only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The first is every
+  start of the app: after a sign-in or an unlock, "Try again", the recovery's own tries and a re-read of stale settings.
+  Those after an unlock run one at a time; only the start that ends a sign-in can briefly overlap one of them. A
+  refused write asks one read. Each ends within 20 s, and a decision waits at least 60 s for its turn: it would lose it
+  only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
   read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
   hold both threads of the lane.
 - **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone

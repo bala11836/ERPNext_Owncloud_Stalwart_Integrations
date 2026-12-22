@@ -786,7 +786,7 @@ open class HttpTransport(
 
         /**
          * P333: the wait for a turn in [CALLS]: the call's own limit, and at least [CallLimits.SAVE_MS], the longest limit
-         * of any ordinary call. Each of the 4 calls ahead ends within its own limit, so a thread frees within that unless
+         * of any ordinary call except a file. Each of the 4 calls ahead ends within its own limit, so a thread frees within that unless
          * all 4 are long file transfers. Worst case for a call: this plus its own limit (a read: 60 + 20 s; a save: 2 x 60 s).
          * Decisions and sign-in steps never wait behind them: they have [FIRST].
          */

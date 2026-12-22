@@ -279,7 +279,7 @@ class AccountTest {
     @Volatile private var duringPicture: () -> Unit = {}
 
     /** P333: each test's own threads for calls, as many as the app's; idle ones end by themselves. */
-    private fun pool(size: Int) = java.util.concurrent.ThreadPoolExecutor(size, size, 1, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { Thread(it).apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
+    private fun pool(size: Int) = java.util.concurrent.ThreadPoolExecutor(size, size, 1, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r -> Thread(r).apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
     private val calls = pool(4)
     private val first = pool(2)
 
@@ -389,20 +389,24 @@ class AccountTest {
         Unit
     }
 
-    /** P333 review: [block] while four saves, stuck at the server, hold all 4 ordinary threads; they are still stuck after it. */
-    private fun besideFourStuckSaves(block: (Account, Pretend) -> Unit) = Pretend().use { server ->
+    /**
+     * P333 review: [block] while four saves, stuck at the server, hold all 4 ordinary threads; they are still stuck after it.
+     * A thread [block] adds to its list is joined once the saves are released, so nothing of it runs into the next test.
+     */
+    private fun besideFourStuckSaves(block: (Account, Pretend, MutableList<Thread>) -> Unit) = Pretend().use { server ->
         val account = signedInAndOpen(server)
         val held = java.util.concurrent.CountDownLatch(1)
         server.gate = ping to held
         val stuck = (1..4).map { thread { account.transport.call(ping, emptyMap(), callId) } }
+        val more = mutableListOf<Thread>()
         try {
             until("four saves are at the server") { server.gateWaits.get() == 4 }
             server.requests.clear()
-            block(account, server)
+            block(account, server, more)
             assertTrue("the saves are still stuck", stuck.all { it.isAlive })
         } finally {
             held.countDown()
-            stuck.forEach { it.join(5_000) }
+            (stuck + more).forEach { it.join(5_000) }
         }
     }
 
@@ -412,7 +416,7 @@ class AccountTest {
      * past its signature's life (120 s by default).
      */
     @Test
-    fun aRefusedDecisionFinishesWhileFourSavesAreStuck() = besideFourStuckSaves { account, server ->
+    fun aRefusedDecisionFinishesWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, _ ->
         val method = com.example.erp.core.OtherApprovals.DECIDE
         server.valid.clear()
         val reply = account.transport.call(method, mapOf("name" to "PE-1", "action" to "Approve", "request_id" to callId), callId)
@@ -422,9 +426,9 @@ class AccountTest {
 
     /** P333 review: the start call, a sign-in's last step, reaches the server while four saves are stuck. */
     @Test
-    fun aStartIsAskedWhileFourSavesAreStuck() = besideFourStuckSaves { account, server ->
+    fun aStartIsAskedWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, more ->
         // Off this thread: after the answer the start goes on to ordinary calls, which wait for the saves.
-        thread(isDaemon = true) { account.start() }
+        more += thread(isDaemon = true) { account.start() }
         val end = System.currentTimeMillis() + 2_000 // the saves are held for 5 s
         while (SignIn.BOOTSTRAP !in server.asked && System.currentTimeMillis() < end) Thread.sleep(10)
         assertEquals(listOf(SignIn.BOOTSTRAP), server.asked.take(1))

@@ -1409,7 +1409,9 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   none from the default or a change on this phone; no pins: never joined; no match: "unsafe",
   never a fallback); On only after one call was answered through the tunnel (PN25), checked again at every resume, unlock
   and start answer (PN28), and after a refused certificate or pin Not joined with the calls kept in the tunnel until the
-  app locks or restarts; the node then starts only after the next start answer (PN27); `X-App-Private-Network: 1` goes with every call while the library is
+  app locks or restarts; the node then starts only after the next start answer (PN27); not joined, the app tries again
+  by itself at the network's return and at the recovery passes, one try at a time, and asks for that start answer when it
+  is what is missing (PN29); `X-App-Private-Network: 1` goes with every call while the library is
   in the app and the phone can load it (PN26: a statement, no proof). While the node is not joined,
   the server's calls use the normal route only when
   `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" (sign-in, the

@@ -229,7 +229,10 @@ class MainActivity : FragmentActivity() {
         }
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
-    private val sendLater = Runnable { sendWaiting() }
+    private val sendLater = Runnable {
+        followAgain() // P241 (PN29): held work goes once the node is On; first, as at a resume
+        sendWaiting()
+    }
 
     /**
      * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
@@ -323,8 +326,17 @@ class MainActivity : FragmentActivity() {
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
 
+    /**
+     * P241 (PN29): a recovery pass tries the private network again while it is not joined. [Recover] paces it (after a
+     * network's return, then 5 s, 15 s, 60 s, every 5 minutes) and goes on while the server's calls wait for it ([onNetwork]).
+     */
+    private val onNetworkPass: () -> Unit = { if (PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.NOT_JOINED) followAgain() }
+
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
+
+    /** P241: one automatic try of the private network at a time, so a flapping network never piles them up. */
+    private val following by lazy { OneAtATime(::work) }
 
     /**
      * b133 (core `StartWait`): the gate after a long time closed. A quick stuck start (past the offline hours, no answer,
@@ -396,17 +408,17 @@ class MainActivity : FragmentActivity() {
      * b94: the private network follows the setting and the open app ([PrivateLink]). Off (the default, B71) and never
      * on in this process: nothing at all happens, not even a thread.
      */
-    private fun followPrivateNetwork() {
+    private fun followPrivateNetwork(run: (() -> Unit) -> Unit = ::work) {
         val settings = SettingsInUse.now
         val on = settings.privateNetwork
         if (!on && PrivateLink.line == null) return
         val host = java.net.URI(account.config.server).host ?: return
         val made = account.signInNumber
-        work {
+        run {
             // b108: the pins only as the company system sent them (PN13, PN14).
             // PN25: On only after one reading call was answered through the tunnel.
             val check = { account.readerFor(made).call(com.example.erp.core.PrivateNetwork.CHECK_CALL, emptyMap(), java.util.UUID.randomUUID().toString()) }
-            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings), check) {
+            val send = PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings), check) {
                 // PN24: a join is a signed decision; only right after the person's fingerprint for it ([joinNetwork]),
                 // with a new request ID each time; otherwise nothing is sent and This phone offers "Join".
                 com.example.erp.core.PrivateNetwork.joinOrAsk(DECISIONS.armedFor()) {
@@ -414,9 +426,19 @@ class MainActivity : FragmentActivity() {
                     account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, com.example.erp.core.PrivateNetwork.joinArgs(id), id)
                 }
             }
-            // Joined: what was held meanwhile goes now, by itself (no tap).
-            if (PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.ON) runOnUiThread { sendWaiting() }
+            // Joined, or the normal route open again: what was held or lost meanwhile goes now, by itself (no tap), after a
+            // run on its way (its calls may have been the ones that were lost).
+            if (send) runOnUiThread { sendWaiting(wait = true) }
         }
+    }
+
+    /**
+     * P241 (PN29): the private network once more, by itself: at a network's return and at the recovery passes. After a
+     * refused pin the node waits for a new start answer (PN27), so that is asked for ([onAccount] then follows it).
+     */
+    private fun followAgain() {
+        if (!Session.isOpen || !account.signedIn || account.signOutDue) return
+        if (PrivateLink.needsStart) starting { account.start() } else followPrivateNetwork { following(it) }
     }
 
     /** PN24: This phone's "Join": one fingerprint for the join ([decide]), then the join right after. */
@@ -493,7 +515,7 @@ class MainActivity : FragmentActivity() {
     /** b108: This phone's "Company network" row ([PrivateLink.shown]), read again at every change. */
     private var companyNetwork by mutableStateOf(PrivateLink.shown())
     private var networkAsks by mutableStateOf(false)
-    private val onNetwork: () -> Unit = { runOnUiThread { companyNetwork = PrivateLink.shown(); networkAsks = PrivateLink.asks } }
+    private val onNetwork: () -> Unit = { runOnUiThread { companyNetwork = PrivateLink.shown(); networkAsks = PrivateLink.asks; Recover.mark(onNetworkPass, PrivateLink.holding && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) } }
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
@@ -717,6 +739,8 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        Recover.listen(onNetworkPass)
+        Recover.mark(onNetworkPass, PrivateLink.holding)
         // b133: a quick stuck start left from before is tried again now that the screen is in front (StartTimer).
         startTimer.front()
         outbox.sendIn = sendInHook
@@ -759,6 +783,8 @@ class MainActivity : FragmentActivity() {
         startTimer.stop()
         Recover.unlisten(onPass)
         Recover.mark(onPass, false)
+        Recover.unlisten(onNetworkPass)
+        Recover.mark(onNetworkPass, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
         Session.left()

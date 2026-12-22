@@ -47,7 +47,11 @@ package com.example.erp.core
  * | PN26| the app carries the library and this phone can load it      | [CAN_JOIN_HEADER] with every call; else never       |
  * | PN27| refused at PN25, then a lock or a restart of the app        | no node before the server's next start answer (it   |
  * |     |                                                             | brings corrected pins); till then PN19, PN20        |
- * | PN28| the node is up at a resume, an unlock or a start answer     | checked again (PN25), also while it says On         |
+ * | PN28| the node is up at a resume, an unlock, a start answer or a  | checked again (PN25), also while it says On; a check |
+ * |     | network's return                                            | that never got its turn changes nothing then        |
+ * | PN29| not joined, and the network returns or a recovery pass runs | tried again by itself, no tap: the join or the check |
+ * |     | (core Recovery: 5 s, 15 s, 60 s, then every 5 minutes while | (PN25), or after a refusal (PN27) the start answer; |
+ * |     | the calls are held)                                         | one try at a time; then what waits is sent          |
  */
 object PrivateNetwork {
     enum class Want { OFF, NOT_IN_BUILD, NO_PINS, JOIN }

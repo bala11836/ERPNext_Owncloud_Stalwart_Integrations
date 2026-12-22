@@ -45,6 +45,9 @@ import org.json.JSONObject
 /** b56: the app's one record of what the server asked to wait for, on the steady clock that counts deep sleep. */
 internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)
 
+/** P241: the reason of a call that never got its turn (P333): the phone was busy with its own transfers, which says nothing about the connection. */
+internal const val NO_TURN = "never got its turn"
+
 open class HttpTransport(
     base: String,
     private val appVersion: String = BuildConfig.VERSION_NAME,
@@ -269,7 +272,9 @@ open class HttpTransport(
         // P333 review: a decision, the sign-in's own forms (the token, a renewal, the revoke: not [wrapped]) and its start
         // call ([start], also read before a refused decision's renewal) in [first].
         val urgent = start || !wrapped || SignedDecision.signs(method)
-        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent, go) { gate ->
+        val ran = java.util.concurrent.atomic.AtomicBoolean()
+        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(if (ran.get()) PAST_LIMIT else NO_TURN, took(), sent = began) }, urgent, go) { gate ->
+            ran.set(true)
             sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took, sendToken, decision)
         }
     }

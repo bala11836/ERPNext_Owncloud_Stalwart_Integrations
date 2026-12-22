@@ -160,6 +160,12 @@ object PrivateLink {
         waits = prefs(context).getBoolean(WAITS, false)
     }
 
+    /** PN29: the refused pins are waited out (PN27) and no node is up: only a new start answer helps, so the app asks for one by itself. */
+    val needsStart: Boolean get() = waits && up == null
+
+    /** PN29: the server's calls wait for the node, so the app tries by itself (MainActivity) until it is On. */
+    val holding: Boolean get() = holdRule() && status != PrivateNetwork.Status.ON
+
     /** The settings in use now, or the kept rule: hold the server's calls while not joined. */
     private fun holdRule(): Boolean = SettingsInUse.now.let { it.privateNetwork && !it.privateNetworkFallback } || kept
 
@@ -283,10 +289,12 @@ object PrivateLink {
     /**
      * Brings the node to what the setting and the app's state want. Off the main thread (joining waits for the network).
      * [join] asks `pn_join` as the signed-in person; [check] is one call to the server (PN25), which goes through the
-     * tunnel because the node is up by then.
+     * tunnel because the node is up by then. True: what waits is sent now (On, or a dead node stopped and the normal
+     * route open again: what went into it meanwhile was lost).
      */
     @Synchronized
-    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, check: () -> Reply, join: () -> Reply) {
+    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, check: () -> Reply, join: () -> Reply): Boolean {
+        var stopped = false
         val newPins = pins != this.pins
         if (newPins) {
             this.pins = pins
@@ -309,32 +317,34 @@ object PrivateLink {
                 set(PrivateNetwork.Status.JOINING)
                 val refused = start(context, serverHost, join)
                 if (refused == null) {
-                    prove(context, check, proven = false)
+                    stopped = prove(context, check, proven = false)
                 } else {
                     line = refused
                     set(PrivateNetwork.Status.NOT_JOINED)
                 }
             } else {
                 // PN28: at every follow, by itself: a tunnel that died, or pins that changed, never stay On.
-                prove(context, check, proven = !newPins && status == PrivateNetwork.Status.ON)
+                stopped = prove(context, check, proven = !newPins && status == PrivateNetwork.Status.ON)
             }
         }
+        return stopped || status == PrivateNetwork.Status.ON
     }
 
     /**
      * PN25: On only after [check], one call through the tunnel, was answered. Refused (the certificate, a pin): Not joined
      * with the node kept up. No answer: a failed join, so the node stops where the fallback lets the app work the normal
      * way; it stays up where the calls are held anyway, or where the server was refused before. [proven]: On, with these
-     * pins: an answer the app may have given itself (a 401, a 429: nothing sent) then changes nothing.
+     * pins: an answer the app may have given itself (a 401, a 429: nothing sent), or a check that never got its turn behind
+     * the app's own transfers, then changes nothing. True: the node was stopped and the normal route is open.
      */
-    private fun prove(context: Context, check: () -> Reply, proven: Boolean) {
+    private fun prove(context: Context, check: () -> Reply, proven: Boolean): Boolean {
         val (now, made) = synchronized(gate) { up to generation }
-        if (now == null) return // locked or wiped meanwhile
+        if (now == null) return false // locked or wiped meanwhile
         val reply = check()
         when (PrivateNetwork.proof(reply)) {
             PrivateNetwork.Proof.PASSED -> {
                 now.refused = false
-                waits(context, false)
+                synchronized(gate) { if (up === now) waits(context, false) } // a wipe or a refusal since then keeps its own word
                 said(now, PrivateNetwork.Status.ON, PrivateNetwork.CONNECTED)
             }
             PrivateNetwork.Proof.REFUSED -> {
@@ -343,14 +353,16 @@ object PrivateLink {
                 said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
             }
             PrivateNetwork.Proof.NO_ANSWER -> {
-                if (proven && reply is Reply.Answer) return
+                if (proven && (reply is Reply.Answer || (reply as? Reply.NoConnection)?.reason == NO_TURN)) return false
                 said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
                 if (!now.refused && !holdRule() && synchronized(gate) { (up === now).also { if (it) up = null } }) {
                     stop(now.node)
                     changed() // the line's second half: the normal connection is in use
+                    return true
                 }
             }
         }
+        return false
     }
 
     private fun notJoined(why: String) {

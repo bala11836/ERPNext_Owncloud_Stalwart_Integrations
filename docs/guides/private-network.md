@@ -207,8 +207,10 @@ the admin key: without the service configured phones never join, whatever else i
    joined and the calls stay in the tunnel, refused there, also with `private_network_fallback` = yes, until the app
    locks or restarts. After that no node runs: with the fallback yes the app works over the normal connection, with it no
    only the sign-in, the start answer and the join go out. The node starts again only after the next start answer, which
-   brings corrected pins. The check is repeated at every return to the app, unlock and start answer. No answer through
-   the tunnel counts as a failed join. The node stays on the phone
+   brings corrected pins. The check is repeated at every return to the app, unlock, start answer and return of the
+   phone's network. No answer through the tunnel counts as a failed join. While it is not joined the open app tries
+   again by itself when the network returns and, with the fallback no, at growing pauses up to 5 minutes; after refused
+   pins it asks for the start answer instead. Waiting work is then sent without a tap. The node stays on the phone
    across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves (not when it was locked: see
    Logic) and a later sign-in asks again.
 4. An administrator sees each phone node in **Devices** with the person it was made for, and removes a lost phone's

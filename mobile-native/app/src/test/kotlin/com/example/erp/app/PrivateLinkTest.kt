@@ -525,6 +525,30 @@ class PrivateLinkTest {
         assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
     }
 
+    /** PN28: a check that waited behind the app's own transfers and never went out says nothing: a running upload is not cut. */
+    @Test
+    fun aCheckThatNeverGotItsTurnChangesNothing() {
+        settings(fallback = true)
+        assertTrue("On: what waits is sent", follow())
+        assertTrue(follow(check = { Reply.NoConnection(NO_TURN) }))
+        assertEquals(PrivateNetwork.Status.ON to 0, PrivateLink.status to closed)
+        assertTrue("stopped, the normal route is open: what waits is sent", follow(check = { Reply.NoConnection("dead") }))
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to 1, PrivateLink.status to closed)
+        assertFalse("nothing changed", follow(pins = emptyList()))
+    }
+
+    /** PN27: a check that passed after the lock took its node never ends the wait of a refusal. */
+    @Test
+    fun aLatePassedCheckNeverEndsTheWait() {
+        settings(fallback = true)
+        follow(check = { Reply.Unsafe("made-up") })
+        assertFalse("the node is up: no start answer is needed yet", PrivateLink.needsStart)
+        follow(check = { PrivateLink.locked(); Reply.Answer(200) })
+        assertTrue(PrivateLink.needsStart)
+        follow()
+        assertEquals("no node before the next start answer", 1, starts.size)
+    }
+
     /** PN25: no answer through the tunnel is a failed join: the fallback decides, as for every failed join. */
     @Test
     fun noAnswerThroughTheTunnelIsNotOn() {

@@ -12,6 +12,7 @@ import java.net.URI
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -1118,6 +1119,26 @@ class HttpTransportTest {
             assertTrue("$reply", reply is Reply.Answer)
             assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 500))
             stuck.forEach { it.join(5_000) }
+        }
+    }
+
+    /** P241 (PN28): a call given up while it still waited for its turn says so; one that had begun never does. */
+    @Test
+    fun aCallThatNeverGotItsTurnSaysSo() = ownPool { calls ->
+        Hang().use { server ->
+            val stuck = poolFull(server, 3_000, calls)
+            var reply: Reply? = null
+            // Interrupted, in place of the minute it may wait: the same end in [HttpTransport.bounded].
+            val waiting = thread { reply = HttpTransport(server.base, limit = short(3_000), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
+            Thread.sleep(300)
+            waiting.interrupt()
+            waiting.join(5_000)
+            assertEquals(NO_TURN, (reply as Reply.NoConnection).reason)
+            stuck.forEach { it.join(5_000) }
+        }
+        Hang().use { server ->
+            val began = HttpTransport(server.base, limit = short(400), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+            assertNotEquals(NO_TURN, (began as Reply.NoConnection).reason)
         }
     }
 

@@ -79,6 +79,17 @@ class HttpTransportTest {
         assertFalse("bare JSON", answer(409, """{"message": "Conflict"}""").frappe)
     }
 
+    /** P321: the server's own time comes from the answer's `Date` header; without one, or a damaged one, there is none. */
+    @Test
+    fun anAnswersDateHeaderIsTheServersTime() {
+        fun answer(header: String) = Pretend(200, "{\"message\": {\"count\": 0}}", header).use { server ->
+            HttpTransport(server.base).callWithSendToken("T".repeat(43), "frappe.ping", emptyMap(), id, read = true) as Reply.Answer
+        }
+        assertEquals(java.time.Instant.parse("2026-12-22T04:00:00Z").toEpochMilli(), answer("Date: Tue, 22 Dec 2026 04:00:00 GMT\r\n").serverMs)
+        assertNull(answer("").serverMs)
+        assertNull(answer("Date: soon\r\n").serverMs)
+    }
+
     /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
     @Test
     fun aRefusalsCodeIsReadFromItsHeaders() {
@@ -261,6 +272,24 @@ class HttpTransportTest {
             assertTrue(sent, sent.endsWith("""{"site":"SITE-0001","remarks":null}"""))
             assertFalse("the token is never part of an address", sent.lineSequence().first().contains("token"))
         }
+    }
+
+    /** P331: a call that may no longer go when its turn comes sends no request at all, whatever its kind. */
+    @Test
+    fun p331_aCallThatMayNoLongerGoSendsNothing() {
+        val no = { false }
+        fun quiet(what: String, call: (HttpTransport) -> Any?): Any? = Pretend(200, "{}").use { server ->
+            call(HttpTransport(server.base)).also { Thread.sleep(50); assertTrue("$what: ${server.request}", server.request.isBlank()) }
+        }
+        fun held(reply: Any?) = assertTrue("$reply", (reply as Reply.NoConnection).let { !it.sent })
+        held(quiet("a read") { it.callAs("t", "frappe.ping", emptyMap(), id, read = true, go = no) })
+        held(quiet("a save") { it.callAs("t", "frappe.ping", emptyMap(), id, go = no) })
+        held(quiet("a decision") { it.callAs("t", com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1"), id, go = no) })
+        held(quiet("the send token") { it.callWithSendToken("send-token_123", "custom_hr.api.self_check_in", emptyMap(), id, go = no) })
+        val part = java.io.File.createTempFile("p331", ".part")
+        assertTrue(quiet("a file") { it.fetch("t", "custom_hr.api.file", emptyMap(), part, 10, id, go = no) } is Fetched.Lost)
+        assertNull(quiet("a picture") { it.picture("t", "custom_hr.api.photo", emptyMap(), id, go = no) })
+        part.delete()
     }
 
     /** BG-1 (J15): the send-only token goes in its own header, alone: no `Authorization`, no waiting check-in's header. */

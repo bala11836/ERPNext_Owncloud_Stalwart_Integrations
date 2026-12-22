@@ -49,24 +49,30 @@ internal class PlayedChip(private val makes: Boolean = true, private val says: S
 @Config(sdk = [35])
 class SendSafeTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
-    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
-    private val chipBefore = SendSafe.chip
     private lateinit var chip: PlayedChip
     private val me = "a@example.com"
 
     private fun item(id: String = "req-0000000000000001") =
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"offline\":true}"), "Check in at Site A", "own|SITE-A|2026-12-06", "in", me, 1_800_000_000_000L)
 
+    private lateinit var chipBefore: SendSafe.Chip
+
     @Before
     fun setUp() {
+        chipBefore = SendSafe.chip
         chip = PlayedChip()
         SendSafe.chip = chip
     }
 
     @After
     fun tearDown() {
-        SendSafe.wipe(app)
-        SendSafe.chip = chipBefore
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
+        // (Opus reviews of 798c37461 and dadb92dd3).
+        try {
+            SendSafe.wipe(app)
+        } finally {
+            SendSafe.chip = chipBefore
+        }
     }
 
     private fun token() = assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))

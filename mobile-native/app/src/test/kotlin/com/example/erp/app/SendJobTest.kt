@@ -32,7 +32,6 @@ class SendJobTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val me = "a@example.com"
     private val token = "T".repeat(43)
-    /** The app's own chip: a played one left behind would let a later test's app make a send key (and ask for its token). */
     private val chipBefore = SendSafe.chip
     private val calls = mutableListOf<Triple<String, String, Map<String, String?>>>()
     private var reply: (String) -> Reply = { Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
@@ -44,8 +43,14 @@ class SendJobTest {
     private fun item(id: String = "req-0000000000000001", doc: String = "own|SITE-A|2026-12-06") =
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
 
+    private var windowsBefore = SettingsInUse.windows
+
     @Before
     fun setUp() {
+        // P311 keeps a decision only for a kind with hours from the start answer. Set here, never left to a test that ran
+        // earlier in the same test JVM: with P312's parallel forks the classes are split across JVMs.
+        windowsBefore = SettingsInUse.windows
+        SettingsInUse.windows = TestWindows.ALL
         SendSafe.chip = PlayedChip()
         phoneClock = SendJob.clock
         SendJob.clock = { steady }
@@ -60,9 +65,15 @@ class SendJobTest {
 
     @After
     fun tearDown() {
+        SettingsInUse.windows = windowsBefore
         SendJob.clock = phoneClock
-        SendSafe.wipe(app)
-        SendSafe.chip = chipBefore
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
+        // (Opus reviews of 798c37461 and dadb92dd3).
+        try {
+            SendSafe.wipe(app)
+        } finally {
+            SendSafe.chip = chipBefore
+        }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 

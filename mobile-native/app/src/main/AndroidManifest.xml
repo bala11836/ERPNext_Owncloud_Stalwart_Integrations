@@ -137,6 +137,14 @@
             android:showWhenLocked="true"
             android:taskAffinity=""
             android:turnScreenOn="true" />
+        <!-- P323: the one page of a phone whose sign-out could not be finished at three starts. Only the app's own screen
+             opens it. Not open to other apps. -->
+        <activity
+            android:name=".EraseActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|colorMode|grammaticalGender"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="" />
         <!-- A scheduled test signal arriving, the buttons of a ringing alert, the 2-hour reminder coming due, and the
              phone having restarted. Not open to other apps: only this app and the phone itself reach it. -->
         <receiver android:name=".AlertReceiver" android:exported="false">
@@ -173,6 +181,13 @@
              scheduler binds it (its permission); not direct-boot aware: nothing runs before the first unlock. -->
         <service
             android:name=".SendJob"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- A1, A2: reads "what waits for me" with the send-only token every 15 minutes and after Google threw
+             pushes away, and rings once with the count when something new has no alert. Only the job scheduler binds it. -->
+        <service
+            android:name=".WaitCheck"
             android:directBootAware="false"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

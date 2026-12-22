@@ -19,8 +19,8 @@ SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
 CACHE_KEY = 'mobile_push_fcm_access'
 SEND = 'Mobile Push Send'
-SEND_FIELDS = ['name', 'state', 'user', 'kind', 'attempts', 'first_try', 'next_try', 'device', 'record', 'alert_id',
-               'message']
+SEND_FIELDS = ['name', 'state', 'user', 'kind', 'attempts', 'first_try', 'next_try', 'device', 'token_hash', 'record',
+               'alert_id', 'message']
 QUEUE = 'push'
 JOB = 'erpnext_drive_integrations.mobile_push.sender.'
 
@@ -190,8 +190,8 @@ def deliver(users, kind, about=None, marks=None, extra=None, seqs=None, record=N
         message = rules.message(device.token, kind, about, mark, extra, seq, alert)['message']
         del message['token']  # the address is read from the phone's record at each try, never kept with the send
         answer = _try(google, device.token, message) if google else (rules.RETRY, trouble, None)
-        row = dict(user=device.user, kind=kind, attempts=0, first_try=now, device=device.name, record=record,
-                   alert_id=alert, message=message)
+        row = dict(user=device.user, kind=kind, attempts=0, first_try=now, device=device.name,
+                   token_hash=rules.token_hash(device.token), record=record, alert_id=alert, message=message)
         accepted += _settle(row, *answer, now=now) == rules.SENT
     return accepted
 
@@ -203,7 +203,9 @@ def _settle(row, outcome, answer, after, now):
     if outcome == rules.RETRY:
         when = rules.next_try(attempt, 429 if answer == '429' else None, after, row['first_try'], now, random.random())
         if when:
-            values = dict(state=rules.RETRY, attempts=attempt, next_try=when, last_answer=answer)
+            # P352: the phone and the fingerprint of the address of this try, so a later answer is matched to it
+            values = dict(state=rules.RETRY, attempts=attempt, next_try=when, last_answer=answer, device=row['device'],
+                          token_hash=row.get('token_hash'))
             if row.get('name'):
                 frappe.db.set_value(SEND, row['name'], values, update_modified=False)
             else:
@@ -218,8 +220,11 @@ def _settle(row, outcome, answer, after, now):
     elif outcome == rules.DEAD:
         # P158: Google says the address is gone (the app was removed, or the address replaced): the row is deleted
         # for good, as at sign-out, so no dead push address is kept. The phone registers again at its next
-        # sign-in if it is still in use.
-        frappe.delete_doc('Mobile Device', row['device'], ignore_permissions=True, force=True, delete_permanently=True)
+        # sign-in if it is still in use. P352: only the phone whose address was tried (by its fingerprint), never a
+        # newer phone the person registered meanwhile.
+        if row.get('token_hash'):
+            for name in frappe.get_all('Mobile Device', filters={'token_hash': row['token_hash']}, pluck='name'):
+                frappe.delete_doc('Mobile Device', name, ignore_permissions=True, force=True, delete_permanently=True)
         outcome = rules.FAILED
     elif outcome == rules.FAILED:
         frappe.log_error('Mobile push not delivered', f'FCM answered {answer} ({row["kind"]}, try {attempt}).')
@@ -249,7 +254,8 @@ def pending(record):
 
 def resend(name):
     """Background job (P299): one more try of a kept send whose time has come. A send for a decision that was made
-    meanwhile, or for a phone that is gone, is dropped without sending."""
+    meanwhile, or for a person with no phone left, is dropped without sending. P352: the try goes to the person's
+    current phone, so a reinstall or a new phone between two tries still gets the alert."""
     row = frappe.db.get_value(SEND, name, SEND_FIELDS, as_dict=True, for_update=True)
     now = frappe.utils.now_datetime()
     if not row or row.state != rules.RETRY or row.next_try > now:
@@ -260,12 +266,14 @@ def resend(name):
         if row.record:
             _service().not_reached(row.record)
         return None
-    token = frappe.db.get_value('Mobile Device', {'name': row.device, 'enabled': 1}, 'token')
+    phone = frappe.db.get_value('Mobile Device', {'user': row.user, 'enabled': 1}, ['name', 'token'], as_dict=True)
+    token = phone and phone.token
     if not token or (row.record and not _service().still_waits(row.record)):
         frappe.db.delete(SEND, {'name': name})
         if row.record and not token:
             _service().not_reached(row.record)
         return None
+    row['device'], row['token_hash'] = phone.name, rules.token_hash(token)
     try:
         answer = _try(_google(), token, json.loads(row.message))
     except TROUBLE as error:

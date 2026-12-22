@@ -306,7 +306,8 @@ class PhoneAnswer(unittest.TestCase):
                     s.kind, 'list of texts')
                 self.assertEqual(documented[s.key], kind, s.key)
         for s in face_settings.SETTINGS:
-            self.assertEqual(documented[s.key], 'decimal number' if s.kind is float else 'whole number', s.key)
+            if s.phone:  # P355: a server-only face number (`report_close_margin`) is never sent
+                self.assertEqual(documented[s.key], 'decimal number' if s.kind is float else 'whole number', s.key)
         self.assertEqual(out['mail_company_domains'], ['example.com'])
         self.assertEqual(a.phone_values(a.resolve({'payslips': True, 'leave_apply': '0'}), {})['payslips'], 'yes')
 

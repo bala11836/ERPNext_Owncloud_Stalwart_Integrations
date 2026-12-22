@@ -254,6 +254,7 @@ Settings (Single doctype **Desk Web Settings**, System Manager; checked on save,
 |---|---|---|---|
 | `downloads_check_seconds` | 4 | 2 to 60 | How often the Desk looks for new downloads while the web window is open (also on every return to the front) |
 | `handover_max_mb` | 100 | 1 to 100 | The largest Drive file a person may add to the web browser |
+| `locale` | India | India, United Kingdom (refusal `locale_not_offered`) | The site's locale (owner, 22 December 2026): System Settings' date format, number format (India `#,##,###.##`) and first day of the week while untouched, and the office editor's region (India en-IN); `site_locale.py`, `tests/test_site_locale.py`, guide `docs/guides/office-editor.md` |
 
 `tests/test_desk_web_app.py`.
 

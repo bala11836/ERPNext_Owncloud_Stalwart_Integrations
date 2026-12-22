@@ -13662,7 +13662,9 @@ check themselves in keep their existing workflows.
   `docs/sop/attendance-approval.md`; `custom_hr/guards.py` (`leave_day`, `validate_attendance`,
   `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
   `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
-  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
+  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). New refusal
+  codes on existing calls (`submit`: `rejected_final`; `attendance_exception_review`: `attendance_not_submitted`); the
+  phone shows the server's sentence. The contract fingerprint is the same. AI-assisted by Claude Code.
 
 ### Earlier verifiers are kept, and a notice read in Frappe's own bell is read (P325 follow-up, 22 December 2026)
 

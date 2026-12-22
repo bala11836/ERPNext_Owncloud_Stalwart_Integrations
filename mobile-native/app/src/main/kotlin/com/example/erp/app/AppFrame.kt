@@ -505,8 +505,7 @@ fun AppFrame(
     val tool = chosenTool?.takeIf { it in tools }
     // The screen on show, by its fixed code name, for a crash report (C11); none once the frame is gone (a lock, sign-out).
     val context = LocalContext.current
-    val codeOf = { at: Place, on: Tool? -> on?.let { "MORE.${it.name}" } ?: at.name }
-    val screenCode = codeOf(place, tool)
+    val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name
     DisposableEffect(screenCode) {
         Crashes.at(context, screenCode)
         onDispose { Crashes.at(context, null) }
@@ -739,7 +738,7 @@ fun AppFrame(
                 fromCockpit = false
                 go(goTo)
                 open(goTool)
-                asked = goItem?.let { codeOf(goTo, goTool) to it }
+                asked = goItem?.let { item -> (goTool?.let { "MORE.${it.name}" } ?: goTo.name) to item }
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): said so, never the web (MD, 13
                 // Dec). Otherwise this person's roles or the modules hide it here.

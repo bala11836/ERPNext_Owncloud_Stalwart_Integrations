@@ -595,9 +595,9 @@ class MainActivity : FragmentActivity() {
                     // too, in place of the Welcome screens).
                     // Signed out, the page stands in for Welcome itself (core `inviteInstead`): no jump is left behind.
                     desk.offered != null && account.user != null -> {
-                        wishOf = account.user
                         goTo = Place.MORE
                         goTool = Tool.INVITE
+                        wishOf = account.user
                     }
                 }
             }

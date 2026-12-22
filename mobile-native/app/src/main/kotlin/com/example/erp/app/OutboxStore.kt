@@ -283,10 +283,10 @@ class OutboxStore private constructor(private val app: Context) {
      * out of date. False: it could not be written, so it must not be sent. Nothing kept, or a damaged outbox (it can
      * tell nothing either): true.
      */
-    fun leaving(id: String): Boolean = unreadable || change { now ->
+    fun leaving(id: String): Boolean = change { now ->
         if (now.items.none { it.id == id && it.unsent } && now.told.none { it.id == id }) null
         else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false) else it }, told = now.told.filterNot { it.id == id })
-    }
+    } || unreadable // asked last: a lock meanwhile is "could not be written"
 
     /** SD22: the time of the kept change [id] is over. Read and closed under this store's lock, so a send noted meanwhile ([leaving]) counts. */
     @Synchronized

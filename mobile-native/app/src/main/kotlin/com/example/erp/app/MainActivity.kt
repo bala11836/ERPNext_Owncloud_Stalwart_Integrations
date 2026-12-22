@@ -219,7 +219,8 @@ class MainActivity : FragmentActivity() {
     /**
      * A network came (also at once when one is there): what waits goes, after the 2 s a returned network must stay
      * (Recovery R1) plus 0 to 60 s at random (b56, core `Spread` S3b), so the phones of one site do not all send in the
-     * same second. Past the offline hours too (rule 7: sent, not shown). The unlock and the return to the front still
+     * same second. Past the offline hours too (rule 7: sent, not shown), but with the private network's fallback no only
+     * once the phone has joined again, which needs a new start answer (PN20). The unlock and the return to the front still
      * send at once.
      */
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -368,6 +369,8 @@ class MainActivity : FragmentActivity() {
             door = account.door
             noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
+            // P241: a sign-in that ended waits for no network any more (the row itself need not have changed).
+            Recover.mark(onNetworkPass, PrivateLink.holding && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
             planStartAgain(changed)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)

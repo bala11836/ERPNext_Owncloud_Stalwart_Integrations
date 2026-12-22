@@ -443,9 +443,10 @@ class Account(
     /**
      * P241 (PN20): whether a sign-in is on this phone, whatever the door says (locked, past the offline hours, an update
      * asked for): the private network's hold rule is about its calls. Not [user], which stays after the server ended a
-     * sign-in. Read at every call, on any thread: it takes no lock of this class or of [Session] and opens nothing.
+     * sign-in, nor a pair whose lock key is gone: nothing opens it any more. Read at every call, on any thread: preferences
+     * only, no lock of this class or of [Session], and no key store.
      */
-    val holdsSignIn: Boolean get() = waitingPair() != null || safe.sealed(TOKENS) != null
+    val holdsSignIn: Boolean get() = waitingPair() != null || (PhoneLock.hasKey(app) && safe.sealed(TOKENS) != null)
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         val reply = signedOnce(method, args, trackingId, read, expect)

@@ -54,8 +54,12 @@ discussion that led to a decision is not repeated here.
   - **Work goes by itself (22 December 2026, after the last review of the app part):** with the fallback no, a node that
     could not start or was refused left waiting work on the phone until the next lock and unlock. The open app now
     tries again when the network returns and at its recovery passes, never more than one try at a time. The calls are
-    held as long as a sign-in is on the phone, also while it is locked, past its offline hours or asked to update. So an
-    app too old to be let in keeps its waiting work until the update: the owner decides before the fallback is set to no.
+    held as long as a sign-in is on the phone, also while it is locked, past its offline hours or asked to update.
+    **Consequence:** with the fallback no, nothing is sent while the app is locked or closed. Past the offline hours it
+    goes only once the app is open in front again, has a new start answer and has joined. This turns the agreed
+    background sending (19 December 2026) off in practice: a check-in made without signal is closed as not sent when the
+    app is not opened within its one day, with the newest version as well. An app too old to be let in keeps its work
+    until the update. The owner and the MD decide this before anyone sets the fallback to no.
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;

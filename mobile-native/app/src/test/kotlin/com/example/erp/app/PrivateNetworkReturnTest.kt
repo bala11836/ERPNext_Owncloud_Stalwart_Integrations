@@ -146,6 +146,7 @@ class PrivateNetworkReturnTest {
         PrivateLink.server = host
         account = Account(app, SignInConfig(base, "client-1", host, "/signed-in"), "0.1.0", PhoneLock(app), Tracer(), running = { android.os.SystemClock.elapsedRealtime() + later }, boot = { 1 }, transport = { _, _ -> Played() })
         oneAccount.set(null, account)
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.WRAPPED, "a-locked-data-key").commit()
         assertTrue(Safe(app).put(Account.TOKENS, Tokens("access-1", "refresh-1", System.currentTimeMillis() + 3_600_000).sealed()))
     }
 
@@ -163,6 +164,7 @@ class PrivateNetworkReturnTest {
         Session.lock()
         Recover.reset()
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
         oneAccount.set(null, before)
         Session.askOnArrival = true
     }
@@ -309,6 +311,7 @@ class PrivateNetworkReturnTest {
     fun theLockedAppHoldsAsWell() {
         joined()
         Session.lock()
+        Session.askOnArrival = false
         account = Account(app, account.config, "0.1.0", PhoneLock(app), Tracer(), boot = { 1 }, transport = { _, _ -> Played() }) // a new process
         oneAccount.set(null, account)
         screen()
@@ -344,7 +347,6 @@ class PrivateNetworkReturnTest {
         assertTrue("${account.door}", account.door is Door.Stuck)
         signal = true
         networkReturns()
-        settle("nothing on its way") { true }
         assertEquals("held, not sent the normal way", emptyList<String>(), arrived.filter { it == Attendance.CHECK_IN })
         screen.start().resume()
         Recover.known(true)
@@ -382,6 +384,44 @@ class PrivateNetworkReturnTest {
         account.signOut(null)
         assertEquals(emptyList<String>(), OPEN.filter(::held))
         assertTrue(!PrivateLink.holding)
+        arrived.clear()
+        Session.open(ByteArray(32) { 8 }) // the next person's key: the app is open, nobody is in
+        Recover.network(false)
+        Recover.network(true)
+        networkReturns()
+        assertEquals("no join, no call", 0 to emptyList<String>(), tries.get() to arrived.toList())
+    }
+
+    /** The server ended the sign-in while its calls waited: the recovery stops, so no screen is told that its tries are slow. */
+    @Test
+    fun aSignInThatEndedLeavesNoRecoveryRunning() {
+        joined()
+        PrivateLink.locked()
+        signal = false
+        screen()
+        Recover.known(true)
+        settle("not joined") { words() == PrivateNetwork.Status.NOT_JOINED }
+        pass(3)
+        signal = true
+        ended = true
+        account.start()
+        assertTrue("${account.door}", account.door is Door.Out)
+        pass(130)
+        assertTrue("nothing fails any more", !Recover.slow)
+    }
+
+    /** The lock's key is gone and its safe could not be emptied: what is left opens for nobody, so a new key can be asked for. */
+    @Test
+    fun aSignInWhoseLockKeyIsGoneHoldsNothing() {
+        joined()
+        PrivateLink.locked()
+        screen().pause().stop()
+        PrivateLink.locked()
+        assertTrue(held(Attendance.CHECK_IN))
+        Session.lock()
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().putString(PhoneLock.LOSS, com.example.erp.core.KeyLoss.NEW_FINGERPRINT.name).commit()
+        assertTrue("the sealed pair is still there", Safe(app).sealed(Account.TOKENS) != null)
+        assertEquals(emptyList<String>(), OPEN.filter(::held))
     }
 
     /** S1: with the fallback yes a recovery pass starts no node: new calls would go into a tunnel that may be dead. */

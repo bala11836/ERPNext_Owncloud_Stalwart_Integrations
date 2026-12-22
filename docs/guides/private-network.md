@@ -361,9 +361,11 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    test site.** An app without the node library and a 32-bit phone are told no and hold nothing; an app with it is told
    yes. The gateway passes the header on (it removes only the sign-in service's own headers). Until then the fallback
    stays yes.
-10. **Before it is set to no, the owner decides about apps that must update.** With the fallback no, an app too old to be
-   let in never starts its node, so its waiting work stays on the phone until the update. A check-in made without signal
-   that waits longer than its one day is then closed as not sent, and the person is told.
+10. **Before it is set to no, the owner and the MD decide about work that waits.** With the fallback no,
+   nothing is sent while the app is locked or closed. Past the offline hours it goes only once the app is open in front
+   again, has a new start answer and has joined. This turns the agreed background sending (19 December 2026) off in
+   practice: a check-in made without signal is closed as not sent when the app is not opened within its one day, with
+   the newest version as well. An app too old to be let in never starts its node, so its work waits until the update.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

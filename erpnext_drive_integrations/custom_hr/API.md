@@ -2237,6 +2237,8 @@ the owner's switch is no), `consent_changed` (417, `consent_version` is not the 
 the face download). `version`: 16 hex characters of the SHA-256 of the model, the match line and the templates, so a re-registration, a
 self-update or a changed match line gives a new one. `match_line` is Field Face Settings' (phone and server); `wipe_after_days` is
 `days_without_contact_wipe`. One log line per answer that carries a face (who and the version, never the numbers).
+`model_id`: the model the templates were made with. The phone compares it with its own model and with its kept copy's:
+when they differ it keeps nothing, deletes its copy and forgets the yes, silently.
 
 ### `face_sync` (POST)
 

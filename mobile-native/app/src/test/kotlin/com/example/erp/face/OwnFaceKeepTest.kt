@@ -5,6 +5,7 @@ import com.example.erp.app.Safe
 import com.example.erp.app.Session
 import com.example.erp.core.OwnFace
 import com.example.erp.core.Reply
+import com.example.erp.core.Seal
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -51,8 +52,8 @@ class OwnFaceKeepTest {
     private fun vector(seed: Int) = java.util.Random(seed.toLong()).let { r -> FloatArray(512) { r.nextGaussian().toFloat() } }
     private fun b64(v: FloatArray) = Base64.getEncoder().encodeToString(ByteBuffer.allocate(2048).order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach { putFloat(it) } }.array())
 
-    private fun face(seed: Int = 1, version: String = "7", user: String = me, days: Int = 3) = Reply.Answer(200, null, mapOf(
-        "user" to user, "registered" to "true", "employee" to employee, "version" to version, "model_id" to "auraface-v1",
+    private fun face(seed: Int = 1, version: String = "7", user: String = me, days: Int = 3, model: String = OwnFace.MODEL_ID) = Reply.Answer(200, null, mapOf(
+        "user" to user, "registered" to "true", "employee" to employee, "version" to version, "model_id" to model,
         "templates" to "[\"${b64(vector(seed))}\"]", "match_line" to "0.6", "wipe_after_days" to "$days",
         "server_now_utc" to "2027-01-15T08:00:00+00:00",
     ))
@@ -440,6 +441,60 @@ class OwnFaceKeepTest {
         assertEquals(mapOf<String, String?>("version" to "7", "consent_version" to "4"), calls.last())
         assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
         assertTrue(OwnFaceKeep.looksLikeYou(app, employee, vector(5)))
+    }
+
+    /** The owner's agent, 22 Dec 2026: "drop the copy when the server's model_id differs ... treat it like Remove my face". */
+    @Test fun aServerWithAnotherModelTakesTheCopyAndTheYes() {
+        keptCopy()
+        answer = { face(version = "8", model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.hasCopy.value)
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        assertNull("the yes is forgotten: the card asks again", OwnFaceKeep.consent(app))
+    }
+
+    @Test fun aYesWhileTheServerHasAnotherModelIsNotAskedFetchedOrDownloadedForAgain() {
+        var started = 0
+        OwnFaceKeep.startFiles = { _, _ -> started++ }
+        OwnFaceKeep.filesHere = { false }
+        keptCopy()
+        answer = { face(version = "8", model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertNull(OwnFaceKeep.consent(app))
+        OwnFaceKeep.answer(app, true) // the card asked again, and the person said yes again
+        waitFor { OwnFaceKeep.consent(app) == false }
+        calls.clear()
+        repeat(3) { offered(); OwnFaceKeep.startCheck(app) } // the next starts
+        assertTrue("nothing is fetched at the next starts", calls.isEmpty())
+        assertEquals("the card stays away", false, OwnFaceKeep.consent(app))
+        assertEquals("no model files are wanted", false, OwnFaceKeep.filesWanted(app))
+        assertEquals("and none were downloaded", 0, started)
+        assertFalse(kept.exists())
+        // Worth asking again: a new sentence, or an app that reads faces with another model than the one noted.
+        OwnFaceKeep.set(app, OwnFace.Offer("A new sentence.", "5"), me, line)
+        assertNull(OwnFaceKeep.consent(app))
+        offered()
+        Safe(app).put(OwnFaceKeep.CONSENT, Safe(app).get(OwnFaceKeep.CONSENT)!!.replace(OwnFace.MODEL_ID, "the app's model before"))
+        assertNull(OwnFaceKeep.consent(app))
+    }
+
+    @Test fun aCopyKeptByAnAppWithAnotherModelIsRemovedAndNeverCompared() {
+        keptCopy()
+        // As an app version with another model kept it.
+        val d = OwnFaceKeep.usable(app)!!
+        val old = OwnFace.Data(d.user, d.employee, d.version, "the app's model before", d.templates, d.matchLine, d.wipeAfterDays)
+        kept.writeBytes(Session.withKey { Seal.seal(it, "own.sealed", OwnFace.encode(old)) }!!)
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        assertFalse(kept.exists())
+        assertNull(OwnFaceKeep.consent(app))
+    }
+
+    @Test fun anotherModelsAnswerAfterTheSignInEndedChangesNothing() {
+        offered(); agree()
+        answer = { same = false; face(model = "another-model") }
+        OwnFaceKeep.refreshNow(app)
+        assertEquals("the next person's safe is not written to", "yes\n" + OwnFace.CONSENT, Safe(app).get(OwnFaceKeep.CONSENT))
     }
 
     @Test fun unchangedRenewsTheTime() {

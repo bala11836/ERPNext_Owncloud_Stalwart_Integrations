@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One test per row OF1-OF15 of [OwnFace]. Made-up users and employee IDs only. */
+/** One test per row OF1-OF16 of [OwnFace]. Made-up users and employee IDs only. */
 class OwnFaceTest {
     private inline fun <reified T> assertIs(v: Any?, why: String = ""): T {
         assertTrue("$why: $v", v is T)
@@ -30,7 +30,7 @@ class OwnFaceTest {
     private fun json(text: String): Any? = text.removePrefix("[").removeSuffix("]").split(",").filter { it.isNotBlank() }.map { it.trim().removeSurrounding("\"") }
 
     private fun answer(user: String = me, version: String = "7", templates: List<String> = listOf(b64(vector(1))), line: String = "0.6", days: String = "3") = mapOf(
-        "user" to user, "registered" to "true", "employee" to "EMP-0001", "version" to version, "model_id" to "auraface-v1",
+        "user" to user, "registered" to "true", "employee" to "EMP-0001", "version" to version, "model_id" to OwnFace.MODEL_ID,
         "templates" to templates.joinToString(",", "[", "]") { "\"$it\"" }, "match_line" to line, "wipe_after_days" to days,
         "server_now_utc" to "2027-01-15T08:00:00+00:00",
     )
@@ -119,5 +119,18 @@ class OwnFaceTest {
         assertNull(OwnFace.decode(OwnFace.encode(d).copyOf(40)))
         assertNull(OwnFace.decode(OwnFace.encode(d) + 1))
         assertNull(OwnFace.decode(ByteArray(0)))
+    }
+
+    @Test fun of16_anotherModelIsNeverKeptOrCompared() {
+        val other = answer() + ("model_id" to "another-model")
+        assertIs<OwnFace.Answer.OtherModel>(OwnFace.read(other, me, "7", ::json))
+        // Its templates may have another length: still "another model", not a damaged answer that leaves the copy.
+        assertIs<OwnFace.Answer.OtherModel>(OwnFace.read(other + ("templates" to "[\"AAAA\"]"), me, "7", ::json))
+        assertIs<OwnFace.Answer.Unreadable>(OwnFace.read(other + ("user" to "someone@example.com"), me, "7", ::json), "another person's answer decides nothing")
+        assertEquals(OwnFace.Answer.None, OwnFace.read(other + ("registered" to "false"), me, "7", ::json))
+        val d = got()
+        val same = OwnFace.Data(d.user, d.employee, d.version, "another-model", d.templates, d.matchLine, d.wipeAfterDays)
+        assertTrue(OwnFace.hint(vector(1), d, "EMP-0001"))
+        assertFalse("the same numbers under another model's name", OwnFace.hint(vector(1), same, "EMP-0001"))
     }
 }

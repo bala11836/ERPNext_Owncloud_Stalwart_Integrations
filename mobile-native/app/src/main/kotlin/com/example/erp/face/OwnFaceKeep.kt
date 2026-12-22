@@ -56,6 +56,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * a new fingerprint, all through FaceKit; with face work also the server's wipe order) and at every [com.example.erp.app.Safe]
  * wipe, when the server says `registered: false` or sends a new version, when the person says no, and when the proven
  * time since the last good answer passes `wipe_after_days`. A time that cannot be trusted only locks it (rule 7).
+ *
+ * A copy or an answer of another face model than this app's (OF16; owner's agent, 22 Dec 2026) is never compared: the
+ * copy and the yes go silently, as with "Remove my face from this phone", and the card asks again once. A yes that
+ * then finds another model again is kept as [OTHER_MODEL]: no card, no fetch and no download, until the app has a new
+ * model, the server a new sentence, or the person signs in anew.
  */
 // Holds only the application's context, which lives as long as the process.
 @SuppressLint("StaticFieldLeak")
@@ -78,6 +83,8 @@ object OwnFaceKeep {
     private const val VERSION = "version"
     /** In the safe (sealed, gone with it at every wipe): "yes" or "no", a line break, the sentence answered. */
     internal const val CONSENT = "own_face.consent"
+    /** In place of the "yes" or "no": a yes the server had no face of this app's model for, with that model's name. */
+    private const val OTHER_MODEL = "other model than "
 
     internal var clock: FaceClock = PhoneClock
     /** Whether the face files are on this phone (a seam for the tests). */
@@ -190,7 +197,10 @@ object OwnFaceKeep {
         val o = offer ?: return null
         val kept = Safe(context.applicationContext).get(CONSENT) ?: return null
         val answer = kept.substringBefore('\n')
-        return if (kept.substringAfter('\n', "") != o.consentText) null else answer == "yes"
+        if (kept.substringAfter('\n', "") != o.consentText) return null
+        // OF16: the app was updated to another model since: worth asking again.
+        if (answer.startsWith(OTHER_MODEL) && answer != OTHER_MODEL + OwnFace.MODEL_ID) return null
+        return answer == "yes"
     }
 
     /**
@@ -205,7 +215,8 @@ object OwnFaceKeep {
         val l = line
         worker.execute {
             refreshNow(app)
-            if (l != null && l.sameSignIn() && !filesHere(app)) startFiles(app, l)
+            // Asked again: the fetch may have found another face model, and the yes went (OF16): then no files either.
+            if (l != null && l.sameSignIn() && !filesHere(app) && consent(app) == true) startFiles(app, l)
         }
     }
 
@@ -241,10 +252,22 @@ object OwnFaceKeep {
         if (reply !is Reply.Answer || reply.status != 200) return
         when (val a = OwnFace.read(reply.fields, me, held, ::jsonOf)) {
             OwnFace.Answer.None -> wipe(app)
+            OwnFace.Answer.OtherModel -> otherModel(app, token, l, o)
             OwnFace.Answer.Unreadable -> Log.e(TAG, "the own face answer was not readable; nothing kept")
             is OwnFace.Answer.Unchanged -> keep(app, token, l, null, a.serverNowUtc, a.wipeAfterDays)
             is OwnFace.Answer.Got -> keep(app, token, l, a.data, a.serverNowUtc, a.data.wipeAfterDays)
         }
+    }
+
+    /**
+     * OF16: the server's faces are of another model. A copy held goes with the yes, and the card asks again. With none
+     * held, this yes brought nothing: said nowhere and not asked again (no loop), see the class comment.
+     */
+    @Synchronized
+    private fun otherModel(app: Context, token: Int, l: FaceLine, o: OwnFace.Offer) {
+        if (token != wipes || !l.sameSignIn()) return
+        if (held(app)) return remove(app)
+        Safe(app).put(CONSENT, OTHER_MODEL + OwnFace.MODEL_ID + "\n" + o.consentText)
     }
 
     /** Written only when no wipe came since the fetch began and the same person is still signed in. */
@@ -282,8 +305,8 @@ object OwnFaceKeep {
     }
 
     /**
-     * The copy to compare with now: null when none, locked (the time not trusted), another person's, or damaged
-     * (then deleted); deleted when the proven time passed the days. Off the main thread.
+     * The copy to compare with now: null when none, locked (the time not trusted), another person's, damaged (then
+     * deleted), or of another model than this app's (then removed with the yes, OF16); deleted when the proven time passed the days. Off the main thread.
      */
     @Synchronized
     internal fun usable(context: Context): OwnFace.Data? {
@@ -318,7 +341,9 @@ object OwnFaceKeep {
             if (Session.isOpen) wipe(app)
             return null
         }
-        return data.takeIf { it.user == user }
+        if (data.user != user) return null
+        if (data.modelId != OwnFace.MODEL_ID) { remove(app); return null }
+        return data
     }
 
     /** OF10, OF11: "Looks like you" for a match of [employee]'s own copy, only with the face model here; false shows nothing. Off the main thread. */

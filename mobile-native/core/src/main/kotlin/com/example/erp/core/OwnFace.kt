@@ -27,6 +27,8 @@ package com.example.erp.core
  * | OF13 | the time not trusted (a restart without network time)         | [Keep.LOCK]: not used, not deleted                  |
  * | OF14 | the time trusted and within the days                          | [Keep.USE]                                          |
  * | OF15 | the kept bytes read back, or damaged                          | [decode] the same, or null (then deleted)           |
+ * | OF16 | the answer's or the copy's `model_id` is not [MODEL_ID]       | [Answer.OtherModel], [hint] false: never compared;  |
+ * |      | (owner's agent, 22 Dec 2026)                                  | the copy and the yes go, nothing is said            |
  */
 object OwnFace {
     /** The server's call (GET, as the signed-in person; answered only to this app's phone sign-in). */
@@ -52,6 +54,13 @@ object OwnFace {
     /** The most days the copy may be kept without a good answer (the server's `days_without_contact_wipe` range). */
     const val MOST_DAYS = 30
     const val MOST_TEMPLATES = 20
+
+    /**
+     * The model this app reads a face with, as the server names it (`model_id` in deployment/face-models.json; the app
+     * pins the same recogniser file by its SHA-256, `AURA_SHA256`; a repository test keeps the two equal). Numbers from
+     * two models must never be compared (OF16). A new model in the app: change this and the pin together.
+     */
+    const val MODEL_ID = "auraface-v1-af6d057+yunet-2023mar-48b10fa+arcface-5pt"
 
     /** What bootstrap's `own_face` offers: the consent sentence to show and its version (sent back with the fetch). */
     data class Offer(val consentText: String, val consentVersion: String?)
@@ -84,11 +93,13 @@ object OwnFace {
         data object None : Answer
         data class Unchanged(val wipeAfterDays: Int, val serverNowUtc: String?) : Answer
         class Got(val data: Data, val serverNowUtc: String?) : Answer
+        /** OF16: the server's faces are made with another model; nothing of this answer is kept. */
+        data object OtherModel : Answer
         data object Unreadable : Answer
     }
 
     /**
-     * OF4-OF9: the answer's top-level fields as the connection hands them on (text; [json] reads the templates' list).
+     * OF4-OF9, OF16: the answer's top-level fields as the connection hands them on (text; [json] reads the templates' list).
      * [user]: the signed-in person; [heldVersion]: the version kept now.
      */
     fun read(fields: Map<String, String?>, user: String, heldVersion: String?, json: (String) -> Any?): Answer {
@@ -98,6 +109,8 @@ object OwnFace {
             "true" -> Unit
             else -> return Answer.Unreadable
         }
+        // Before the rest: another model's templates may not even have this app's shape.
+        if (fields["model_id"]?.let { it.isNotEmpty() && it != MODEL_ID } == true) return Answer.OtherModel
         val days = fields["wipe_after_days"]?.toIntOrNull()?.takeIf { it in 1..MOST_DAYS } ?: return Answer.Unreadable
         val utc = fields["server_now_utc"]
         val version = fields["version"]?.takeIf { it.isNotEmpty() && it.length <= 140 } ?: return Answer.Unreadable
@@ -111,9 +124,9 @@ object OwnFace {
         return Answer.Got(Data(user, employee, version, model, templates, line, days), utc)
     }
 
-    /** OF10, OF11: true only for a match of [employee]'s own copy; anything else is "show nothing", never a refusal. */
+    /** OF10, OF11, OF16: true only for a match of [employee]'s own copy of this app's model; anything else is "show nothing", never a refusal. */
     fun hint(face: FloatArray?, data: Data?, employee: String): Boolean {
-        if (face == null || data == null || data.employee != employee || !TeamOffline.usable(face)) return false
+        if (face == null || data == null || data.employee != employee || data.modelId != MODEL_ID || !TeamOffline.usable(face)) return false
         val a = TeamOffline.unit(face)
         return data.templates.maxOf { TeamOffline.cosine(a, TeamOffline.unit(it)) } >= data.matchLine
     }

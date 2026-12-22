@@ -295,7 +295,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
   for later; it never holds up another item.
 
-- **One's own face for a quick hint at check-in** (P349; `core` `OwnFace`, rows OF1-OF15; `app` `face/OwnFaceKeep.kt`):
+- **One's own face for a quick hint at check-in** (P349; `core` `OwnFace`, rows OF1-OF16; `app` `face/OwnFaceKeep.kt`):
   only when the server offers it (`own_face` in bootstrap, the owner's switch `own_face_hint`) and the person said yes
   on a one-time card on My attendance (the server's sentence, else ours; every text in `OwnFace`). A yes also brings
   the face files (the P324 model download, Wi-Fi only) to a phone without face work; no hint before they are here.
@@ -308,7 +308,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a time that cannot be trusted only locks it. "Remove my face from this phone" on My attendance takes the yes back and
   the card asks again later. A person without face work keeps the plain check-in camera (the last start's role answer,
   kept in a small plain file); the face engine alone (`FaceKit.engineOnly`, no voice, Kokoro or stores) reads the photo
-  for the hint only.
+  for the hint only. Numbers from two face models are never compared: the app knows its own model (`OwnFace.MODEL_ID`,
+  the server's `model_id`); an answer or a kept copy of another model is not used, the copy and the yes go silently and
+  the card asks once more. A yes given while the server still has another model brings nothing: no message, card, fetch
+  or download after it, until the app has a new model, the server a new sentence, or the person signs in anew.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left

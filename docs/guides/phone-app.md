@@ -94,7 +94,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
   The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
   "No, thanks", a tap on "Remove my face from this phone" (My attendance), and after `days_without_contact_wipe`
-  days without the server. A person without face work keeps the plain check-in camera. The server sends the copy only
+  days without the server. It also goes, silently and with the yes, when the server reads faces with another model than
+  the app (numbers from two models are never compared); the hint comes back with an app version that has the new model.
+  A person without face work keeps the plain check-in camera. The server sends the copy only
   to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
   record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
   protecting the face service, not a setting.

@@ -30,13 +30,20 @@ discussion that led to a decision is not repeated here.
   - **Owner, 21 December 2026 (#225, "go" to his agent's recommendations):** if UDP 3478 cannot be opened on the test
     VM, test uses the public relay list (test only); P201 blocks production only; the app's status line in its own log
     (B6.3) comes with the app's part.
+  - **After the review of #487 (22 December 2026):** `bootstrap` says `private_network` yes only to a phone that can join
+    (pins set, the key phone's app, a role that may join), and the fallback cannot be no without pins; the removal
+    expires the person's open join keys before it deletes the nodes, and a `pn_join` running meanwhile checks the
+    sign-in again after its record is committed; `pn_join` needs its signature also while `decision_signature` is no;
+    reports from phones lose any `hskey-…` key; a pin must be the exact base64 of 32 bytes; the own relay serves this
+    server's own nodes only, written in the config and not left to Headscale's default.
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
   `integrations/headscale/thinclient_approval.py`, `.service.d/phones.conf`, `render.py`, `compose.relay.yml`;
   `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`), doctype
   `cloud_integrations/doctype/phone_network_key`, `custom_hr/app_settings.py`; tests `tests/test_thinclient_approval.py`,
-  `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`.
+  `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`,
+  `tests/test_presence_gates.py`, `tests/test_phone_test_reports.py`.
   AI-assisted by Claude Code.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)

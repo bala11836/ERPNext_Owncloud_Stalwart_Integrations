@@ -109,6 +109,7 @@ class RenderTest(unittest.TestCase):
         text = render.render_config(dict(PROFILE, relay=True, ephemeral_idle="10h"))
         config = yaml.safe_load(text)
         self.assertTrue(config["derp"]["server"]["enabled"])
+        self.assertIs(config["derp"]["server"]["verify_clients"], True, "only this server's own nodes")
         self.assertEqual(config["derp"]["server"]["stun_listen_addr"], "0.0.0.0:3478")
         self.assertEqual(config["derp"]["urls"], [], "no public relay list")
         self.assertEqual(config["node"]["ephemeral"]["inactivity_timeout"], "10h")

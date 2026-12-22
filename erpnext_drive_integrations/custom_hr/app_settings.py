@@ -37,6 +37,7 @@ and a setting could hand them back (`face_phone.needs_face_part` decides).
 
 This module's rules need no Frappe; the functions after "on a site" read and write a site.
 """
+import base64
 import json
 import math
 import re
@@ -364,6 +365,12 @@ PINS_MAX = 4
 PIN = re.compile(r'[A-Za-z0-9+/]{43}=')   # base64 of a 32-byte SHA-256, as the app checks it (PrivateNetwork.pinOk)
 
 
+def _pin(value):
+    """A SHA-256 in base64 exactly as an encoder writes it: a last character that no 32 bytes give is a typing mistake
+    (it would decode to the same bytes, and the app compares the text)."""
+    return bool(PIN.fullmatch(value)) and base64.b64encode(base64.b64decode(value)).decode() == value
+
+
 def _lines(raw):
     if raw is None:
         return []
@@ -431,7 +438,7 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: {value} is not a domain name.', 'setting_out_of_range')
         if setting.kind == 'pins' and len(values) > PINS_MAX:
             raise SettingError(f'{label}: at most {PINS_MAX}.', 'setting_out_of_range')
-        if setting.kind == 'pins' and not PIN.fullmatch(value):
+        if setting.kind == 'pins' and not _pin(value):
             raise SettingError('Each pin must be 44 characters, as the operator gave it.', 'setting_out_of_range')
         if setting.kind == 'rooms' and not ROOM.fullmatch(value):
             raise SettingError(f'{label}: {value} is not a room address (#room:server).', 'setting_out_of_range')
@@ -461,11 +468,20 @@ def module_rule(role, modules, existing_roles=None):
     return role, chosen
 
 
+# The settings that go back to their defaults, by the code of the broken rule (`resolve_leniently`).
+BETWEEN = {'release_incomplete': ('latest_app_version', 'latest_app_sha256'),
+           'pins_missing': ('private_network_fallback',)}
+
+
 def between(values):
     """The rules between settings."""
     if bool(values['latest_app_version']) != bool(values['latest_app_sha256']):
         raise SettingError('The current release needs both its version and its SHA-256, or neither.',
                            'release_incomplete')
+    # P241: without pins no phone ever joins, so "wait for the company network" would hold every call for good.
+    if values['private_network_fallback'] == 'no' and not values['private_network_pins']:
+        raise SettingError('Set the certificate pins of the company network first: without them no phone can join it, '
+                           'and the app would wait for ever.', 'pins_missing')
 
 
 def resolve(stored=None, existing_roles=None):
@@ -482,7 +498,8 @@ def resolve(stored=None, existing_roles=None):
 
 def resolve_leniently(stored=None):
     """Every setting as it applies when reading (never failing): a stored value that is out of range falls back to
-    its default, key by key, and is named in the second answer; an incomplete release offers none."""
+    its default, key by key, and is named in the second answer; an incomplete release offers none, and "wait for the
+    company network" without pins is not followed."""
     stored = stored or {}
     values, bad = {}, []
     for setting in SETTINGS:
@@ -492,11 +509,14 @@ def resolve_leniently(stored=None):
             value = None
             bad.append(setting.key)
         values[setting.key] = setting.fallback() if value is None else value
-    try:
-        between(values)
-    except SettingError:
-        values['latest_app_version'], values['latest_app_sha256'] = '', ''
-        bad.append('latest_app_version')
+    for _ in BETWEEN:   # each broken rule between settings falls back once
+        try:
+            between(values)
+            break
+        except SettingError as error:
+            keys = BETWEEN[error.code]
+            values.update({key: BY_KEY[key].fallback() for key in keys})
+            bad.append(keys[0])
     return values, bad
 
 
@@ -918,9 +938,10 @@ def for_phone(user):
     found = values()
     settings = phone_values(found, face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
     if settings.get('private_network') == 'yes':
-        # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
+        # P241: yes only to a phone that can join, so it never asks in vain; with the fallback "no" a yes to anyone else
+        # would hold every call of their app.
         from erpnext_drive_integrations.private_network import phone
-        if not phone.ready():
+        if not phone.open_to(user, found):
             settings['private_network'] = 'no'
     from erpnext_drive_integrations.custom_hr import presence_rules
     return {'settings': settings, 'settings_version': settings_version(),

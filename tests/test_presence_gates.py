@@ -1283,6 +1283,16 @@ class SignedDecisions(Site):
             self.app_request(header=value)
             self.refused('signature_used', lambda: presence.require_signed_decision('approve', strict=True))
 
+    def test_pn_join_needs_its_signature_also_while_signed_decisions_are_off_P241(self):
+        # Review of #487, 3: the owner's switch waits for the app that signs; a stolen token alone gets no join key.
+        SETTINGS['decision_signature'] = 'no'
+        self.app_request()
+        presence.require_signed_decision('approve')   # a decision: the owner's exception
+        self.app_request()
+        self.refused('signature_needed', lambda: presence.require_signed_decision('approve', strict=True))
+        self.app_request(header=self.header())
+        presence.require_signed_decision('approve', strict=True)
+
     def test_pn_join_through_the_real_signed_decision_P241(self):
         # Review of #360: the join key is made only after the real P217 check passed, and once per signature.
         from erpnext_drive_integrations.custom_hr import app_settings, send_token
@@ -1301,6 +1311,7 @@ class SignedDecisions(Site):
                       mock.patch.object(phone, '_config', return_value=config),
                       mock.patch.object(phone, '_maker', return_value=maker),
                       mock.patch.object(phone, 'count_join', return_value=1),
+                      mock.patch.object(phone, '_signed_in_still', return_value=True),
                       mock.patch.object(send_token, 'in_use', return_value=False),
                       mock.patch.object(send_token, 'key_mark', return_value='f' * 64),
                       mock.patch.object(send_token, '_sign_in_ends_at',

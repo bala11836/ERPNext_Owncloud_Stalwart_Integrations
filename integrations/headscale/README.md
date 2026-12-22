@@ -149,7 +149,7 @@ this service only acts on a code the ERP sends.
   - `POST /phone-key-ack` with `{"id"}`: the ERP recorded the key's person. A key not acknowledged after 120 seconds
     is expired at the next check between requests (about 2 minutes).
   - `POST /phone-key-expire` with `{"id"}`: only a key this service made; never a thin client's or a hand-made one.
-  - `POST /phone-nodes-remove` with `{"keys": [{"id", "created"}, ...]}` (1 to 200): deletes the nodes tagged exactly
+  - `POST /phone-nodes-remove` with `{"keys": [{"id", "created"}, ...]}` (1 to 200): expires these keys, then deletes the nodes tagged exactly
     `tag:phone` that joined with one of these keys, matched on id **and** `createdAt`. Answers `{"ok", "removed",
     "failed"}`.
   - More codes: `unknown_key` (404).

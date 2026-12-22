@@ -433,14 +433,42 @@ class ServicePhoneKeys(unittest.TestCase):
                  phone_node('5', '43')]                                      # another key
         hs = FakePhoneHeadscale(nodes=nodes)
         keys = svc.remove_fields(json.dumps({'keys': [{'id': '41', 'created': '2026-12-13T06:00:00Z'}]}).encode())
-        self.assertEqual(svc.remove_phone_nodes(hs, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
         self.assertEqual([c[:2] for c in hs.calls if c[0] == 'DELETE'], [('DELETE', 'node/1')])
         hs = FakePhoneHeadscale(nodes=nodes[:1], fail={'node/1'})
-        self.assertEqual(svc.remove_phone_nodes(hs, keys)['failed'], 1)
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys)['failed'], 1)
         for body in ({'keys': []}, {'keys': [{'id': '41'}]}, {'keys': [{'id': '41', 'created': 'x'}]},
                      {'keys': [{'id': '41', 'created': CREATED}] * 201}, {'keys': 'x'}):
             with self.assertRaises(svc.Refused):
                 svc.remove_fields(json.dumps(body).encode())
+
+    def test_removal_expires_the_persons_open_keys_before_it_reads_the_nodes(self):
+        # Review of #487, 2: a key given a moment ago stays valid up to 60 minutes, so the phone could join again.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+        svc.phone_key_ack(self.pending, '41')
+        hs.answer = dict(hs.answer, id='42')
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)   # another person's
+        hs.calls.clear()
+        keys = {('41', '2026-12-13T06:00:00Z'), ('42', '2026-01-01T00:00:00Z')}   # 42: the same id, another time
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual([c[:3] for c in hs.calls], [('POST', 'preauthkey/expire', {'id': 41}), ('GET', 'node', None),
+                                                     ('DELETE', 'node/1', None)])
+        self.assertEqual([e['id'] for e in self.pending.load()], ['42'])
+
+    def test_a_key_that_removal_could_not_expire_is_never_acknowledged_and_tried_again(self):
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+        svc.phone_key_ack(self.pending, '41')
+        hs.fail.add('preauthkey/expire')
+        out = svc.remove_phone_nodes(hs, self.pending, {('41', '2026-12-13T06:00:00Z')})
+        self.assertEqual((out['removed'], out['failed']), (['1'], 1), 'the nodes still go')
+        with self.assertRaises(svc.Refused) as refused:
+            svc.phone_key_ack(self.pending, '41')
+        self.assertEqual(refused.exception.code, 'unknown_key')
+        hs.fail.clear()
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=10))
+        self.assertEqual(self.pending.load(), [])
 
     def test_a_key_that_cannot_be_held_is_expired_and_refused(self):
         hs = FakePhoneHeadscale()

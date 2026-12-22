@@ -29,8 +29,11 @@ never the key.
 
 **Removal (3d):** when the person's sessions are all ended (a key suspension, an away-today incident, the admin's
 `person_block`), the user disabled or the Employee no longer Active, or a new phone key, a job on the `short` queue
-asks the key service to delete every `tag:phone` node whose join key (id and `createdAt`) was made for that person
-(`remove_nodes_later`, from `send_token.end`). The Devices page's admin key is not used for it.
+asks the key service to expire the person's join keys that may still be used and then to delete every `tag:phone` node
+whose join key (id and `createdAt`) was made for that person (`remove_nodes_later`, from `send_token.end`). It runs at
+once and again after the commit. A `pn_join` at the same moment: it records its key, commits, and only then checks once
+more that the person is still signed in; so either the job finds the key's record, or `pn_join` sees the end and
+expires the key itself. The Devices page's admin key is not used for it.
 
 Refusal codes (beside the sentence, `request_log.refuse`): `private_network_off`, `phone_only`, the signature's
 (`signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`,
@@ -130,6 +133,32 @@ def ready():
     return _config(log=False) is not None
 
 
+def _key_phone():
+    """The native sign-in of the app on the key phone this request comes from, or None for any other request."""
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    from erpnext_drive_integrations.portal import mobile
+    binding = mobile.token_binding_now()
+    return binding if binding is not None and presence.request_device() == presence_rules.PHONE and \
+        mobile.binding_device(binding) == presence_rules.PHONE else None
+
+
+def open_to(user, values):
+    """Whether this request's phone can join, for `bootstrap`'s `private_network`: the site is ready, the certificate
+    pins are set (the app never joins without them), the request is the key phone's app and the person has a role that
+    may join. `pn_join` checks all but the pins again."""
+    return bool(values['private_network_pins']) and ready() and _key_phone() is not None and \
+        rules.may_join(frappe.get_roles(user), values['private_network_roles'])
+
+
+def _signed_in_still(user, binding, mark):
+    """Read again after the key's record is committed: the sign-in is live, the key not suspended and still the same
+    (asked from the sign-in service, not the cache). An end of access from here on finds the record."""
+    from erpnext_drive_integrations.custom_hr import presence, send_token, signin_service
+    from erpnext_drive_integrations.portal import mobile
+    signin_service.forget_key(user)
+    return mobile.active(binding) and not presence.suspended(user) and send_token.key_mark(user) == mark
+
+
 def _remover(log=True):
     """The key service with its phone token, for removals; None where phones never joined (no phone token)."""
     try:
@@ -157,7 +186,6 @@ def join():
     """The key phone's join key: `key`, `control_url`, `server_address`, `expires_in` (seconds)."""
     from erpnext_drive_integrations.custom_hr import app_settings, presence, send_token
     from erpnext_drive_integrations.custom_hr import presence_rules
-    from erpnext_drive_integrations.portal import mobile
     if send_token.in_use():
         send_token.refuse_send_only()
     user = frappe.session.user
@@ -167,13 +195,13 @@ def join():
     config = _config()
     if values['private_network'] != 'yes' or not config:
         _refuse('The private network is not switched on for phones here.', 'private_network_off')
-    binding = mobile.token_binding_now()
-    if binding is None or presence.request_device() != presence_rules.PHONE or \
-            mobile.binding_device(binding) != presence_rules.PHONE:
+    binding = _key_phone()
+    if binding is None:
         _refuse('Only the app on the phone that holds your key can ask for this.', presence_rules.PHONE_ONLY,
                 frappe.PermissionError)
     # The phone key's signature over this request (P217's signed decision): a copied sign-in token alone gets no key.
-    # strict: counts once, with no exception for a kept answer (the join key is never kept for a repeat answer).
+    # strict: needed whatever `decision_signature` says, and counts once, with no exception for a kept answer (the join
+    # key is never kept for a repeat answer).
     presence.require_signed_decision(presence_rules.APPROVE, strict=True)
     mark = send_token.key_mark(user)  # the enrolled phone key, readable (`key_check_unavailable` otherwise)
     if presence.suspended(user):
@@ -214,6 +242,8 @@ def join():
         # Committed before the acknowledgement: an acknowledged key always has its person on record, even if this
         # request fails afterwards (record, commit, ack, answer).
         frappe.db.commit()
+        if not _signed_in_still(user, binding, mark):
+            _refuse('Your sign-in on this phone ends now. Sign in again.', 'sign_in_ending', frappe.AuthenticationError)
         try:
             maker.ack_phone_key(key_id)
         except thinclient_approval.RuleError as error:
@@ -253,18 +283,26 @@ def keys_of(user):
 
 
 def remove_nodes_later(user, why):
-    """3d: queue the removal of the person's phone nodes. Nothing when phones do not join on this site; never fails
-    the caller's own work (a suspension, the kill switch, a deactivation)."""
-    try:
-        if user and _remover(log=False):
-            frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=why)
-    except Exception:  # noqa: BLE001
-        frappe.log_error(title='private-network: phone nodes not queued for removal')
+    """3d: queue the removal of the person's phone nodes: now, whatever the caller's request does, and once more after
+    its commit, when a `pn_join` running meanwhile can see the change (a user switched off is not visible before).
+    Nothing when phones do not join on this site; never fails the caller's own work (a suspension, the kill switch, a
+    deactivation)."""
+    def queue():
+        try:
+            if user and _remover(log=False):
+                frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=why)
+        except Exception:  # noqa: BLE001
+            frappe.log_error(title='private-network: phone nodes not queued for removal')
+    queue()
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    if after_commit is not None and hasattr(after_commit, 'add'):
+        after_commit.add(queue)
 
 
 def remove_nodes_job(user, why):
-    """Background job: the key service deletes every `tag:phone` node whose join key (id and createdAt) was made for
-    the person. Also where phones were switched off since: their nodes still go. Answers how many."""
+    """Background job: the key service expires the person's join keys still open, then deletes every `tag:phone` node
+    whose join key (id and createdAt) was made for the person. Also where phones were switched off since: their nodes
+    still go. Answers how many nodes."""
     maker = _remover()
     keys = keys_of(user) if maker else []
     if not keys:

@@ -194,7 +194,9 @@ the admin key: without the service configured phones never join, whatever else i
    `cloud_thinclient_approval`, with the two phone calls of switch-on item 1); without it `pn_join` answers
    `private_network_off` and `bootstrap` says no.
 2. The owner sets **Phones connect through the company's private network** (`private_network`) to yes in Phone App
-   Settings. `bootstrap` tells the phones yes only while the phones' values are valid. The admin may name roles in
+   Settings. `bootstrap` tells a phone yes only when it can join: the phones' values are valid, the certificate pins are
+   set, the request comes from the app on the key phone and the person has a role that may join. Everyone else is told
+   no, so `private_network_fallback` = no never holds the calls of an app that cannot join. The admin may name roles in
    `private_network_roles`; empty means everyone with the app on their key phone.
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
@@ -205,7 +207,11 @@ the admin key: without the service configured phones never join, whatever else i
 5. A person's phone nodes are removed by the server, by a job on the `short` queue (it needs the site's short-queue
    worker), when all their sessions end (a key suspension, an away-today incident, the admin's block), when the user
    is disabled or the Employee is no longer Active, and when a new phone key is enrolled. The job asks the key
-   service to delete them; the Devices page's admin key is not used. An Activity Log row records each removal.
+   service to expire the person's join keys that may still be used (one stays valid for up to 60 minutes) and then to
+   delete the nodes; the Devices page's admin key is not used. It runs at once and again after the commit. A `pn_join` at
+   the same moment checks once more, after its key's record is committed, that the person is still signed in with the
+   same key; if not, it expires the key and answers `sign_in_ending`. A key the control server does not expire is
+   never acknowledged and is tried again at every check of the service. An Activity Log row records each removal.
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
@@ -217,7 +223,8 @@ the admin key: without the service configured phones never join, whatever else i
   pass it together; each key is recorded before it is made (no record, no key), and a key returned without its id
   and its `createdAt` is refused. The order is record, key, acknowledgement, answer: the ERP tells the key service
   it recorded the key, and the service expires every key not acknowledged after 120 seconds, at its next check (about 2 minutes).
-- The signature counts strictly once, even where a kept answer would let a decision's resend pass.
+- The signature counts strictly once, even where a kept answer would let a decision's resend pass, and is needed also
+  while the owner's `decision_signature` is no.
 - The key is never stored or logged; its id, its `createdAt` and the person go into the record **Phone Network Key**
   (B3; owner, 21 December 2026), written by the server only, read-only for System Manager, outside the log clean-up;
   the Devices list and the removal trust only this record, never an Activity Log row (which stays as a plain record of
@@ -245,7 +252,7 @@ side); the key service's phone paths in `integrations/headscale/thinclient_appro
 | `private_network_roles` | Phone App Settings | empty (everyone with the app) | roles that exist | admin |
 | `private_network_key_minutes` | Phone App Settings | 10 | 1 to 60 | owner |
 | `private_network_joins_per_day` | Phone App Settings | 6 | 1 to 48 | admin |
-| `private_network_fallback` (B73) | Phone App Settings, sent to the app | yes | yes: the app works the normal way until the phone has joined; no: it waits for the company network | owner |
+| `private_network_fallback` (B73) | Phone App Settings, sent to the app | yes | yes: the app works the normal way until the phone has joined; no: it waits for the company network (refused `pins_missing` while no pin is set) | owner |
 | `private_network_pins` (B74) | Phone App Settings, sent to the app | empty: phones never join | up to 4 pins of 44 characters (current and next) | owner |
 | `phones.control_url` | site config `cloud_private_network` | absent | a plain https address, port 1 to 65535 or none | operator |
 | `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:443` inside 100.64.0.0/10 (the ERP; port 443 only) | operator |
@@ -290,12 +297,16 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    `tag:phone` only, and that such a node is never owned by a person or an admin user.
 6b. **The ERP's tunnel address answers only the ERP's host name** (review 7912164769): the proxy on
    `phones.server_address`:443 serves the ERP's name and refuses every other host name, so a phone never reaches the
-   other apps on a shared proxy. The ERP's node is a separate `tailscaled` in its own container on the control
+   other apps on a shared proxy. **The same gateway rules must hold there** as on the public name (review of #487): the
+   refused report-reader paths, the 3 MB cap on a phone's report and the sign-in check
+   (`deployment/config/proxy/cloud-native-clients.yaml`). Check each on the test site through the tunnel address before
+   the switch goes on. The ERP's node is a separate `tailscaled` in its own container on the control
    server's network, never a re-login of the host's own node.
 7. 3c/3d: ephemeral phone nodes and the daily limit (agreed: 10-minute single-use keys, 6 joins a day, with Headscale's
    `ephemeral_node_inactivity_timeout` raised to about one shift, 10 hours: profile value `ephemeral_idle: "10h"`); no
    removal at a plain sign-out (the app leaves by itself). 3b the own relay on and the public relay list empty
-   (profile value `relay: true`, with `compose.relay.yml` for UDP 3478; production's rendered config is unchanged
+   (profile value `relay: true`, with `compose.relay.yml` for UDP 3478; it relays for this server's own nodes only,
+   `verify_clients: true`; production's rendered config is unchanged
    without these values); 3e the certificate pins the app carries (for test, the four root keys the app already
    trusts: that adds nothing beyond normal certificate checks; the narrower pin is a production point); 3f when the public address closes; 3g the background-running page; PN-4 the PC
    tether; B71 the switch.

@@ -565,7 +565,11 @@ class Join(unittest.TestCase):
             if self.set_value_fails:
                 raise RuntimeError('database down')
             set_value(*args, **kwargs)
-        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=lambda: frappe.events.append('commit'))
+
+        def commit():
+            frappe.events.append('commit')
+            self.state.update(self.state['after_record'])   # what another request changed meanwhile
+        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=commit)
         self.record_fails = self.key_record_fails = False
 
         class Doc(dict):
@@ -588,6 +592,7 @@ class Join(unittest.TestCase):
         frappe.get_doc = Doc
         self.frappe = frappe
         state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
+                              'mark': 'f' * 64, 'active': True, 'after_record': {},
                               'signature': None, 'signed': [], 'ends': self.NOW + datetime.timedelta(days=30)}
 
         def signed(action, strict=False):
@@ -602,10 +607,13 @@ class Join(unittest.TestCase):
                 'require_signed_decision': signed},
             'erpnext_drive_integrations.custom_hr.send_token': {
                 'in_use': lambda: state['send_only'], 'refuse_send_only': lambda what=None: refuse('send only', 'send_only'),
-                'key_mark': lambda user: 'f' * 64, '_sign_in_ends_at': lambda binding: state['ends']},
+                'key_mark': lambda user: state['mark'], '_sign_in_ends_at': lambda binding: state['ends']},
             'erpnext_drive_integrations.custom_hr.request_log': {'refuse': None},
             'erpnext_drive_integrations.portal.mobile': {
-                'token_binding_now': lambda: state['binding'], 'binding_device': lambda b: b['device']},
+                'token_binding_now': lambda: state['binding'], 'binding_device': lambda b: b['device'],
+                'active': lambda b: state['active']},
+            'erpnext_drive_integrations.custom_hr.signin_service': {
+                'forget_key': lambda user: frappe.events.append('forget key')},
         }
 
         def refuse(message, code, exc=None):
@@ -666,8 +674,9 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
         self.assertEqual(self.maker.acked, ['17'], 'acknowledged after the record, before the answer')
         self.assertEqual(self.frappe.keys, [dict(key_row('17', 'worker@example.com'), doctype='Phone Network Key')])
-        self.assertEqual(self.frappe.events, ['insert Activity Log', 'insert Phone Network Key', 'commit', 'ack'],
-                         'record, commit, then the acknowledgement')
+        self.assertEqual(self.frappe.events, ['insert Activity Log', 'insert Phone Network Key', 'commit',
+                                              'forget key', 'ack'],
+                         'record, commit, the sign-in checked again, then the acknowledgement')
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged, default=str))
 
     def test_off_by_default(self):
@@ -779,6 +788,30 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.logged, [('private-network: phone key not made', 'approval_service_error')])
         self.assertNotIn('commit', self.frappe.events, 'nothing committed before a key exists')
 
+    def test_access_that_ends_while_the_key_is_made_expires_the_key(self):
+        # Review of #487, 2: the removal job may have read the person's keys just before this one was recorded.
+        for change in ({'active': False}, {'suspended': True}, {'mark': 'e' * 64}):
+            phone = self.load()
+            self.state['after_record'] = change
+            with self.assertRaises(self.frappe.AuthenticationError):
+                phone.join()
+            self.assertEqual(self.frappe.local.response.get('code'), 'sign_in_ending', change)
+            self.assertEqual((self.maker.expired, self.maker.acked), (['17'], []), change)
+            self.assertEqual(len(self.frappe.keys), 1, 'the record is there for a removal that starts now')
+
+    def test_bootstrap_says_yes_only_to_a_phone_that_can_join(self):
+        # Review of #487, 1: with the fallback "no" the app holds every call until it has joined.
+        values = dict(self.SETTINGS, private_network_pins=['A' * 43 + '='])
+        self.assertTrue(self.load().open_to('worker@example.com', values))
+        self.assertFalse(self.load().open_to('worker@example.com', dict(values, private_network_pins=[])), 'no pins')
+        self.assertFalse(self.load().open_to('worker@example.com', dict(values, private_network_roles=['HR Head'])))
+        self.assertTrue(self.load().open_to('worker@example.com', dict(values, private_network_roles=['Employee'])))
+        self.assertFalse(self.load(service=None).open_to('worker@example.com', values), 'the site is not ready')
+        for change in ({'device': 'tablet'}, {'binding': None}, {'binding': {'device': 'tablet'}}):
+            phone = self.load()
+            self.state.update(change)
+            self.assertFalse(phone.open_to('worker@example.com', values), change)
+
     def test_a_key_record_that_cannot_be_written_expires_the_key_and_is_never_acknowledged(self):
         phone = self.load()
         self.key_record_fails = True
@@ -819,6 +852,16 @@ class Join(unittest.TestCase):
                          'the person\'s keys, newest first, each with its time')
         self.assertEqual(self.server.calls, [], 'never the Devices page\'s admin key')
         self.assertTrue(self.frappe.activity[-1]['subject'].startswith('private-network: phone nodes removed'))
+
+    def test_the_removal_runs_again_after_the_commit(self):
+        # A user switched off is not visible to a pn_join running meanwhile before the commit.
+        phone = self.load()
+        later = []
+        self.frappe.db.after_commit = types.SimpleNamespace(add=later.append)
+        phone.remove_nodes_later('worker@example.com', 'user_disabled')
+        self.assertEqual((len(self.frappe.enqueued), len(later)), (1, 1), 'at once, whatever the request does')
+        later[0]()
+        self.assertEqual(self.frappe.enqueued[0], self.frappe.enqueued[1])
 
     def test_a_removal_that_fails_part_way_is_logged(self):
         phone = self.load()

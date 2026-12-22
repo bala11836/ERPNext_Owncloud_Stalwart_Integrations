@@ -55,6 +55,7 @@ PUBLIC_RELAY = '''derp:
 OWN_RELAY = '''derp:
   server:
     enabled: true                     # the own relay (P241 3b): /derp on the same https name, STUN on UDP 3478
+    verify_clients: true              # it relays for this server's own nodes only (also Headscale 0.29.8's default)
     region_id: 999
     region_code: own
     region_name: Own relay

@@ -207,11 +207,10 @@ discussion that led to a decision is not repeated here.
   Settings, the admin; 200,000 m² by default, 10,000 to 500,000,000), never above `max_area_m2`, which walked zones and
   circles keep; `bootstrap` sends the drawing's own limit, so the phone says it before signing; a drawing over a limit
   lowered since is not approved (`drawn_too_large`); a limit that cannot be used switches off drawing only
-  (`drawn_zones` null, `drawing_off`, logged); both refusals and the setting's name in the owner's words (#476, 22 December
+  (`drawn_zones` null, `drawing_off`, logged once); both refusals and the setting's name in the owner's words (#476, 22 December
   2026), the limit in hectares from the setting, for drawings only; (2) a zone keeps which
-  check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`),
-  another one that would have confirmed it and stands takes its place, else a zone in use goes back to "not confirmed on
-  site"; under a savepoint, so it never stops the rejection, and a failure is in the
+  check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`), a zone in
+  use always goes back to "not confirmed on site"; under a savepoint, so it never stops the rejection, and a failure is in the
   Error Log; (3) `max_mb` for a site map is 25 by default, as Frappe's own `max_file_size`.
 - **Wider than P298 (a safety measure; the owner's agent agreed on #476, 22 December 2026):** the gateway's bearer
   route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) takes no request whose query

@@ -314,8 +314,38 @@ class Buildings(unittest.TestCase):
     def test_the_index_rows_of_the_box_s_quadkeys(self):
         self.assertEqual(m.quadkeys_for(BOX), ['123301331'])
         with open(FIXTURES / 'dataset-links.csv', encoding='utf-8') as index:
-            self.assertEqual(m.building_urls(index, m.quadkeys_for(BOX)),
-                             ['https://example.org/qk=123301331/part-1.csv.gz'])
+            self.assertEqual(m.building_parts(index, m.quadkeys_for(BOX)),
+                             [('https://example.org/qk=123301331/part-1.csv.gz', 1127)])  # 1KB, and the index's rounding
+
+    def test_the_size_the_index_lists(self):
+        # Two real parts (22 December 2026): 74.7KB is 76,481 bytes, 2.1MB is 2,247,168: rounded, so a little over.
+        for listed, real in (('305B', 305), ('74.7KB', 76_481), ('2.1MB', 2_247_168)):
+            with self.subTest(listed=listed):
+                self.assertTrue(real <= m.listed_bytes(listed) <= real * 1.05)
+        for listed in (None, '', 'big', '1', '-1KB', '1e9MB', '99999999MB', '5GB'):
+            with self.subTest(listed=listed), self.assertRaises(m.Refused):
+                m.listed_bytes(listed)
+
+    def test_a_part_is_read_and_unpacked_up_to_its_listed_size_only(self):
+        # The owner's agent on e4c6437ad: a part's download and what it unpacks to had no limit.
+        lines = (FIXTURES / 'buildings.geojsonl').read_bytes()
+
+        def fetched(part, size='1KB'):
+            index = io.BytesIO(f'Location,QuadKey,Url,Size\nX,123301331,https://example.org/p.gz,{size}\n'.encode())
+            with mock.patch.object(m.FETCHER, 'open', side_effect=[index, part]):
+                return m.fetch_buildings(BOX, 'https://example.org/index.csv')['features']
+
+        class Endless(io.BytesIO):
+            def read(self, size=-1):
+                assert 0 < size <= 1128, f'{size} bytes asked for at once'
+                return b'x' * size
+
+        self.assertEqual(len(fetched(io.BytesIO(gzip.compress(lines)))), 3)
+        with self.assertRaisesRegex(m.Refused, 'larger than the index lists'):
+            fetched(Endless())
+        for what, bomb in (('one line', b' ' * 30_000_000), ('many lines', b'\n' * 30_000_000)):
+            with self.subTest(what=what), self.assertRaisesRegex(m.Refused, 'unpacks to far more'):
+                fetched(io.BytesIO(gzip.compress(bomb)), '60KB')
 
 
 class File(unittest.TestCase):

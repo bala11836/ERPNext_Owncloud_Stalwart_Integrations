@@ -34,6 +34,8 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
   reading as soon as more than the published size arrives (2 GB at most when no size is published); a published size over 2 GB is refused before the download.
 - The relief (Copernicus DEM on AWS) and the building outlines (Microsoft's index lists each part's size only): their
   sources publish no checksum, so they are fetched over HTTPS only. A relief cell that cannot be read is left out.
+- A building part is read up to its listed size (the index rounds it to one decimal) and unpacked line by line, to at
+  most 20 times that; more, or a part without a listed size: no map is made, the server keeps its map.
 - Every address of a picture or of buildings must be https; any other is refused.
 - The file's details (credits and building outlines) are measured before the upload: the server takes at most 8 MB of
   them (about 32,000 buildings). Over that, the map goes without buildings and the tool says so.

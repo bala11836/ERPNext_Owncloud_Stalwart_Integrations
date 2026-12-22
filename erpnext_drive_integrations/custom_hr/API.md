@@ -3154,9 +3154,8 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   corner walk (`site_boundary_service.start` with `confirm`), or by an own check-in kept inside it (within `margin_m`)
   by its drawer or one of the site's project managers, with a location at least as accurate as a walked point
   (`point_accuracy_m`); a check-in confirms the shape as drawn. When that check-in is
-  rejected later (by the approver, HR or the admin), a zone in use goes back to not confirmed on site, until another
-  check-in or a corner walk confirms it; when another check-in that would have confirmed it stands (made after the drawing,
-  under the same conditions, not rejected), that one takes its place and the zone stays confirmed. A drawing is at most
+  rejected later (by the approver, HR or the admin), a zone in use always goes back to not confirmed on site, until a
+  later check-in or a corner walk confirms it. A drawing is at most
   `drawn_max_area_m2` large (Phone App Settings, default 200,000 m²; `area_too_large`, with the limit as `max_area_m2` in the
   answer, so the phone names it in hectares: whole, else at most two decimals, rounded down), a walk `max_area_m2`; `decide_zone`
   does not approve one over a limit lowered since (`drawn_too_large`). A limit that cannot be used switches off drawing

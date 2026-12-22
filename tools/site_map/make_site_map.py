@@ -31,6 +31,7 @@ import io
 import json
 import math
 import os
+import re
 import stat
 import struct
 import sys
@@ -297,19 +298,49 @@ def clip_buildings(lines, bbox):
     return {'type': 'FeatureCollection', 'features': out}
 
 
-def building_urls(index_lines, keys):
+def listed_bytes(size):
+    """The most bytes a part of the index's `Size` ("74.7KB", of the packed file) may have: the index rounds to one
+    decimal, so a tenth of the unit more."""
+    found = re.fullmatch(r'(\d{1,6}(?:\.\d{1,3})?)(B|KB|MB)', str(size or '').strip())
+    if not found:
+        raise Refused(f'the building index lists no usable size ({str(size)[:40]}); the server keeps its current map')
+    return math.ceil((float(found[1]) + 0.1) * {'B': 1, 'KB': 1 << 10, 'MB': 1 << 20}[found[2]])
+
+
+def building_parts(index_lines, keys):
+    """(address, the most bytes) of each part of the index in these quadkeys."""
     wanted = set(keys)
-    return [row['Url'] for row in csv.DictReader(index_lines) if row.get('QuadKey') in wanted]
+    return [(row['Url'], listed_bytes(row.get('Size'))) for row in csv.DictReader(index_lines)
+            if row.get('QuadKey') in wanted]
+
+
+MAX_UNPACKED = 20  # a part unpacks to at most this many times its listed size (the real ones: about 5)
+
+
+def part_lines(answer, most):
+    """The lines of one packed part, unpacked one at a time: refused as soon as more than `most` bytes arrive, more than
+    `MAX_UNPACKED` times that come out, or one line is larger than all of a map's details may be."""
+    packed = answer.read(most + 1)
+    if len(packed) > most:
+        raise Refused('a building part is larger than the index lists; the server keeps its current map')
+    left = most * MAX_UNPACKED
+    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as part:
+        while line := part.readline(min(left, MAX_DETAILS) + 1):
+            left -= len(line)
+            if left < 0 or len(line) > MAX_DETAILS:
+                raise Refused('a building part unpacks to far more than it should; the server keeps its current map')
+            yield line.decode('utf-8')
 
 
 def fetch_buildings(bbox, index_url=BUILDINGS_INDEX):
     with FETCHER.open(https_only(index_url), timeout=300) as answer:
-        urls = building_urls(io.TextIOWrapper(answer, encoding='utf-8'), quadkeys_for(bbox))
-    lines = []
-    for url in urls:
-        with FETCHER.open(https_only(url), timeout=300) as answer:
-            lines += gzip.decompress(answer.read()).decode('utf-8').splitlines()
-    return clip_buildings(lines, bbox)
+        parts = building_parts(io.TextIOWrapper(answer, encoding='utf-8'), quadkeys_for(bbox))
+
+    def lines():
+        for url, most in parts:
+            with FETCHER.open(https_only(url), timeout=300) as answer:
+                yield from part_lines(answer, most)
+    return clip_buildings(lines(), bbox)
 
 
 # ---------- credits and metadata (pure) ----------

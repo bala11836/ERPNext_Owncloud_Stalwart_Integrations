@@ -28,8 +28,8 @@
 11. **Confirm on site (P298):** a drawn zone starts "not confirmed on site". Someone walks its corners (a walk that
    confirms it; the walked corners replace the drawn ones and the approver approves the new shape), or its drawer or
    the project manager checks in inside it with a good GPS fix. Until then, by default, it does not count for
-   attendance (site setting `drawn_needs_site_confirm`). When the check-in that confirmed it is rejected later, another
-   one that would have confirmed it takes its place; without one it goes back to "not confirmed on site".
+   attendance (site setting `drawn_needs_site_confirm`). When the check-in that confirmed it is rejected later, it
+   always goes back to "not confirmed on site", until a check-in or a corner walk confirms it again.
 12. **Site maps (P298):** a map-maker job (any Linux machine; the owner decides where) builds each site's small map
    file from the newest clear Sentinel-2 picture, open building outlines and the ground's relief, and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
@@ -67,7 +67,6 @@
 | A confirming walk's new shape goes back to the approver unless the walker may approve it | agent | 19 Dec 2026 | The approver approves the shape that counts |
 | A drawn zone is at most 200,000 m² (20 hectares), an admin setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner, MD (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
 | When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner, MD (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
-| Another good check-in, not rejected, keeps the zone confirmed | agent (second review) | 22 Dec 2026 | Someone did stand there; the zone must not stop counting for a day that was right |
 | Site maps from free open data only (Sentinel-2, Copernicus DEM, Microsoft building outlines), no Google, no AI sharpening; private per site; uploaded with a token that opens nothing else | MD, owner | 19 Dec 2026 | Free, offline, our own; Google's terms forbid tracing; sharpening invents detail |
 
 ## Code

@@ -102,7 +102,7 @@
       "options": "Field Attendance Entry",
       "read_only": 1,
       "search_index": 1,
-      "description": "P298: the check-in that confirmed the zone; when it is rejected, another one that would have confirmed it takes its place, else the zone goes back to not confirmed on site."
+      "description": "P298: the check-in that confirmed the zone; when it is rejected, the zone goes back to not confirmed on site."
     },
     {
       "fieldname": "center_latitude",

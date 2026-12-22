@@ -226,8 +226,10 @@ the admin key: without the service configured phones never join, whatever else i
    asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
    on the record).
    **What does not remove a node:** taking a role out of `private_network_roles`, or a role from a person. They cannot
-   join again, and the app leaves by itself at its next start answer, because the server then says no; the server does
-   not remove the node. Remove it in **Devices** if it must go now.
+   join again, and the app stops using the network at its next start answer, because the server then says no. Its device
+   stays listed until the idle limit; remove it in **Devices** if it must go now.
+   A `tag:phone` node for which Headscale names no join key could be anybody's: no removal is finished while one exists,
+   so the alert comes after an hour. Remove that device in **Devices**.
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");

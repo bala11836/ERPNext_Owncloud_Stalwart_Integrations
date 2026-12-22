@@ -43,6 +43,7 @@ class Doc(Bag):
 class Store:
     """The records of `Phone Send Token`, the Activity Log and the user's `enabled`, over the fake database."""
     current = None
+    employees = ()   # the statuses of the person's Employee records, as saved
 
     def __init__(self):
         self.rows, self.log, self.enabled, self.app_requests = {}, [], {}, {}
@@ -100,6 +101,8 @@ class Store:
         if doctype == 'OAuth Bearer Token':
             return [n for n, t in fake.db.tokens.items()
                     if t['status'] == 'Active' and t['user'] == filters['user']]
+        if doctype == 'Employee':
+            return list(self.employees)
         return []
 
 
@@ -546,6 +549,20 @@ class WhatEndsIt(SendToken):
             send_token.employee_changed(Bag(user_id=None, status='Left',
                                             get_doc_before_save=lambda: Bag(user_id='pm@x', status='Active')))
         nodes.assert_called_once_with('pm@x', 'user_disabled')
+        self.assertEqual(self.row()['end_reason'], 'user_disabled')
+
+    def test_tidying_an_old_left_record_ends_nobody_with_another_active_employee(self):
+        # Third review, S2: the person was hired again; HR takes the user off the old record.
+        old = dict(user_id=None, status='Left', get_doc_before_save=lambda: Bag(user_id='pm@x', status='Left'))
+        with mock.patch('erpnext_drive_integrations.private_network.phone.remove_nodes_later') as nodes:
+            self.store.employees = ('Active',)
+            send_token.employee_changed(Bag(old))
+            send_token.employee_changed(Bag(old, user_id='pm@x'))
+            nodes.assert_not_called()
+            self.assertEqual(self.row()['status'], 'Live')
+            self.store.employees = ('Left', 'Inactive')
+            send_token.employee_changed(Bag(old))
+            nodes.assert_called_once_with('pm@x', 'user_disabled')
         self.assertEqual(self.row()['end_reason'], 'user_disabled')
 
     def test_a_suspended_key(self):

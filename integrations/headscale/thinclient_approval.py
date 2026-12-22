@@ -498,8 +498,9 @@ def _pair(entry):
 
 
 def sweep(client, pending, now=None):
-    """Expire every key not acknowledged within PHONE_ACK_SECONDS, forget keys past their own expiry, and go on with the
-    removals that are not finished (`end`). Headscale not answering ends the pass: the next one tries again."""
+    """Expire every key not acknowledged within PHONE_ACK_SECONDS, forget keys an hour after they were made (so the
+    removal of one whose own time is over is finished at once, as a known key), and go on with the removals that are not
+    finished (`end`). Headscale not answering ends the pass: the next one tries again."""
     now = (now or datetime.datetime.now(datetime.timezone.utc)).timestamp()
     entries, keep, down = pending.load(), [], False
     for entry in entries:
@@ -513,7 +514,7 @@ def sweep(client, pending, now=None):
             except Refused as error:
                 log(f'phone key {entry["id"]} not expired: {error.code}')
                 down = error.code == 'headscale_unreachable'
-        if is_open or entry.get('end'):
+        if is_open or entry.get('end') or now - float(entry.get('made') or 0) < PHONE_SECONDS[1]:
             keep.append(entry)
     if keep != entries:
         pending.save(keep)
@@ -529,8 +530,9 @@ def _end_access(client, pending, entries, keys, now):
     """For each of `keys`, (id, createdAt): expire it where it may still be used, acknowledged or not (a key given a
     moment ago would let the phone join again), then delete each node tagged exactly `tag:phone` that joined with it;
     nothing else. In this order, one request at a time: a phone that joined before its key expired is in the list of
-    nodes read afterwards. What is finished leaves the pending file; the rest stays for the next sweep. Stops, and
-    raises, when Headscale does not answer or gives no list of nodes."""
+    nodes read afterwards. What is finished leaves the pending file; the rest stays for the next sweep, and so do all of
+    `keys` while a `tag:phone` node names no readable join key. Stops, and raises, when Headscale does not answer or
+    gives no list of nodes."""
     removed, left, problem = [], set(), None
 
     def tried(pair, call):
@@ -557,6 +559,10 @@ def _end_access(client, pending, entries, keys, now):
                 continue
             made = node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}
             node_id, pair = str(node.get('id') or ''), (str(made.get('id') or ''), created_at(made.get('createdAt')))
+            if not (KEY_ID.fullmatch(pair[0]) and pair[1]):   # it may be one of these keys' nodes: nothing is finished
+                log(f'phone node {node_id if KEY_ID.fullmatch(node_id) else "-"}: Headscale names no join key for it')
+                left |= keys
+                continue
             if pair in keys and KEY_ID.fullmatch(node_id) \
                     and tried(pair, lambda: client.call('DELETE', f'node/{node_id}')):
                 removed.append(node_id)

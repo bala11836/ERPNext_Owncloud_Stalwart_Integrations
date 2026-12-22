@@ -45,7 +45,8 @@ discussion that led to a decision is not repeated here.
     `phone_token` out stops them. Every key of the person is asked for, person by person. A key the service's pending
     file does not know is watched until an hour after it was made. A new phone key spares the keys made for that phone
     (a digest of the phone's public key on the key's record), because the enrolment is noticed up to 5 minutes late.
-    An Employee set to Left ends the access of the user the record named before the save.
+    An Employee set to Left ends the access of the user the record named before the save, but not of a user who has
+    another, Active Employee. While a phone node names no readable join key, no removal counts as finished.
   - **The app says whether it can join (22 December 2026):** the header `X-App-Private-Network: 1`, only while the node
     library is in the app and the phone can load it; without it `bootstrap` says no, so an app that can never join holds
     no call. It is a statement of the app, no proof: `pn_join` does not read it, and no call is refused without it.

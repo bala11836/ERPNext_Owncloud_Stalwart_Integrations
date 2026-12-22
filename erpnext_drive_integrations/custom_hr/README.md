@@ -182,7 +182,7 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
   in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
   `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
-  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  link must be for the rejected entry's employee and date and submitted (`attendance_not_submitted`). Nothing creates attendance
   automatically. P243 (R18): while the owner-only setting `exception_record_day_on_phone` is yes (no by default), HR
   may do the same from the key phone (`attendance_exception_record_day`, a signed decision): a new Attendance
   (Present or Half Day) inserted and submitted as the signed-in person under Frappe HR's own rules, or one already
@@ -193,7 +193,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
   or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
   asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
-  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`).
+  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
+  a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

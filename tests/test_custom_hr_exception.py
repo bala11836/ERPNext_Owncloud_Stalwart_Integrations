@@ -1221,6 +1221,29 @@ class AttendanceAfterRejection(Base):
             self.assertEqual(self.code(lambda: self.link(record, reason)), code, record)
         self.assertIsNone(self.exceptions[self.name].get('attendance_record'))
 
+    def test_a_draft_is_refused_on_both_callers_and_an_older_link_to_one_keeps_the_exception_open(self):
+        # Review of the P325 follow-up (22 December 2026): once the exception is closed nobody may submit the draft.
+        self.attendance['ATT-1']['docstatus'] = 0
+        self.assertEqual(self.code(lambda: self.link('ATT-1')), 'attendance_not_submitted')
+        doc = self.exceptions[self.name]
+
+        def desk(**changes):
+            form = Record(doc, **changes)
+            before = Row(doc)
+            form.get_doc_before_save, form.is_new = (lambda: before), (lambda: False)
+            return self.code(lambda: self.m.exc.desk_review(form))
+        self.assertEqual(desk(attendance_record='ATT-1', correction_reason='x'), 'attendance_not_submitted')
+        doc.update(attendance_record='ATT-1', correction_reason='Linked before this rule')
+        close = lambda **k: self.m.exc.review(self.name, cause='Supervisor', state='Closed', **k)
+        self.assertEqual(self.code(close), 'attendance_not_submitted')
+        self.assertEqual(desk(cause='Supervisor', state='Closed'), 'attendance_not_submitted')
+        self.assertEqual(doc['state'], 'Open', 'still open, so HR may submit the draft')
+        self.attendance['ATT-5'] = Row(self.attendance['ATT-1'], docstatus=1)
+        self.assertIsNone(desk(attendance_record='ATT-5'), 'the link is replaced')
+        self.assertIsNone(desk(attendance_record=None), 'or removed')
+        self.attendance['ATT-1']['docstatus'] = 1
+        self.assertEqual(close()['state'], 'Closed', 'or HR submitted it')
+
     def test_hr_may_record_that_day_by_hand_while_the_exception_is_open(self):
         x = self.m.exc
         day = date(2026, 11, 30)
@@ -1790,9 +1813,6 @@ class FirstRegistration(Base):
         fs.notify_confirmers('EMP-1', 'sup@x', 'first')
         self.assertEqual(told, [(['pm@x'], 'A first face registration needs your approval')])
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class PayrollAtSubmit(Base):
     """#460 review: a field worker's day saved as a draft before payroll and submitted after a salary slip covers it is
@@ -1917,6 +1937,35 @@ class DeskDrafts(Base):
                             half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
         self.assertIsNone(self.code(lambda: self.guards.before_submit_attendance(doc)))
 
+    def test_the_guides_queries_list_the_drafts_nobody_can_submit(self):
+        import sqlite3
+        guide = (ROOT / 'docs/guides/field-attendance.md').read_text(encoding='utf-8')
+        linked, left = [q for q in guide.split('```sql')[1].split('```')[0].split(';') if 'SELECT' in q]
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE `tabAttendance` (name, employee, attendance_date, status, leave_type, docstatus, custom_field_entry);
+            CREATE TABLE `tabEmployee` (name, custom_field_attendance_required);
+            CREATE TABLE `tabField Worker Assignment` (employee);
+            CREATE TABLE `tabLeave Application` (employee, docstatus, status, from_date, to_date);
+            CREATE TABLE `tabField Attendance Exception` (name, kind, employee, attendance_date, state, cause, closed_at_reject, attendance_record);
+            INSERT INTO `tabEmployee` VALUES ('FIELD', 1), ('TEAM', 0), ('OFFICE', 0);
+            INSERT INTO `tabField Worker Assignment` VALUES ('TEAM');
+            INSERT INTO `tabLeave Application` VALUES ('FIELD', 1, 'Approved', '2026-11-05', '2026-11-05');
+            INSERT INTO `tabField Attendance Exception` VALUES
+                ('open', 'Rejection', 'FIELD', '2026-11-01', 'Open', NULL, 0, NULL),
+                ('closed', 'Rejection', 'FIELD', '2026-11-02', 'Closed', 'Process', 0, 'LINKED'),
+                ('at-reject', 'Rejection', 'FIELD', '2026-11-03', 'Closed', 'Supervisor', 1, NULL);
+            INSERT INTO `tabAttendance` VALUES
+                ('OPEN', 'FIELD', '2026-11-01', 'Present', NULL, 0, NULL), ('LINKED', 'FIELD', '2026-11-02', 'Present', NULL, 0, NULL),
+                ('AT-REJECT', 'FIELD', '2026-11-03', 'Present', NULL, 0, NULL), ('NONE', 'TEAM', '2026-11-04', 'Present', '', 0, ''),
+                ('LEAVE', 'FIELD', '2026-11-06', 'On Leave', 'Casual', 0, NULL), ('HALF-OK', 'FIELD', '2026-11-05', 'Half Day', 'Casual', 0, NULL),
+                ('HALF', 'FIELD', '2026-11-07', 'Half Day', 'Casual', 0, NULL), ('DONE', 'FIELD', '2026-11-08', 'Present', NULL, 1, NULL),
+                ('DESK', 'OFFICE', '2026-11-04', 'Present', NULL, 0, NULL);
+        """)
+        self.assertEqual([r[0] for r in db.execute(linked)], ['LINKED'])
+        self.assertEqual(sorted(r[0] for r in db.execute(left)), ['HALF', 'LINKED', 'NONE'])
+
 
 class SentAgain(Base):
     """A rejection is final at `submit` too (follow-up of #484): the real submit_entry on the fakes."""
@@ -1951,3 +2000,7 @@ class SentAgain(Base):
             with self.subTest(state):
                 self.sent(state)
                 self.assertEqual(self.m.service.submit_entry('FAE-1'), {'name': 'FAE-1', 'state': answer})
+
+
+if __name__ == '__main__':
+    unittest.main()

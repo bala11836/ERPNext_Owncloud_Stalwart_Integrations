@@ -174,6 +174,8 @@ def run():
         frappe.set_user(boss)
         denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
         denied('a link needs its reason',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name))
+        denied('a draft is not linked',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker'))
+        frappe.set_user(hr);hr_day.submit();frappe.set_user(boss)
         linked=api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker')
         check('the project manager links the attendance HR recorded, with the reason',linked['attendance_record']==hr_day.name and linked['state']=='Under review')
         closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=linked['revision'],request_id='rq'+uuid.uuid4().hex)

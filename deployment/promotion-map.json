@@ -18,7 +18,7 @@
       "name": "Field attendance: read-only release checks (P159)",
       "paths": ["erpnext_drive_integrations/custom_hr/**"],
       "stacks": ["erp"],
-      "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)"],
+      "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)", "before the deploy of the 22 December 2026 change (P325 follow-up), on the version still running: the two read-only queries in docs/guides/field-attendance.md, section 2 step 7 (draft Attendance records nobody can submit after it); HR settles every row they list"],
       "restart": []
     },
     {

@@ -36,6 +36,30 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 5. Every person who marks: a **field attendance phone** ([field phones](../sop/field-phones.md)).
 6. Release checks before going live: `service.sites_with_project_managers_who_mark`,
    `service.project_managers_who_mark_anywhere`, `service.teams_outside_departments` (all read-only).
+7. Before the deploy of the 22 December 2026 change (P325 follow-up), **on the version still running**: the draft
+   Attendance records that nobody can submit after it. Two read-only queries for `bench --site <site> mariadb`; HR
+   submits each draft listed whose day was worked and discards the others (Frappe's **Discard**; a linked draft cannot be deleted), then both lists are empty. On a version
+   without `closed_at_reject` (before P316) leave out the last `OR (...)` of the second.
+
+   ```sql
+   -- drafts linked to a closed problem
+   SELECT a.name, a.employee, a.attendance_date, e.name AS problem
+   FROM `tabField Attendance Exception` e JOIN `tabAttendance` a ON a.name = e.attendance_record
+   WHERE e.state = 'Closed' AND a.docstatus = 0;
+
+   -- drafts of field workers with no problem HR may still record (Frappe HR's own leave days left out)
+   SELECT a.name, a.employee, a.attendance_date
+   FROM `tabAttendance` a JOIN `tabEmployee` w ON w.name = a.employee
+   WHERE a.docstatus = 0 AND IFNULL(a.custom_field_entry, '') = ''
+     AND (w.custom_field_attendance_required = 1
+          OR EXISTS (SELECT 1 FROM `tabField Worker Assignment` t WHERE t.employee = a.employee))
+     AND NOT (IFNULL(a.leave_type, '') <> '' AND (a.status = 'On Leave' OR (a.status = 'Half Day'
+          AND EXISTS (SELECT 1 FROM `tabLeave Application` l WHERE l.employee = a.employee AND l.docstatus = 1
+                      AND l.status = 'Approved' AND a.attendance_date BETWEEN l.from_date AND l.to_date))))
+     AND NOT EXISTS (SELECT 1 FROM `tabField Attendance Exception` e WHERE e.kind = 'Rejection'
+          AND e.employee = a.employee AND e.attendance_date = a.attendance_date
+          AND (e.state <> 'Closed' OR (e.closed_at_reject = 1 AND e.cause = 'Supervisor')));
+   ```
 
 ## 3. The workflow
 
@@ -158,7 +182,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
   shown to them); an HR Head, or another HR Exec of the site, who did neither records it. In the
   Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status
-  (22 December 2026); a **Half Day** with a leave type is left to Frappe HR only when an approved leave application covers that day. The other three open it **Under review** until
+  (22 December 2026). Two are left to Frappe HR and not asked: **On Leave** with a leave type (also when a draft is
+  changed to it), and a **Half Day** with a leave type when an approved leave application covers that day. A problem links only a **submitted** Attendance
+  (`attendance_not_submitted`): nobody can submit a draft once its problem is closed by a review. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

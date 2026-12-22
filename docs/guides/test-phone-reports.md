@@ -99,6 +99,8 @@ The upload is taken only at its own path `/api/method/erpnext_drive_integrations
 length, and the body's own bytes are counted too, so a missing or wrong `Content-Length` passes no cap.
 2xx: taken. 417: refused for good, the phone deletes it. 429: kept on the phone and sent again at its next start.
 401/403: kept.
+Kept means until a sign-out: the phone then tries once more to send (at most 5 seconds) and deletes what is left (the
+owner and the MD, 22 December 2026; [the phone app](phone-app.md), "Test reports from the phone").
 
 Every refusal code, one line each:
 
@@ -114,7 +116,8 @@ Upload (`upload_test_report`):
   report. Deleted.
 - `report_rate_limited` (429): this phone sent its hour's or day's reports. Kept; sent again at the next start.
 - `report_store_full` (429): the site's report store is full. Kept; sent again at the next start.
-- `not_signed_in` (401): no signed-in person. Kept; sent after the next sign-in.
+- `not_signed_in` (401): no signed-in person. Kept while the person stays signed in on the phone; once the sign-in has
+  ended it is deleted unsent (below).
 - `not_allowed` (403): not a person of the app (a website or portal account, or the reader account), or the upload
   came at another path (the `cmd` form). Kept.
 - `not_available` (403): the phone app feature is switched off on this site. Kept.

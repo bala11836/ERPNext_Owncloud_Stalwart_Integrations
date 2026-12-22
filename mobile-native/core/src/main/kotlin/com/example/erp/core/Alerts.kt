@@ -1,6 +1,10 @@
 package com.example.erp.core
 
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 /**
  * Alerts: what the phone shows for a signal (plans of 27 and 28 November 2026, finalised by the owner).
@@ -141,6 +145,114 @@ object Alerts {
         data object None : Seq
         data object Damaged : Seq
         data class Of(val value: Long) : Seq
+    }
+
+    /**
+     * A4 (approval alerts under server load, 17 Dec 2026): the server's fixed id of one alert, the same in every resend
+     * of it (asked of the owner; its name is ours until he names it).
+     */
+    const val ALERT_ID = "alert_id" // the owner's name (P292, renamed from event_id)
+
+    /** A4: how many arrivals are remembered to drop a repeat; older ones may show again (an alert too many, never one lost). */
+    const val SEEN_ALERTS = 200
+
+    private val ALERT_ID_TEXT = Regex("[A-Za-z0-9_.:-]{1,100}")
+    private val KIND_TEXT = Regex("[a-z_]{1,40}")
+
+    /**
+     * A4: what a repeat of one push has in common: its kind with the server's [ALERT_ID]; until the server sends it, the
+     * kind, mark and `seq` together (one waiting record's one alert). Null: never taken for a repeat (no usable kind, a
+     * damaged id, no `seq`).
+     */
+    fun repeatKey(data: Map<String, String>): String? {
+        val kind = data["kind"]?.takeIf(KIND_TEXT::matches) ?: return null
+        val id = data[ALERT_ID]
+        if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$kind:$it" }
+        val seq = seq(data) as? Seq.Of ?: return null
+        return "$kind:${mark(data) ?: return null}:${seq.value}"
+    }
+
+    /** A4: the remembered arrivals after [key] came, or null when it came already (a repeat: nothing is done). */
+    fun firstArrival(seen: List<String>, key: String): List<String>? = if (key in seen) null else (seen + key).takeLast(SEEN_ALERTS)
+
+    /** A1: the words of the backup alert (it rings once, P321). Counts only. */
+    fun missedWords(count: Int): String = "$count waiting for you"
+
+    /**
+     * A1: the background check read [listed] ("what waits for me", by mark). Something in it that no shown alert stands
+     * for and that was not in the last list read ([seen], by this check or by Inbox) was missed: the words for one
+     * alert, with the count of all that waits; null when nothing new is there. A "Several approvals" alert (P183) quiets
+     * nothing here: it names no documents, so one whose own alert was lost could not be told apart and would stay silent.
+     */
+    fun missed(listed: Set<String>, state: AlertState, seen: Set<String>): String? =
+        if ((listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
+
+    /**
+     * P321: the marks of the background check's answer. Under the send-only token the server answers only
+     * `{count, items: [{mark}]}` (P297); null when it is not a list or any row has no usable mark (fail closed).
+     */
+    fun listedMarks(items: Any?): Set<String>? =
+        (items as? List<*>)?.map { row -> ((row as? Map<*, *>)?.get("mark") as? String)?.takeIf(MARK::matches) ?: return null }?.toSet()
+
+    /**
+     * P321: a moment as `seq` counts it (server `notifications/rules.py` `sequence`): microseconds since 1970 of the
+     * **site's own wall clock**, not UTC. [serverMs] is the server's time (UTC), [zone] the site's `time_zone`.
+     */
+    fun seqAt(serverMs: Long, zone: ZoneId): Long = micros(LocalDateTime.ofInstant(Instant.ofEpochMilli(serverMs), zone))
+
+    /** P321: how far an answer's `Date` may be from the server time the phone expects ([readAt]). */
+    private const val DATE_OFF_MS = 2 * 60_000L
+
+    /**
+     * P321: when the server read the list the check got, as `seq` counts: the answer's own time ([serverMs], its `Date`)
+     * less the whole call ([tookMs]), so never after the reading. Never the phone's clock: [expectedMs] only refuses an
+     * absurd `Date`. Null: not known (no `Date`, an absurd one, no zone), so a later alert for these marks rings.
+     */
+    fun readAt(serverMs: Long?, tookMs: Long, expectedMs: Long, zone: ZoneId?): Long? =
+        if (serverMs == null || zone == null || kotlin.math.abs(serverMs - expectedMs) > DATE_OFF_MS) null else seqAt(serverMs - tookMs, zone)
+
+    /** P321: the highest `seq` of a record Inbox lists with this `waiting_since` (the site's time, cut to the second). */
+    fun seqOf(waitingSince: LocalDateTime): Long = micros(waitingSince.withNano(0).plusSeconds(1)) - 1
+
+    private fun micros(time: LocalDateTime): Long = time.toEpochSecond(ZoneOffset.UTC) * 1_000_000 + time.nano / 1000
+
+    /**
+     * P321: the list the background check keeps: each mark of [listed] with the `seq` up to which it counts as rung. A mark
+     * already in the last list ([seen]) keeps its own, so the first reading stands; a new one rings now and gets the
+     * reading's time [readAt]; one a shown alert stands for gets none (this reading did not ring for it: that alert's own
+     * `seq` counts). Null: not known.
+     */
+    fun kept(listed: Set<String>, state: AlertState, seen: Map<String, Long?>, readAt: Long?): Map<String, Long?> =
+        listed.associateWith { if (it in seen) seen[it] else if (it in state.deciding || it in state.rejected) null else readAt }
+
+    /**
+     * P321: an alert ([data]) for a waiting record already rung or seen is shown quietly (its state still counts): its mark
+     * is in the last list read ([listed], by the background check or by Inbox) and its `seq` is no higher than what is
+     * known for the mark: the `seq` kept [before] from an earlier alert, or the one kept with the list ([kept], [seqOf]).
+     * A higher one is a new record of the same document (its next step; the mark is per person and document) and rings,
+     * also when the first step's alert and removal were both lost. With nothing to compare (no `seq`, or a list kept by an
+     * earlier version of the app) it rings: one ring too many, never a silent approval. `approve_on_phone` (P183) always
+     * rings: the person pressed the button on a computer just now.
+     */
+    fun counted(action: AlertAction, data: Map<String, String>, before: AlertState, listed: Map<String, Long?>): AlertAction {
+        val mark = mark(data)
+        if (action !is AlertAction.Show || mark == null || mark !in listed || data["kind"] == "approve_on_phone") return action
+        val known = listOfNotNull(before.seqs[mark], listed[mark]).maxOrNull() ?: return action
+        val seq = (seq(data) as? Seq.Of)?.value ?: return action
+        return if (seq > known) action else action.copy(strength = Strength.QUIET)
+    }
+
+    /**
+     * P321: the last list read after a removal ([data]) came: without its mark and the time kept with it, so the same
+     * document rings again when it waits anew (a new record). Null: unchanged (not a removal, not listed, a damaged `seq`,
+     * or a late removal of an alert still shown: [AlertAction.Ignore] for a mark [before] knows).
+     */
+    fun unlisted(data: Map<String, String>, handled: AlertAction, before: AlertState, listed: Map<String, Long?>): Map<String, Long?>? {
+        if (data["kind"] != "remove") return null
+        val mark = mark(data)?.takeIf { it in listed } ?: return null
+        if (seq(data) == Seq.Damaged) return null
+        val known = mark in before.deciding || mark in before.rejected || mark in before.work || mark == before.several
+        return if (handled == AlertAction.Ignore && known) null else listed - mark
     }
 
     fun seq(data: Map<String, String>): Seq {

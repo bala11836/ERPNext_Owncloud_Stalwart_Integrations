@@ -692,7 +692,7 @@ function Resize-Partition { param($DriveLetter, $Size)
   $global:TF.resizeCalls = [int]$global:TF.resizeCalls + 1
   if ($global:TF.resizeFails -or ($global:TF.resizeFailFrom -and $global:TF.resizeCalls -ge $global:TF.resizeFailFrom)) { throw 'fake: the volume could not be resized' }
   Fake "Resize-Partition $([math]::Round($Size / $MB))"; $global:TF.c.Size = $Size }
-function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMin = 1000 * $MB; SizeMax = $global:TF.cMax } }
+function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMin = $(if ($global:TF.cMinMB) { [int64]$global:TF.cMinMB * $MB } else { 1000 * $MB }); SizeMax = $global:TF.cMax } }
 function Get-Disk { param($Number) [pscustomobject]@{ PartitionStyle = 'GPT' } }
 function Get-BitLockerVolume { param($MountPoint, $ErrorAction) if ($MountPoint -eq 'C:') { return $null }
   if ($global:TF.bitlockerThrows) { throw 'fake: the BitLocker volume could not be read' }
@@ -712,8 +712,14 @@ function Get-ItemProperty { param($Path, $Name, $ErrorAction) [pscustomobject]@{
 function Set-ItemProperty { param($Path, $Name, $Value, $Type) Fake "Set-ItemProperty $Name $Value" }
 function Remove-ItemProperty { param($Path, $Name, $ErrorAction) Fake "Remove-ItemProperty $Name" }
 function Confirm-SecureBootUEFI { $true }
+# The PC (Table 1, 22 December 2026): 2 cores and no virtualization unless a test gives cores, virt and memoryGB (a PC
+# that can run desks); a desktop unless it gives chassis.
 function Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
-  if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ VolumeSerialNumber = 'ABCD1234' } } }
+  if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ VolumeSerialNumber = 'ABCD1234' } }
+  if ($ClassName -eq 'Win32_Processor') { return [pscustomobject]@{ NumberOfCores = $(if ($global:TF.cores) { [int]$global:TF.cores } else { 2 }); VirtualizationFirmwareEnabled = [bool]$global:TF.virt } }
+  if ($ClassName -eq 'Win32_ComputerSystem') { return [pscustomobject]@{ HypervisorPresent = $false; TotalPhysicalMemory = [int64]$(if ($global:TF.memoryGB) { $global:TF.memoryGB } else { 4 }) * 1GB * 95 / 100 } }
+  if ($ClassName -eq 'Win32_PhysicalMemory') { return [pscustomobject]@{ Capacity = [int64]$(if ($global:TF.memoryGB) { $global:TF.memoryGB } else { 4 }) * 1GB } }
+  if ($ClassName -eq 'Win32_SystemEnclosure') { return [pscustomobject]@{ ChassisTypes = @($(if ($global:TF.chassis) { [int]$global:TF.chassis } else { 3 })) } } }
 function fsutil { Fake "fsutil"; if ($global:TF.fsutilFails) { $global:LASTEXITCODE = 1; return }
   [IO.File]::WriteAllBytes((Join-Path $global:TF.data 'vault.img'), [byte[]]::new(16)); $global:LASTEXITCODE = 0 }
 function New-ScheduledTaskAction { 'action' }
@@ -1046,6 +1052,97 @@ Write-Host '---- end'
         # P305 follow-up: a PC brought to this version by the thin client's own update gets the guard here too.
         self.assertIn('Register-ScheduledTask', calls)
         self.assertTrue((self.pf / 'ThinClient' / 'boot-guard.ps1').exists(), 'the guard is in Program Files')
+
+    # Owner, 22 December 2026 (Tables 1 and 2 of the next thin-client update): the desks' room is 33 GB (1 GB for the
+    # desks and 32 GB of disk memory), offered only on a PC that can run desks, and at the same version too when the
+    # room is missing; the build machine's 60 GB after it, on desktops only.
+    DESKS_ASK = ('Desks need 33 GB on this disk. Take 33 GB from Windows (C:) for them? Type 1 for yes, 2 for no')
+    BUILD_ASK = ('This PC can also be a build machine for your organization when nobody is using it. It needs 60 GB on '
+                 'this disk. Take 60 GB from Windows (C:) for it? Type 1 for yes, 2 for no')
+    CAN = {'cores': 4, 'virt': True, 'memoryGB': 8}
+
+    def same_version(self):
+        self.record(stage='done', version='v2')
+        self.grubenv(slot='B', trial='', tries='0', version_a='v1', version_b='v2', sdboot='on')
+
+    def test_same_version_offers_the_desks_room_when_it_is_missing(self):
+        self.same_version()
+        screen, code_, calls, log = self.install(answers=['1', '1', '2'], tcType=self.XBOOTLDR, **self.CAN)
+        self.assertEqual(code_, 0, screen)
+        self.assertIn(f'{self.DESKS_ASK}: 1', screen)
+        self.assertIn(f'{self.BUILD_ASK}: 2', screen)
+        self.assertEqual(screen[-2:], ['[thin client] Shrinking C: by 33794 MB',
+                                       '[thin client] Done. Restart the PC: the desks are set up at its next start.'])
+        rec = json.loads(self.state.read_text(encoding='utf-8-sig'))
+        self.assertEqual(rec['desks_mb'], 33794)
+        self.assertNotIn('build_offset', rec)
+        self.assertEqual([c for c in calls if c.startswith('Resize-Partition')],
+                         [f'Resize-Partition {(self.tc_offset - 116 * self.MB) // self.MB - 33794}'])
+        self.assertFalse((self.data / 'live-b' / 'vmlinuz').exists(), 'the system is not touched')
+        # The room is there now: the next run has nothing to do.
+        screen, code_, calls, log = self.install(answers=['1', '2'], tcType=self.XBOOTLDR, **self.CAN)
+        self.assertNotIn(f'{self.DESKS_ASK}: 2', screen)
+        self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
+
+    def test_same_version_answer_2_changes_nothing(self):
+        self.same_version()
+        screen, code_, calls, log = self.install(answers=['1', '2', '2'], tcType=self.XBOOTLDR, **self.CAN)
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
+        self.assertFalse([c for c in calls if c.startswith('Resize-Partition')])
+
+    def test_a_pc_that_cannot_run_desks_is_not_asked(self):
+        self.same_version()
+        for pc in ({'cores': 2, 'virt': True, 'memoryGB': 8}, {'cores': 4, 'virt': False, 'memoryGB': 8},
+                   {'cores': 4, 'virt': True, 'memoryGB': 4}):
+            screen, code_, calls, log = self.install(answers=['1'], tcType=self.XBOOTLDR, **pc)
+            self.assertEqual(code_, 0, screen)
+            self.assertNotIn('Desks need', '\n'.join(screen), pc)
+            self.assertNotIn('build machine', '\n'.join(screen), pc)
+            self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
+
+    def test_c_cannot_give_the_room(self):
+        self.same_version()
+        c_mb = (self.tc_offset - 116 * self.MB) // self.MB
+        screen, code_, calls, log = self.install(answers=['1'], tcType=self.XBOOTLDR, cMinMB=c_mb - 1000, **self.CAN)
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen[-3:], [
+            '[thin client] Windows (C:) cannot give 33 GB for desks: the thin client runs without desks.',
+            '[thin client] Windows (C:) cannot give 60 GB for the build machine: it is not set up on this PC.',
+            '[thin client] This PC already has version v2: nothing to do.'])
+
+    def test_same_version_build_machine_and_never_on_a_laptop(self):
+        self.same_version()
+        screen, code_, calls, log = self.install(answers=['1', '2', '1'], tcType=self.XBOOTLDR, **self.CAN)
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen[-2:], ['[thin client] Shrinking C: by 57222 MB',
+                                       '[thin client] Done. Restart the PC: the build machine is set up at its next start.'])
+        self.assertEqual((self.data / 'build-vm').read_text(encoding='ascii'), 'yes')
+        self.assertIn('build_offset', json.loads(self.state.read_text(encoding='utf-8-sig')))
+        self.same_version()
+        (self.data / 'build-vm').unlink()
+        screen, code_, calls, log = self.install(answers=['1', '2'], tcType=self.XBOOTLDR, chassis=10, **self.CAN)
+        self.assertNotIn('build machine', '\n'.join(screen), 'a laptop')
+        self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
+
+    def test_both_rooms_in_one_shrink(self):
+        self.same_version()
+        screen, code_, calls, log = self.install(answers=['1', '1', '1'], tcType=self.XBOOTLDR, **self.CAN)
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen[-3:], ['[thin client] Shrinking C: by 91016 MB',
+                                       '[thin client] Done. Restart the PC: the desks are set up at its next start.',
+                                       '[thin client] Done. Restart the PC: the build machine is set up at its next start.'])
+        rec = json.loads(self.state.read_text(encoding='utf-8-sig'))
+        self.assertEqual(rec['build_offset'], rec['desks_offset'] + 33794 * self.MB, 'the build room after the desks\'')
+
+    def test_a_failed_shrink_says_nothing_was_changed(self):
+        self.same_version()
+        screen, code_, calls, log = self.install(answers=['1', '1', '2'], tcType=self.XBOOTLDR, resizeFails=True,
+                                                 **self.CAN)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertNotIn('desks_offset', json.loads(self.state.read_text(encoding='utf-8-sig')))
 
     def bundle_efi(self):
         efi = self.here / 'efi'

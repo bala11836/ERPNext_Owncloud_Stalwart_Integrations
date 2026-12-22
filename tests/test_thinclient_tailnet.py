@@ -83,7 +83,7 @@ class Units(unittest.TestCase):
         self.assertIn("'runuser', '-u', 'kiosk'", gate)
         self.assertNotIn('0.0.0.0', gate)
         script = (MODULE / 'rootfs/usr/local/sbin/thinclient-vnc').read_text(encoding='utf-8')
-        self.assertIn('exec /usr/bin/wayvnc --unix-socket "$sock_path"', script)
+        self.assertIn('exec /usr/bin/wayvnc --disable-input --unix-socket "$sock_path"', script)   # view-only
         self.assertNotIn('0.0.0.0', script)
 
 

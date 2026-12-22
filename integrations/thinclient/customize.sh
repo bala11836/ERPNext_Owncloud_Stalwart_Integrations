@@ -28,6 +28,11 @@ chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
 chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
+# The stick's start screen from the first second (owner, 22 December 2026, Table 5): the start-up image's own steps
+# (initramfs-tools runs only those that may be run).
+chmod 755 "$root/etc/initramfs-tools/scripts/init-top/thinclient-start-key" \
+  "$root/etc/initramfs-tools/scripts/init-bottom/thinclient-start-key" \
+  "$root/etc/initramfs-tools/scripts/panic/thinclient-start-key"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
   chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 fi
@@ -48,7 +53,9 @@ chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"
 mkdir -p "$root/etc/network" "$root/etc/resolvconf/resolv.conf.d"
 
 echo "== the kiosk user (no password, no shell) and a locked root"
-groups=video,render,input
+# audio (owner, 22 December 2026: "make sure cam, mic, speaker work"): the Desk plays and records through ALSA itself
+# (no sound server), so the kiosk user opens /dev/snd; video already opens the camera (/dev/video*).
+groups=video,render,input,audio
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
 # root: no password ever (locked) and no console login (no getty); its shell is bash only for the admins' SSH by key
@@ -81,6 +88,10 @@ if [ ! -s "$root/usr/share/thinclient/personal/blocklist/adult.txt" ]; then
 fi
 in_root systemctl enable thinclient-profile-ctl.service
 
+echo "== the session lock: Win+L, the lock after the idle time, unlocked by the person's passkey"
+chmod 755 "$root/usr/local/sbin/thinclient-lock"
+in_root systemctl enable thinclient-lock.service
+
 echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
@@ -112,6 +123,12 @@ in_root systemctl enable thinclient-buildvm-fetch.timer
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"
+# The hardware clock where Windows is present, and the time from our server when the internet time does not answer
+# (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed 22 December 2026). No
+# /etc/adjtime in the image: thinclient-clock writes it at every start (LOCAL with Windows, UTC without).
+rm -f "$root/etc/adjtime"
+chmod 755 "$root/usr/local/sbin/thinclient-clock"
+in_root systemctl enable thinclient-clock-rtc.service thinclient-clock-net.service
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
 echo "== services"
@@ -128,6 +145,10 @@ in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
 in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
 in_root systemctl enable thinclient-start-key.service   # P313: a stick's "Press Space for the start menu"
+# The sound level (owner, 22 December 2026): the stored level and the microphone on at every start, and the Desk bar's
+# speaker (thinclient-consent-host "volume" asks it over its socket)
+chmod 755 "$root/usr/local/sbin/thinclient-sound"
+in_root systemctl enable thinclient-sound.service
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

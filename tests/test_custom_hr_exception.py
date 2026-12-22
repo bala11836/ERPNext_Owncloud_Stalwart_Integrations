@@ -2484,7 +2484,7 @@ class HandCancel(Base):
         """Frappe's cancel of a stored day, with the values a caller sends: the refusal's code, None when cancelled."""
         day = self.day if day is None else day
         doc = Row(dict(day, docstatus=2, **(sent or {})), flags=Row(flags))
-        doc['get_doc_before_save'] = lambda: day
+        doc['get_doc_before_save'], self.sent = lambda: day, doc
         self.frappe.session.user = user
         run = lambda: self.handler(doc, 'before_cancel')
         refused = self.code(run) or ('uncoded' if self.refused(run) else None)
@@ -2574,30 +2574,75 @@ class HandCancel(Base):
                 self.assertIsNone(self.cancel('marker@x', day))
                 self.assertEqual(self.cancel('marker@x', self.stored()), 'own_record', 'a day of no request')
 
-    def test_nobody_sets_the_request_or_leave_of_a_day_by_hand(self):
-        cancelled = self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2)
-        self.patch(self.frappe.db, 'get_value', lambda doctype, filters, fields, as_dict=False: (
-            {f: cancelled.get(f) for f in fields} if all(cancelled.get(f) == v for f, v in filters.items()) else None))
+    def save(self, before=None, flags=None, **values):
+        """Frappe's before_validate of a day, before HRMS's own validate: the saved draft, None when it is refused."""
+        doc = Row(self.stored(docstatus=0), get_doc_before_save=lambda: before, flags=Row(flags or {}), **values)
+        return None if self.refused(lambda: self.link_handler(doc, 'before_validate')) else doc
 
-        def save(before=None, flags=None, **values):
-            """Frappe's before_validate, before HRMS's own validate: True when the save is refused."""
-            doc = Row(self.stored(docstatus=0), get_doc_before_save=lambda: before, flags=Row(flags or {}), **values)
-            return self.refused(lambda: self.link_handler(doc, 'before_validate'))
-        draft = self.stored(docstatus=0)
+    def amendable(self, *days):
+        """The cancelled days Frappe finds by name."""
+        by_name = {d['name']: d for d in days}
+        self.patch(self.frappe.db, 'get_value', lambda doctype, name, fields, as_dict=False: (
+            Row({f: by_name[name].get(f) for f in fields}) if name in by_name else None))
+
+    def test_nobody_sets_the_request_or_leave_of_a_day_by_hand(self):
+        self.amendable(self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2))
+        draft, save = self.stored(docstatus=0), self.save
         for field in ('attendance_request', 'leave_application'):
             with self.subTest(field):
-                self.assertTrue(save(**{field: 'X-1'}), 'a new day')
-                self.assertTrue(save(draft, **{field: 'X-1'}), 'planted on a draft')
-                self.assertTrue(save(Row(draft, **{field: 'X-2'}), **{field: 'X-1'}), 'changed on a draft')
-                self.assertTrue(save(amended_from='ATT-1', **{field: 'X-1'}), 'planted on an amended copy')
-                self.assertFalse(save(Row(draft, **{field: 'X-1'}), **{field: 'X-1'}), 'as stored')
-                self.assertFalse(save(Row(draft, **{field: 'X-1'})), 'taken off')
-                self.assertFalse(save(flags={'ignore_permissions': True}, **{field: 'X-1'}), "HRMS's own insert")
-        self.assertFalse(save(), 'a day of its own')
-        own = {'amended_from': 'ATT-1', 'attendance_request': 'HR-ARQ-1'}
-        self.assertFalse(save(**own), "the Desk's Amend and the phone's correction copy what the cancelled day had")
-        self.assertTrue(save(**own, employee='EMP-2'), "an amended copy for another worker")
-        self.assertTrue(save(**own, attendance_date=date(2026, 12, 1)), 'or another day')
+                self.assertIsNone(save(**{field: 'X-1'}), 'a new day')
+                self.assertIsNone(save(draft, **{field: 'X-1'}), 'planted on a draft')
+                self.assertIsNone(save(Row(draft, **{field: 'X-2'}), **{field: 'X-1'}), 'changed on a draft')
+                self.assertIsNone(save(amended_from='ATT-1', **{field: 'X-1'}), 'planted on an amended copy')
+                self.assertIsNone(save(amended_from='ATT-9', **{field: 'X-1'}), 'an amended copy of nothing')
+                self.assertEqual(save(Row(draft, **{field: 'X-1'}), **{field: 'X-1'})[field], 'X-1', 'as stored')
+                self.assertIsNone(save(Row(draft, **{field: 'X-1'})).get(field), 'taken off')
+                self.assertEqual(save(flags={'ignore_permissions': True}, **{field: 'X-1'})[field], 'X-1', "HRMS's own insert")
+        self.assertIsNotNone(save(), 'a day of its own')
+        self.assertEqual(save(amended_from='ATT-1', attendance_request='HR-ARQ-1')['attendance_request'], 'HR-ARQ-1',
+                         "the Desk's Amend and the phone's correction copy what the cancelled day had")
+
+    def test_a_day_moved_to_another_worker_or_date_loses_its_request_and_leave(self):
+        """Third review: a stored amended copy kept its link when it was moved, and the request then freed it."""
+        both = {'attendance_request': 'HR-ARQ-1', 'leave_application': 'HR-LAP-1'}
+        self.amendable(self.stored(name='ATT-1', docstatus=2, **both))
+        copy = Row(self.stored(docstatus=0), amended_from='ATT-1', **both)
+        for moved in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 12, 1)}, {'attendance_date': '2026-12-01'}):
+            for why, before in (('a stored copy moved later', copy), ('the date or worker put right before the first save', None)):
+                with self.subTest(why, **moved):
+                    doc = self.save(before, amended_from='ATT-1', **both, **moved)
+                    self.assertIsNotNone(doc, 'saved: HR cannot clear a read-only field')
+                    self.assertEqual((doc['attendance_request'], doc['leave_application']), (None, None))
+        kept = self.save(copy, amended_from='ATT-1', **both, attendance_date='2026-11-30')
+        self.assertEqual(kept['attendance_request'], 'HR-ARQ-1', 'the same day, as the form sends it')
+
+    def test_a_cancelled_day_stays_the_day_it_was(self):
+        sent = {'employee': 'EMP-2', 'attendance_date': date(2026, 12, 1), 'attendance_request': 'HR-ARQ-9', 'leave_application': 'L-9'}
+        self.assertIsNone(self.cancel('hr@x', sent=sent))
+        self.assertEqual([self.sent.get(f) for f in sent], ['EMP-1', self.DAY, None, None])
+
+    def test_an_approvers_cancel_is_not_stopped_by_a_copy_that_was_moved(self):
+        """The approver holds no Attendance Cancel: whatever our code leaves of the request's days, HRMS's `on_cancel`
+        would then fail to cancel for them."""
+        from erpnext_drive_integrations.custom_hr import approver_role
+        self.amendable(self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2))
+        days = {'ATT-2': self.stored(name='ATT-2', attendance_request='HR-ARQ-1'),
+                'ATT-3': Row(self.save(amended_from='ATT-1', attendance_request='HR-ARQ-1', attendance_date=date(2026, 12, 1)),
+                             name='ATT-3', docstatus=1)}
+
+        def linked(doctype, filters=None, pluck=None):
+            span = (filters.get('attendance_date') or ['between', [date.min, date.max]])[1]
+            return [d['name'] for d in days.values() if span[0] <= d['attendance_date'] <= span[1]
+                    and all(d.get(f) == v for f, v in filters.items() if f != 'attendance_date')]
+        self.patch(self.frappe, 'get_all', linked)
+        self.patch(self.frappe, 'get_doc', lambda doctype, name: types.SimpleNamespace(
+            flags=Row(), cancel=lambda: days[name].update(docstatus=2)))
+        self.frappe.has_permission = lambda *a, **k: False
+        self.addCleanup(delattr, self.frappe, 'has_permission')
+        approver_role.cancel_own_attendance(Row(self.source(), doctype='Attendance Request'))
+        self.assertEqual(linked('Attendance', {'employee': 'EMP-1', 'attendance_request': 'HR-ARQ-1', 'docstatus': 1}), [],
+                         "HRMS's on_cancel finds nothing left to cancel")
+        self.assertEqual([d['docstatus'] for d in days.values()], [2, 1], 'the moved day is no day of the request')
 
     def test_the_lists_bulk_cancel_cancels_the_others_and_names_the_refused(self):
         """Frappe's `_bulk_action`: each day on its own; one refused is rolled back and answered as failed."""

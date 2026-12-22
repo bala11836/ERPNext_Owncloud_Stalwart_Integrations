@@ -211,14 +211,17 @@ def before_validate_attendance(doc,method=None):
     """The request or leave a day names decides who may cancel it (`_cancelled_with_its_source`), so nobody sets it by
     hand (P325). Free: Frappe HR's request and leave approval, which insert with `ignore_permissions`; the leave
     Frappe HR's own validate finds, after this hook (HRMS v16.60.2, attendance.py `check_leave_record`); and an amended
-    copy with what the cancelled day of the same worker and date had (the Desk's Amend and `frappe.copy_doc` copy both
-    fields). The Desk shows both read-only, so only a call made by hand meets this refusal, in Frappe's own words."""
+    copy with what the cancelled day had (the Desk's Amend and `frappe.copy_doc` copy both fields). A draft or an amended
+    copy moved to another worker or date loses both, at every save: they were about the other day. The Desk shows
+    both read-only, so only a call made by hand meets the refusal, in Frappe's own words."""
     if doc.flags.ignore_permissions:
         return
     before=doc.get_doc_before_save()
     if not before and doc.get('amended_from'):
-        before=frappe.db.get_value('Attendance',{'name':doc.amended_from,'employee':doc.employee,
-                                                 'attendance_date':doc.attendance_date},[f for f,_ in SOURCES],as_dict=True)
+        before=frappe.db.get_value('Attendance',doc.amended_from,
+                                   ['employee','attendance_date',*(f for f,_ in SOURCES)],as_dict=True)
+    if before and (before.get('employee')!=doc.employee or str(before.get('attendance_date'))!=str(doc.attendance_date)):
+        doc.update({f:None for f,_ in SOURCES})
     if any(doc.get(f) and doc.get(f)!=(before or {}).get(f) for f,_ in SOURCES):
         frappe.throw('Not permitted',frappe.PermissionError)
 
@@ -348,6 +351,8 @@ def before_cancel_attendance(doc,method=None):
     old=doc.get_doc_before_save() or doc
     if old.get('custom_field_entry'):
         frappe.throw('This attendance is linked to approved field evidence. Ask the field approver to review it; direct cancellation is blocked.')
+    # and is what stays on the cancelled day, which an amended copy starts from (before_validate_attendance)
+    doc.update({f:old.get(f) for f in ('employee','attendance_date',*(f for f,_ in SOURCES))})
     if not doc.flags.ignore_permissions and not _cancelled_with_its_source(old):
         _refuse_day(old.employee,old.attendance_date,CANCEL_BY_ANOTHER)
 

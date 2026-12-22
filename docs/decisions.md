@@ -13873,13 +13873,18 @@ check themselves in keep their existing workflows.
   cover the day.
 - **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
   above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+  A draft or an amended copy moved to another worker or date loses both, at every save: they were about the other day.
+- **A cancel changes nothing of whose and which days it is about** (`hr_requests.cancelled_as_stored`, for everybody):
+  Attendance Request, Compensatory Leave Request and Leave Application. Frappe stores the values sent with a cancel before
+  `on_cancel`, where HRMS looks up the days by them, so a changed worker or date cancelled another day.
 - **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
-  rule holds there too.
+  rule holds there too: the call can now also answer `own_record` for who marked the person at a site that day.
 - **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
   cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
-- **Where:** `custom_hr/guards.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+- **Where:** `custom_hr/guards.py`, `custom_hr/hr_requests.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
   `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
-  (`HandCancel`, `DeskDrafts`) and `tests/test_app_approvals.py`. No contract change. AI-assisted by Claude Code.
+  (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
+  arguments or answers changed. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

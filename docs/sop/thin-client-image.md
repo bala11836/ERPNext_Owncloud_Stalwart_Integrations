@@ -789,6 +789,33 @@ the one `headscale nodes list` shows. A thin client that has not joined, or has 
 
 **Turn it off:** set `support.report_minutes` to 0 in the profile and sign the settings again.
 
+### A Windows job given up (owner, 21 December 2026)
+
+On a PC with the thin client next to Windows, the thin client restarts once into Windows for a job only Windows can do
+(rename its firmware entry "Thin Client", put the thin client first in the start order) and Windows' task
+`ThinClientBootOrder` restarts it back. How it works: guide `docs/guides/thin-clients.md`, section 26. A job that did
+not work after 2 tries is given up and the support report is sent at once.
+
+**Who:** the administrator who reads the support reports. **When:** a report's section "Windows jobs (windows-job.log
+and the job note)" has a line "given up" or "the job note cannot be read".
+1. Read the lines above it: the tries' results.
+   - "no result from Windows": Windows' task did not do the job. Is the PC's task older than this version (set up
+     before it)? Run `install.cmd` from a current stick on the PC (Upgrade, or "nothing to do" at the same version),
+     which renews the task. Otherwise start Windows on the PC and read `C:\ProgramData\ThinClient\install-errors.log`
+     for "boot-guard" lines.
+   - "not restarted: someone is signed in to Windows": Windows signs someone in by itself (auto sign-in), or a person
+     was using it. The job itself was done; the next restart returns to the thin client.
+   - "failed: bcdedit ...": Windows refused the change; send `install-errors.log` with a work item.
+   - "done" twice and still needed: the PC's firmware undoes the change at each start (some put Windows first by
+     themselves). Set the start order in the PC's firmware setup, or note the PC in a work item.
+2. Once the cause is fixed, nothing else is needed: the given-up job is cleared when the PC no longer needs it.
+3. **"The job note cannot be read":** over the admins' SSH, look at it (`thinclient-winjob status`), then remove it
+   (`rm /run/thinclient-data/windows-job.json`); the next look starts afresh. Keep a copy with the work item if it
+   looks damaged rather than old.
+4. **Turn the restarts off for a company:** `"update": {"windows_job_idle_minutes": 0}` in its settings profile, then
+   sign the settings again.
+5. Record the PC, the job, what was done and the date with the device record.
+
 ### The Web app's sites (P219)
 
 **Who:** the operator, after the owner's written approval of each site or domain. **When:** a site is added, changed

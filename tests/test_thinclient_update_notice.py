@@ -62,10 +62,12 @@ class Clock:
 
 class Settings(unittest.TestCase):
     def test_default_in_one_place_and_range(self):
-        self.assertEqual(tcsettings.DEFAULTS['update'], {'remind_hours': 4})
-        self.assertEqual(tc.DEFAULTS['update'], {'remind_hours': 4})
+        # the group also holds the Windows jobs' idle time (owner, 21 December 2026; tests/test_thinclient_winjob.py)
+        self.assertEqual(tcsettings.DEFAULTS['update'], {'remind_hours': 4, 'windows_job_idle_minutes': 10})
+        self.assertEqual(tc.DEFAULTS['update'], {'remind_hours': 4, 'windows_job_idle_minutes': 10})
         self.assertEqual(tcsettings.LIMITS['update.remind_hours'], (1, 24))
-        self.assertEqual(tcsettings.check({'desk_url': DESK})['update'], {'remind_hours': 4})
+        self.assertEqual(tcsettings.check({'desk_url': DESK})['update'], {'remind_hours': 4,
+                                                                         'windows_job_idle_minutes': 10})
         for bad in ({'remind_hours': 0}, {'remind_hours': 25}, {'remind_hours': True}, {'remind_hours': 1.5},
                     {'remind_hours': '4'}, {'snooze_hours': 2}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):
@@ -79,7 +81,7 @@ class Settings(unittest.TestCase):
 
     def test_a_file_without_it_is_taken(self):
         self.assertEqual(tcsettings.check({'desk_url': DESK, 'power': {'poweroff_minutes': 0}})['update'],
-                         {'remind_hours': 4})
+                         {'remind_hours': 4, 'windows_job_idle_minutes': 10})
 
     def test_left_out_of_the_signed_file_at_its_default(self):
         # Images before P222 refuse names they do not know, images since P222 leave them out: at its default the group
@@ -88,7 +90,7 @@ class Settings(unittest.TestCase):
         self.assertNotIn('update', tc.settings_file(tc.check_profile({'update': {'remind_hours': 4}}), 3))
         signed = tc.settings_file(tc.check_profile({'update': {'remind_hours': 8}}), 3)
         self.assertEqual(signed['update'], {'remind_hours': 8})
-        self.assertEqual(tcsettings.check(signed)['update'], {'remind_hours': 8})
+        self.assertEqual(tcsettings.check(signed)['update'], {'remind_hours': 8, 'windows_job_idle_minutes': 10})
 
     def test_an_image_without_p258_ignores_the_group(self):
         saved_defaults, saved_groups = tcsettings.DEFAULTS, tcsettings.GROUPS
@@ -110,7 +112,7 @@ class Settings(unittest.TestCase):
     def test_its_file_is_applied_without_a_restart(self):
         s = tcsettings.check({'desk_url': DESK, 'update': {'remind_hours': 2}})
         text, group = tcsettings.files(s)[tcsettings.UPDATE_NOTICE_FILE.lstrip('/')]
-        self.assertEqual((json.loads(text), group), ({'remind_hours': 2}, 'update'))
+        self.assertEqual((json.loads(text), group), ({'remind_hours': 2, 'windows_job_idle_minutes': 10}, 'update'))
         self.assertEqual(settings_mod.RESTART['update'], [])
         with tempfile.TemporaryDirectory() as root:
             tcsettings.apply(s, root)

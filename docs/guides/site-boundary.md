@@ -62,7 +62,8 @@
   `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
   (403); at `close` a taken name or a full site answers `walk_open: true` (the walk is kept); a batch approval skips an entry outside every zone (and, P313, one
-  checked out away from the site) with `review_one_by_one`.
+  checked out away from the site; P332, one with any warning the app shows) with `review_one_by_one`, naming the
+  warnings in `warnings`.
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
   (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `idle_hours` 24 (6–168),

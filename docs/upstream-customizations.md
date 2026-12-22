@@ -1805,6 +1805,79 @@ clean upload 200, the EICAR test file 400).
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.
 
+### CHAT-15 The link server: the server name's discovery files (P146)
+
+- **What and why (owner, 1 December 2026):** where the server name is the company's domain, the stack's `links`
+  server (nginx) answers that domain's `/.well-known/matrix/client` (and `/server` when other servers or calls are
+  allowed), so `@name:<domain>` leads chat apps to the chat service.
+- **Replaced (owner, 6 December 2026, C2):** until then this entry also covered the app's chat sign-in returning to
+  `https://<chat address>/phone/chat`, with `/.well-known/assetlinks.json` (`APP_LINK_KEYS`, `APP_LINK_RELEASE_KEYS`)
+  and a return page served here, and a private scheme allowed on test. The return is now
+  `https://<ERP host>/chat-signed-in`, proved by the business system's own assetlinks.json (CHAT-9, P134); the
+  `/phone/chat` path, its page, the keys settings, the `TIER` check and the `chat-app-link` route are removed, and the
+  configure service deletes the two retired files from the `links` volume.
+- **How:** `integrations/chat/configure.py` (`links`, `write_links`), `integrations/chat/links-nginx.conf`,
+  `deployment/stacks/chat.compose.json` (`links`, volume `links`), `tools/prepare_ingress.py` (`chat-server-name`,
+  only with `chat_server_name_route`). Production route file: not written yet (P146).
+- **Made against:** nginx 1.30.8, Synapse 1.166.0. The link server moved to nginx 1.30.9 (the one nginx image since P202) on 21 December 2026.
+- **Upgrade:** **re-check:** **silent** if Synapse adds keys to its own client discovery file that ours lacks (the
+  test compares them).
+- **Tests:** `tests/test_chat_stack.py`; live: `https://<server name>/.well-known/matrix/client` is served as
+  `application/json` without a redirect.
+- **Also (review of 3233775):** MAS is told `on_conflict: fail` for the chat name (checked against MAS 1.30's own
+  configuration check: `fail`, `add`, `replace` and `set` exist), so a taken name, also a deactivated account's, is
+  never linked to another person; Synapse's `ip_range_blacklist` is everything while other servers are off. Upgrade:
+  **re-check** that MAS keeps `on_conflict` and its meaning.
+
+### CHAT-16 Alerts without a message's content: our filter in front of Sygnal (P146)
+
+- **What and why (owner, 1 December 2026; C7):** only a room's and an event's IDs may pass through Google. Synapse's
+  `push.include_content: false` leaves the message body out, but to a pusher that did not ask for `event_id_only`
+  Synapse still sends `sender`, `sender_display_name`, `room_name` and `room_alias` (review of 2b243b4). The app
+  picks the format, so our filter (`alerts-filter`, a short standard-library script run in the pinned Sygnal image)
+  receives every alert at the gateway's old address and passes on only `event_id`, `room_id`, `prio`, the counts and
+  the phone's own push details; Sygnal is on a network of its own (`alerts-inner`) that Synapse is not on.
+  `group_unread_count_by_room: true` keeps the unread number counting rooms (Synapse's default, stated).
+- **How:** `integrations/chat/configure.py` (`homeserver`, `push`), `integrations/chat/alerts_filter.py`,
+  `deployment/stacks/chat.compose.json` (`alerts-filter`, `alerts` networks).
+- **Made against:** Synapse 1.166.0, Sygnal v0.17.0 (the push gateway API r0.1).
+- **Upgrade:** **re-check:** **silent** if the push gateway API adds a field Sygnal needs (alerts stop: the filter
+  drops it; Sygnal's log says so) or Synapse renames `push` settings. **Loud** if the Sygnal image loses Python (the
+  filter does not start).
+- **Tests:** `tests/test_chat_stack.py` (the filter runs for real against a stand-in gateway); live: a test alert seen
+  at the gateway carries IDs and counts only.
+
+### CHAT-17 The proxy requires PKCE S256 for chat sign-in (workaround)
+
+- **What and why (reviews of 2b243b4 and 3233775; checked on the test site, 1 December 2026):** MAS 1.30 accepted an
+  authorization request for our public phone client with no `code_challenge`, with `code_challenge_method=plain`
+  (it advertises both), with a challenge but no method (taken as plain), and with a challenge of any length. A
+  sign-in code caught on the way back (a private scheme claimed by another app) could then be exchanged without the
+  app's secret. MAS's policy has no PKCE input (its compiled policy names none), so it cannot be enforced there.
+  Both our clients use S256. MAS answers only `GET` and `HEAD` on exactly `/authorize` (other spellings 404, `POST`
+  405, two methods 400). The proxy refuses, on any spelling of the path (case, extra or encoded characters, trailing
+  slash): anything but `GET`; no method `S256`; any method value that is not `S256`; no challenge of 43 to 128
+  URL-safe characters; any challenge value that is not one. A `;` in the query: Traefik matches what it forwards
+  (with `encodeQuerySemicolons` off, `;` becomes `&` in both; with it on, as the test proxy runs, neither splits and
+  the rule refuses the request), so MAS sees exactly what the rule checked.
+- **How:** `tools/prepare_ingress.py` (`PKCE_REFUSED`, route `chat-auth-pkce`, `check_chat_guards`: every file it writes
+  with the chat sign-in host has the guard); production's `deployment/production/chat.traefik.yaml` carries the
+  same route, kept equal by `tests/test_rebuild_templates.py`.
+- **Made against:** Matrix Authentication Service 1.30.0, Traefik 3.7.20 and 3.8.0.
+- **Upgrade:** **re-check:** **silent** if MAS adds another authorization path (a pushed request or a new address), or
+  if Traefik changes how it matches query values or starts matching a query differently from what it forwards. On
+  every Traefik upgrade, repeat the live proof below with the new image. **Retire** when MAS can require S256 for
+  public clients itself.
+- **Tests:** `tests/test_chat_stack.py`; live (1 December 2026, a throwaway Traefik 3.7.20 with the generated rule):
+  only the good S256 GET passed; no PKCE, plain, S256 without a challenge, a challenge without a method, short or
+  bad challenges, two methods either way, two challenges, an encoded key, lower-case s256, POST, HEAD,
+  `/authorize/`, `/Authorize`, `/%61uthorize` and `//authorize` were refused. Repeated on 2 December 2026 with
+  Traefik 3.8.0, the test proxy's image (`traefik@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17`),
+  in a throwaway container (the running proxy was not touched): the same result for every case, with two challenges
+  tried in both orders. The two `;` cases (`x=1;code_challenge_method=S256` and `code_challenge_method=S256;x=1`)
+  were tried with `encodeQuerySemicolons` off (forwarded with `&`, so MAS sees S256; passed) and on, as the test
+  proxy runs on both entry points (not split by either side; refused).
+
 ## Telegram Bot API (outside communication)
 
 A service we call, not software we run or change. Nothing of Telegram's is installed. Listed because the bot
@@ -2838,7 +2911,7 @@ on the pinned image 26 November 2026).
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test
-site (P292, 17 December 2026).
+site (P292, 17 December 2026); moved to 1.3.2 and re-checked on the test site (P361, 21 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2852,6 +2925,8 @@ site (P292, 17 December 2026).
   Exchange protocols, kept off by `exchange_off` (`x:Exchange`).
   1.3.0 removed the directory setting `trustedProvider`; the set-up no longer sends it (P292). A directory without a
   tenant reaches its issuer as before. Re-checked on 1.3.1 (P292): the set-up ran with no change to make, 13 accounts.
+  Re-checked on 1.3.2 (P361): the set-up ran with nothing to change (no listener closed, no credential removed, no
+  restart needed); domains, directory fields, filter, listeners, webhook and accounts identical before and after.
 - **Tests:** none (runs during test refresh, `tools/restore_test_data.py`).
 
 ### MAIL-2 Sender-only service accounts
@@ -2861,6 +2936,11 @@ site (P292, 17 December 2026).
   (`docs/mail-smtp.md`).
 - **Upgrade:** **re-check.** **Silent** if the permission model changes and the accounts
   get wider rights.
+  - 1.3.2 checks an app password made for another account against that account's permissions (GHSA-6p4q-wf5r-75hf).
+    Ours ask for exactly what the account holds (`authenticate`, `emailSend`), so nothing changes. Checked on the test
+    server (P361) with a throwaway account of this shape: the app password is made and signs in (200); one asking for
+    more than the account holds still cannot list accounts (forbidden), on 1.3.1 and 1.3.2 alike. The account was
+    removed afterwards. Sending on 465 stays a production check (the test server has no sender accounts).
 
 ### MAIL-3 Routes and certificates
 
@@ -2877,6 +2957,10 @@ site (P292, 17 December 2026).
   - 1.3.0 reserves `/book`, `/poll`, `/rsvp` and `/video` for public booking, poll and RSVP pages. They are not routed
     to Stalwart (they reach the webmail, 404), so those features stay unreachable from outside. Checked on 1.3.1
     (P292): `/.well-known/jmap` 307, a password on the public host 403, `/admin` 403.
+  - 1.3.2 (P361): the same answers. Stalwart's own OAuth metadata (`/.well-known/oauth-authorization-server`) is
+    public through the `/.well-known/` route, but the endpoints it names for client registration and the device grant
+    (`/auth/register`, `/auth/device`, GHSA-qx64-f4gw-9jmj) are not routed (404 on the public host); they answer only
+    on the private entry point. We sign people in through our sign-in service, not Stalwart's OAuth server.
 - **Tests:** `tests/test_rebuild_templates.py`.
 
 ### MAIL-4 Stalwart behaviour to check after restarts
@@ -2906,13 +2990,15 @@ site (P292, 17 December 2026).
   `.well-known/openid-configuration` up to `MAIL_SIGNIN_WAIT_SECONDS` (300). After that it starts anyway, so mail keeps
   flowing, and ends the server once the metadata answers; the restart policy starts it again.
 - **Upgrade:** **re-check** the image's entrypoint and command (`/usr/local/bin/stalwart --config
-  /etc/stalwart/config.json`) and that `curl` is in the image. Same in 1.3.1 (Debian 13, `/usr/bin/curl`; P292).
+  /etc/stalwart/config.json`) and that `curl` is in the image. Same in 1.3.1 (Debian 13, `/usr/bin/curl`; P292) and 1.3.2
+  (Debian 13, `/usr/bin/curl`, same entrypoint and command; P361).
 
 ### MAIL-5 Mail store backed up as an opaque database
 
 - **What:** stopped and copied for backup and export; not scrambled on test.
 - **Upgrade:** **re-check** the restore drill. P292: the cold copy from before the upgrade started in a throwaway 1.2.4
-  with the 1.2.4 roles, so the way back works.
+  with the 1.2.4 roles, so the way back works. P361: the cold copy taken before 1.3.2 started in a throwaway 1.3.1
+  (307) with roles identical to the "before" roles; removed afterwards.
 - **Tests:** `tests/backup/test_backup.py`.
 
 ### MAIL-6 People use mail only through our own clients (P18; made against Stalwart 1.1.1)
@@ -2956,6 +3042,10 @@ site (P292, 17 December 2026).
     `sysVideoProviderGet`/`Query`) to User and Group, and the administrator ones to the two administrator roles. None
     destroys mail. The User role keeps its 55 denials. Left on: their pages are not routed (MAIL-3). EWS, MAPI and
     Autodiscover answer 404 or 400 inside the server, as before.
+  - **1.3.2 (P361, 21 December 2026):** the role step changed no permission in any role (User 297 enabled and 55
+    denied, Group 274 and 5, both administrator roles unchanged). EWS, MAPI and Autodiscover answer as on 1.3.1 inside
+    the server and 404 on the public host. 1.3.2's new ActiveSync device API sits behind the ActiveSync path, which is
+    not routed.
   - **Exchange off:** `exchange_off` sets `x:Exchange` `enable` to false and the set-up restarts the server when it
     changed it. Stalwart 1.1 has no such object and is left alone.
 - **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
@@ -2979,6 +3069,9 @@ site (P292, 17 December 2026).
   protocol or permission can destroy mail: 1.2 adds the Exchange protocols, kept off (MAIL-6), and its permission
   step never re-adds a permission listed in `disabledPermissions`. P292 (1.3.1): `retention.py status` no problems
   (13 accounts); a message over SMTP got its journal copy in the archive account; no new destroying permission.
+  P361 (1.3.2): `retention.py status` no problems (13 accounts); messages in over SMTP and one sent by a person from
+  the webmail sign-in (JMAP `EmailSubmission`) each got their journal copy in the archive account; no permission
+  changed.
 - **Tests:** `tests/test_mail_retention.py` (fake server).
 
 ### MAIL-9 Incoming mail handed to the virus scanner's mail filter at DATA (P273; made against Stalwart 1.2.4)
@@ -2999,6 +3092,10 @@ site (P292, 17 December 2026).
   Re-checked on 1.3.1 (P292, 17 December 2026): `MtaMilter` has the same fields and the loading code
   (`session.rs`) is unchanged; no "Unable to resolve milter hostname" line; over a temporary SMTP listener a clean
   message got 250, the EICAR test 550 5.7.1, and both 451 4.3.5 while the scanner was stopped.
+  Re-checked on 1.3.2 (P361, 21 December 2026) the same way, with the same results (250; 550 5.7.1; 451 4.3.5 with the
+  scanner stopped; 250 and 550 with it back); no "Unable to resolve milter hostname" line. 1.3.2 now treats a message
+  that a filter discards, sent over JMAP, like one over SMTP (accepted); ours refuses (5xx) or defers (4xx), so this
+  does not apply.
   **Silent** if the filter is dropped: check the mail server's start-up log for "Unable to resolve milter hostname".
 - **Tests:** `tests/test_virus_scanning.py`.
 
@@ -3053,6 +3150,9 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Upgrade:** **re-check** with the capture above. **Silent** if event names, the payload keys, the signature
   header, the caller-not-target meaning of `accountId`, the ID alphabet or the permission names change: alerts
   would stop without an error.
+  Re-checked on 1.3.2 (P361): the webhook is unchanged (same events and policy) and the reader login's credential was
+  kept (same id) and still lists accounts, so the ERP's copy stays valid. 1.3.2 checks app passwords made for another
+  account against that account (GHSA-6p4q-wf5r-75hf): the reader's asks for the same two permissions its account holds.
 
 ### WEBMAIL-1 Whole-file overlay on upstream's source (re-apply every upgrade)
 

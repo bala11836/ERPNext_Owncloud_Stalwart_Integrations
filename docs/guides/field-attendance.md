@@ -51,6 +51,36 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
    re-registered by the HR Exec and confirmed by the project manager; a face goes only when the employee is set to
    Left ([leavers](../sop/leaver-offboarding.md)).
 
+### The face check report (P355)
+
+The admin and the HR Head open **Face Check Results** in the Desk (`/app/query-report/Face Check Results`) to see how
+the online face checks went, by day and site or one failed check at a time:
+
+1. Pick **Show** (Counts or Failed checks), the days and, if wanted, one site.
+2. **Counts** gives, per day and site, all face checks, the matched ones and each reason a check failed: No one close
+   enough, Not sure who it is, Not a live face, Photo of a photo, Looks like a worker from another team.
+3. **Failed checks** gives each failed check: the time, the site, the worker only when a later mark named one
+   (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "No face
+   came close" (empty for a photo of a photo: nobody was compared). The score number is never shown in this report; a close
+   call is judged by the words. Field Face Attempt's own list, report view and API still show `score` to the HR Head
+   and the admin, and the admin (System Manager, whom Frappe lets export any list) can export that list with the
+   score from its report view; the HR Head has no export right on it. The owner decided on 21 December 2026 to keep
+   them readable until the staff-trial review. At most 92 days at a time: a fixed safety limit in code, not a setting, so
+   a run stays short.
+4. Anyone else is refused by the server ("You are not allowed to see this report."). Every view is written in the
+   Access Log (who, which view and
+   filters, when). Frappe queues that row rather than writing it at once, so a view is refused only when the queueing
+   itself fails; a row can be lost if the server stops before the queue is written.
+5. **There is no export.** Inside a web request the report runs only through Frappe's on-screen run, whoever asks
+   (the admin too, whom Frappe would otherwise let export any report). Every other path gets "This report opens on
+   screen only.": Export, "Export in background", the PDF Frappe makes on the server, and Auto Email Report's
+   "Download" and "Send Now". Print opens on screen and its PDF button is refused too; only the browser's own print
+   (or save as PDF) of the screen cannot be stopped.
+6. The report is never a prepared (background) report: its record keeps `prepared_report` off and
+   `disable_prepared_report_automation` on. Each run reads every check of the period; the site column has no index.
+   That is fine at today's numbers; a database count and an index come if the rows grow large.
+7. There is no phone screen for it yet.
+
 ## 4. The rules (logic)
 
 **Who does what**
@@ -85,8 +115,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **Hand marking only after N failed checks in a row of one capture session** (owner, 1 December 2026; "in a row" per
   session settled the same day), with a photo compared afterwards, always approved by the project manager; a picked
   name counts as a hand mark; every pick counts as a failed attempt, a match included (owner, 1 December 2026).
-- **The weekly watch** (owner, 1 December 2026): 3 hand marks of a worker in a rolling 7 days open re-registration;
-  10 % of a supervisor's marks by hand put them on review (an exception, P156). "A week" is a rolling 7 days.
+- **The weekly watch** (owner, 1 December 2026): 3 hand marks of a worker in the counting days (`face_count_window_days`, owner only; default 7, a rolling window) open
+  re-registration; 10 % of a supervisor's marks by hand put them on review (an exception, P156). "A week" is those
+  counting days (P310), never a calendar week.
 - **The hourly limit never opens hand marking** (owner, 1 December 2026).
 - **A phone not synced for 2 days marks nobody** (owner, 1 December 2026; default 2 "a site without signal needs a
   day of slack", range 1 to 3; ~~3, 1 to 14~~).
@@ -197,6 +228,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   was given, never more than `check_in_cue_seconds` before arrival, never after its arrival. Why:
   the person checked in when they did; a lost answer should not move the time. Limit: past the step's window the
   check-in is still refused (`cue_expired`) and the person checks in again.
+- **The automatic check-out** (P141; P332 follow-up, 22 December 2026): a present entry left open is checked out at the
+  time fixed at its check-in (`auto_check_out_hours`, default 12). A job looks every minute and closes each due entry on
+  its own; one that fails is logged and tried again at the next run, and the others are still closed.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody
@@ -254,6 +288,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `exception_record_day_on_phone` is yes); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
   `face_queue_reject`, `face_queue_photo`; phones in [the phone app guide](phone-app.md).
+- **Face check report (P355):** `custom_hr/report/face_check_results/` (Script Report on Field Face Attempt;
+  `execute`, `allowed`, `counts`, `failed`, `how_close`); refusal code `not_allowed`; the view's row in Frappe's
+  Access Log.
 - **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
   Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
   `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` and `wfh_not_approved` (its approval), and at a work-from-home check-in `location_needed`,
@@ -291,6 +328,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Face Settings | `match_margin` (owner) | 0.05 | 0.02 to 0.20 |
 | Field Face Settings | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the line |
 | Field Face Settings | `adaptive_templates` (owner) | 3 | 0 to 10 |
+| Field Face Settings | `report_close_margin` (owner; the face check report's "Close", not sent to the phone) | 0.05 | 0.01 to 0.20 |
+| Phone App Settings | `face_report_roles` (owner; who may open the face check report) | System Manager, HR Manager | System Manager, HR Manager |
 | Field Face Settings | `reregistration_attempts`, `_days`, `_min_hours` | 3, 7, 1 | 2 to 10, 1 to 30, 0 to 48 |
 | Field Face Settings | `attempt_window_minutes` | 10 | 1 to 120 |
 | Field Face Settings | `picks_before_block` | 5 | 1 to 20 |

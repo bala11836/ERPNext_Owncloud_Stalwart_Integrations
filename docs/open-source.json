@@ -340,6 +340,7 @@
       "used_in": [
         "deployment",
         "website",
+        "chat",
         "thinclient"
       ],
       "status": "adopted",
@@ -1099,6 +1100,26 @@
       "note": "Let's Encrypt's ACME test server, for a local rehearsal of the certificate switch (P11) only; not shipped. v2.10.3 (11 Nov 2026), release checksums verified."
     },
     {
+      "name": "noiseprotocol",
+      "repo": "https://github.com/plizonczyk/noiseprotocol",
+      "licence": "MIT",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): makes the fixed-key Noise handshake vector the QR route's tests check against; not run by checkAll. 0.3.1 (PyPI, 3 Mar 2020). OSV (PyPI, 0.3.1): no known advisories (21 Dec 2026). Not actively maintained: last release March 2020, last commit May 2023, not archived; acceptable for a one-off test vector."
+    },
+    {
+      "name": "cryptography (Python)",
+      "repo": "https://github.com/pyca/cryptography",
+      "licence": "Apache-2.0 OR BSD-3-Clause",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): P-256 for noiseprotocol. 51.0.1 (PyPI). OSV (PyPI, 51.0.1): no known advisories (21 Dec 2026). Maintained (PyCA)."
+    },
+    {
       "name": "Synapse",
       "repo": "https://github.com/element-hq/synapse",
       "licence": "AGPL-3.0",
@@ -1364,6 +1385,41 @@
       ],
       "status": "evaluating",
       "note": "thin clients (P194): VNC server for wlroots compositors (sway), the administrator's support screen, on the private network only; the Debian 13 package from the image's snapshot"
+    },
+    {
+      "name": "UltraVNC Viewer",
+      "repo": "https://github.com/ultravnc/UltraVNC",
+      "licence": "GPL-3.0 (LICENSE file, the GPL v3 text; source files GPL-3.0-or-later; read 21 December 2026)",
+      "used_in": [
+        "P348",
+        "P194"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://uvnc.com"
+      ],
+      "not_watched": "installed by hand on a signed-in administrator's Windows computer, not in an image, a lock or a server; no GitHub releases to watch (builds are published on the official site). Its release page, SHA-256 and signature are checked at every install and update, and its advisories at the quarterly recovery check (SOP thin-client-image.md, \"Support with the person's consent\")",
+      "note": "thin clients (P348, owner 21 December 2026: \"ok, go\"): the viewer an administrator uses to see a thin client's screen in a support session the person accepted (P194), view-only (/viewonly), with the \"None\" security type the gate uses. 1.8.3.2 x64 installer, \"UltraVNC Viewer Only\"; SHA-256 ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7 as on the official 1.8.3.2 page, Authenticode signature valid (21 December 2026). Advisories: none open at 1.8.3.2 for the viewer (NVD, OSV, GitHub; CVE-2026-128321 fixed in 1.8.3.0). Alternative on record: TigerVNC viewer. Decision log, 21 December 2026"
+    },
+    {
+      "name": "TigerVNC viewer",
+      "repo": "https://github.com/TigerVNC/tigervnc",
+      "licence": "GPL-2.0 (LICENCE.TXT, the GPL v2 text; read 21 December 2026)",
+      "used_in": [
+        "P348"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P348): the alternative on record to the UltraVNC Viewer for the support screen, considered 21 December 2026: 1.16.2 (26 March 2026), several maintainers, Windows, macOS and Linux, ViewOnly switch; CVE-2026-34352 (its server, fixed in 1.16.2), none for the viewer. Not chosen: no release in the last three months. Not installed"
+    },
+    {
+      "name": "noVNC",
+      "repo": "https://github.com/novnc/noVNC",
+      "licence": "MPL-2.0 for the core (LICENSE.txt; other parts under their own licences, listed there; read 21 December 2026)",
+      "used_in": [
+        "P348"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P348): a VNC viewer in the browser, considered 21 December 2026 and set aside: it needs a web page and a WebSocket bridge to be served and kept, where a viewer on the administrator's computer needs nothing on our servers. 1.7.0 (28 April 2026). Not installed"
     },
     {
       "name": "iPXE",
@@ -1770,8 +1826,8 @@
       "note": "thin clients (P326, owner 20 December 2026): our own implementation of the published protocol description (README, version 2: multicast discovery, register, info, prepare-upload, upload, cancel), in tclocalsend.py and thinclient-localsend, so ordinary LocalSend apps exchange files with a thin client. It is a protocol, not copied code: no LocalSend source or text is in this repository",
       "not_watched": "a protocol description, not something we run or pin; re-read at a new protocol version (its CHANGELOG.md) or when a LocalSend app release stops working with the thin client on the test site",
       "credit": "LocalSend (its open file-sharing protocol)"
-      },
-      {
+    },
+    {
       "name": "PCSC lite (pcscd)",
       "repo": "https://github.com/LudovicRousseau/PCSC",
       "licence": "BSD-3-Clause, parts MIT, ISC and GPL-3.0-or-later (tools not shipped) (Debian copyright file of pcscd 2.3.3-1, read 20 December 2026)",

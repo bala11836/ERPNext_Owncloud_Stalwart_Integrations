@@ -159,13 +159,13 @@ workers are registered is day one**.
      - **every hand mark (a picked name) always waits for the project manager's approval**, also at a site that
        approves automatically, and the server compares its photo with the worker's registered face and tells the
        project manager when it is not the same person (owner, P155). Only a registered worker is ever marked by hand;
-     - **3 hand marks of one worker in a rolling 7 days** (admin setting; default 3, from 3 to 5) open
+     - **3 hand marks of one worker in the counting days** (the setting `face_count_window_days`, owner only, default 7 rolling days; admin setting; default 3, from 3 to 5) open
        re-registration;
      - a phone whose date and time are earlier than a recorded pick, hand mark or registration stops picking and
        marking by hand until they are set right, so setting the clock back never undoes these limits (the app's rule, told to the MD on 1 December 2026).
        The server holds the counts as well.
    - **One review of each supervisor:** when a supervisor's hand marks (picked names included) pass **10 %** of their
-     marks in a rolling 7 days (admin setting; default 10 %, from 5 to 15 %), a **"Supervisor review"** opens. Whom
+     marks in the counting days (admin setting; default 10 %, from 5 to 15 %), a **"Supervisor review"** opens. Whom
      the admin's approval screen names (by default the project manager or the HR Head) reviews it and closes it with
      the cause and the action taken (owner, P155, P156, P159).
    - **Approval:** the project manager approves or rejects. There is no return for correction, and a rejection needs
@@ -195,7 +195,7 @@ workers are registered is day one**.
    - the worker's face failed at attendance in **3 attempts within 7 days** (admin settings; defaults 3 and 7 days),
      the last of those attempts **at least 1 hour after the first** (admin setting; default 1 hour), tries within 10
      minutes counting as one attempt (admin setting; default 10 minutes); or
-   - the worker was marked by hand **3 times in a rolling 7 days** (admin setting; default 3, from 3 to 5; owner,
+   - the worker was marked by hand **3 times in the counting days** (admin setting; default 3, from 3 to 5; owner,
      P155); or
    - the system reports that the worker must register again after a face-model change (owner, U8, 7 December 2026).
 

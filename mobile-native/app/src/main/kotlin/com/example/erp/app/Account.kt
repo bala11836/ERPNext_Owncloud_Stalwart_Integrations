@@ -516,13 +516,13 @@ class Account(
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine, method) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen, stillGoes(method, mine))
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, stillGoes(method, mine), seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var instead: Reply? = null
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (heldBack(method) || generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen, stillGoes(method, mine))
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, stillGoes(method, mine), seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
     }
@@ -537,7 +537,7 @@ class Account(
         val http = http ?: return null
         val mine = generation
         val first = usable(mine, method) ?: return null
-        return http.picture(first.access, method, args, id(), refused, stillGoes(method, mine))?.takeIf { generation == mine }
+        return http.picture(first.access, method, args, id(), stillGoes(method, mine), refused)?.takeIf { generation == mine }
     }
 
     /**

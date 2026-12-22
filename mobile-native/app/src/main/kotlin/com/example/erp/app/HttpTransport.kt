@@ -352,7 +352,7 @@ open class HttpTransport(
      * length as it grows. The caller checks the whole file's SHA-256 before anything uses it. [seen] gets a file
      * answer's headers (by name) and `Content-Length` (-1: none) before its bytes (Drive's `fetch`, core DriveFiles DF6, DF25).
      */
-    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}, seen: (((String) -> String?, Long) -> Unit)? = null, go: () -> Boolean = { true }): Fetched {
+    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}, go: () -> Boolean = { true }, seen: (((String) -> String?, Long) -> Unit)? = null): Fetched {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val from = part.length()
@@ -446,7 +446,7 @@ open class HttpTransport(
      * certificate not trusted, a refusal, an answer that is not an image, or one larger than [PICTURE_BYTES].
      * [refused] gets a refusal's answer (its status and the server's `code`), so the screen can say why (b99, Q11).
      */
-    open fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (Reply.Answer) -> Unit = {}, go: () -> Boolean = { true }): ByteArray? {
+    open fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, go: () -> Boolean = { true }, refused: (Reply.Answer) -> Unit = {}): ByteArray? {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }

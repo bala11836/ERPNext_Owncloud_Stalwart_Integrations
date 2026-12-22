@@ -283,3 +283,11 @@ faulty statement; on an editor without it, filters are cleared before upload
     python3 tools/onlyoffice_filter_check.py --sudo
 
 and record the result in `filter-view-check.json`; the tests fail until the recorded image equals the pinned one.
+
+## India: typed dates read dd-mmm-yy (register OFFICE-11)
+
+With the India region (en-IN), `patch_sdkjs.py` gives a date typed as numbers (22-12-26, 22/12/2026, 2026-12-22) the
+format `dd-mmm-yy` (22-Dec-26) and puts `dd-mmm-yy` first in English (India)'s list of date formats. The region's
+short date stays dd-mm-yyyy (formula bar, TODAY(), built-in format 14). Each change applies only when ONLYOFFICE's
+statement is found exactly once; otherwise the start log says `NOT applied ... (register OFFICE-11)` and the editor
+starts unpatched. The script also writes the browsers' compressed copy `sdk-all.js.gz` again when it no longer matches.

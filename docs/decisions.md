@@ -13692,7 +13692,8 @@ check themselves in keep their existing workflows.
     because oCIS never sends one, and the editor used the language's region (en-US: m/d/yyyy, groups of three).
 - **Not done, and why:** the financial year (April to March) lives in ERPNext's Fiscal Year records, made with the
   company; the locale does not create company data. dd-MMM-yy in Frappe's own Desk and in ONLYOFFICE's default date
-  would need changes to their code; not done. A file's own cell formats stay as saved. The phone app's own
+  would need changes to their code; not done. (ONLYOFFICE's part changed the same day: see "India: a typed date
+  shows as dd-mmm-yy in the editor" below.) A file's own cell formats stay as saved. The phone app's own
   `date_format` (Phone App Settings) is the colleague's to change.
 - **Alternatives:** a deployment-profile value for the editor's region only (an admin could not change it without a
   deploy); patching ONLYOFFICE's code to force dd-MMM-yy (more upkeep at every upgrade).
@@ -13744,6 +13745,29 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/drive/workspace.js` (block P268), `integrations/drive/config/web-with-picker.json`, guide
   `docs/guides/drive-and-work-photos.md`, register (Drive), tests `tests/test_drive_recent.py`. AI-assisted by Claude
   Code.
+
+### India: a typed date shows as dd-mmm-yy in the editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "i want dd-mmm-yy to be default date format in spreadsheet", then "go, add
+  22-Dec-26 to this release". Replaces, for the editor, the locale entry's "dd-MMM-yy ... in ONLYOFFICE's default date
+  would need changes to their code; not done" (same day).
+- **What:** with the India region (en-IN), a date typed into a cell as numbers (22-12-26, 22/12/2026, 2026-12-22)
+  is stored as a date and shown as 22-Dec-26 (`dd-mmm-yy`); 22-Dec-26 typed with the month name shows the same.
+  `dd-mmm-yy` is first in English (India)'s own list of date formats. Day first stays: 05-01-27 is 5 January 2027.
+  Other regions are unchanged.
+- **What stays, and why:** ONLYOFFICE's "short date" for India stays dd-mm-yyyy. It is also the text shown while
+  editing a date (the formula bar) and the format of TODAY(), DATE() and Excel's built-in short-date cells. Making it
+  dd-mmm-yy would show two-digit years while editing, so retyping a 2045 date would turn it into 1945, and files
+  would carry it as Excel's "system short date". A TODAY() cell therefore shows 22-12-2026 unless formatted.
+  A cell or column already formatted in a file keeps its format.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` changes two statements of ONLYOFFICE's built spreadsheet script at
+  the editor's start, only when each is found exactly once; otherwise it logs "NOT applied (register OFFICE-11)" and
+  the editor starts unpatched. It now also writes the compressed copy browsers receive (`sdk-all.js.gz`) again when it
+  no longer matches, which a correction applied at a later start (OFFICE-8 too) otherwise missed.
+- **Alternatives:** change en-IN's short date (breaks editing of years, above); a deployment setting for the format
+  (ONLYOFFICE has none: the date given to typed text comes from its code).
+- **Where:** `integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-11, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_sdk_correction.py`. AI-assisted by Claude Code.
 
 ### Desks: desk 2 from 16 GB, swap, a faster start, the PC's own touchpad, desk 2 plugged in later (P281, owner, 21 December 2026)
 

@@ -93,10 +93,19 @@ class DrawFenceScreenTest {
     @Volatile
     private var onRead: (() -> Unit)? = null
 
+    /** Runs just before every write of the kept fences, after their read. */
+    @Volatile
+    private var onSave: (() -> Unit)? = null
+
     /** Runs inside a sending call (to try a second sender at the same time). */
     @Volatile
     private var during: (() -> Unit)? = null
     private var walked = 0
+
+    /** Which sign-in this is (null: nobody's), and the lock a sign-out's wipe takes. */
+    @Volatile
+    private var signIn: Int? = 1
+    private val wipeLock = Any()
 
     private val reader = Transport { method, _, _ ->
         if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "drawn_zones" to drawnZones)) else Reply.Answer(404)
@@ -127,10 +136,14 @@ class DrawFenceScreenTest {
         sign = { _, _, _ -> error("the walk's question is never asked here") },
         signDrawn = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
         loadDrawn = { onRead?.invoke(); if (locked || sealBroken) null else stored }, saveDrawn = { text ->
+            onSave?.invoke()
             // As the real safe: removing needs no key (works while locked); writing does.
             if (text == null) true.also { stored = null } else if (locked) false else true.also { stored = text }
         },
         drawnStored = { stored != null }, sessionOpen = { !locked }, siteMaps = maps,
+        // As Account.transportFor: once that sign-in is over, every call answers 401 and nothing goes.
+        drawnWriter = { signIn?.let { made -> Transport { m, a, i -> if (signIn == made) writer.call(m, a, i) else Reply.Answer(401) } } },
+        drawnLock = wipeLock,
     )
 
     private val place = PlaceReader { done -> done(PlaceRead.Fix(LAT, LON, 5.0, LocalDateTime.of(2026, 12, 19, 10, 0), false)) }
@@ -388,6 +401,53 @@ class DrawFenceScreenTest {
         server.dropDrawn(null)
         assertFalse(server.keepDrawn("draw-request-0003", kept("SITE-C", "Pit", one)))
         assertEquals("nothing changed while locked", left, JSONObject(stored!!).keys().asSequence().toSet())
+    }
+
+    private fun twoKept() {
+        for ((id, site) in listOf("draw-request-0001" to "SITE-A", "draw-request-0002" to "SITE-B")) {
+            assertTrue(server.keepDrawn(id, kept(site, "Yard", DrawnFence.proposeArgs(site, "Yard", id, square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", ""))))
+        }
+    }
+
+    // The Opus review of 00ba1dffb (1): a refusal that arrives after the sign-out's wipe puts nothing back into the safe
+    // (the next person's by then), and the earlier person's next fence is not sent.
+    @Test
+    fun aRefusalAfterTheWipeWritesNothingAndSendsNoMore() {
+        twoKept()
+        during = { stored = null }
+        repeat(2) { answers += Reply.Answer(409, fields = mapOf("code" to "duplicate_label")) }
+        assertFalse(server.sendDrawn())
+        assertNull("nothing of the earlier person comes back", stored)
+        assertEquals("the second fence is not sent", 1, proposals().size)
+    }
+
+    // The same (1): the sign-in ended and another began while the first fence went; the fences stay for their own person.
+    @Test
+    fun aPassNeverGoesOnUnderAnotherSignIn() {
+        twoKept()
+        during = { signIn = 2 }
+        assertTrue("the second still waits", server.sendDrawn())
+        assertEquals("only the first was sent", 1, proposals().size)
+        assertEquals(setOf("draw-request-0002"), JSONObject(stored!!).keys().asSequence().toSet())
+        signIn = null
+        assertTrue(server.sendDrawn())
+        assertEquals("nobody signed in: nothing sent", 1, proposals().size)
+    }
+
+    // The same (1): no wipe fits between the read of the kept fences and the write of the changed ones.
+    @Test
+    fun aWipeNeverFitsBetweenTheReadAndTheWrite() {
+        for (change in listOf<() -> Unit>({ server.keepDrawn("draw-request-0003", JSONObject()) }, { server.dropDrawn("draw-request-0001") })) {
+            twoKept()
+            var wipe: Thread? = null
+            onSave = {
+                onSave = null
+                wipe = Thread { synchronized(wipeLock) { stored = null } }.apply { start(); join(500) }
+            }
+            change()
+            wipe!!.join(10_000)
+            assertNull("the wipe came after the write, so nothing is left", stored)
+        }
     }
 
     // The Opus review of 6e5997a0 (4): a sealed copy that cannot be opened while the app is open is damaged, and said.

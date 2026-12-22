@@ -39,7 +39,6 @@ import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,8 +61,8 @@ import org.json.JSONObject
  */
 class ServerWalk(
     private val reader: Transport,
-    writer: Transport,
-    tracer: Tracer,
+    private val writer: Transport,
+    private val tracer: Tracer,
     val user: () -> String?,
     val grants: () -> List<Grant.SiteBoundary>,
     private val load: () -> String?,
@@ -81,14 +80,18 @@ class ServerWalk(
     private val sessionOpen: () -> Boolean = { true },
     // b144: where the draw page gets the site's map file (sealed on the phone); null: no map.
     val siteMaps: SiteMapSource? = null,
+    // P298 (Opus review of 00ba1dffb, 1): the sender of one recovery pass, bound to the sign-in the pass began under, so a
+    // fence never goes under the next one; null: nobody is signed in, nothing is sent.
+    private val drawnWriter: () -> Transport? = { writer },
+    // The same review: held over every read and change of the kept fences. The app gives the lock the sign-out's wipe
+    // takes ([Account]), so no wipe fits between a read and its write.
+    private val drawnLock: Any = Any(),
 ) {
-    private val replies = ConcurrentHashMap<String, Reply>()
-    private val saver = Saver(tracer, Transport { method, args, id -> writer.call(method, args, id).also { replies[id] = it } })
-
     /** One step, traced; the server's own reply, for the rules. */
-    fun post(label: String, method: String, args: Map<String, String?>, id: String = UUID.randomUUID().toString()): Reply {
-        saver.save(id, label, method, args)
-        return replies.remove(id) ?: Reply.NoConnection("not sent")
+    fun post(label: String, method: String, args: Map<String, String?>, id: String = UUID.randomUUID().toString(), by: Transport = writer): Reply {
+        var reply: Reply? = null
+        Saver(tracer, Transport { m, a, i -> by.call(m, a, i).also { reply = it } }).save(id, label, method, args)
+        return reply ?: Reply.NoConnection("not sent")
     }
 
     fun read(method: String, args: Map<String, String?>): Reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -122,8 +125,7 @@ class ServerWalk(
      * [DrawnStore.Locked]: a sealed copy is there and the app is locked, so nothing may change it. [DrawnStore.Damaged]: it
      * is there, the app is open, and it still cannot be read (the page says [DrawnFence.SAVED_NOT_KNOWN], then clears it).
      */
-    @Synchronized
-    fun drawnKept(): DrawnStore {
+    fun drawnKept(): DrawnStore = synchronized(drawnLock) {
         val openBefore = sessionOpen()
         val text = loadDrawn()
         val got = when {
@@ -137,7 +139,7 @@ class ServerWalk(
             else -> DrawnStore.Damaged
         }
         if (got is DrawnStore.Kept) counted(got.all)
-        return got
+        got
     }
 
     private fun counted(all: Map<String, JSONObject>) {
@@ -145,22 +147,32 @@ class ServerWalk(
     }
 
     /** Adds or changes one entry; false when the phone could not keep it (locked, or the kept copy is damaged). */
-    @Synchronized
-    fun keepDrawn(id: String, entry: JSONObject): Boolean {
+    fun keepDrawn(id: String, entry: JSONObject): Boolean = synchronized(drawnLock) {
         val all = (drawnKept() as? DrawnStore.Kept)?.all?.plus(id to entry) ?: return false
-        return saveDrawn(JSONObject(all).toString()).also { if (it) counted(all) }
+        saveDrawn(JSONObject(all).toString()).also { if (it) counted(all) }
     }
 
+    /**
+     * A refusal's words kept with its fence, for the draw page. Only while that fence is still kept: an answer that comes
+     * after a sign-out never puts it back, also not into the next person's safe (Opus review of 00ba1dffb, 1).
+     */
+    private fun refused(id: String, sentence: String) {
+        synchronized(drawnLock) { stillKept(id)?.let { keepDrawn(id, it.put("refused", sentence)) } }
+    }
+
+    private fun stillKept(id: String): JSONObject? = (drawnKept() as? DrawnStore.Kept)?.all?.get(id)
+
     /** Takes one entry off ([id] null: all, only for a damaged copy); a locked copy is never written or removed. */
-    @Synchronized
     fun dropDrawn(id: String?) {
-        when (val got = drawnKept()) {
-            is DrawnStore.Kept -> {
-                val left = if (id == null) emptyMap() else got.all - id
-                if (saveDrawn(left.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })) counted(left)
+        synchronized(drawnLock) {
+            when (val got = drawnKept()) {
+                is DrawnStore.Kept -> {
+                    val left = if (id == null) emptyMap() else got.all - id
+                    if (saveDrawn(left.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })) counted(left)
+                }
+                DrawnStore.Damaged -> if (id == null && saveDrawn(null)) DrawnWaiting.count = 0
+                DrawnStore.Locked -> Unit
             }
-            DrawnStore.Damaged -> if (id == null && saveDrawn(null)) DrawnWaiting.count = 0
-            DrawnStore.Locked -> Unit
         }
     }
 
@@ -168,27 +180,30 @@ class ServerWalk(
 
     /**
      * M1: every waiting fence goes again by itself (the app's recovery pass, MainActivity), with its own request ID, so
-     * the server keeps it once. A refusal is kept with its words for the draw page; no answer stops this pass. Blocks:
-     * call it off the main thread. True while a fence still waits to be sent.
+     * the server keeps it once. A refusal is kept with its words for the draw page; no answer stops this pass, and so
+     * does the end of the sign-in it began under. Blocks: call it off the main thread. True while a fence still waits.
      */
     fun sendDrawn(): Boolean {
         if (!drawnSending.compareAndSet(false, true)) return DrawnWaiting.count > 0
         try {
+            // Before the fences are read: read after a change of person, this sender would be the next one's.
+            val by = drawnWriter() ?: return DrawnWaiting.count > 0
             for ((id, entry) in (drawnKept() as? DrawnStore.Kept)?.all.orEmpty()) {
                 if (entry.has("refused")) continue
+                if (stillKept(id) == null) break // signed out meanwhile, or the app is locked
                 val args = try {
                     entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
                 } catch (e: JSONException) {
                     // A kept entry that cannot be read is never sent and never crashes the app: the draw page says so.
-                    keepDrawn(id, entry.put("refused", DrawnFence.SAVED_NOT_KNOWN))
+                    refused(id, DrawnFence.SAVED_NOT_KNOWN)
                     continue
                 }
-                val reply = proposed(args)
+                val reply = proposed(args, by)
                 if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) break
                 when (val sent = DrawnFence.afterPropose(reply)) {
                     DrawnFence.Sent.Again -> break
                     is DrawnFence.Sent.Done -> dropDrawn(id)
-                    is DrawnFence.Sent.Refused -> keepDrawn(id, entry.put("refused", sent.sentence))
+                    is DrawnFence.Sent.Refused -> refused(id, sent.sentence)
                 }
             }
         } finally {
@@ -204,7 +219,7 @@ class ServerWalk(
     fun proposeDrawn(args: Map<String, String?>): Reply? {
         if (!drawnSending.compareAndSet(false, true)) return null
         try {
-            return proposed(args)
+            return proposed(args, writer)
         } finally {
             drawnSending.set(false)
         }
@@ -212,9 +227,9 @@ class ServerWalk(
 
     private val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")
 
-    private fun proposed(args: Map<String, String?>): Reply =
+    private fun proposed(args: Map<String, String?>, by: Transport): Reply =
         // A kept ID that is not one (never made by this app) gets a fresh tracking ID: the server refuses it in words.
-        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"]?.takeIf { TRACKING.matches(it) } ?: UUID.randomUUID().toString())
+        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"]?.takeIf { TRACKING.matches(it) } ?: UUID.randomUUID().toString(), by)
 
     fun kept(): String? = load()
 

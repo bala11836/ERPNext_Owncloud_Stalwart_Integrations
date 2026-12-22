@@ -3550,6 +3550,7 @@ class AccountTest {
         assertFalse("$why: the lock's key is gone", plain("lock").containsKey(PhoneLock.WRAPPED))
         assertNull("$why: the sign-up's record is gone", SignupStore(app).name)
         assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
+        assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)
@@ -3565,6 +3566,7 @@ class AccountTest {
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
             keptSiteMap()
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
             Account.afterWipeStep = {}
@@ -3642,12 +3644,19 @@ class AccountTest {
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
             keptSiteMap()
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }
             account.signOut(null) // does not throw
             assertEquals("step $bad broken: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
             assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
+            // P298 (Opus review of 00ba1dffb, 2 and 3): without the lock's step, which empties the safe and all that goes with
+            // it, the account's own steps do it.
+            if (bad == 1) {
+                assertFalse("the maps' own step", ServerSiteMaps.dir(app).exists())
+                assertEquals("the memory's own step", 0, DrawnWaiting.count)
+            }
             assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
             // The next start, with the step still broken: no crash, every step runs again, the note stays.
             Session.lock()

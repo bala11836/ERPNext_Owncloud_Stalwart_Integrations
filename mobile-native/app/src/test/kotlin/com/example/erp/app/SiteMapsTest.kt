@@ -219,7 +219,9 @@ class SiteMapsTest {
         File(folder, "a.map").writeText("sealed")
         File(folder, "a.info").writeText("sealed")
         File(folder, "open/x.pmtiles").writeText("plain")
+        DrawnWaiting.count = 1
         assertTrue("P323: the maps' part was done", Safe.wipe(app))
+        assertEquals("the drawn fences that waited were in the safe", 0, DrawnWaiting.count)
         assertFalse(folder.exists())
     }
 }

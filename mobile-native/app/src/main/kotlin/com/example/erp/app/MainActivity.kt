@@ -172,6 +172,9 @@ class MainActivity : FragmentActivity() {
             drawnStored = { Safe(this).sealed(ServerWalk.DRAWN) != null },
             sessionOpen = { Session.isOpen },
             siteMaps = ServerSiteMaps(account.reader, { m, a, part, size -> account.fetch(m, a, part, size, {}) }, ServerSiteMaps.dir(this), { use -> Session.withKey { use(it) } }),
+            // P298: one pass's sender stays with the sign-in it began under; the kept fences are under the wipe's own lock.
+            drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },
+            drawnLock = account,
         )
     }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }

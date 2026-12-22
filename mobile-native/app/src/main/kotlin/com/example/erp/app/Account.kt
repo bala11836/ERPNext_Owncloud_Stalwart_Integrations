@@ -1310,7 +1310,10 @@ class Account(
             { check(com.example.erp.face.FaceKit.forget(app)) },
             { check(ChatStore.forget(app)) }, // item 12; PhoneLock.forget does it too
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
-            { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
+            {
+                outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
+                DrawnWaiting.count = 0 // P298: nor how many drawn fences wait (the waiting line, the sign-out question)
+            },
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
             { tracer.clear() },
             { TestParts.forgetDrafts() },

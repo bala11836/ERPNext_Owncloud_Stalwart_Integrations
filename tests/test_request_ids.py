@@ -699,6 +699,10 @@ class Review(unittest.TestCase):
             first = [line for line in calls['run'] if not line.startswith(("'", '"'))][0]
             guard = first.split('(')[0]
             self.assertIn('app_settings.require_test_tier()', calls.get(guard, [first]), f'{path.name}: {first}')
+            if 'clean' in calls:  # it deletes: it goes through the journal's lock, and that asks first
+                self.assertTrue(calls['clean'][-1].startswith('with only_run()'), path.name)
+                before = [line for line in calls['only_run'] if not line.startswith('with ')]
+                self.assertIn('app_settings.require_test_tier()', before, path.name)
 
     def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
         # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.

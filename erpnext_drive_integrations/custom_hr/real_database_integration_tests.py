@@ -91,6 +91,7 @@ def journal(file):
         with one_at_a_time:
             file.write(json.dumps([self.doctype, str(self.name), str(self.creation)]) + '\n')
             file.flush()
+            os.fsync(file.fileno())  # also there after a power cut
         return answer
     with patch.object(BaseDocument, 'db_insert', db_insert):
         yield
@@ -150,6 +151,8 @@ def _clean(file):
     by_type = {}
     for doctype, name, made in rows:
         by_type.setdefault(doctype, set()).add((name, get_datetime(made)))
+    from frappe.utils.global_search import sync_global_search
+    sync_global_search()  # Frappe writes its search index later, by a job: now, so that it is deleted with the rest
     for left in reversed(range(10)):
         try:
             others = _delete(by_type, people)
@@ -168,16 +171,17 @@ def _clean(file):
         signin_service.forget_key(user)
         frappe.clear_cache(user=user)
     # What the journal does not hold: rows a background worker wrote for these people and the error log, which Frappe
-    # keeps in its cache first. The owner's address says whose they are.
+    # keeps in its cache first. Only what those very accounts own: a tester may have made an account that looks like them.
     from frappe.deferred_insert import save_to_db
     save_to_db()
-    for wait in (5, 0):
+    left = []
+    for wait in (5, 0) if people else ():
         left = [table for table in frappe.db.get_tables() if table.startswith('tab')
                 and frappe.db.has_column(table[3:], 'owner')
-                and frappe.db.sql(f'SELECT 1 FROM `{table}` WHERE owner LIKE %s LIMIT 1', (f'rdb%@{DOMAIN}',))]
+                and frappe.db.sql(f'SELECT 1 FROM `{table}` WHERE owner IN %s LIMIT 1', (tuple(people),))]
         if wait:
             for table in left:
-                frappe.db.sql(f'DELETE FROM `{table}` WHERE owner LIKE %s', (f'rdb%@{DOMAIN}',))
+                frappe.db.sql(f'DELETE FROM `{table}` WHERE owner IN %s', (tuple(people),))
             frappe.db.commit()
             time.sleep(wait)
     if not left:
@@ -192,13 +196,16 @@ def _delete(by_type, people):
     the next record, a tester's, gets it. Answers those records."""
     others = []
     for doctype, rows in by_type.items():
+        names = {name for name, _made in rows}
         for name, made in frappe.db.sql(f'SELECT name, creation FROM `tab{doctype}` WHERE name IN %s',
-                                        (tuple(sorted({name for name, _made in rows})),)):
+                                        (tuple(sorted(names)),)):
             if (str(name), made) not in rows:
                 others.append(f'{doctype} {name}')
+                names.discard(str(name))
                 continue
             frappe.db.delete(doctype, {'name': name, 'creation': made})
-            frappe.db.sql('DELETE FROM `__global_search` WHERE doctype=%s AND name=%s', (doctype, name))
+        if names:  # also of a record the database undid: the index keeps that one's words all the same
+            frappe.db.sql('DELETE FROM `__global_search` WHERE doctype=%s AND name IN %s', (doctype, tuple(names)))
     if people:
         frappe.db.sql('DELETE FROM `tabSessions` WHERE user IN %s', (tuple(people),))
         frappe.db.sql('DELETE FROM `__Auth` WHERE doctype=%s AND name IN %s', ('User', tuple(people)))
@@ -264,11 +271,14 @@ class Answer:
 
 
 class Call(threading.Thread):
-    """`fn` in a thread with nothing of this one's Frappe state; `result()` gives its answer or raises its error."""
+    """`fn` in a thread with nothing of this one's Frappe state; `result()` gives its answer or raises its error.
+    `end_all` waits for every one that nobody asked, after `Other.end_all` let them go on."""
+    begun = []
 
     def __init__(self, fn):
         super().__init__(daemon=True)
         self.fn, self.value, self.error = fn, None, None
+        self.begun.append(self)
         self.start()
 
     def run(self):
@@ -283,6 +293,13 @@ class Call(threading.Thread):
         if self.error:
             raise self.error
         return self.value
+
+    @classmethod
+    def end_all(cls):
+        while cls.begun:
+            call = cls.begun.pop()
+            call.join(120)
+            assert not call.is_alive(), 'a request did not end within two minutes'
 
 
 class Web:
@@ -1057,17 +1074,20 @@ def run(site=None, only=None):
         try:
             with journal(file), nobody_told() as kept_back, own_connections(), \
                     patch.object(signin_service, 'client', lambda: this.service):
-                this.make()
-                for part, expected in PARTS.items():
-                    if only in (None, part):
-                        with undone() as answered:
-                            getattr(this, part)()
-                        frappe.db.commit()  # a new snapshot for the next part
-                        this.check(f'{part}: a call is answered as undone just where a lock error undid it',
-                                   len(answered) == expected, f'{len(answered)} of {expected}')
+                try:
+                    this.make()
+                    for part, expected in PARTS.items():
+                        if only in (None, part):
+                            with undone() as answered:
+                                getattr(this, part)()
+                            frappe.db.commit()  # a new snapshot for the next part
+                            this.check(f'{part}: a call is answered as undone just where a lock error undid it',
+                                       len(answered) == expected, f'{len(answered)} of {expected}')
+                finally:  # a request still under way is written down and told to nobody too
+                    Other.end_all()
+                    Call.end_all()
             print('      not sent to anyone:', dict(kept_back))
         finally:
-            Other.end_all()
             frappe.set_user('Administrator')
             left = _clean(file)
     this.check('nothing of the run is left', not left, left)

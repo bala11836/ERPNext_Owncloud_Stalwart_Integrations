@@ -12,6 +12,9 @@ let update = null;
 const restartWaiters = [];
 // P281: a page's asks about the PC's shared Bluetooth (bluetooth.js), answered by the helper in order.
 const btWaiters = [];
+// 22 December 2026 (owner: "give speaker icon to left of time / with dropdown volume ctrl with zero as mute"): the Desk
+// page's asks about the sound level (content.js passes them on), answered by the helper in order.
+const volumeWaiters = [];
 // P310: the agreed text of a frame's ask about the Bluetooth, in the page's top frame (bluetooth.js draws it there).
 function showInTop(tabId, ask, answer) {
   const state = ask === 'done' || !answer || typeof answer.state !== 'string' ? '' : answer.state;
@@ -47,6 +50,11 @@ function connect() {
       if (reply) reply(msg);
       return;
     }
+    if (msg && msg.type === 'volume') {   // 22 December 2026: the sound level, for the Desk bar's speaker
+      const reply = volumeWaiters.shift();
+      if (reply) reply({ok: msg.ok === true, available: msg.available === true, level: msg.level});
+      return;
+    }
     if (msg && msg.type === 'update-restart') {   // P258: the answer to "Restart now"
       const reply = restartWaiters.shift();
       if (reply) reply(msg);
@@ -63,6 +71,7 @@ function connect() {
     infoWaiters.splice(0).forEach((reply) => reply(null));
     restartWaiters.splice(0).forEach((reply) => reply(null));
     btWaiters.splice(0).forEach((reply) => reply(null));
+    volumeWaiters.splice(0).forEach((reply) => reply(null));
     setTimeout(connect, 5000);
   });
 }
@@ -106,6 +115,30 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       port.postMessage({type: 'tc-info'});
     });
     return true;   // the answer comes later
+  }
+  if (msg && msg.type === 'volume') {
+    // 22 December 2026: read ({type: 'volume'}) or set ({type: 'volume', level: 0 to 100}) the sound level, for the
+    // Desk's own page only (the same check as the token's); thinclient-sound does it.
+    let origin = sender.origin || '';
+    try { origin = origin || new URL(sender.url).origin; } catch (e) { origin = ''; }
+    const level = Number.isInteger(msg.level) && msg.level >= 0 && msg.level <= 100 ? msg.level : null;
+    deskReady.then(() => {
+      if (!port || !deskOrigin || origin !== deskOrigin || ('level' in msg && level === null)) { reply(null); return; }
+      volumeWaiters.push(reply);
+      port.postMessage(level === null ? {type: 'volume'} : {type: 'volume', level});
+    });
+    return true;   // the answer comes later
+  }
+  if (msg && msg.type === 'tc-name') {
+    // The session lock: the Desk's full name and user, from the Desk's own page only (the same check as the token's).
+    let origin = sender.origin || '';
+    try { origin = origin || new URL(sender.url).origin; } catch (e) { origin = ''; }
+    deskReady.then(() => {
+      if (port && deskOrigin && origin === deskOrigin && typeof msg.name === 'string' && typeof msg.user === 'string') {
+        port.postMessage({type: 'tc-name', name: msg.name.slice(0, 140), user: msg.user.slice(0, 254)});
+      }
+    });
+    return;
   }
   if (port && msg && (msg.type === 'answer' || msg.type === 'end')) port.postMessage(msg);
 });

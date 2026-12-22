@@ -15,6 +15,13 @@ no network, no vault. It runs only for a line that carries tc_keywait= (the stic
 loader's list instead, P313), never with tc_mode= (a tool's start), tc_menu= (the menu already chosen), tc_desk (a
 desk VM of a multi-desk PC) or tc_route=desktop. A console that cannot be opened is skipped (logged), never waited on.
 
+From the first second (owner, 21 December 2026: "ok", replacing the 3 s window of 20 December; the screens agreed
+22 December 2026, Table 5): the start-up image already shows the same line from its first step and reads the keyboard
+through the image check (init-top/thinclient-start-key). A Space it read is the mark EARLY: the start menu opens here
+at once. Otherwise the line shows here for boot_menu.stick_seconds more (redrawn every second: the graphics driver
+may change the screen while it waits), and a start without Space then shows "Starting the thin client…" (WAITING),
+left on the screen until the next page (the approval, Wi-Fi or sign-in page) covers it.
+
 Written with AI assistance (Claude Code).
 """
 import os
@@ -34,7 +41,9 @@ TTY = os.environ.get('THINCLIENT_START_KEY_TTY', '/dev/tty1')
 MARK = os.environ.get('THINCLIENT_MENU_MARK', '/run/thinclient-menu')     # thinclient-menu-generator's
 KMSG = os.environ.get('THINCLIENT_START_KEY_KMSG', '/dev/kmsg')
 SYSTEMCTL = os.environ.get('THINCLIENT_SYSTEMCTL', 'systemctl')
+EARLY = os.environ.get('THINCLIENT_START_KEY_EARLY', '/run/thinclient-start-key.space')   # the start-up image's mark
 TEXT = 'Starting the thin client… Press Space for the start menu'   # agreed, owner, 20 December 2026
+WAITING = 'Starting the thin client…'                               # agreed, owner, 22 December 2026 (Table 5)
 MOST = 10                                                             # tcsettings.LIMITS['stick_seconds']
 SKIP_KEYS = ('tc_mode', 'tc_menu', 'tc_desk')
 
@@ -88,17 +97,24 @@ def screen_size(fd):
         return 80, 25
 
 
-def space_within(fd, seconds, clock=time.monotonic):
+def space_within(fd, seconds, clock=time.monotonic, tick=None):
     """True as soon as a Space is read from fd within the wait; False when the wait ends without one. Keys already
-    waiting (a Space held from before) count."""
+    waiting (a Space held from before) count. tick, when given, is called about once a second (the line redrawn)."""
     end = clock() + seconds
+    drawn = clock()
     while True:
-        left = end - clock()
+        now = clock()
+        left = end - now
         if left <= 0:
             return False
-        ready, _, _ = select.select([fd], [], [], left)
+        if tick is not None and now - drawn >= 1:
+            tick()
+            drawn = now
+        ready, _, _ = select.select([fd], [], [], min(left, 1.0) if tick is not None else left)
         if not ready:
-            return False
+            if tick is None:
+                return False
+            continue
         try:
             data = os.read(fd, 64)
         except BlockingIOError:
@@ -127,7 +143,13 @@ def raw(fd):
         return None
 
 
-def open_menu():
+def draw(fd, text):
+    """text in the middle of the screen, the cursor hidden; the screen's size read again each time."""
+    columns, rows = screen_size(fd)
+    os.write(fd, (centred(text, columns, rows) + '\033[?25l').encode('utf-8'))
+
+
+def open_menu(early=False):
     """As thinclient-menu-generator: the mark, then thinclient-install.target, which hands over to thinclient-menu."""
     try:
         with open(MARK, 'w', encoding='utf-8') as handle:
@@ -135,7 +157,7 @@ def open_menu():
     except OSError as exc:
         log(f'the start menu cannot open: {MARK} not written ({exc})')
         return 1
-    log('Space: the start menu opens (key)')
+    log('Space during the image check: the start menu opens (key)' if early else 'Space: the start menu opens (key)')
     subprocess.run([SYSTEMCTL, '--no-block', 'isolate', 'thinclient-install.target'], check=False)
     return 0
 
@@ -156,19 +178,24 @@ def main():
     if os.path.exists(MARK):
         log('no start screen: the start menu is already opening')
         return 0
+    if os.path.exists(EARLY):
+        return open_menu(early=True)
     try:
         fd = os.open(TTY, os.O_RDWR | getattr(os, 'O_NOCTTY', 0) | getattr(os, 'O_NONBLOCK', 0))
     except OSError as exc:
         log(f'no start screen: {TTY} cannot be opened ({exc})')
         return 0
     old = raw(fd)
+    pressed = False
     try:
-        columns, rows = screen_size(fd)
-        os.write(fd, (centred(TEXT, columns, rows) + '\033[?25l').encode('utf-8'))
-        pressed = space_within(fd, seconds)
+        draw(fd, TEXT)
+        pressed = space_within(fd, seconds, tick=lambda: draw(fd, TEXT))
     finally:
         try:
-            os.write(fd, b'\033[2J\033[H\033[?25h')
+            if pressed:
+                os.write(fd, b'\033[2J\033[H\033[?25h')
+            else:   # left on the screen until the next page covers it
+                draw(fd, WAITING)
             if old is not None:
                 termios.tcflush(fd, termios.TCIFLUSH)   # the Space and its repeats are not typed into what follows
                 termios.tcsetattr(fd, termios.TCSANOW, old)

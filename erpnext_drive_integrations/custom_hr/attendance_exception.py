@@ -347,8 +347,8 @@ def hr_to_tell(doc):
     about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
     return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
                   if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p))
-                  # P325: it looks at the worker's first open exception of the day, so another site's open
-                  # one can keep this site's HR Exec from recording it (and from being told); see the PR's proposal.
+                  # P325: it looks at the worker's first open exception of the day (else any closed at rejection), so
+                  # another site's one can keep this site's HR Exec from recording it (and from being told); see the PR's proposal.
                   and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False))
 
 

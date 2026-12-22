@@ -150,7 +150,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   the worker worked that day, record it before payroll." (P325; owner and MD, 21 December 2026): bell, Inbox "For my
   information" (web and app), the 4-hour notice mail; none after that day's payroll, and a failure to tell never
   fails the rejection. Known gap (P325, the owner's call): `allows_hr_attendance` takes the worker's first open
-  exception of the day, so another site's open problem for that worker and day keeps this site's HR Execs from being
+  exception of the day (or, with none open, any one closed at rejection), so another site's problem for that worker
+  and day keeps this site's HR Execs from being
   told and from recording the day (the HR Heads are told and may record it); the proposal in the P325 pull request
   (pass the exception from `record_day`, accept any matching exception in the Desk guard) would close it. The other
   three open it **Under review** until

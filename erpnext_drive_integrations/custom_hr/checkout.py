@@ -45,6 +45,7 @@ def close_due_entries():
             frappe.db.rollback()
             frappe.log_error(title='Automatic check-out: one entry was not closed',
                              reference_doctype='Field Attendance Entry', reference_name=row.name)
+            frappe.db.commit()  # the log entry survives the next row's rollback, and the next row starts with its locks
     return closed
 
 

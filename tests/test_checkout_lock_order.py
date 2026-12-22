@@ -34,7 +34,7 @@ class LockOrder(unittest.TestCase):
         fake.get_all = lambda *a, **k: [SimpleNamespace(name=f'entry-{c}', employee=f'EMP-{n}')
                                         for n, c in enumerate(entries, 1)]
         fake.get_doc = doc_for
-        fake.log_error = lambda **k: logged.append(k)
+        fake.log_error = lambda **k: (logged.append(k), steps.append(('log',)))
         fake.db.sql = lambda query, values: steps.append(
             ('lock', query.split('`')[1], values if isinstance(values, str) else values[0]))
         fake.db.commit = lambda: steps.append(('commit',))
@@ -64,6 +64,7 @@ class LockOrder(unittest.TestCase):
             ('lock', 'tabEmployee', 'EMP-1'), ('lock', 'tabField Attendance Entry', 'entry-a'),
             ('write', 'entry-a', due), ('commit',),
             ('lock', 'tabEmployee', 'EMP-2'), ('lock', 'tabField Attendance Entry', 'entry-b'), ('rollback',),
+            ('log',), ('commit',),  # kept whatever the next row does
             ('lock', 'tabEmployee', 'EMP-3'), ('lock', 'tabField Attendance Entry', 'entry-c'),
             ('write', 'entry-c', due), ('commit',),
             ('lock', 'tabEmployee', 'EMP-4'), ('lock', 'tabField Attendance Entry', 'entry-d'), ('commit',),

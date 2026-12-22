@@ -4144,13 +4144,20 @@ class AccountTest {
         Account.wipeStepFault = {}
         startAgain()
         assertFalse(Account.wipeDue(app))
-        // The storage takes neither note nor count: the note's file is not there, so the mark's file says how old it is.
-        closedInTheSignOut()
-        assertTrue(app.deleteSharedPreferences(Account.WIPING))
-        Account.noteWritten = { writing, run -> if (writing) false else run() }
-        startAgain()
-        assertTrue(Account.wipeDue(app))
-        assertFalse("the first start", Account.eraseOffered(app))
+        // The storage takes neither note nor count: the mark's file says how old it is, not the empty file that an earlier
+        // finished wipe left (Opus review of 80b0b78e7), nor one that is not there.
+        for (left in listOf(true, false)) {
+            Account.wipeStepFault = {}
+            Account.noteWritten = { _, run -> run() }
+            startAgain()
+            closedInTheSignOut()
+            if (left) assertTrue(prefsFile(Account.WIPING).setLastModified(System.currentTimeMillis() - 2 * 24 * 3_600_000L))
+            else assertTrue(app.deleteSharedPreferences(Account.WIPING))
+            Account.noteWritten = { writing, run -> if (writing) false else run() }
+            startAgain()
+            assertTrue(Account.wipeDue(app))
+            assertFalse("the first start, the old file left: $left", Account.eraseOffered(app))
+        }
     }
 
     /** P323: everything went but the note, whose refused removal has already taken note and count from memory: still counted. */

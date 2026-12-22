@@ -1493,9 +1493,10 @@ class Account(
             if (one != null || !signOutDue(context)) return // an account made before: its wipe ran then, nothing runs here
             // Both read before the wipe: a removal of the note that the storage refused has already taken them from memory.
             val failed = wiping(context).getInt(FAILED_STARTS, 0) + 1
-            // A sign-out the app was closed in before its wipe (P331) has no note yet: its mark's file says since when.
+            // A sign-out the app was closed in before its wipe (P331) has no note yet: its mark's file says since when. Not the
+            // note's file, which a finished wipe leaves empty, with the day of that earlier sign-out.
             fun changed(file: String) = java.io.File(context.applicationContext.dataDir, "shared_prefs/$file.xml").lastModified()
-            val since = changed(WIPING).takeIf { it > 0L } ?: changed(FILE)
+            val since = changed(if (wiping(context).getBoolean(WIPE_STARTED, false)) WIPING else FILE)
             fun kept() = noteWritten(true) { wiping(context).edit().putBoolean(WIPE_STARTED, true).putInt(FAILED_STARTS, failed).commit() }
             // Counted before it runs: a wipe that never comes back (a key chip that does not answer) has the phone end the app.
             if (!kept()) kept()
@@ -1534,7 +1535,10 @@ class Account(
         /** From the fourth start on: how long the app's start waits for the wipe; well under the time the phone gives a start. */
         private const val WIPE_WAIT_MS = 5_000L
 
-        /** Where the count could not be written: the erase is offered this long after the last successful write of the note's file. */
+        /**
+         * Where the count could not be written: the erase is offered this long after the last write of the note's file, or of
+         * the account's file with P331's mark while there is no note.
+         */
         internal const val ERASE_AFTER_MS = 24 * 3_600_000L
 
         /** This run's start failed and was the third, or a later one hangs (or [ERASE_AFTER_MS] spoke for it). */

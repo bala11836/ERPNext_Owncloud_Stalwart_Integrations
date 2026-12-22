@@ -404,6 +404,14 @@ class ChatLinkTest {
         assertEquals("registered at start", listOf<String?>("address-1"), made.single().pushers)
         ChatStore.alertsAt("address-2")
         assertEquals("a new address from Google", listOf<String?>("address-1", "address-2"), made.single().pushers)
+        // The network is back: this chat is asked again; with chat closed (the lock, a wipe) nobody is.
+        ChatStore.registerAgain()
+        assertEquals(listOf<String?>("address-1", "address-2", "address-2"), made.single().pushers)
+        ChatStore.locked()
+        ChatStore.registerAgain()
+        assertEquals(3, made.single().pushers.size)
+        assertEquals(ChatGate.RUN, start(chat))
+        assertEquals(listOf<String?>("address-2"), made.last().pushers)
         // The address is the phone's: whoever signs in to chat next, after a wipe, is registered with it too.
         ChatStore.forget(app)
         assertTrue(signIn(chat))

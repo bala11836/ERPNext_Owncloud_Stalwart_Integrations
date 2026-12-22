@@ -180,12 +180,14 @@ class AlertCenterTest {
                 "signed out of the ERP" to { signedInToChat(erp = false) },
                 "not signed in to chat" to { signedInToChat(chat = false) },
                 "a sign-out is due" to { signedInToChat(due = true) },
+                "a wipe is not finished" to { signedInToChat(); wipeNote(true) },
                 "no key" to { signedInToChat(); key(false) },
             )) {
                 set()
                 pushed(message)
                 assertEquals(why, emptyMap<Int, String?>(), shown())
                 key(true)
+                wipeNote(false)
             }
             signedInToChat()
             pushed(message - "event_id")
@@ -195,8 +197,14 @@ class AlertCenterTest {
             pushed(message + ("room_id" to "!two"))
             assertEquals("New message", shown()[Slot.MESSAGE.id])
         } finally {
+            wipeNote(false)
             signedInToChat(erp = false, chat = false)
         }
+    }
+
+    /** P323: the wipe's own note, as it stands from the wipe's first step to its end. */
+    private fun wipeNote(on: Boolean) {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, on).commit()
     }
 
     /** P73: with Chat open on the screen the message is there already; locked, or with the app behind, the alert comes. */

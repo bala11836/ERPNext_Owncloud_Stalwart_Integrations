@@ -9,8 +9,10 @@ discussion that led to a decision is not repeated here.
 - **Decision:**
   - The phone registers its Google address as its pusher at the chat server (kind `http`, format `event_id_only`) each
     time chat starts, which is when the person opens Chat after an unlock, and when Google gives a new address while chat
-    runs. A call that fails is made again up to 5 times, with pauses that double from 30 to 60 seconds. The gateway's address and the app's ID there are private
-    build values; without them there is no pusher and nothing fails.
+    runs. A call that fails is made again up to 5 times, with pauses that double from 30 to 60 seconds. A new
+    round begins by itself when the network is back, and also at "Try again" on the Alerts screen and at chat's next
+    start. The gateway's address and the app's ID there are private build values; without them there is no pusher and
+    nothing fails.
   - A chat push is told apart from the ERP's alerts by its shape: it has no `kind`. It is read strictly (a room ID and an
     event ID, or `unread` 0) and with a size limit; anything else is dropped. The words are the app's own ("New message",
     "New messages in 2 chats": the chats this phone counted, never the server's number). One normal alert, never the full
@@ -20,7 +22,7 @@ discussion that led to a decision is not repeated here.
     once the app is unlocked, and only if chat knows it; it is forgotten when the person leaves Chat or changes.
   - Every wipe of chat with the app unlocked reads the chat session first and tells the chat server afterwards: the pusher
     removed, then the chat sign-in ended. Best effort, on a thread of its own: the wipe never waits for it. The erasure of
-    the key after five misses is the exception (see the limits).
+    the key is the exception (see the limits).
   - What passes through Google: the room's and the message's ID, the unread count and the time. No name, no text.
 - **Why:** an alert passes Google and lies on a locked screen, so it may carry nothing about people or work. Wiping the
   phone must not depend on a signal, so the server is told last. Ending the chat sign-in also ends the phone's pusher when
@@ -30,10 +32,14 @@ discussion that led to a decision is not repeated here.
     until that sign-in ends there or another person registers this phone. While nobody is signed in to chat here, what
     arrives is dropped unseen. Once the next person has signed in to chat, a message for the earlier person can show "New
     message" (no name, no text) until this phone's registration for the next one arrived.
-  - The key erased after five misses, with the app open or locked, tells the chat server nothing: `PhoneLock.erase` empties
-    the safe before chat is wiped. Proposal for the owner, not made here because that code is locked:
-    `ChatStore.goodbye` before `Safe.wipe` there. Android's own "Clear data", also behind the app's erase button, tells it
-    nothing either.
+  - The same person signing in to chat again while a slow removal from their sign-out is still on its way can lose the new
+    pusher to it (a pusher belongs to person, app ID and address); chat's next start sets it again.
+  - The key erased, after five misses or because a new fingerprint was added to the phone, tells the chat server nothing,
+    with the app open or locked: `PhoneLock.erase` empties the safe before chat is wiped. Proposal for
+    the owner, not made here because that code is locked: `ChatStore.goodbye` before `Safe.wipe` there. Android's own
+    "Clear data", also behind the app's erase button, tells it nothing either.
+  - A sign-in that ended because it was unused too long does not wipe chat: the pusher stays and the chat server is not
+    told. What arrives is dropped.
   - When only some chats were read on another device, the number may stay too high until Chat is opened, because the push
     does not say which.
   - A new address from Google while chat is not running is registered the next time the person opens Chat; until then no

@@ -146,6 +146,12 @@ object ChatStore {
         client?.pusher(address)
     }
 
+    /** C21: a new round of tries for this phone's pusher (the network is back); without a running chat nothing. */
+    @Synchronized
+    fun registerAgain() {
+        address?.let { client?.pusher(it) }
+    }
+
     /** The Chat screen is in front ([ChatLink.front]): a message that comes then is on the screen already. */
     @Volatile
     internal var inFront = false

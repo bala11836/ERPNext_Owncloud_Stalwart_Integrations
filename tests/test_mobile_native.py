@@ -703,7 +703,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(again.index('sign(Delegations.questionAll('), again.index('if (signed) {'))
         # Another app can start the first screen, so a wish to open one thing counts only with this app's own word.
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertIn('AlertCenter.asked(this, intent)?.let { goItem = it }', main)
+        self.assertIn('            goItem = AlertCenter.asked(this, intent)\n        }', main)
         self.assertNotIn('getStringExtra(AlertCenter.OPEN_ITEM)', main)
         self.assertIn('if (intent.getStringExtra(OPEN_TOKEN) != token(context)) return null', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
         self.assertLess(again.index('if (signed) {'), again.index('onDelegateAll(choice.to, choice.until)'))

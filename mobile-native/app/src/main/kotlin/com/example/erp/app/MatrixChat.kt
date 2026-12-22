@@ -31,6 +31,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -252,8 +253,11 @@ class MatrixChat internal constructor(
         changed.trySend(Unit)
     }
 
-    /** C21: the address to register, the newest only; null: none, and one registered here is removed. */
-    private val address = MutableStateFlow<String?>(null)
+    /**
+     * C21: the address to register, the newest only (null: none, and one registered here is removed), with the number of
+     * the round: the same address given again starts a new round of tries.
+     */
+    private val asked = MutableStateFlow<Pair<String?, Int>>(null to 0)
 
     /** [pushers]' own job: a call without an answer must hold up neither the reads nor a send ([guard]). */
     private var pushing: Job? = null
@@ -643,7 +647,7 @@ class MatrixChat internal constructor(
      */
     override fun pusher(address: String?): Boolean {
         if (closed || alertsUrl.isEmpty() || alertsApp.isEmpty()) return false
-        this.address.value = address
+        asked.update { address to it.second + 1 }
         return true
     }
 
@@ -652,17 +656,19 @@ class MatrixChat internal constructor(
      * only (`event_id_only`). `append` is false, so the chat server drops the same phone's pusher of anyone else: until
      * this call arrived, that person's messages still reach this phone. So one that fails is made again while chat runs,
      * [PUSHER_RETRIES] times, after [retryMs] and each time twice as long (never all phones together, no storm at weak
-     * signal); then at a new address or chat's next start. The two names are for the person's own list of devices at the
-     * chat server: fixed words, nothing about the phone.
+     * signal); then in a new round: a new address, "Try again" on the Alerts screen, the network back, or chat's next
+     * start. A round finds a registered address done and asks nothing. The two names are for the person's own list of
+     * devices at the chat server: fixed words, nothing about the phone.
      */
     private suspend fun pushers(c: Client) {
         var registered: String? = null
-        var last: String? = null
+        var last = asked.value
         var failures = 0
         while (true) {
-            val now = address.value
-            if (now != last) failures = 0
-            last = now
+            val round = asked.value
+            if (round != last) failures = 0
+            last = round
+            val now = round.first
             registered?.takeIf { it != now }?.let { old ->
                 val id = PusherIdentifiers(old, alertsApp)
                 tried(::failed) { held(c, id) { c.deletePusher(id) } }
@@ -673,8 +679,8 @@ class MatrixChat internal constructor(
                 val kind = PusherKind.Http(HttpPusherData(alertsUrl, PushFormat.EVENT_ID_ONLY, null))
                 tried(::failed) { held(c, id, kind) { c.setPusher(id, kind, "ERP", "Phone", null, "en", false) } }?.let { registered = now }
             }
-            if (registered == now || failures == PUSHER_RETRIES) address.first { it != now }
-            else withTimeoutOrNull(retryMs() shl failures++) { address.first { it != now } }
+            if (registered == now || failures == PUSHER_RETRIES) asked.first { it != round }
+            else withTimeoutOrNull(retryMs() shl failures++) { asked.first { it != round } }
         }
     }
 

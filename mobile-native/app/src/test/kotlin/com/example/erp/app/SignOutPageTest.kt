@@ -149,6 +149,43 @@ class SignOutPageTest {
         assertEquals(listOf(null, null, null), kept())
     }
 
+    /** P73: two taps before the unlock: the second alone counts, its missing item too. */
+    @Test
+    fun aSecondTappedAlertTakesNothingFromTheFirst() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        val room = AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")
+        screen = Robolectric.buildActivity(MainActivity::class.java, room).setup()
+        for ((slot, place) in listOf(com.example.erp.core.Slot.DECIDE to Place.INBOX, com.example.erp.core.Slot.MESSAGE to Place.CHAT)) {
+            screen!!.newIntent(room)
+            assertEquals(InboxJump("!room:chat.example.com"), wish[2].invoke(screen!!.get()))
+            screen!!.newIntent(AlertCenter.openApp(app, slot))
+            assertEquals(listOf(place, null, null), wish.map { it.invoke(screen!!.get()) })
+        }
+    }
+
+    /** P73 (C21): the network is back: chat's pusher gets a new round, with the wait and the spread of what waits to be sent. */
+    @Test
+    fun theNetworkBackStartsChatsRegistrationAgain() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        open()
+        ChatStore.alertsAt("address-1")
+        ChatStore.hold(object : ChatClient {
+            override fun spaces() = emptyList<com.example.erp.core.Space>()
+            override fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit) = error("not used")
+            override fun pusher(address: String?) = asked.add(address)
+            override fun close(): kotlinx.coroutines.Job = kotlinx.coroutines.Job().apply { complete() }
+        })
+        try {
+            assertEquals(listOf<String?>("address-1"), asked.toList())
+            val network = org.robolectric.shadows.ShadowNetwork.newInstance(1)
+            org.robolectric.Shadows.shadowOf(app.getSystemService(android.net.ConnectivityManager::class.java)).networkCallbacks.forEach { it.onAvailable(network) }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(63))
+            compose.waitUntil(5_000) { asked.size == 2 }
+        } finally {
+            ChatStore.close()
+        }
+    }
+
     /** The storage refuses the note: only this run knows of the wipe. Freed meanwhile, coming back to the app finishes it. */
     @Test
     fun aRefusedNoteIsTriedAgainWhenTheAppComesBackToTheFront() {

@@ -227,7 +227,10 @@ class MainActivity : FragmentActivity() {
         }
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
-    private val sendLater = Runnable { sendWaiting() }
+    private val sendLater = Runnable {
+        sendWaiting()
+        work { ChatStore.registerAgain() } // C21: only while chat runs, and only when its last try failed
+    }
 
     /**
      * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
@@ -597,6 +600,7 @@ class MainActivity : FragmentActivity() {
                     desk.offered != null && account.user != null -> {
                         goTo = Place.MORE
                         goTool = Tool.INVITE
+                        goItem = null
                         wishOf = account.user
                     }
                 }
@@ -609,9 +613,10 @@ class MainActivity : FragmentActivity() {
             wishOf = account.user
             goTo = place
             goTool = tool
+            // The one thing to open, or none: never an earlier tap's, still waiting for the unlock. It only chooses the
+            // screen; the lock and the signing stay as they are.
+            goItem = AlertCenter.asked(this, intent)
         }
-        // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
-        AlertCenter.asked(this, intent)?.let { goItem = it }
     }
 
     @Deprecated("The platform's older way of answering a permission question; see fixAlerts.")

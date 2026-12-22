@@ -20,8 +20,13 @@ discussion that led to a decision is not repeated here.
   ... blocked"; "anything else (video 0e: cameras, ...): blocked"); still cameras and phones (class `06`) stay blocked.
   (2) It changes P235's "ask first" ("no page gets the camera without the person's yes") for our own hosts. (4) The
   proposed Sunday start with Su Mo Tu We Th Fr Sa, and `TEXT_PENDING_OWNER` on the copy button.
-- **Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
-  and the calendar's month title ("December 2026").
+- ~~**Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
+  and the calendar's month title ("December 2026").~~ Agreed later the same day (owner, 22 December 2026): after a
+  division by 0 the calculator shows **"Cannot divide by 0"** instead of "E"; a result too large to show (beyond what a
+  number holds, about 1.8 × 10^308) shows **"Too large"**; the calendar's month title is the **full month and year**,
+  for example "December 2026" (as built). Neither message is copied, and it is painted smaller so it fits the window.
+  Where: `place_holder.html` (`trayModel().calc`, `paintCalc`, `#ph-calc-value[data-msg]`); guide
+  `docs/guides/desk-portal.md`; test `tests/test_desk_tray.py`.
 - **Narrowed in review (22 December 2026, a review fix within (2)'s "our own" hosts; for the owner to see):** the camera
   and microphone list is the Desk's host and the hosts in a new setting, `media.hosts` (the chat's host), each exactly
   (`https://<host>`, no `[*.]`), and each must be the Desk's host or under `allowed_hosts`. Before, every allowed host

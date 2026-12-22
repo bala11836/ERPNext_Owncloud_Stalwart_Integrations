@@ -1073,6 +1073,7 @@ class AccountTest {
         for ((code, _) in SignIn.ENDING_CODES) Pretend().use { server ->
             OutboxStoreTest.newStore()
             val chip = PlayedChip()
+            val chipBefore = SendSafe.chip
             SendSafe.chip = chip
             try {
                 val account = signedInAndOpen(server)
@@ -1092,7 +1093,12 @@ class AccountTest {
                 assertFalse("$code: the send key goes", chip.made)
                 assertTrue("$code: the job goes", app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
             } finally {
-                SendSafe.wipe(app)
+                // The chip as it was before, also when the wipe throws.
+                try {
+                    SendSafe.wipe(app)
+                } finally {
+                    SendSafe.chip = chipBefore
+                }
             }
         }
     }
@@ -1100,6 +1106,7 @@ class AccountTest {
     /** BG-1: `account_disabled` takes the whole second safe, the token and the copies. */
     @Test
     fun bg1AccountDisabledTakesTheSecondSafe() = Pretend().use { server ->
+        val chipBefore = SendSafe.chip
         SendSafe.chip = PlayedChip()
         try {
             switchedOff(server) { account ->
@@ -1110,7 +1117,12 @@ class AccountTest {
                 assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
             }
         } finally {
-            SendSafe.wipe(app)
+            // The chip as it was before, also when the wipe throws.
+            try {
+                SendSafe.wipe(app)
+            } finally {
+                SendSafe.chip = chipBefore
+            }
         }
     }
 

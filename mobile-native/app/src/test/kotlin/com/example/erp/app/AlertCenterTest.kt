@@ -219,6 +219,22 @@ class AlertCenterTest {
         assertEquals("without the mark it comes", 2, shown().size)
     }
 
+    /** P331 with P323: a reminder that comes due in those seconds rings nothing either, and none is set again. */
+    @Test
+    fun onceASignOutIsAskedForNoReminderRings() {
+        val account = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        account.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        try {
+            AlertCenter.remindDue(app)
+            assertEquals("nothing new was rung", mapOf(1 to "Payment waiting"), shown())
+            assertEquals(0, reminders())
+        } finally {
+            account.edit().remove(Account.SIGN_OUT_DUE).commit()
+        }
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)

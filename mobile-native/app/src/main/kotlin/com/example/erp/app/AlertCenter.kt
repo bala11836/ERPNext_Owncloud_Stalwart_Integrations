@@ -617,7 +617,7 @@ object AlertCenter {
         if (noReminders(context)) return
         val waiting = state(context)
         val alert = Alerts.remind(waiting, asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(REMIND_ASKED, false))
-        if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)
+        if (!PhoneLock.hasKey(context) || Account.signOutDue(context) || alert !is AlertAction.Show) return stopReminding(context)
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
@@ -749,7 +749,7 @@ class AlertService : FirebaseMessagingService() {
             }
             return
         }
-        if (Account.wipeDue(this)) return // P323: nobody's alert, and the account may be held by the wipe
+        if (Account.signOutDue(this)) return // P323, P331: nobody's alert, and the account may be held by the wipe
         // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
         // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
         AlertCenter.receive(this, message.data, once = true)

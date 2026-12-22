@@ -1018,15 +1018,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
                          ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
+        self.assertIn('fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
-        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
+        self.assertIn('fun removed() = written(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
         self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
         for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
             self.assertIn(step, account)
         # P323 (Opus re-review of a508a5c75): every clearing step checks its write; an unfinished wipe starts no sign-in
         # and sends nothing.
-        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit()) }', '{ check(SignupStore.forget(app)) }'):
+        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', 'check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit())\n', '{ check(SignupStore.forget(app)) }'):
             self.assertIn(step, account)
         self.assertIn('if (!wipeDue(app)) return true\n        val done = wipe()\n', account)
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
@@ -1036,8 +1036,8 @@ class MobileNativeTests(unittest.TestCase):
         # What runs without a screen does nothing while a wipe is due: a hanging one runs beside the app from its fourth start on.
         alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
         self.assertIn('if (Account.signOutDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
-        self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
-        self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
+        self.assertIn('if (!PhoneLock.hasKey(context) || Account.signOutDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
+        self.assertIn('if (Account.signOutDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
         # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
         signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
@@ -1808,7 +1808,7 @@ class MobileNativeTests(unittest.TestCase):
         # and not called done when that wipe failed; the account's file, which holds the mark, is cleared last.
         self.assertIn('internal fun signOutDue(context: Context) = signOutMarked(context) || wipeDue(context)', account)
         self.assertIn('if (signOutMarked(app)) show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) else wipeCleared()', account)
-        self.assertIn('            { check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit()) },\n        ).forEachIndexed', account)
+        self.assertIn('putBoolean(SIGN_OUT_DUE, true) }.commit())\n                if (failed && marked) file.setLastModified(since)\n            },\n        ).forEachIndexed', account)
         self.assertEqual(account.count('var noteWritten'), 1)
         self.assertIn('|| Account.signOutDue(context)) return false', (KOTLIN / 'WaitCheck.kt').read_text(encoding='utf-8'))
         # P331: the waiting check-in (who, where, when) leaves in no header once a sign-out is asked for.

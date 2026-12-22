@@ -514,8 +514,9 @@ class ChatLinkTest {
         compose.waitUntil(5_000) { opened == 1 }
         assertTrue("in the room", shows("Engineers"))
         assertTrue(shows("Concrete at 11:00"))
-        asked.value = "!unknown"
-        compose.waitUntil(5_000) { opened == 2 }
+        compose.runOnIdle { asked.value = "!unknown" }
+        compose.waitForIdle()
+        assertEquals("asked once, then let go", 2, opened)
         assertTrue("where the person was", shows("Concrete at 11:00"))
     }
 

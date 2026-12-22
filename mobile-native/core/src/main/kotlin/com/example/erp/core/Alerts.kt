@@ -177,10 +177,12 @@ object Alerts {
     /**
      * A1: the background check read [listed] ("what waits for me", by mark). Something in it that no shown alert stands
      * for and that was not in the last list read ([seen], by this check or by Inbox) was missed: the words for one
-     * alert, with the count of all that waits; null when nothing new is there.
+     * alert, with the count of all that waits; null when nothing new is there. While the "Several approvals" alert
+     * (P183) is shown it stands for everything waiting (it carries no documents), so nothing rings: the list read is
+     * still kept, so those documents never ring later either.
      */
     fun missed(listed: Set<String>, state: AlertState, seen: Set<String>): String? =
-        if ((listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
+        if (state.several != null || (listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
 
     /**
      * P321: the marks of the background check's answer. Under the send-only token the server answers only

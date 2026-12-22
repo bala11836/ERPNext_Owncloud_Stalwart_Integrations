@@ -445,6 +445,17 @@ class AlertsTest {
         assertEquals(null, Alerts.missed(emptySet(), AlertState(), emptySet()))
     }
 
+    /** P321: while the "Several approvals" alert (P183, no documents) is shown, the check never rings for the same documents. */
+    @Test
+    fun p321_noSecondRingWhileTheSeveralAlertIsShown() {
+        val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
+        val (shown, rang) = Alerts.handle(several, AlertState())
+        assertEquals(Strength.RING, (rang as AlertAction.Show).strength)
+        assertEquals(null, Alerts.missed(setOf(mark(1), mark(2)), shown, emptySet()))
+        // Gone (its removal came): a document that is new since then rings again.
+        assertEquals("2 waiting for you", Alerts.missed(setOf(mark(1), mark(3)), AlertState(), setOf(mark(1), mark(2))))
+    }
+
     /** P321: a late Google alert for something the check or Inbox already counted makes no second sound. */
     @Test
     fun p321_aCountedMarkIsShownQuietly() {

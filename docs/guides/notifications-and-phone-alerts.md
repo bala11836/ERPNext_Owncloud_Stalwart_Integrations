@@ -94,7 +94,10 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   phone asks "what waits for me" by itself every 15 minutes with the send-only token (count and marks only), also with
   the app closed, and once more when Google reports it dropped this phone's messages. Something new without an alert
   rings once: "2 waiting for you" (count only, no name, amount or number); it never rings again for the same thing, and
-  a late Google alert for it is shown quietly. Phones with the app force-stopped, or with the maker's battery saving
+  a late Google alert for it is shown quietly. While the "Several approvals" alert (P183) is shown, the check does not
+  ring (that alert already stands for everything waiting) but keeps the list it read. "Remove all alerts" on the
+  Alerts screen also forgets the last list read, so the next check rings once more for everything still waiting
+  (accepted). Phones with the app force-stopped, or with the maker's battery saving
   on ("deep sleeping", autostart off), get neither until the app is opened: set the app's battery to Unrestricted (the
   Alerts screen shows how per maker). To stop every phone's check: take `notifications.api.waiting` out of
   `send_token.CALLS`; each phone stops at its next start. The gateway lets the token through only on route

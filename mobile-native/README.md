@@ -424,7 +424,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   then if the phone's clock says too long; the server is told as at a sign-out). Without
   a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
 
-- **Offline copies for reading** (`core` `OfflineCopies`, path table OC1-OC11; `app` `KeptCopies.kt`; b34, MD 6 Dec):
+- **Offline copies for reading** (`core` `OfflineCopies`, path table OC1-OC13; `app` `KeptCopies.kt`; b34, MD 6 Dec):
   after a good, whole read of a covered screen, each answer is kept as received with the server's time of that answer,
   sealed with the data key in the safe's own file (`Safe.COPIES`, `Seal`), named by a hash of the signed-in user and
   the call with its arguments. Without a connection (never on a refusal, a failure or a sign-out) the screen shows the
@@ -435,7 +435,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answers as copies too, as the screens' own readings do (the same calls, the same user and the same checks).
   So the bar's background reading now saves the Inbox (and Tasks) list's offline copy under these same rules: the same
   user, the same checks, hidden after the offline hours, wiped at sign-out (b120, P286). Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
-  one already on screen, until the server answers again. Covered: Cockpit's attendance cards and figures; Tasks (Mine,
+  one already on screen, until the server answers again. Covered: Cockpit's attendance cards and those of its figures that are counts (never an amount: OC13, P141); Tasks (Mine,
   Team, a task page already opened); Inbox's waiting list and an attendance entry already opened; My attendance; My
   team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and
   faces, request states, sign-up and number checks, the other approvals' details, a field named like a token or
@@ -740,7 +740,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
-  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, kept only as an offline copy for reading (b34). A card without a screen
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping; only a count is kept, as an offline copy for reading (b34, OC13). A card without a screen
   of its own opens its list in the app (R20, MD 13 Dec 2026: everything in the app; `core` `DocLists`, `app`
   `DocListPage.kt`): its document type with the card's own filters, exactly as the figure counts them, read live as
   the person through `frappe.client.get_list` (never kept), 20 rows at a time with "Show more"; a row opens the whole

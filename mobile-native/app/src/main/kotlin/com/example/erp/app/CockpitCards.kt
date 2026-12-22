@@ -47,8 +47,8 @@ import org.json.JSONObject
 
 /**
  * Cockpit's figures against the real server (P150; rules and path table in core `Cockpit`): `cockpit_cards` (GET) for
- * which cards exist for the person, then each card's own call (GET) as the person. The figures are kept for reading
- * offline (b34, core OfflineCopies; Cockpit says their time); nothing else is: a card's list (R20, core DocLists) is
+ * which cards exist for the person, then each card's own call (GET) as the person. The counts are kept for reading
+ * offline (b34, core OfflineCopies; Cockpit says their time), never a figure that can be an amount (OC13); nothing else is: a card's list (R20, core DocLists) is
  * read live and never kept. Blocks: off the main thread.
  */
 class ServerCockpit(private val reader: Transport) {

@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.Cockpit
 import com.example.erp.core.HrRead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.Reply
@@ -50,10 +51,15 @@ class KeptCopiesTest {
         if (!connected) Reply.NoConnection("no route") else when (method) {
             Tasks.MINE -> mine
             HrRead.LIST -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "SS-1", "net_pay": 45000.5}]"""))
+            Cockpit.GET_RESULT -> Reply.Answer(200, fields = mapOf("value" to figure))
             Requests.STATUS -> Reply.Answer(200, fields = mapOf("state" to "done"))
             else -> Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
         }
     }
+
+    /** What ERPNext answers for a Cockpit figure. */
+    @Volatile
+    private var figure = AMOUNT
 
     @Volatile
     private var clock = AS_OF
@@ -204,7 +210,7 @@ class KeptCopiesTest {
             connected = false
             assertNull("$status", read().asOf)
         }
-        assertEquals(setOf("copies-index"), prefs().all.keys)
+        assertEquals(setOf("copies-list"), prefs().all.keys)
     }
 
     /** Second review of ff253f9a: anything in the copies' file outside their list goes at the first write of a start. */
@@ -264,6 +270,119 @@ class KeptCopiesTest {
         assertTrue(read(Requests.STATUS, mapOf("request_id" to "r1")).value is Reply.NoConnection)
     }
 
+    /** A figure as `ServerCockpit.figure` asks it: the card's `doc` and filters, each as JSON. */
+    private fun card(function: String?): Map<String, String?> = mapOf(
+        "doc" to org.json.JSONObject().put("document_type", "Payment Entry").apply { function?.let { put("function", it) } }.toString(),
+        "filters" to """[["Payment Entry", "docstatus", "=", 1]]""",
+    )
+
+    /** Every text in the copies' file, opened. */
+    private fun kept(): Map<String, String?> = Safe(app, Safe.COPIES).let { safe -> safe.names().associateWith { safe.get(it) } }
+
+    /** OC13 (owner, 1 Dec 2026: "the phone's stored copy carry no amounts"): a figure that is no count is never written. */
+    @Test
+    fun oc13_noAmountIsEverWrittenToTheStore() {
+        val asked = listOf("Sum", "Average", "Minimum", "Maximum", "count", "Something new", null).map(::card) +
+            listOf<Map<String, String?>>(mapOf("doc" to "not JSON"), mapOf("doc" to """{"function": ["Count"]}"""), mapOf("doc" to null), emptyMap())
+        for (args in asked) assertEquals(AMOUNT, (read(Cockpit.GET_RESULT, args).value as Reply.Answer).fields["value"])
+        read() // something else is kept, so the file is not simply empty
+        assertEquals(2, kept().size)
+        assertFalse(kept().toString(), kept().values.any { it == null || AMOUNT in it })
+        connected = false
+        for (args in asked) assertTrue("$args", read(Cockpit.GET_RESULT, args).value is Reply.NoConnection)
+    }
+
+    @Test
+    fun oc13_aCountIsStillKeptAndShownWithoutAConnection() {
+        figure = "7"
+        read(Cockpit.GET_RESULT, card("Count"))
+        connected = false
+        val offline = read(Cockpit.GET_RESULT, card("Count"))
+        assertEquals("7", (offline.value as Reply.Answer).fields["value"])
+        assertEquals(AS_OF, offline.asOf)
+    }
+
+    /** The copies' file as the app before P141's fix left it: an amount, a count and a list of tasks, with the old list. */
+    private fun oldFile() {
+        fun text(vararg fields: Pair<String, String>) = org.json.JSONObject().put("at", AS_OF).put("fields", org.json.JSONObject(fields.toMap())).toString()
+        val copies = mapOf(
+            OfflineCopies.name(who!!, Cockpit.GET_RESULT, card("Sum")) to text("value" to AMOUNT),
+            OfflineCopies.name(who!!, Cockpit.GET_RESULT, card("Count")) to text("value" to "7"),
+            OfflineCopies.name(who!!, Tasks.MINE, emptyMap()) to text("ok" to "true", "today" to "2026-12-05"),
+            OfflineCopies.name(who!!, Tasks.PEOPLE, emptyMap()) to text("value" to "[]"),
+        )
+        val list = org.json.JSONObject(copies.mapValues { org.json.JSONObject().put("at", AS_OF).put("size", it.value.length) })
+        assertTrue(Safe(app, Safe.COPIES).put(copies + ("copies-index" to list.toString())))
+        assertTrue(kept().values.any { AMOUNT in it!! })
+    }
+
+    private fun onlyTheOtherCopiesAreLeft() {
+        val names = listOf(Tasks.MINE, Tasks.PEOPLE).map { OfflineCopies.name(who!!, it, emptyMap()) }
+        assertEquals(names.toSet() + "copies-list", prefs().all.keys)
+        assertEquals(names.toSet(), org.json.JSONObject(kept()["copies-list"]!!).keys().asSequence().toSet())
+        assertFalse(kept().values.any { AMOUNT in it!! })
+    }
+
+    /** OC13: the first reading after the update, without a connection: the figures go, every other copy and the unsent work stay. */
+    @Test
+    fun oc13_theOldFiguresGoAtTheFirstStartAndTheRestStays() {
+        oldFile()
+        assertTrue(Safe(app).put("unsent", "a check-in"))
+        connected = false
+        assertTrue(read(Cockpit.GET_RESULT, card("Sum")).value is Reply.NoConnection)
+        onlyTheOtherCopiesAreLeft()
+        assertEquals("2026-12-05", (read().value as Reply.Answer).fields["today"])
+        assertEquals("a check-in", Safe(app).get("unsent"))
+        // Once: a count kept since then stays at the next start.
+        connected = true
+        figure = "8"
+        read(Cockpit.GET_RESULT, card("Count"))
+        connected = false
+        val again = KeptCopies(app, { who }, { signIn }, { allowed }, { hidden }, { clock }).around(server)
+        val shown = runBlocking { OfflineReads.read({ _: Reply -> true }) { again.call(Cockpit.GET_RESULT, card("Count"), "t") } }
+        assertEquals("8", (shown.value as Reply.Answer).fields["value"])
+    }
+
+    /** OC13: the phone could not write (storage full) or the app is locked: nothing is lost, and it is tried again. */
+    @Test
+    fun oc13_aRemovalThatFailsIsTriedAgain() {
+        oldFile()
+        val before = prefs().all.toMap()
+        connected = false
+        // A phone that cannot write: every write to the file fails and changes nothing on it.
+        val full = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                val real = super.getSharedPreferences(name, mode)
+                return object : android.content.SharedPreferences by real {
+                    override fun edit() = object : android.content.SharedPreferences.Editor by real.edit() {
+                        override fun commit() = false
+                    }
+                }
+            }
+        }
+        KeptCopies(full, { who }, { signIn }, { allowed }, { hidden }, { clock }).around(server).call(Tasks.BOARD, emptyMap(), "t")
+        assertEquals(before, prefs().all)
+        // Locked: nothing can be opened, so nothing goes.
+        Session.lock()
+        reader.call(Tasks.BOARD, emptyMap(), "t")
+        assertEquals(before, prefs().all)
+        Session.open(ByteArray(32) { 7 })
+        // The next start.
+        reader.call(Tasks.BOARD, emptyMap(), "t")
+        onlyTheOtherCopiesAreLeft()
+    }
+
+    /** OC13: unlocked only while the first read was on its way: its write takes the old figures and keeps the other copies. */
+    @Test
+    fun oc13_anUnlockDuringTheFirstReadLosesNoOtherCopy() {
+        oldFile()
+        Session.lock()
+        val unlocking = Transport { method, args, id -> server.call(method, args, id).also { Session.open(ByteArray(32) { 7 }) } }
+        runBlocking { OfflineReads.read({ _: Reply -> true }) { store.around(unlocking).call(Tasks.MINE, emptyMap(), "t") } }
+        onlyTheOtherCopiesAreLeft()
+    }
+
     @Test
     fun aCopyIsNoSyncWithTheServer() {
         // T26, X8 (b38): the sync limit counts only from a complete `face_sync` (PhoneFaces.syncFresh), never from a
@@ -283,5 +402,6 @@ class KeptCopiesTest {
 
     private companion object {
         const val AS_OF = 1_765_000_000_000L
+        const val AMOUNT = "1234567.89"
     }
 }

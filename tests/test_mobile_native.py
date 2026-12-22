@@ -918,7 +918,8 @@ class MobileNativeTests(unittest.TestCase):
         # and sends nothing.
         for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
             self.assertIn(step, account)
-        self.assertIn('if (!wipeDue(app) || wipe()) return true\n        show(Door.Out(SIGNOUT_UNFINISHED))', account)
+        self.assertIn('if (!wipeDue(app)) return true\n        val done = wipe()\n', account)
+        self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.wipeDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
         self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))

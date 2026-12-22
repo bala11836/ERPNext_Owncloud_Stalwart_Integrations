@@ -1,0 +1,111 @@
+package com.example.erp.app
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import com.example.erp.core.KeyScope
+import com.example.erp.core.SignupRecord
+import com.example.erp.core.SignupState
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** P323: what the app's own screen DRAWS after a sign-out in a build that can sign up, where "Request access" is in front. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class SignOutPageTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+    private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
+    private val before = oneAccount.get(null) to oneDesk.get(null)
+    private lateinit var account: Account
+    private var screen: ActivityController<MainActivity>? = null
+
+    @Before
+    fun aPhoneThatCanSignUp() {
+        oneAccount.set(null, null)
+        account = Account.of(app)
+        val base = "https:" + "//erp.example.invalid" // in two parts: no address in the source
+        val desk = SignupDesk(app, account, HttpTransport(base, "0.1.0", base), KeyScope.of("example.invalid")!!, base to base, "erp.example.invalid", main = { it() }, worker = { it() })
+        assertTrue(desk.ready)
+        oneDesk.set(null, desk)
+    }
+
+    @After
+    fun restore() {
+        screen?.pause()?.stop()?.destroy()
+        Account.wipeStepFault = {}
+        Account.noteStuck = false
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
+        SignupStore.forget(app)
+        oneAccount.set(null, before.first)
+        oneDesk.set(null, before.second)
+    }
+
+    private fun open() {
+        screen = Robolectric.buildActivity(MainActivity::class.java).setup()
+        compose.waitForIdle()
+    }
+
+    private fun drawn(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
+
+    @Test
+    fun aFinishedSignOutIsSaidOnRequestAccess() {
+        account.signOut(null)
+        open()
+        drawn(REQUEST)
+        drawn(Account.SIGNED_OUT)
+        absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** And the page stops saying it as soon as a later try in the same run finishes the wipe. */
+    @Test
+    fun anUnfinishedSignOutIsSaidOnRequestAccessUntilItIsFinished() {
+        Account.wipeStepFault = { if (it == 3) error("still broken") }
+        account.signOut(null)
+        open()
+        drawn(REQUEST)
+        drawn(Account.SIGNOUT_UNFINISHED)
+        absent(Account.SIGNED_OUT)
+        assertTrue("still held", account.wipeHolds())
+        Account.wipeStepFault = {}
+        assertFalse("finished on this try", account.wipeHolds())
+        compose.waitForIdle()
+        drawn(Account.SIGNED_OUT)
+        absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** The sign-up's own record could not be cleared: its page stays in front and says "not finished" too. */
+    @Test
+    fun anUnfinishedSignOutIsSaidAlsoOverARequestLeftBehind() {
+        val request = SignupRecord("S".repeat(40) + "abcdefgh", "042517", SignupState.REFUSED, java.time.Instant.parse("2026-12-05T10:00:00Z"))
+        SignupStore(app).keep(request)
+        Account.wipeStepFault = { if (it == 7) error("still broken") }
+        account.signOut(null)
+        assertEquals("the record stayed", request, SignupStore(app).record)
+        open()
+        absent(REQUEST)
+        drawn(Account.SIGNOUT_UNFINISHED)
+    }
+
+    private companion object {
+        const val REQUEST = "Your phone becomes your key." // the lead of "Request access"
+    }
+}

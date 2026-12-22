@@ -108,17 +108,100 @@ class DecisionReminderTest {
         DecisionReminder.back(app)
         DecisionReminder.left(app)
         assertNotNull(entry())
-        // Past the last window: nothing is said any more.
+        // Past the last window: nothing waits to be sent any more, and that is said, silently (M1).
         DecisionReminder.now = { System.currentTimeMillis() + SignedDecision.RESEND_MS + 60_000 }
         DecisionReminder.remind(app)
-        assertNull(entry())
+        assertEquals("1 decision ran out of time. Open the app to see if you must decide again.", title())
+        assertFalse(sounds())
         DecisionReminder.now = System::currentTimeMillis
         Session.open(ByteArray(32) { 7 })
         DecisionReminder.left(app)
         assertNotNull(entry())
         SendSafe.wipe(app)
-        assertNull("every wipe takes it", entry())
+        assertNull("a wipe takes it", entry())
         assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        assertNull(jobs.getPendingJob(DecisionReminder.END_ID))
+        // S1: only the second safe went, the decisions stay: so does their reminder. The outbox erased: it goes.
+        DecisionReminder.left(app)
+        SendSafe.wipe(app, outboxStays = true)
+        assertNotNull(entry())
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        box().forget()
+        assertNull(entry())
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /** P319 (M1): a window's end changes the entry shown by itself, silently; after the last one it says so, and never vanishes. */
+    @Test
+    fun aWindowThatEndsLeavesTheCountOnTheEntryShown() = twoWindows {
+        DecisionReminder.left(app)
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
+        assertEquals("at the first one's end", 4L, endInHours())
+        Session.lock()
+        hoursOn(4.01)
+        DecisionReminder.recount(app)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title())
+        assertFalse(sounds())
+        assertEquals("at the second one's end", 20L, endInHours())
+        hoursOn(24.01)
+        DecisionReminder.recount(app)
+        assertEquals("2 decisions ran out of time. Open the app to see if you must decide again.", title())
+        assertFalse(sounds())
+        assertNull(jobs.getPendingJob(DecisionReminder.END_ID))
+        app.getSystemService(NotificationManager::class.java).cancel(DecisionReminder.ENTRY_ID)
+        DecisionReminder.recount(app)
+        assertNull("swiped away: no new one", entry())
+    }
+
+    /** P319 (S2): a decision kept while the app is in front has its reminder planned at once: a crash there never calls `left`. */
+    @Test
+    fun aDecisionKeptInFrontIsRemindedOfAfterACrash() {
+        DecisionReminder.back(app)
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        assertNull("in front: no entry", entry())
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        // Its job runs while the app is still in front and open: planned again.
+        jobs.cancel(DecisionReminder.LATE_ID)
+        DecisionReminder.remind(app, late = true)
+        assertNull(entry())
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        // The app is stopped without `onStop`: a new process, locked.
+        DecisionReminder.started.set(0)
+        Session.lock()
+        DecisionReminder.remind(app, late = true)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title())
+        assertTrue(sounds())
+    }
+
+    /** P319 (S3): the clock set back between the two reminders: the second job marks the second window, never the first again. */
+    @Test
+    fun aClockSetBackBeforeTheSecondReminderMarksTheSecondWindow() = twoWindows {
+        DecisionReminder.left(app)
+        Session.lock()
+        hoursOn(2.1)
+        DecisionReminder.remind(app, late = true)
+        assertEquals(20L, lateInHours())
+        hoursOn(3.0)
+        DecisionReminder.remind(app, late = true)
+        assertTrue(sounds())
+        assertNull("both reminded of", jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /** P319 (S4): the person leaving waits for a change of the outbox under way: the count is never of a half-made one. */
+    @Test
+    fun leavingWaitsForAChangeOfTheOutbox() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.back(app)
+        assertNull(entry())
+        val leaving = kotlin.concurrent.thread(start = false) { DecisionReminder.left(app) }
+        synchronized(box()) {
+            leaving.start()
+            leaving.join(500)
+            assertTrue("it waits", leaving.isAlive)
+            assertNull(entry())
+        }
+        leaving.join(10_000)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title())
     }
 
     /**
@@ -163,6 +246,7 @@ class DecisionReminderTest {
 
     /** The planned wait of the next window's reminder, in whole hours (null: none planned). */
     private fun lateInHours(): Long? = jobs.getPendingJob(DecisionReminder.LATE_ID)?.let { Math.round(it.minLatencyMillis / 3_600_000.0) }
+    private fun endInHours(): Long? = jobs.getPendingJob(DecisionReminder.END_ID)?.let { Math.round(it.minLatencyMillis / 3_600_000.0) }
     private fun title() = entry()?.extras?.getString(Notification.EXTRA_TITLE)
     private fun sounds() = entry()!!.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY
 
@@ -231,7 +315,7 @@ class DecisionReminderTest {
             hoursOn(3.1)
             DecisionReminder.remind(app)
             assertTrue("it sounds by day", sounds())
-            assertEquals("the second one's falls at 02:00, so 20:45 the evening before", 14L, lateInHours())
+            assertEquals("the second one's falls at 02:00, so 20:00 the evening before", 13L, lateInHours())
         }
     }
 
@@ -308,7 +392,7 @@ class DecisionReminderTest {
         DecisionReminder.remind(app, late = true)
         assertEquals("2 decisions are waiting to send. Open the app to send them.", title())
         assertFalse("silent at night", sounds())
-        assertEquals("the second one's, at 20:45 there; the first one ends before 07:00", 18L, lateInHours())
+        assertEquals("the second one's, at 20:00 there; the first one ends before 07:00", 17L, lateInHours())
     }
 
     /** Opus P319: the phone's clock set back after the reminder was planned: the job is that window's one reminder, never a second. */

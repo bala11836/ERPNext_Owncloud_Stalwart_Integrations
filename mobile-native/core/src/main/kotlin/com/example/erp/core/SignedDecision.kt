@@ -50,7 +50,8 @@ package com.example.erp.core
  * | SD18 | decided first by someone else, in the outbox | [decidedFirst]: the line names the document from its arguments     |
  * | SD19 | decisions kept while the app is not in front | [waitingWords]: one plain reminder, the count only; again when the |
  * |      |                                              | network returns and once before each window ends ([nextReminder]); |
- * |      |                                              | a sound only from 07:00 to 21:00 ([daytime])                       |
+ * |      |                                              | a sound only from 07:00 to 21:00 ([daytime]); a window that ended  |
+ * |      |                                              | leaves the count; when all ended: [endedWords]                     |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -301,8 +302,9 @@ object SignedDecision {
     private const val SAME_END_MS = 60_000L
 
     /**
-     * SD19: how many kept decisions wait, and each one's own window end ([ends], 0: none), so a later count leaves out
-     * those whose window ended ([stillWaiting]) and each window gets its own reminder ([nextReminder]).
+     * SD19: how many kept decisions still wait, and every kept one's own window end ([ends], 0: none; an ended one too,
+     * until the open app told the person about it), so a later count leaves out those whose window ended
+     * ([stillWaiting]) and each window gets its own reminder ([nextReminder]).
      */
     data class Waiting(val count: Int, val ends: List<Long> = emptyList())
 
@@ -311,32 +313,54 @@ object SignedDecision {
      * owner's review of P319: an ended one is never counted), their windows on the server offset [offsetNowS].
      */
     fun waiting(items: List<Pending>, offsetNowS: Long?, nowMs: Long = Long.MIN_VALUE): Waiting {
-        val open = items.filter { it.decision != null }.map { Outbox.deadline(it, offsetNowS) }.filter { it == null || it > nowMs }
-        return Waiting(open.size, open.map { it ?: 0L })
+        val ends = items.filter { it.decision != null }.map { Outbox.deadline(it, offsetNowS) ?: 0L }
+        return Waiting(stillWaiting(ends, nowMs), ends)
     }
 
     /** SD19: how many of [ends] (0: no end) are still open at [nowMs]. */
     fun stillWaiting(ends: List<Long>, nowMs: Long): Int = ends.count { it == 0L || it > nowMs }
+
+    /** SD19: when the next of the windows [ends] ends after [nowMs]: the count shown changes then; null: none does. */
+    fun nextEnd(ends: List<Long>, nowMs: Long): Long? = ends.filter { it > nowMs }.minOrNull()
+
+    /**
+     * SD19: what the entry says while the kept decisions with the windows [ends] are on the phone: how many still wait;
+     * when none does, how many ran out ([endedWords]); null: nothing is kept.
+     */
+    fun awayWords(ends: List<Long>, nowMs: Long): String? = waitingWords(stillWaiting(ends, nowMs)) ?: endedWords(ends.count { it in 1..nowMs })
+
+    /**
+     * SD19: every window ended. The first send's answer may have been lost, so a locked phone cannot tell whether the
+     * decision was carried out: only the opened app can (`request_status`), and it then says [SENT] or [EXPIRED].
+     */
+    fun endedWords(count: Int): String? = when {
+        count <= 0 -> null
+        count == 1 -> "1 decision ran out of time. Open the app to see if you must decide again."
+        else -> "$count decisions ran out of time. Open the app to see if you must decide again."
+    }
 
     /** SD19: whether the reminder may sound at [atMs]. */
     fun daytime(atMs: Long, zone: java.time.ZoneId): Boolean = java.time.Instant.ofEpochMilli(atMs).atZone(zone).hour in REMIND_FROM_HOUR until REMIND_TO_HOUR
 
     /**
      * SD19: a reminder comes at the earliest this long after it is planned (the person leaving the app plans it, and is
-     * never met by a sound), and an evening's last one comes this long before [REMIND_TO_HOUR].
+     * never met by a sound).
      */
     const val REMIND_QUIET_MS = 15 * 60_000L
 
+    /** SD19: the hour of an evening's last reminder: an hour before [REMIND_TO_HOUR], since an idle phone may run it late. */
+    const val REMIND_EVENING_HOUR = 20
+
     /**
      * SD19: when the window ending at [end] is reminded of: [REMIND_BEFORE_MS] before it; where that is at night, at
-     * 20:45 the evening before ([REMIND_QUIET_MS] before [REMIND_TO_HOUR]).
+     * [REMIND_EVENING_HOUR] the evening before.
      */
     private fun remindAt(end: Long, zone: java.time.ZoneId): Long {
         val at = end - REMIND_BEFORE_MS
         if (daytime(at, zone)) return at
         val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
         val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate().minusDays(1) else local.toLocalDate()
-        return day.atTime(REMIND_TO_HOUR, 0).atZone(zone).toInstant().toEpochMilli() - REMIND_QUIET_MS
+        return day.atTime(REMIND_EVENING_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
     }
 
     /**
@@ -345,7 +369,7 @@ object SignedDecision {
      * [REMIND_QUIET_MS] from now, never as the person leaves; at night at 07:00. None when its window has ended by then.
      */
     fun nextReminder(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId): Long? =
-        ends.filter { end -> end > nowMs && reminded.none { kotlin.math.abs(it - end) < SAME_END_MS } }.mapNotNull { end ->
+        notReminded(ends, reminded, nowMs).mapNotNull { end ->
             val at = maxOf(remindAt(end, zone), nowMs + REMIND_QUIET_MS)
             if (daytime(at, zone)) return@mapNotNull at.takeIf { it < end }
             val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
@@ -353,8 +377,19 @@ object SignedDecision {
             day.atTime(REMIND_FROM_HOUR, 0).atZone(zone).toInstant().toEpochMilli().takeIf { it < end }
         }.minOrNull()
 
-    /** SD19: the windows among [ends] that a reminder sounding at [nowMs] is the one reminder of. */
-    fun remindedNow(ends: List<Long>, nowMs: Long, zone: java.time.ZoneId): List<Long> = ends.filter { it > nowMs && remindAt(it, zone) <= nowMs }
+    /** SD19: the windows among [ends] still open at [nowMs] and not yet reminded of ([reminded]). */
+    private fun notReminded(ends: List<Long>, reminded: List<Long>, nowMs: Long): List<Long> =
+        ends.filter { end -> end > nowMs && reminded.none { kotlin.math.abs(it - end) < SAME_END_MS } }
+
+    /**
+     * SD19: the windows among [ends] that a reminder sounding at [nowMs] is the one reminder of, those already reminded of
+     * ([reminded]) left out. [late]: the job of a window's own reminder ran; it counts as the first one's also when the
+     * phone's clock was set back since and says none is due yet, so that window never gets a second.
+     */
+    fun remindedNow(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId, late: Boolean = false): List<Long> {
+        val left = notReminded(ends, reminded, nowMs)
+        return left.filter { remindAt(it, zone) <= nowMs }.ifEmpty { if (late) listOfNotNull(left.minOrNull()) else emptyList() }
+    }
 
     /** SD10: the send-only job (no session of the person) never sends a decision. */
     fun sendOnlyMay(item: Pending): Boolean = item.decision == null

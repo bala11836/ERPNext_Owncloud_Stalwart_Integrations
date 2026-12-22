@@ -138,13 +138,16 @@ object SendSafe {
     @Synchronized
     fun remove(context: Context, name: String) = prefs(context).edit(commit = true) { remove(name) }
 
-    /** Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works while locked. */
+    /**
+     * Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works
+     * while locked. [outboxStays] (P319): only this safe goes and the outbox keeps its decisions, so their reminder stays.
+     */
     @Synchronized
-    fun wipe(context: Context) {
+    fun wipe(context: Context, outboxStays: Boolean = false) {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
-        DecisionReminder.cancel(context) // b137: the waiting-to-send entry, its jobs and its count
+        if (!outboxStays) DecisionReminder.cancel(context) // b137: the waiting-to-send entry, its jobs and its count
         chip.forget()
         prefs(context).edit(commit = true) { clear() }
         dir(context).deleteRecursively()

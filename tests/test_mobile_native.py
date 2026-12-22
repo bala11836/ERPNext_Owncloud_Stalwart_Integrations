@@ -2677,7 +2677,11 @@ class MobileNativeTests(unittest.TestCase):
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertIn('SendSafe.wipe(app)', account)
         # B4: every ending, a sign-out for safety too, takes the whole second safe.
-        self.assertIn('SendSafe.wipe(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        # P319: `outboxStays` keeps only the reminder of the decisions the outbox keeps; the safe goes just the same.
+        self.assertIn('SendSafe.wipe(app, outboxStays = true)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!outboxStays) DecisionReminder.cancel(context)', safe)
+        self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 2)
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.

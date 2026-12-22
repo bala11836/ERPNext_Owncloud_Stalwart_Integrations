@@ -1293,6 +1293,9 @@ class AccountTest {
         com.example.erp.face.TeamMarks.wipe(app)
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            // P319 (S1): a decision kept with its reminder; the sign-in ends, the decision stays, so its reminder does too.
+            val decision = "req-p319-000000001"
+            assertTrue(OutboxStore.of(app).keepDecision(com.example.erp.core.OtherApprovals.DECIDE, mapOf("doctype" to "Leave Application", "name" to "LA-1", "action" to "Approve", "request_id" to decision), decision, "eyJ1Ijoi.MEUCIQ"))
             assertTrue(keepTeamMark())
             server.valid.clear()
             server.acceptsWhatItIssues = false
@@ -1301,9 +1304,12 @@ class AccountTest {
             assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
             assertFalse("the downloaded faces go", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+            assertNotNull("and the reminder of its decision", jobs.getPendingJob(DecisionReminder.LATE_ID))
             // The withdrawal, never the sign-out's FaceKit.forget: the team's unsent marks survive a safety sign-out.
             assertTrue("the team's unsent marks stay", com.example.erp.face.TeamMarks.anyWaiting(app))
         } finally {
+            DecisionReminder.cancel(app)
             held.deleteRecursively()
             com.example.erp.face.TeamMarks.wipe(app)
         }

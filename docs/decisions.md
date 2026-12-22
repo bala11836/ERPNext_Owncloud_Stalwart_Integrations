@@ -13602,8 +13602,8 @@ check themselves in keep their existing workflows.
 - **Decided (owner, #225, 20 December 2026: P319 = "no lost approvals", after the CallBudgetTest flake fix and after
   P318, reviewed line by line; the MD the same day: "P318 to P322 ok"):**
   - `busy` is never final: the same request with the same header is sent again by itself twice (2 s, then 4 s),
-    kept in the outbox before the first wait (a stopped app loses nothing; the server does one request ID once);
-    in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
+    kept in the outbox before the first wait (from the first `busy` on, a stopped app loses nothing; the server does
+    one request ID once); in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
     online only, never kept;
   - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
     right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words; its page
@@ -13616,15 +13616,22 @@ check themselves in keep their existing workflows.
   - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
     `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
     was already decided by someone else."; G5, an unknown result is checked with `request_status` by
-    itself, "Try again" only when the server never got it: on the other approvals page an answer that cannot be read (a
+    itself, "Try again" only when the server never got it or its first answer cannot be read either: on the other
+    approvals page an answer that cannot be read (a
     lost answer and `in_progress` keep "Try again" there); on the attendance, team request and whole sheet pages a lost
     answer, a server failure and `in_progress`;
   - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
-    document, name or amount), again when a network returns and once for each decision 2 hours before its window ends
-    (each run plans the next one), also for a decision kept only after the person left the app; it sounds only from 07:00
-    to 21:00, the server's day window for reminders: one that would fall at night comes at 20:45 the evening before, or
-    at 07:00 when that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15
-    minutes later, never as the person leaves; the count on the entry follows while the app is away; a decision whose own window ended is never counted; the app still sends them only while open (SD10);
+    document, name or amount), once more when a network returns if there was none when the entry was made, and once for
+    each decision 2 hours before its window ends (each run plans the next one), also for a decision kept only after the
+    person left the app; planned as soon as a decision is kept, so a crash in front does not lose it; it sounds only from
+    07:00 to 21:00 (new in the app; the same hours as the server's day window for reminders): one that would fall at
+    night comes at 20:00 the evening before (an hour before 21:00, since an idle phone may run it late), or at 07:00 when
+    that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15 minutes later,
+    never as the person leaves; the count on the entry follows while the app is away: a decision whose own window ended
+    leaves it by a silent job at that moment (an idle phone may run it some time later), and when all ended the entry
+    says "1 decision ran out of time. Open the app to see if you must decide again." (the phone cannot tell while locked
+    whether a lost answer had carried it out; the opened app asks and says it); it stays when a sign-in ends but the
+    decisions stay on the phone, and goes when they are erased; the app still sends them only while open (SD10);
     "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
     in code here; making the 2 hours an admin setting is on the weekly list, and the day's hours belong with them;
   - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,

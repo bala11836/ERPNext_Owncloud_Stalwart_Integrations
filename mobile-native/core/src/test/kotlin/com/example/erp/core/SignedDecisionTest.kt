@@ -252,14 +252,29 @@ class SignedDecisionTest {
         assertEquals("only decisions count", 2, waiting.count)
         assertEquals("each one's own end", listOf(t0 + SignedDecision.RESEND_MS, t0 + 60_000 + SignedDecision.RESEND_MS), waiting.ends)
         assertEquals(KEPT_WORDS, SignedDecision.KEPT)
-        // Owner's review of P319: one whose own window ended is never counted, now or later.
+        // Owner's review of P319: one whose own window ended is not counted, now or later; its end is kept all the same.
         val after = SignedDecision.waiting(listOf(kept(), later), null, t0 + SignedDecision.RESEND_MS + 1)
         assertEquals(1, after.count)
-        assertEquals(listOf(t0 + 60_000 + SignedDecision.RESEND_MS), after.ends)
+        assertEquals(waiting.ends, after.ends)
         assertEquals(2, SignedDecision.stillWaiting(waiting.ends, t0))
         assertEquals("the first one ended", 1, SignedDecision.stillWaiting(waiting.ends, t0 + SignedDecision.RESEND_MS + 1))
         assertEquals(0, SignedDecision.stillWaiting(waiting.ends, t0 + 60_000 + SignedDecision.RESEND_MS))
         assertEquals("no end: still waiting", 1, SignedDecision.stillWaiting(listOf(0L), Long.MAX_VALUE))
+    }
+
+    /** P319 (M1): the count shown changes at the next window's end; when all ended, the entry says so and never vanishes unsaid. */
+    @Test
+    fun sd19_anEndedWindowLeavesTheCountAndTheLastOneIsSaid() {
+        val ends = listOf(2_000L, 1_000L)
+        assertEquals(1_000L, SignedDecision.nextEnd(ends + 0L, 999))
+        assertEquals(2_000L, SignedDecision.nextEnd(ends, 1_000))
+        assertNull(SignedDecision.nextEnd(ends + 0L, 2_000))
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", SignedDecision.awayWords(ends, 999))
+        assertEquals("1 decision is waiting to send. Open the app to send it.", SignedDecision.awayWords(ends, 1_000))
+        assertEquals("2 decisions ran out of time. Open the app to see if you must decide again.", SignedDecision.awayWords(ends, 2_000))
+        assertEquals("1 decision ran out of time. Open the app to see if you must decide again.", SignedDecision.awayWords(listOf(1_000L), 1_000))
+        assertEquals("no end: still waiting", "1 decision is waiting to send. Open the app to send it.", SignedDecision.awayWords(listOf(0L, 1_000L), 2_000))
+        assertNull(SignedDecision.awayWords(emptyList(), 2_000))
     }
 
     /** P319 (Opus review): each window has its own reminder, 2 hours before it ends, once, and it sounds only from 07:00 to 21:00. */
@@ -271,7 +286,10 @@ class SignedDecisionTest {
         val first = at(22, 16)
         val second = at(23, 12)
         assertEquals("the first one's, 2 hours before", at(22, 14), next(listOf(second, first, 0L), at(22, 12)))
-        assertEquals("what it reminded of", listOf(first), SignedDecision.remindedNow(listOf(second, first, 0L), at(22, 14), zone))
+        assertEquals("what it reminded of", listOf(first), SignedDecision.remindedNow(listOf(second, first, 0L), emptyList(), at(22, 14), zone))
+        // S3: the clock was set back before the second one's job ran: that one is marked, not the first one again.
+        assertEquals(listOf(second), SignedDecision.remindedNow(listOf(second, first, 0L), listOf(first), at(22, 15), zone, late = true))
+        assertEquals("not its job: none is due", emptyList<Long>(), SignedDecision.remindedNow(listOf(second, first, 0L), listOf(first), at(22, 15), zone))
         assertEquals("then the second one's", at(23, 10), next(listOf(second, first), at(22, 14), listOf(first)))
         assertNull("each once", next(listOf(second, first), at(23, 10), listOf(first, second)))
         assertEquals("the same window, its end measured again", at(23, 10), next(listOf(second, first + 2_000), at(22, 14), listOf(first)))
@@ -282,10 +300,10 @@ class SignedDecisionTest {
         assertNull("it ends within the 15 minutes: only the silent entry", next(listOf(at(22, 12, 10)), at(22, 12)))
         assertNull("an ended window: never", next(listOf(first), at(22, 16)))
         assertNull("no end: never", next(listOf(0L), at(22, 12)))
-        // At night: 20:45 the evening before; when that has passed, 07:00 while the window is still open then.
-        for (end in listOf(at(22, 23), at(23, 2), at(23, 8, 59))) assertEquals(at(22, 20, 45), next(listOf(end), at(22, 12)))
-        // Kept at 19:05 for 4 hours, the person leaving at once: 20:45, not the moment they leave.
-        assertEquals(at(22, 20, 45), next(listOf(at(22, 23, 5)), at(22, 19, 5)))
+        // At night: 20:00 the evening before; when that has passed, 07:00 while the window is still open then.
+        for (end in listOf(at(22, 23), at(23, 2), at(23, 8, 59))) assertEquals(at(22, 20), next(listOf(end), at(22, 12)))
+        // Kept at 19:05 for 4 hours, the person leaving at once: 20:00, not the moment they leave.
+        assertEquals(at(22, 20), next(listOf(at(22, 23, 5)), at(22, 19, 5)))
         assertEquals("20:40: 15 minutes on is still day", at(22, 20, 55), next(listOf(at(23, 0, 40)), at(22, 20, 40)))
         assertNull("20:50: no daytime moment is left before it ends", next(listOf(at(23, 0, 50)), at(22, 20, 50)))
         assertEquals("07:00 is day", at(23, 7), next(listOf(at(23, 9)), at(22, 12)))
@@ -295,7 +313,7 @@ class SignedDecisionTest {
         // The phone taken to another zone: day and night follow its clock there (22:30 in Kolkata is 20:00 in Riyadh).
         val riyadh = java.time.ZoneId.of("Asia/Riyadh")
         assertEquals(at(22, 22, 30), SignedDecision.nextReminder(listOf(at(23, 0, 30)), emptyList(), at(22, 12), riyadh))
-        assertEquals(at(22, 20, 45), next(listOf(at(23, 0, 30)), at(22, 12)))
+        assertEquals(at(22, 20), next(listOf(at(23, 0, 30)), at(22, 12)))
         assertTrue(SignedDecision.daytime(at(22, 7), zone) && SignedDecision.daytime(at(22, 20, 59), zone))
         assertFalse(SignedDecision.daytime(at(22, 6, 59), zone) || SignedDecision.daytime(at(22, 21), zone))
     }

@@ -418,7 +418,7 @@ class OutboxStore private constructor(private val app: Context) {
             Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
             // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
             for (item in here) if (!markTried(item)) return null
-            SendSafe.wipe(app)
+            SendSafe.wipe(app, outboxStays = true)
             return here.map { it.id }.toSet()
         }
         for ((id, _) in SendBox.ids(app).orEmpty()) {

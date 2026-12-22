@@ -37,8 +37,8 @@ import kotlinx.coroutines.withContext
 private class SheetAnswer(val results: List<SheetReview.Result>?, val said: Said?)
 
 /**
- * b72: a whole site's attendance sheet approved in one signed step (core `SheetReview`). Read live, only online, never
- * queued: a decision is never sent later. The count and the site are in the fingerprint question; the answer says per
+ * b72: a whole site's attendance sheet approved in one signed step (core `SheetReview`). Read live, never
+ * from a kept copy; the signed decision itself is kept and sent again like every one (SD6). The count and the site are in the fingerprint question; the answer says per
  * entry what was approved and what was not, and why. MD, 9 Dec 2026 (option A): "Approve all" takes only the entries
  * with no warning; each warned one (also "warnings not known") opens on its own page through [onOne].
  */

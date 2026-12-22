@@ -7,7 +7,7 @@ import java.time.LocalDateTime
  * P159): a worker's first team (`Setup`) or a change of team (`Change`), asked by the project's HR Exec, the HR Head or
  * the admin, decided by whom the approval screen names, never by the person who asked. Read with `team_requests`
  * (Pending, those the person may see) and decided with `team_request_decide`, a signed decision (SignedDecision SD1,
- * Outbox C18: only online, never queued by the app's own hand). The server's `waiting` does not list team requests
+ * Outbox C18: kept and sent again by itself like every signed decision, SD6). The server's `waiting` does not list team requests
  * today, so Inbox reads `team_requests` beside it and lists those with `can_decide` (server need T1 in the README).
  *
  * Path table (one test per row in TeamDecisionsTest):

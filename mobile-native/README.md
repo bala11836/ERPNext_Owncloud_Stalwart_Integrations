@@ -406,15 +406,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
   server keeps no request ID for them). b137: `busy` (another approver at the same moment) is never final: sent
-  again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (a stopped
-  app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
+  again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (from the
+  first `busy` on, a stopped app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
   accepted" (SD17). A kept decision decided first by someone else is told by its document: "Not
   accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals page an answer that cannot be read, or a failed
   check of an earlier decision, and on the attendance, team request and whole sheet pages a lost answer or `in_progress`, is checked with `request_status` by itself
-  ("Checking by itself whether it arrived."), with "Try again" only when the server never got it. While kept
+  ("Checking by itself whether it arrived."), with "Try again" only when the server never got it or its first answer cannot be read either. While kept
   decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
-  app to send it."; no document, name or amount), again when a network returns and once for each one 2 hours before its window ends
-  (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox); the app still
+  app to send it."; no document, name or amount), once more when a network returns if there was none when the entry was made, and once for each one 2 hours before its window ends
+  (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
   sends them only while open (SD10).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a

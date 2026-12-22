@@ -423,6 +423,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `request_keep_days` | whole number | 90 to 365 | `90` |
 | `recheck_tries` | whole number | 1 to 5 | `3` |
 | `recheck_stale_minutes` | whole number | 2 to 30 | `5` |
+| `speed_record` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P336: whether this person's phone records how fast the app works; absent from an older server: no) | `"yes"` |
 
 ### The download page (P143; no call, two public addresses)
 
@@ -2459,6 +2460,8 @@ contract fingerprint:
   `report_rate_limited`, `report_store_full`; also `not_signed_in`, `not_allowed`, `not_available`. The reader's
   calls (`phone_app.test_reports`) are not the app's. The data message `test_report` carries nothing but its kind,
   normal priority. Fields: `phone_app/README.md`, "Reports from phones".
+  Speed records (P336) use the same call with `kind` = `speed` and their own fields (`phone_app/README.md`, "Speed
+  records"): once a day, only while `settings.speed_record` is `"yes"`; also `speed_off` (417: delete them).
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 

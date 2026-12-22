@@ -34,6 +34,7 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   **Phone Sign-up Request** and **Phone Sign-up Settings**; **Phone Number Check**.
 - `test_report_rules.py` (the rules without Frappe) and `test_reports.py` (on the site): reports from phones (P331);
   the upload `upload_test_report` is in `api.py` (part of the contract fingerprint), the reader's calls are not.
+- `speed_rules.py` (without Frappe): speed records from phones (P336), taken by the same upload and `test_reports.py`.
 - `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
   (every 5 minutes) is registered in the app's `hooks.py`, outside the feature switch.
 
@@ -476,6 +477,47 @@ host refuses `.../phone_app.test_reports.*` at the gateway (`cloud-native-phone-
 the code); the upload has its own bearer router with a 3 MB body cap (`cloud-native-phone-report-upload`). Only an owner gives or takes the reader role or changes its keys
 (`guard_reader_account`, User validate).
 
+## Speed records (P336, step 1)
+
+`upload_test_report` with `kind` = `speed`: how fast the app worked on one phone, once a day. **Times, sizes, counts and
+fixed code words only**: every field of a row has its own check in `speed_rules.py` (`ROWS`), and a row with anything
+else is dropped whole and counted.
+
+| Field | Rule |
+|:--|:--|
+| `report_id`, `occurred_at` (the first row), `taken_at`, `app_version`, `app_build`, `android_sdk`, `device` | as a report's |
+| `clock_offset_s` | server clock minus phone clock, whole seconds as text, or null |
+| `rows_dropped` | rows the phone dropped (its own caps, a lost buffer), digits |
+| `speed` | base64 of gzip (one or more members) of the rows, one JSON object a line: at most 1 MB zipped, 20 MB and 30,000 rows unpacked (never unpacked further), 1,000 characters a row; more than 1 % bad rows refuse the batch |
+
+A server call (`k` = `call`):
+
+| Field | What |
+|:--|:--|
+| `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:step`, `signin:enrol`, `signin:token`, `signin:revoke`, `other` |
+| `id` | the call's `X-Request-ID` (a UUID); left out for mail and sign-in steps |
+| `at` | when it began, the phone's clock, epoch ms |
+| `connect`, `out`, `first`, `ms` | from the beginning, in ms: connected (name lookup and TLS included), the body written, the answer's first byte, the end; the first three left out when not reached. A connection that was still open connects in a few ms |
+| `up`, `down` | bytes of the body sent and of the answer read (after unzipping) |
+| `sent` | 1 when the request was written, 0 when it was not |
+| `status`, `end`, `err` | the answer's status; why it has none or was cut: `no_answer`, `unsafe`, `past_limit`, `held` (the app waited for a busy server and did not ask); the error's class name from a fixed list |
+| `net`, `metered`, `band`, `signal` | `wifi`, `mobile`, `other`, `none`; 0 or 1; the phone's own estimate of the downlink in six bands; Wi-Fi bars 0 to 4 where Android gives them. Never a network's name |
+| `private`, `open` | over the private network; the app was in front |
+
+A wait of the offline send queue (`k` = `wait`): `call`, `id`, `at` (when it left the queue), `waited` (ms since the tap),
+`end` (`done`, `refused`, `past_limit`, `dropped`), `offline` (it was made without signal), `open`.
+
+On arrival each row is matched with that person's own App Request Trace rows by request ID and call name; the nearest
+in time when a resend used the ID again. A matched row gets `server_ms`; the batch keeps the counts `matched`,
+`answer_lost`, `not_arrived` and `slow_outside` (on Wi-Fi, more than 3 seconds outside the server).
+
+At most 4 uploads a day per phone, not counted with the reports; at most 512 MB on the site, apart from the reports'
+cap. Kept as the reports are (`private/test-phone-report/speed/sp-<32 hex>`, rows encrypted, 14 days). Refusals: the
+reports' codes, and `speed_off` (417) while the owner has `speed_record` off for all or for this person.
+
+Reader call: `speed_batches(user, name)` (GET, the reports' reader rules): the batches' metadata and counts; with `name`
+that batch and its rows. With bench: `bench_speed_batches`. Every read is in the read log.
+
 ## Tests
 
 Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
@@ -487,6 +529,7 @@ not run together in one process.
     PYTHONPATH=. python tests/test_number_check.py
     PYTHONPATH=. python tests/test_vendor_number_check.py
     PYTHONPATH=. python tests/test_phone_test_reports.py
+    PYTHONPATH=. python tests/test_phone_speed.py
 
 ### Not tested here
 

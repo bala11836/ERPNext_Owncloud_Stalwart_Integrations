@@ -7,11 +7,12 @@ discussion that led to a decision is not repeated here.
 ### A call the database undid is no longer answered as done (22 December 2026)
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
-  is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is rolled
-  back too, and the call is answered `in_progress`: no result is kept, and the app sends the same request again, which
-  carries it out. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge, comes
-  back for the rest of its own time (`request_log.give_back`), so that resend is not refused; after a refusal it stays
-  used up. A resend after that time is refused as any late one is: the person checks in again.
+  is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is
+  rolled back too, and the call is answered `in_progress`: no result is kept, and the app sends the same request again,
+  which carries it out. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
+  comes back after any failure without a code, for the rest of its own time (`request_log.give_back`), so that resend is
+  not refused; after a refusal, which has a code, it stays used up. A resend after that time is refused as any late one
+  is: the person checks in again.
 - **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
   not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
   not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and

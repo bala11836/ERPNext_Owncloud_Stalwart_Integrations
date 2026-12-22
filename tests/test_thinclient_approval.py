@@ -415,8 +415,38 @@ class ServicePhoneKeys(unittest.TestCase):
         svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=121))
         self.assertEqual([c[2] for c in hs.calls if c[1] == 'preauthkey/expire'], [{'id': 41}])
         self.assertEqual([e['id'] for e in self.pending.load()], ['42'], 'the acknowledged key is kept')
-        svc.sweep(hs, self.pending, NOW + datetime.timedelta(minutes=11))
-        self.assertEqual(self.pending.load(), [], 'forgotten once its own expiry has passed')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(minutes=59))
+        self.assertEqual(len(self.pending.load()), 1, 'known for an hour, also past its own expiry')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(hours=1))
+        self.assertEqual(self.pending.load(), [])
+
+    def test_the_removal_of_a_key_past_its_own_expiry_is_finished_at_once(self):
+        # Third review, S3: the file had forgotten the key, so a node that was removed was reported as not finished.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        svc.phone_key_ack(self.pending, '41')
+        later = NOW + datetime.timedelta(minutes=20)
+        svc.sweep(hs, self.pending, later)
+        hs.calls.clear()
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, {('41', '2026-12-13T06:00:00Z')}, later),
+                         {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual([c[:2] for c in hs.calls], [('GET', 'node'), ('DELETE', 'node/1')], 'nothing left to expire')
+        self.assertEqual(self.pending.load(), [])
+
+    def test_a_phone_node_that_names_no_join_key_keeps_the_removal_unfinished(self):
+        # Third review, S1: it was skipped and the removal said "finished".
+        pair = ('41', '2026-12-13T06:00:00Z')
+        later = NOW + datetime.timedelta(days=1)
+        for made in (None, {}, {'id': '41'}, {'id': '41', 'createdAt': 'x'}, {'createdAt': CREATED}):
+            odd = dict(phone_node('2', '41'), preAuthKey=made)
+            hs = FakePhoneHeadscale(nodes=[odd, phone_node('1', '41')])
+            self.assertEqual(svc.remove_phone_nodes(hs, self.pending, {pair}, later),
+                             {'ok': True, 'removed': ['1'], 'failed': 1}, made)
+            self.assertIn('phone node 2: Headscale names no join key', self.logged())
+            self.assertEqual([e['id'] for e in self.pending.load()], ['41'], 'the sweep and the ERP go on')
+            hs.nodes = [dict(odd, tags=['tag:thinclient'])]   # the device is gone; one with another tag is no phone
+            svc.sweep(hs, self.pending, later)
+            self.assertEqual(self.pending.load(), [])
 
     def test_a_failed_expire_is_tried_again_at_the_next_pass(self):
         hs = FakePhoneHeadscale()

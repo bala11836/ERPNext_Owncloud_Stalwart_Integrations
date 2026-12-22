@@ -205,9 +205,12 @@ class MainActivity : FragmentActivity() {
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
 
-    /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
+    /**
+     * I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable), nor
+     * while a sign-out's wipe is due (P331: after one that failed, an unlock would send under the sign-in it ends).
+     */
     private fun sendWaiting(wait: Boolean = false) {
-        if (!Session.isOpen) return
+        if (!Session.isOpen || account.signOutDue) return
         val made = account.signInNumber
         // b110: a leave request sealed before an app stop joins the outbox first (MD 9 Dec: sent by itself).
         work { serverHr.adoptUnsent(); outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
@@ -287,6 +290,7 @@ class MainActivity : FragmentActivity() {
      * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
      */
     private fun withLockKey(next: (String?) -> Unit) {
+        if (signingOut) return // as [readLock], for a sign-up link tapped meanwhile; no answer: its words would stay on the sign-up's page
         if (lock.state() == KeyState.PRESENT) return next(null)
         if (asking) return next("Another fingerprint question is open. Try again.")
         asking = true
@@ -299,6 +303,9 @@ class MainActivity : FragmentActivity() {
         }
     }
     private var door by mutableStateOf<Door>(Door.Out())
+
+    /** P331: the reports' notice stands before the app's screens until this person's OK ([Account.reportsNoticeDue]). */
+    private var noticeDue by mutableStateOf(false)
 
     /**
      * The one stand-in left at the door: a test build without a server has nobody to sign in, so a phone without
@@ -346,6 +353,7 @@ class MainActivity : FragmentActivity() {
         val changed = account.door
         runOnUiThread {
             door = account.door
+            noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             planStartAgain(changed)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
@@ -370,6 +378,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        if (account.onSendsWaiting === inAppGone) account.onSendsWaiting = {}
         if (PrivateLink.changed === onNetwork) PrivateLink.changed = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
@@ -441,13 +450,26 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
+    /** P331: while a sign-out runs only [SigningOut] is shown, so no new work is begun and lost; the same in every screen of this process. */
+    private val signingOut get() = account.signingOut
+
+    /**
+     * The phone is wiped, off the main thread (P331: phone reports that wait are tried once first, at most 5 s); the
+     * server is told afterwards, when it can be reached. However it ends, the screen then in use reads the lock again
+     * ([onAccount]).
+     */
     private fun signOut() {
+        if (!account.beginSignOut()) return
         val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
-        val tellServer = account.signOut()
-        traces = tracer.all()
-        readLock()
-        work { tellServer(); tellMail() }
+        work {
+            val tellServer = try {
+                account.signOut()
+            } finally { // however it ends
+                account.signOutEnded()
+            }
+            tellServer()
+            tellMail()
+        }
     }
 
     /**
@@ -594,14 +616,20 @@ class MainActivity : FragmentActivity() {
         opened(intent)
     }
 
+    /**
+     * Not during a sign-out: its wipe runs off the main thread and takes the lock's key before the lock's file, which
+     * read in between looks like a key the phone removed ("a new fingerprint"). It is read when the wipe is done
+     * ([onAccount]). For the same reason [touch] asks nothing meanwhile.
+     */
     private fun readLock(trouble: String? = null) {
+        if (signingOut) return
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
         // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
         if (lockView?.key == KeyState.LOST) desk.lockLost()
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
-        if (asking) return
+        if (asking || signingOut) return
         asking = true
         Session.askOnArrival = false
         ask(this) { result ->
@@ -749,11 +777,13 @@ class MainActivity : FragmentActivity() {
         // those are stricter, so the door is never looser than the server asked.
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
+        account.onSendsWaiting = inAppGone // P353: alerts wait for this phone: Inbox is read again
         PrivateLink.changed = onNetwork
         PrivateLink.load(applicationContext)
         PrivateLink.signedIn = { account.signedIn }
         companyNetwork = PrivateLink.shown()
         door = account.door
+        noticeDue = account.reportsNoticeDue()
         planStartAgain(door) // P308: a stuck start from before this screen is tried at its front (StartTimer)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
@@ -813,7 +843,9 @@ class MainActivity : FragmentActivity() {
                 val inviteFront = com.example.erp.core.inviteInstead(signedOutFront, TestParts.invitations, desk.ready, desk.offered != null, desk.enrolling, desk.hasKey)
                 // Back leaves the invitation page for the Welcome screens: the link is dropped (never used).
                 androidx.activity.compose.BackHandler(enabled = inviteFront) { desk.dropOffered() }
-                if (!Session.isOpen) {
+                if (signingOut) {
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { SigningOut() }
+                } else if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
                     }
@@ -821,6 +853,14 @@ class MainActivity : FragmentActivity() {
                     // Open, but nobody is signed in (or the app is too old): no screen of the app is shown.
                     Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
+                    }
+                } else if (view != null && noticeDue) {
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                        // Any build that is not a production release says "-test" after its version (build.gradle.kts).
+                        ReportsNotice("-test" in BuildConfig.VERSION_NAME, Account.reportsContact) {
+                            account.reportsNoticeRead()
+                            noticeDue = false
+                        }
                     }
                 } else if (view != null) AppFrame(
                     FrameState(

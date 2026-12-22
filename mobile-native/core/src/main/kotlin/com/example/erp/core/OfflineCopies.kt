@@ -36,6 +36,10 @@ import java.time.LocalDateTime
  * |      |                          | on: a copy is never the server's clock now                 |                                                      |
  * | OC12 | a read past its time     | (b55) the line says "No answer in time." (the phone may    | with a copy: "No answer in time. Shown as of today,  |
  * |      |                          | have signal), never "No connection."                       | 10:42."                                              |
+ * | OC13 | no amounts (P141, owner  | a Cockpit figure whose card counts (`function` "Count" in  | any other figure (a sum, an average, a function that |
+ * |      | 1 Dec 2026)              | the `doc` it is asked with): kept, shown offline           | is missing, unknown or unreadable): never kept; its  |
+ * |      |                          |                                                            | row says "Not read" and why; the figures kept before |
+ * |      |                          |                                                            | this rule go once (app `KeptCopies.dropOldFigures`)  |
  */
 object OfflineCopies {
     private const val HR = "erpnext_drive_integrations.custom_hr.api."
@@ -86,9 +90,12 @@ object OfflineCopies {
     /** OC5: past the offline hours, said where a copy was on screen. */
     const val HIDDEN = "No connection for too long. What this phone kept is hidden until the company system answers again."
 
-    /** OC1, OC10: whether this call's answer may be kept at all. */
-    fun keeps(method: String, args: Map<String, String?>): Boolean =
-        method in KEPT && args["doctype"]?.trim()?.equals("Salary Slip", ignoreCase = true) != true
+    /**
+     * OC1, OC10, OC13: whether this call's answer may be kept at all. [function]: for a Cockpit figure, the function in the
+     * `doc` it is asked with, which is the one ERPNext runs; only a count is certainly no amount.
+     */
+    fun keeps(method: String, args: Map<String, String?>, function: String? = null): Boolean =
+        method in KEPT && (method != Cockpit.GET_RESULT || function == Cockpit.COUNT) && args["doctype"]?.trim()?.equals("Salary Slip", ignoreCase = true) != true
 
     /**
      * OC8: the copy's name in the safe: the user (case ignored), the call and its arguments in a fixed order, hashed, so

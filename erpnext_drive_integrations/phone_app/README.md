@@ -502,7 +502,7 @@ A server call (`k` = `call`):
 | `sent` | 1 when the request was written, 0 when it was not |
 | `status`, `end`, `err` | the answer's status; why it has none or was cut: `no_answer`, `unsafe`, `past_limit`, `held` (the app waited for a busy server and did not ask); the error's class name from a fixed list |
 | `net`, `metered`, `band`, `signal` | `wifi`, `mobile`, `other`, `none`; 0 or 1; the phone's own estimate of the downlink in six bands; Wi-Fi bars 0 to 4 where Android gives them. Never a network's name |
-| `private`, `open` | over the private network; the app was in front |
+| `private`, `open` | its connection was opened through the private network (0 also when none was opened); the app was in front |
 
 A wait of the offline send queue (`k` = `wait`): `call`, `id`, `at` (when it left the queue), `waited` (ms since the tap),
 `end` (`done`, `refused`, `past_limit`, `dropped`), `offline` (it was made without signal), `open`.

@@ -91,12 +91,13 @@ object SpeedRecord {
  * [startedIn]: the phone reports' epoch it began in, so a call that outlives a sign-out is never kept.
  */
 class CallTimes(
-    name: String, requestId: String?, private val privateRoute: Boolean, val startedIn: Int,
+    name: String, requestId: String?, val startedIn: Int,
     private val at: Long = System.currentTimeMillis(), private val nano: () -> Long = System::nanoTime,
 ) {
     private val call = SpeedRecord.call(name)
     private val id = SpeedRecord.id(requestId)
     private val began = nano()
+    private var tunnel = false
     private var turn: Long? = null
     private var connect: Long? = null
     private var out: Long? = null
@@ -112,6 +113,9 @@ class CallTimes(
     private fun now() = ((nano() - began) / 1_000_000).coerceIn(0, SpeedRecord.LONGEST_MS)
 
     private inline fun mark(set: () -> Unit) = synchronized(this) { if (ms == null) set() }
+
+    /** Its connection is opened through the private network; never told (held, refused before that): not. */
+    fun tunnelled() = mark { tunnel = true }
 
     /** Its turn among the app's own calls came (P333: at most 4 at once). */
     fun turned() = mark { turn = now() }
@@ -143,7 +147,7 @@ class CallTimes(
         SpeedRecord.line(listOf(
             "k" to "call", "call" to call, "id" to id, "at" to at.coerceAtLeast(1), "ms" to (ms ?: now()), "turn" to turn, "connect" to connect, "out" to out, "first" to first,
             "up" to up, "down" to down, "sent" to sent, "status" to status, "end" to end, "err" to err, "net" to net.kind, "metered" to net.metered,
-            "band" to net.band, "signal" to net.signal, "private" to privateRoute, "open" to open,
+            "band" to net.band, "signal" to net.signal, "private" to tunnel, "open" to open,
         ))
     }
 }

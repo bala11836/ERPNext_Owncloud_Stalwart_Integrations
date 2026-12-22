@@ -11,7 +11,7 @@ class SpeedRecordTest {
     private val id = "0b7a4f8e-2c1d-4e5f-9a8b-7c6d5e4f3a2b"
     private val net = SpeedRecord.Net("wifi", metered = false, band = "5_to_20", signal = 3)
     private var nanos = 0L
-    private fun times(name: String = "frappe.ping", request: String? = id) = CallTimes(name, request, privateRoute = false, startedIn = 0, at = 1_000, nano = { nanos })
+    private fun times(name: String = "frappe.ping", request: String? = id) = CallTimes(name, request, startedIn = 0, at = 1_000, nano = { nanos })
     private fun after(ms: Long) { nanos += ms * 1_000_000 }
 
     @Test
@@ -39,6 +39,7 @@ class SpeedRecordTest {
         assertTrue(row { it.failed(java.security.cert.CertificateException("x"), unsafe = true) }.contains("\"end\":\"unsafe\",\"err\":\"other\""))
         assertTrue(row { it.connected(body = false); it.stop("past_limit") }.contains("\"sent\":1,\"end\":\"past_limit\""))
         assertTrue(row { it.stop("held") }.contains("\"sent\":0,\"end\":\"held\""))
+        assertTrue(row { it.tunnelled() }.contains("\"private\":1") && row { }.contains("\"private\":0"))
         assertTrue("neither an answer nor a fault", row { }.contains("\"end\":\"no_answer\""))
         assertFalse(row { it.answered(200) }.contains("\"end\""))
     }

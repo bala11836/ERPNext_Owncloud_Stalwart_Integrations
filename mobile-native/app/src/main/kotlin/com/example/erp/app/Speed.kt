@@ -111,8 +111,7 @@ internal object Speed {
     }
 
     /** A call begins: its marks. Never throws. */
-    fun begin(name: String, requestId: String?, privateRoute: () -> Boolean): CallTimes =
-        CallTimes(name, requestId, runCatching(privateRoute).getOrDefault(false), PhoneReports.epochNow())
+    fun begin(name: String, requestId: String?): CallTimes = CallTimes(name, requestId, PhoneReports.epochNow())
 
     /** A call is over (once per call). */
     fun ended(times: CallTimes, why: String? = null) {

@@ -105,14 +105,16 @@ open class HttpTransport(
     /**
      * b94: every connection is opened here. Through the private network's proxy only for the one host it carries; the
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
+     * P336: [times] (null: not recorded) is told here that the call goes through it, by the one answer it is opened with.
      */
     @androidx.annotation.VisibleForTesting
-    internal open fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
+    internal open fun open(uri: URI, signIn: Boolean = false, times: CallTimes? = null): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
         // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
         if (proxy == null && !signIn && held(uri)) throw PrivateLink.NotJoined()
         if (proxy == null) return uri.toURL().openConnection() as HttpURLConnection
+        times?.tunnelled()
         // b108 (PN17, PN18): through the node, the certificate must also match one of the company system's pins.
         return (uri.toURL().openConnection(proxy) as HttpURLConnection).also { (it as? javax.net.ssl.HttpsURLConnection)?.let(PrivateLink::pin) }
     }
@@ -264,7 +266,7 @@ open class HttpTransport(
         fun took() = (System.nanoTime() - started) / 1_000_000
         val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query"))
+            open(root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query"), times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -369,7 +371,7 @@ open class HttpTransport(
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
         val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method?$query"))
+            open(root.resolve("/api/method/$method?$query"), times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -468,7 +470,7 @@ open class HttpTransport(
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
         val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method?$query"))
+            open(root.resolve("/api/method/$method?$query"), times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -626,7 +628,7 @@ open class HttpTransport(
         unrecorded().bounded(ms, connection, late, urgent, work = work)
 
     /** P336: the marks of a call that begins now; its name only when it is a known one (core [SpeedRecord.call]). */
-    private fun timed(name: String, trackingId: String? = null): CallTimes = Speed.begin(name, trackingId) { route(root.host) != null }
+    private fun timed(name: String, trackingId: String? = null): CallTimes = Speed.begin(name, trackingId)
 
     /**
      * Mail (b61, core `Jmap`): one JMAP request ([json] posted, or a GET without it) to an address on this transport's
@@ -643,7 +645,7 @@ open class HttpTransport(
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return MailReply.NoConnection
         val times = timed(SpeedRecord.MAIL)
         val connection = try {
-            open(uri)
+            open(uri, times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -717,7 +719,7 @@ open class HttpTransport(
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return Fetched.Lost("another host")
         val times = timed(SpeedRecord.MAIL_FILE)
         val connection = try {
-            open(uri)
+            open(uri, times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -780,7 +782,7 @@ open class HttpTransport(
         fun took() = (System.nanoTime() - started) / 1_000_000
         val times = timed(if (path == com.example.erp.core.MailSignIn.TOKEN) SpeedRecord.SIGNIN_TOKEN else SpeedRecord.SIGNIN_REVOKE)
         val connection = try {
-            open(at.resolve(path), signIn = true)
+            open(at.resolve(path), signIn = true, times = times)
         } catch (e: IOException) {
             times.failed(e, unsafe(e))
             Speed.ended(times)
@@ -830,7 +832,7 @@ open class HttpTransport(
         const val PAST = "past_limit"
 
         /** Marks that go nowhere: of no epoch, so [Speed] keeps no row of them (P336). */
-        fun unrecorded() = CallTimes(SpeedRecord.OTHER, null, privateRoute = false, startedIn = -1)
+        fun unrecorded() = CallTimes(SpeedRecord.OTHER, null, startedIn = -1)
 
         /**
          * The ordinary calls' own threads (P333): at most 4 at once ([FIRST]'s 2 beside them: 6 in all). One exception, as

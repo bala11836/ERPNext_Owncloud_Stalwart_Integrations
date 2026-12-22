@@ -1457,7 +1457,7 @@ class HttpTransportTest {
         Hang(trickle = true).use { server ->
             val opened = java.util.concurrent.CopyOnWriteArrayList<java.net.HttpURLConnection>()
             val transport = object : HttpTransport(server.base, limit = short(300)) {
-                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = super.open(uri, signIn).also { opened += it }
+                override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?): java.net.HttpURLConnection = super.open(uri, signIn, times).also { opened += it }
             }
             transport.hop(java.net.CookieManager(), server.base + "/api/v3/flows/executor/x/", enrol = true)
             transport.hop(java.net.CookieManager(), server.base + "/api/v3/flows/executor/x/")
@@ -1519,7 +1519,7 @@ class HttpTransportTest {
             HttpTransport(gone, held = { true }).call("frappe.ping", emptyMap(), uuid())
             // A certificate this phone does not trust.
             val untrusted = object : HttpTransport(gone) {
-                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = throw javax.net.ssl.SSLHandshakeException("no").apply { initCause(java.security.cert.CertificateException("CN=a.host")) }
+                override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?): java.net.HttpURLConnection = throw javax.net.ssl.SSLHandshakeException("no").apply { initCause(java.security.cert.CertificateException("CN=a.host")) }
             }
             untrusted.call("frappe.ping", emptyMap(), uuid())
             // The server asked to wait: nothing was asked.
@@ -1535,13 +1535,39 @@ class HttpTransportTest {
         }
     }
 
+    /** P336: `private` is the route the connection was opened with, asked once and for its own host, whatever a later question would get. */
+    @Test
+    fun p336_theTunnelIsRecordedAsTheConnectionWent() {
+        SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
+            val gone = Hang().let { server -> server.base.also { server.close() } } // nobody listens there
+            fun through(base: String) = java.net.Proxy(java.net.Proxy.Type.HTTP, URI(base).let { java.net.InetSocketAddress(it.host, it.port) })
+            var asked = 0
+            /** The status of a call whose route is [first] at the first question and [later] at every other. */
+            fun call(base: String, first: java.net.Proxy?, later: java.net.Proxy?, hold: com.example.erp.core.SlowDown = com.example.erp.core.SlowDown { 0L }): Int? {
+                asked = 0
+                return (HttpTransport(base, slowDown = hold, route = { if (asked++ == 0) first else later }).call("frappe.ping", emptyMap(), uuid()) as? Reply.Answer)?.status
+            }
+            Pretend(200, "{}").use { assertEquals("the node went down just after", 200 to 1, call(gone, first = through(it.base), later = null) to asked) }
+            Pretend(200, "{}").use { assertEquals("it came up just after", 200 to 1, call(it.base, first = null, later = through(gone)) to asked) }
+            // Held by a busy server: no connection was opened, so no route was asked for.
+            val hold = com.example.erp.core.SlowDown { 0L }.apply { note("frappe.ping", 429, "120", 0) }
+            assertEquals(429 to 0, call(gone, first = through(gone), later = through(gone), hold = hold) to asked)
+            // Another host than the server's (the mail sign-in's): its own route, not the server's.
+            Pretend(200, "{}").use { server ->
+                val http = HttpTransport("https" + "://erp.invalid", signIn = server.base, route = { host -> through(gone).takeIf { host == "erp.invalid" } })
+                assertEquals(200, (http.signInForm(com.example.erp.core.MailSignIn.TOKEN, "a=b") as Reply.Answer).status)
+            }
+            assertEquals(listOf(1, 0, 0, 0), speed.rows().map { it["private"] })
+        }
+    }
+
     /** P336: a recording that cannot keep anything changes no answer of any call. */
     @Test
     fun p336_aBrokenRecordingChangesNoCall() {
         SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
             speed.lock.during = { throw IllegalStateException("broken") }
-            val http = object : HttpTransport("https" + "://erp.invalid", route = { throw IllegalStateException("broken") }) {
-                override fun open(uri: URI, signIn: Boolean): java.net.HttpURLConnection = throw java.io.IOException("no")
+            val http = object : HttpTransport("https" + "://erp.invalid") {
+                override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?): java.net.HttpURLConnection = throw java.io.IOException("no")
             }
             assertTrue(http.call("frappe.ping", emptyMap(), uuid()) is Reply.NoConnection)
             Speed.flush(waitMs = 5_000)

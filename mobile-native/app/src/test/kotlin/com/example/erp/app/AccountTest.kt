@@ -4986,7 +4986,7 @@ class AccountTest {
         until("A is in") { account.door is Door.In }
         noticeRead()
         SpeedCatcher(app).use { speed ->
-            fun record() { Speed.ended(Speed.begin("frappe.ping", java.util.UUID.randomUUID().toString()) { false }); Speed.flush(waitMs = 5_000) }
+            fun record() { Speed.ended(Speed.begin("frappe.ping", java.util.UUID.randomUUID().toString())); Speed.flush(waitMs = 5_000) }
             fun upload(kind: String) = PhoneReports.signedIn(app, account)!!.transport.call(PhoneReports.METHOD, mapOf("kind" to kind), java.util.UUID.randomUUID().toString())
             record()
             val kept = speed.files().map { it.name }

@@ -94,7 +94,7 @@ class SpeedTest {
     @After
     fun close() = speed.close()
 
-    private fun call(name: String = "frappe.ping"): CallTimes = Speed.begin(name, UUID.randomUUID().toString()) { false }
+    private fun call(name: String = "frappe.ping"): CallTimes = Speed.begin(name, UUID.randomUUID().toString())
     private fun record(n: Int) = repeat(n) { Speed.ended(call()) }
 
     @Test

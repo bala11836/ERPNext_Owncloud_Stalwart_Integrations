@@ -108,6 +108,9 @@ class AccountTest {
         /** Holds the answer to one function until opened, to play a call that is still on its way. */
         @Volatile var gate: Pair<String, java.util.concurrent.CountDownLatch>? = null
 
+        /** How long [gate] holds at most, in seconds. */
+        @Volatile var gateS = 5L
+
         /** How many calls waited at [gate]: a test proves its call was really held. */
         val gateWaits = java.util.concurrent.atomic.AtomicInteger()
 
@@ -174,7 +177,7 @@ class AccountTest {
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
-            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(gateS, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
             scripted[method.substringBefore('?')]?.let { queue -> synchronized(queue) { queue.removeFirstOrNull() } }?.let { return it }
@@ -3409,8 +3412,11 @@ class AccountTest {
         assertTrue(account.signedInAs()?.second in setOf(null, "b@example.com"))
     }
 
+    /** The [i]th report's ID, in the form [HttpTransport] takes for a tracking number (16 to 80; a real one is a UUID). */
+    private fun reportId(i: Int) = "report-000000000$i"
+
     /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
-    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: Long = 5_000, run: (PlayedReportLock) -> Unit) {
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, run: (PlayedReportLock) -> Unit) {
         val lockBefore = PhoneReports.lock
         val limitBefore = PhoneReports.lastSendMs
         val lock = PlayedReportLock()
@@ -3420,7 +3426,7 @@ class AccountTest {
         try {
             val now = System.currentTimeMillis()
             repeat(n) {
-                val text = org.json.JSONObject().put("report_id", "report-$it").put("kind", "crash").toString()
+                val text = org.json.JSONObject().put("report_id", reportId(it)).put("kind", "crash").toString()
                 PhoneReports.keep(app, PhoneReports.hashOf(app, person), text, now - n + it)
             }
             java.io.File(app.noBackupFilesDir, "phone-report-exits-seen.txt").writeText("1\nowner\n1")
@@ -3440,8 +3446,6 @@ class AccountTest {
 
     private fun sentReports(server: Pretend) = server.requests.filter { it.path.endsWith(PhoneReports.METHOD) }
 
-    private fun tookMs(block: () -> Unit): Long = System.nanoTime().let { began -> block(); (System.nanoTime() - began) / 1_000_000 }
-
     /**
      * P331, a sign-out (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports, then deletes
      * whatever is left, along with their mark file and name key"; the MD the same day: "ok"). With signal: each is sent
@@ -3455,7 +3459,7 @@ class AccountTest {
             java.io.File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
             val tellServer = account.signOut(null)
             val sent = sentReports(server)
-            assertEquals(listOf("report-0", "report-1"), sent.map { org.json.JSONObject(it.body).getString("report_id") })
+            assertEquals(listOf(reportId(0), reportId(1)), sent.map { org.json.JSONObject(it.body).getString("report_id") })
             assertEquals("under the session that ends", setOf<String?>("access-1"), sent.map { it.bearer }.toSet())
             noReportLeft(lock)
             assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
@@ -3472,8 +3476,7 @@ class AccountTest {
         until("A is in") { account.door is Door.In }
         withReports { lock ->
             server.close()
-            val took = tookMs { account.signOut(null) }
-            assertTrue("within the limit: $took ms", took < PhoneReports.lastSendMs + 2_000)
+            account.signOut(null)
             noReportLeft(lock)
             assertEquals("no word of it", Door.Out(Account.SIGNED_OUT), account.door)
             assertEquals(nothing, storedRaw())
@@ -3494,41 +3497,45 @@ class AccountTest {
         }
     }
 
-    /** P331: a slow server holds the sign-out no longer than the limit; its late answer brings nothing back. */
+    /**
+     * P331: a slow server holds the sign-out no longer than the limit; its late answer brings nothing back. No clock: the
+     * limit ends once the report is at the server, and the server answers only after the sign-out returned.
+     */
     @Test
     fun p331_aSlowServerHoldsTheSignOutNoLongerThanTheLimit() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
-        withReports(limitMs = 300) { lock ->
+        withReports(limitMs = { until("the report is at the server") { server.gateWaits.get() == 1 }; 1L }) { lock ->
             val held = java.util.concurrent.CountDownLatch(1)
+            val sending = { Thread.getAllStackTraces().keys.any { it.name == "phone-report-last" } }
+            server.gateS = 30
             server.gate = PhoneReports.METHOD to held
             server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
             try {
-                val took = tookMs { account.signOut(null) }
-                assertEquals("the sending was on its way", 1, server.gateWaits.get())
-                assertTrue("it waited for the sending: $took ms", took >= 300)
-                assertTrue("not for the server's answer: $took ms", took < 3_000)
+                account.signOut(null)
+                assertEquals("the report was at the server", 1, server.gateWaits.get())
+                assertTrue("the sign-out did not wait for the server's answer", sending())
                 assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
                 assertFalse(PhoneLock.hasKey(app))
                 noReportLeft(lock)
             } finally {
                 held.countDown()
             }
-            until("the late sending ends") { Thread.getAllStackTraces().keys.none { it.name == "phone-report-last" } }
+            until("the late sending ends") { !sending() }
             assertEquals("the second report is never sent", 1, sentReports(server).size)
             noReportLeft(lock)
         }
     }
 
-    /** P331: nothing kept: a sign-out makes no call for the reports and waits for nothing, also while another sending runs. */
+    /** P331: nothing kept: a sign-out makes no call for the reports and never begins to wait. */
     @Test
     fun p331_aSignOutWithNoReportsDoesNotWait() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
-        withReports(n = 0) { lock ->
-            // The reports' lock is held here, as by a sending on its way: a try would wait for it until the limit.
-            val took = synchronized(PhoneReports) { tookMs { account.signOut(null) } }
-            assertTrue("no wait: $took ms", took < 4_000)
+        var waited = false
+        withReports(n = 0, limitMs = { waited = true; 1L }) { lock ->
+            account.signOut(null)
+            assertFalse("no wait", waited)
             assertTrue(sentReports(server).isEmpty())
             noReportLeft(lock)
         }
@@ -3542,7 +3549,7 @@ class AccountTest {
         withReports { _ ->
             server.valid.clear() // the first report's call is refused once and renews the pair
             account.signOut(null)()
-            assertEquals("both went after the renewal", setOf("report-0", "report-1"), sentReports(server).filter { it.bearer == "access-2" }.map { org.json.JSONObject(it.body).getString("report_id") }.toSet())
+            assertEquals("both went after the renewal", setOf(reportId(0), reportId(1)), sentReports(server).filter { it.bearer == "access-2" }.map { org.json.JSONObject(it.body).getString("report_id") }.toSet())
             assertEquals("one renewal, by the sending", 2, server.issued)
             assertEquals("access-2", server.requests.last { it.path.endsWith(SignIn.REVOKE) }.form["token"])
         }

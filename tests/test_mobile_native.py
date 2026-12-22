@@ -454,8 +454,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(reports.count('.generateKey()'), 1)
         self.assertEqual(reports.count('made())'), 1)
         # The owner and the MD, 22 Dec 2026: a sign-out tries once to send (at most 5 s), then the wipe takes what is left.
-        self.assertIn('internal var lastSendMs = 5_000L', reports)
-        self.assertIn('runCatching { sending.join(lastSendMs) }', reports)
+        self.assertIn('const val LAST_SEND_MS = 5_000L', reports)
+        self.assertIn('internal var lastSendMs: () -> Long = { LAST_SEND_MS }', reports)
+        self.assertIn('runCatching { sending.join(lastSendMs()) }', reports)
         out = main['Account.kt'].split('fun signOut(')[1].split('\n    }\n')[0]
         self.assertLess(out.index('PhoneReports.sendLast(app, this)'), out.index('val last = tokens() ?: fresh ?: held'))
         self.assertLess(out.index('PhoneReports.sendLast(app, this)'), out.index('wipe()'))

@@ -107,8 +107,11 @@ object PhoneReports {
     /** Writes one file of P331; a test sets its own (a full storage, a [forget] in the middle of it). */
     internal var writeFile: (File, ByteArray) -> Unit = { file, bytes -> file.writeBytes(bytes) }
 
-    /** How long a sign-out waits for its one sending ([sendLast]), in all; a test sets its own. */
-    internal var lastSendMs = 5_000L
+    /** How long a sign-out waits for its one sending ([sendLast]), in all. */
+    const val LAST_SEND_MS = 5_000L
+
+    /** [LAST_SEND_MS], asked once the sending has begun; a test sets its own, to end the wait at a moment it knows. */
+    internal var lastSendMs: () -> Long = { LAST_SEND_MS }
 
     /** The screen part, its only two uses (P331: removed after the first 3 months, with ScreenCapture.kt). */
     private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part
@@ -172,7 +175,7 @@ object PhoneReports {
     /**
      * A sign-out's one attempt (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports,
      * then deletes whatever is left"; the MD the same day: "ok"): what is kept is sent under [account]'s sign-in, which
-     * is still good, on its own thread. Returns when that is done or given up, after [lastSendMs] at the latest, and at
+     * is still good, on its own thread. Returns when that is done or given up, after [LAST_SEND_MS] at the latest, and at
      * once when nothing is kept; the caller then wipes ([forget]). A pause after a failed send is not waited for: there
      * is no later try. A call still on its way then writes nothing back ([send], [forget]'s epoch). Nothing is shown and
      * nothing is thrown. Never on the main thread, nor under the account's lock (the sending takes it).
@@ -187,7 +190,7 @@ object PhoneReports {
                 // What did not go is deleted with the rest.
             }
         }
-        runCatching { sending.join(lastSendMs) }
+        runCatching { sending.join(lastSendMs()) }
     }
 
     /**

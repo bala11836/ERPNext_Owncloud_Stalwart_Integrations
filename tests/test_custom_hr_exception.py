@@ -1834,3 +1834,120 @@ class PayrollAtSubmit(Base):
         self.patch(self.frappe.db, 'get_value', lambda doctype, filters=None, fields=None, *a, **k:
                    0 if (doctype, fields) == ('Employee', 'custom_field_attendance_required') else base_value(doctype, filters, fields, *a, **k))
         self.guards.before_submit_attendance(self.draft(employee='EMP-OFFICE'))  # no refusal
+
+
+class DeskDrafts(Base):
+    """Follow-up of #484 (owner's agent, 22 December 2026): who submits or changes a draft Attendance is asked what its
+    creator is asked, and a Half Day with a leave type is a leave day only under an approved leave application."""
+    DAY = date(2026, 11, 30)
+
+    def setUp(self):
+        super().setUp()
+        self.guards = self.real_guards()
+        self.m.exc.open_for(self.entry(), 'pm@x')
+        self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
+        self.frappe.roles.update({'marker@x': {'HR Manager'}, 'hr2@x': {'HR Manager'}})
+        self.leaves = []
+        base_all, base_exists = self.frappe.get_all, self.frappe.db.exists
+        self.patch(self.frappe, 'get_all', lambda doctype, *a, **k:
+                   [Row(x) for x in self.leaves if self.covers(x, k['filters'])] if doctype == 'Leave Application'
+                   else base_all(doctype, *a, **k))
+        self.patch(self.frappe.db, 'exists', lambda doctype, *a, **k:
+                   doctype == 'DocType' or base_exists(doctype, *a, **k))
+
+    @staticmethod
+    def covers(leave, asked):
+        day = asked['from_date'][1]
+        return (all(leave[f] == asked[f] for f in ('employee', 'docstatus', 'status'))
+                and leave['from_date'] <= day <= leave['to_date'])
+
+    def desk(self, user, before=None, new=False, **more):
+        """The code of the guard's refusal (`uncoded` without one), None when it lets the save through."""
+        doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=self.DAY, status='Present', docstatus=0), **more)
+        stored = dict(doc, **(before or {}))
+        doc.update(is_new=lambda: new, has_value_changed=lambda f: stored.get(f) != doc.get(f),
+                   flags=types.SimpleNamespace(field_service=more.get('service', False)))
+        self.frappe.session.user = user
+        try:
+            save = lambda: self.guards.validate_attendance(doc)
+            return self.code(save) or ('uncoded' if self.refused(save) else None)
+        finally:
+            self.frappe.session.user = 'hr@x'
+
+    def test_who_marked_the_worker_never_submits_someone_elses_draft(self):
+        self.assertEqual(self.desk('marker@x', docstatus=1), 'own_record')
+        self.assertIsNone(self.desk('hr2@x', docstatus=1), 'another HR person submits it')
+        self.assertEqual(self.desk('pm@x', docstatus=1), 'uncoded', 'nor anyone who may not create it')
+        self.assertIsNone(self.desk('marker@x', docstatus=1, service=True), "the approval's own record")
+
+    def test_nor_changes_whose_day_which_day_or_what_it_says(self):
+        for before in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 11, 29)}, {'status': 'Absent'}):
+            with self.subTest(before):
+                self.assertEqual(self.desk('marker@x', before), 'own_record')
+                self.assertIsNone(self.desk('hr2@x', before), 'another HR person changes it')
+        self.assertIsNone(self.desk('marker@x', {'late_entry': 1}), 'nothing of the day changed')
+
+    def test_a_draft_submitted_after_payroll_still_says_payroll_done(self):
+        # The draft's question leaves payroll out: before_submit_attendance refuses with its own code (PayrollAtSubmit).
+        self.patch(self.m.exc, '_paid', lambda employee, day: True)
+        self.assertIsNone(self.desk('hr2@x', docstatus=1))
+        self.assertEqual(self.desk('hr2@x', new=True), 'uncoded', 'a new one is refused as before')
+
+    def test_a_half_day_with_a_leave_type_needs_an_approved_leave_of_that_day(self):
+        half = dict(new=True, status='Half Day', leave_type='Casual Leave')
+        leave = dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
+                     half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)
+        self.assertEqual(self.desk('marker@x', **half), 'own_record', 'no leave application')
+        for wrong in ({'docstatus': 0}, {'status': 'Rejected'}, {'employee': 'EMP-2'}, {'to_date': date(2026, 11, 29), 'from_date': date(2026, 11, 29)}):
+            with self.subTest(wrong):
+                self.leaves = [dict(leave, **wrong)]
+                self.assertEqual(self.desk('marker@x', **half), 'own_record')
+        self.assertIsNone(self.desk('hr2@x', **half), 'an HR person who may record the day')
+        self.leaves = [leave]
+        self.assertIsNone(self.desk('marker@x', **half), "Frappe HR's own leave day")
+        self.leaves = []
+        self.assertIsNone(self.desk('marker@x', new=True, status='On Leave', leave_type='Casual Leave'), 'On Leave is unchanged')
+
+    def test_a_half_day_without_its_leave_is_checked_for_payroll_too(self):
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: True)
+        doc = Row(employee='EMP-1', attendance_date=self.DAY, status='Half Day', leave_type='Casual Leave')
+        self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
+        self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
+                            half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
+        self.assertIsNone(self.code(lambda: self.guards.before_submit_attendance(doc)))
+
+
+class SentAgain(Base):
+    """A rejection is final at `submit` too (follow-up of #484): the real submit_entry on the fakes."""
+
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import presence
+        s = self.m.service
+        self.patch(presence, 'guard', lambda act: None)
+        for name, value in (('site_access', lambda *a: True), ('engineer_leads', lambda *a: False),
+                            ('verifier_for', lambda *a: None), ('approve_without_review', lambda doc: False),
+                            ('notify_approvers', lambda *a: None)):
+            self.patch(s, name, value)
+        self.patch(self.m.domain, 'verification_needed', lambda *a: False)
+        self.frappe.session.user = 'sup@x'
+
+    def sent(self, state):
+        return self.entry(state=state, attendance_status='Present', photo='/private/files/a.jpg', check_in_time=NOW)
+
+    def test_a_rejected_entry_is_not_sent_again(self):
+        doc = self.sent('Rejected')
+        doc['verified_by'] = 'eng@x'
+        self.assertEqual(self.code(lambda: self.m.service.submit_entry('FAE-1')), 'rejected_final')
+        with self.assertRaisesRegex(Refused, 'was rejected. A rejection is final.'):
+            self.m.service.submit_entry('FAE-1')
+        with self.assertRaises(Refused):  # the face queue and the phones' synced marks submit in the marker's name
+            self.m.service.submit_entry('FAE-1', actor='sup@x')
+        self.assertEqual((doc['state'], doc['verified_by'], self.saved_entries), ('Rejected', 'eng@x', []))
+
+    def test_a_draft_and_an_old_returned_one_are_sent_and_a_repeat_answers_as_before(self):
+        for state, answer in (('Draft', 'Submitted'), ('Returned', 'Submitted'), ('Submitted', 'Submitted'), ('Approved', 'Approved')):
+            with self.subTest(state):
+                self.sent(state)
+                self.assertEqual(self.m.service.submit_entry('FAE-1'), {'name': 'FAE-1', 'state': answer})

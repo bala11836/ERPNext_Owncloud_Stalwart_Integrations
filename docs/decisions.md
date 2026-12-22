@@ -13547,14 +13547,35 @@ check themselves in keep their existing workflows.
   and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
   people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
   marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
-  attendance), a face capture that was rejected before it became an entry, and who submits a draft Attendance that
-  someone else saved.
+  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
   `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
   `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
   `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
   AI-assisted by Claude Code.
+
+### Attendance drafts, a Half Day with a leave type, and a rejected entry sent again (P325 follow-up, 22 December 2026)
+
+- **Decided (owner's agent, 22 December 2026, on #484):** "yes, all three, in one follow-up PR. They are gaps against
+  rules already agreed: one person doesn't record their own mark, and a rejection is final."
+- **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
+  or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
+  worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
+  So a draft is submitted while the problem is open; once it is closed the draft is refused as a new record is.
+  Payroll keeps its own refusal at the submit (`payroll_done`).
+- **Half Day with a leave type:** Frappe HR does not stop it. HRMS v16.60.2 (`hrms/hr/doctype/attendance/attendance.py`,
+  `check_leave_record`, lines 197 to 206) only shows "No leave record found" and saves it. A Half Day is therefore a
+  leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
+  asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it records no work.
+- **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
+  back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
+- **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
+- **Where:** guide `docs/guides/field-attendance.md`, SOPs `docs/sop/attendance-exception-review.md` and
+  `docs/sop/attendance-approval.md`; `custom_hr/guards.py` (`leave_day`, `validate_attendance`,
+  `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`), `custom_hr/API.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`). No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

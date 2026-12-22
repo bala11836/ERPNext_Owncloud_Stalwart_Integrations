@@ -188,6 +188,7 @@ def run():
         frappe.set_user(hr)
         frappe.set_user(a)
         denied('a rejected entry cannot be captured again',lambda:service.capture(dict(payload(wr.name),name=rejected['name'],revision=frappe.db.get_value('Field Attendance Entry',rejected['name'],'revision'))))
+        denied('a rejected entry cannot be sent again',lambda:service.submit_entry(rejected['name']))
         frappe.set_user(boss)  # the repeated request below is the approver's own
         again=api.review(doc.name,'Approve',request_id=rid)
         check('the same request ID answers the first answer',again.get('repeated') and again['attendance']==approved['attendance'])

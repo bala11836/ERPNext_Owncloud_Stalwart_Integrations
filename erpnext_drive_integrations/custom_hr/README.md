@@ -142,7 +142,7 @@ value written around the form gives way to it), and nobody approves their own re
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
 - **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
-  `Reject`). A rejected entry makes no HR attendance, cannot be captured or corrected again (an own check-in too),
+  `Reject`). A rejected entry makes no HR attendance, cannot be captured, sent or corrected again (an own check-in too),
   and the person who recorded it is told that the day is not counted. **A rejection needs no reason** (owner,
   1 December 2026, replacing the rule of 30 November); remarks stay optional, at most 2,000 characters. **Every
   rejection opens an attendance exception** for HR and the admin (P156, below).
@@ -191,7 +191,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
-  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
+  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
+  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

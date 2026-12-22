@@ -825,7 +825,9 @@ Takes `name`, and optionally `request_id`. Only the person who captured the entr
 Answers `name`, `state`: `Pending Verification` (only where the site's `engineer_verification` is on and the
 supervisor has an engineer), `Verified` (the engineer captured it), `Submitted`, or `Approved` (a site that needs no
 approval, online). With `engineer_verification` off (the default since 30 November 2026), a sent entry goes
-straight to the project manager. A repeat answers the current state. An entry marked by hand is never approved
+straight to the project manager. A repeat answers the current state. A rejected entry is refused with
+`rejected_final` ("Attendance for this worker and shift was rejected. A rejection is final."), as `save_capture`
+refuses it. An entry marked by hand is never approved
 without the project manager, at every site; one marked by a picked name neither (P155).
 
 ### `my_records` (any)
@@ -1311,7 +1313,7 @@ characters), `revision` (the exception's revision the person opened; required, `
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
 only to the site's HR Exec or the HR Head, never to a person who captured or verified any of that worker's entries of
-that day at any site (`own_record`, on the Desk too), while the rejection's exception is open, or was closed at the Reject itself
+that day at any site (`own_record`, on the Desk too, where who submits or changes a draft is asked the same), while the rejection's exception is open, or was closed at the Reject itself
 with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
 confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at

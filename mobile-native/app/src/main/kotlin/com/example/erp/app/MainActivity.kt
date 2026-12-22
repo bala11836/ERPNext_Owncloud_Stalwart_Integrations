@@ -290,7 +290,7 @@ class MainActivity : FragmentActivity() {
      * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
      */
     private fun withLockKey(next: (String?) -> Unit) {
-        if (signingOut) return next(SIGNING_OUT) // as [readLock]: a sign-up link tapped meanwhile never reads the lock mid-wipe
+        if (signingOut) return // as [readLock], for a sign-up link tapped meanwhile; no answer: its words would stay on the sign-up's page
         if (lock.state() == KeyState.PRESENT) return next(null)
         if (asking) return next("Another fingerprint question is open. Try again.")
         asking = true
@@ -378,6 +378,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        if (account.onSendsWaiting === inAppGone) account.onSendsWaiting = {}
         if (PrivateLink.changed === onNetwork) PrivateLink.changed = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
@@ -775,6 +776,7 @@ class MainActivity : FragmentActivity() {
         // those are stricter, so the door is never looser than the server asked.
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
+        account.onSendsWaiting = inAppGone // P353: alerts wait for this phone: Inbox is read again
         PrivateLink.changed = onNetwork
         PrivateLink.load(applicationContext)
         PrivateLink.signedIn = { account.signedIn }
@@ -985,7 +987,10 @@ class MainActivity : FragmentActivity() {
                 now = LocalDateTime.now(),
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
-                trouble = view.trouble ?: desk.trouble,
+                // P323: after a sign-out the person lands on "Request access", which draws only this: the sign-out's own
+                // sentence. "Not finished" on whichever page is in front (a key that could not be cleared).
+                trouble = view.trouble ?: desk.trouble
+                    ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED },
                 busy = desk.busy,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,

@@ -225,10 +225,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   back, never followed, and reads as "signed out"), encrypted only (the device's own loopback address is the single
   exception, for the tests' pretend server; the manifest forbids cleartext as well), sends the tracking number with
   every call (`X-Request-ID`), the app's version on every call (`X-App-Version`, P158: from this client only, never
-  from a web page) and the sign-in token only as a header. Every call but a face file has a total time limit (b59,
+  from a web page) and the sign-in token only as a header. Every call but the pages of the workers' face numbers (`FacePhone.DOWNLOAD`) has a total time limit (b59,
   `core` `CallLimits`: 20 s for a read or a sign-in step, 60 s for a save or the token endpoint; b83: a file streamed to the phone
   30 s plus 1 s for every 32 KiB of its expected size (8 KiB for a Drive file or a mail attachment, which start again), at most 30 minutes; its part file kept for the next try's resume and never written after the limit), name lookup and request body included;
-  past it the connection is ended and the call answers as "no answer", as a lost connection does. A token renewal holds
+  past it the connection is ended and the call answers as "no answer", as a lost connection does. P333: at most 6 calls
+  run at once, 4 ordinary ones and 2 kept for decisions and sign-in steps (so those never wait behind photo saves or file
+  downloads; the start call counts as one after a sign-in, an unlock or a refused write, not when a screen reads it). The
+  face-number pages, one at a time, run outside both pools, so there can be a 7th call; the rest wait their turn (never refused), and a call's limit starts at its turn, the wait having its own
+  allowance (its limit, at least 60 s), so a call can take its limit plus that wait (a save up to 2 minutes); one that
+  gets no turn ends as "no answer", nothing sent, and never runs later. A token renewal holds
   no lock during its network call: a call that needs the same renewal waits for it at most 25 s. Every write the app makes carries its request ID under
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
@@ -389,6 +394,28 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
+- **A backup for a lost approval alert** (P321 = b127, A1, A2, A4; the owner's field `alert_id`, P299; `core` `Alerts.missed`, `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; app
+  `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
+  for me" (`waiting`) with the send-only token every 15 minutes (5-minute flex, no early retry) with a validated network
+  (one missed while offline runs when the network is back), and once after Google threw this phone's pushes away
+  (`onDeletedMessages`). Something new that no shown alert stands for and that was not in the last list read (by this
+  check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
+  opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
+  alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
+  now), which always rings, and a document's next step (the same mark, a higher `seq`), which rings also when the first
+  step's alert and removal were both lost. "Higher" is measured against the alert kept for the mark and against the time
+  kept with the list, in `seq`'s own unit (microseconds of the **site's wall clock**, not UTC): for the check the FIRST
+  reading that listed the mark (the answer's `Date` less the call's duration, in `bootstrap`'s `time_zone`; a later
+  reading never raises it), for Inbox the row's own `waiting_since`. Not known (a list from an earlier version, no
+  `Date` or one more than 2 minutes from the server time the phone expects, no zone, another zone since): it rings. What is new while the app just opened or its alerts are off is
+  not kept as seen, so a later check rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
+  alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
+  followed by one more ring.
+  Nothing runs signed out, for another person, past the offline hours, without the lock's key, with the app open, or
+  while the server asks to wait. A push sent twice (a server retry) shows once: by the server's `alert_id`, else by kind,
+  mark and `seq`; one without either always shows. The plain entry is always shown from the push alone, before anything
+  is fetched. Planned only while the server lists `waiting` among the send-only token's `calls` (P297): removing it there
+  stops every phone's check at its next start.
 - **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
@@ -497,6 +524,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
     leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+  - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
+    the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
+    any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
+    finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
+    sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,
@@ -1555,8 +1594,8 @@ when the signal returns are sent one at a time. Verify my number and a sign-up's
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
 **The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
-lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) goes at
-once, one try; background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
+lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
+in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
 busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
 sent again unless the person tapped, a save went through or something arrived in between; one recovery pass runs at the hold's end (core `Recovery` R15: "It is read again by itself shortly."); big transfers (lane 4: the face files, through

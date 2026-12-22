@@ -17,13 +17,14 @@ class SpeedRecordTest {
     @Test
     fun aCallsMarksInTheirOrder() {
         val call = times()
-        after(100); call.connected(body = true); call.connected(body = true)
+        after(30); call.turned()
+        after(70); call.connected(body = true); call.connected(body = true)
         after(50); call.written(1200)
         after(700); assertEquals(200, call.answered(200))
         after(20); call.read(300); call.read(40)
         after(10); call.stop()
         assertEquals(
-            """{"k":"call","call":"frappe.ping","id":"$id","at":1000,"ms":880,"connect":100,"out":150,"first":850,"up":1200,"down":340,"sent":1,"status":200,"net":"wifi","metered":0,"band":"5_to_20","signal":3,"private":0,"open":1}""",
+            """{"k":"call","call":"frappe.ping","id":"$id","at":1000,"ms":880,"turn":30,"connect":100,"out":150,"first":850,"up":1200,"down":340,"sent":1,"status":200,"net":"wifi","metered":0,"band":"5_to_20","signal":3,"private":0,"open":1}""",
             call.row(net, open = true),
         )
         // The late thread of a call given up changes nothing any more.

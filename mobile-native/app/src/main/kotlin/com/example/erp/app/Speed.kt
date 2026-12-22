@@ -29,8 +29,9 @@ import java.util.zip.GZIPOutputStream
  *
  * - **Never in the way:** the caller only hands a row to a queue of [QUEUE] ([post]); everything else runs on this
  *   object's own thread; a full queue drops the row (counted); nothing thrown here reaches a caller.
- * - **Only for a person who has read the reports' notice**, while the server's `speed_record` is yes for them ([startNow]);
- *   bound to them as a report is: [PhoneReports.forget] (a sign-out, another person, a wipe) takes the folder with the
+ * - **Only for a person who tapped OK on a notice that names this record** ([Account.speedAllowed]; no text does yet, so
+ *   nobody is recorded), while the server's `speed_record` is yes for them ([startNow]). From the tap on "Sign out" on
+ *   nothing is recorded, written or sent ([ending]). Bound to them as a report is: [PhoneReports.forget] (a sign-out, another person, a wipe) takes the folder with the
  *   reports', and its epoch stops what is still in memory or on its way.
  * - **Kept** as the reports are (their key, in their folder): at most [WAITING_BYTES] of rows waiting and one batch made of
  *   as much (base64: a third more), under 1 MB in all, at most 7 days; the oldest go first and are counted.
@@ -69,11 +70,15 @@ internal object Speed {
     private val line = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue(QUEUE), { Thread(it, "speed").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }, { _, _ -> lost.incrementAndGet() })
         .apply { allowCoreThreadTimeOut(true) }
 
-    /** [work] on this object's thread. Never throws. */
+    /** From the tap on "Sign out" until its wipe is done, also one a closed app left unfinished ([Account.signOutDue]). */
+    private fun ending() = app?.let { Account.signOutDue(it) } == true
+
+    /** [work] on this object's thread, recording ended first once a sign-out is asked for. Never throws. */
     private fun post(work: () -> Unit) {
         try {
             line.execute {
                 try {
+                    if (ending()) { on = null; buffer.clear() }
                     work()
                 } catch (t: Throwable) {
                     // A row less, never a fault of the app.
@@ -97,7 +102,7 @@ internal object Speed {
         val e = PhoneReports.epochNow()
         post {
             val kept = runCatching { file(STATE).readText().split("\n") }.getOrNull()?.takeIf { it.size == 3 }
-            if (kept != null && !PhoneReports.moved(e)) on = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L)
+            if (kept != null && !PhoneReports.moved(e) && !ending()) on = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L)
         }
     }
 
@@ -150,18 +155,18 @@ internal object Speed {
      * for them, and at most once a day what waits becomes one batch, which goes as a report does (the same rules, pauses
      * and sign-in checks; [PhoneReports.send]). A batch that did not go waits unchanged, and no new one is made meanwhile.
      */
-    fun afterStart(context: Context, me: PhoneReports.SignedIn, e: Int, record: Boolean = SettingsInUse.now.speedRecord) {
+    fun afterStart(context: Context, me: PhoneReports.SignedIn, e: Int, record: Boolean = SettingsInUse.now.speedRecord && Account.speedAllowed(context)) {
         app = context.applicationContext
         val waiting = ask(ASK_MS) { startNow(me.who, e, record); batch() }.orEmpty()
         // While the reports pause (a server in trouble, no signal) this waits too; its own pause never holds a report back.
         if (waiting.isEmpty() || PhoneReports.rests(context, System.currentTimeMillis())) return
-        PhoneReports.send(context, me, e, files = waiting, pause = File(PhoneReports.speedDir(context), PAUSE))
+        PhoneReports.send(context, me, e, files = waiting, pause = File(PhoneReports.speedDir(context), PAUSE), turn = this)
     }
 
     private const val ASK_MS = 20_000L
 
     private fun startNow(who: String, e: Int, record: Boolean) {
-        if (PhoneReports.moved(e)) return
+        if (PhoneReports.moved(e) || ending()) return
         val now = on
         if (record && now != null && now.who == who && now.e == e) return
         on = null

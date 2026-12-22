@@ -698,11 +698,12 @@ class CockpitFrameTest {
     @Test
     fun b120_onTasksTheNumberIsAsLastReadThenGoesPastTheHours() = withCopies {
         place(Place.TASKS).performClick()
-        compose.waitForIdle()
+        // "Read it again" is there only once Tasks' own first reading (`mine`, then `people`) came and was kept. The bar's
+        // "Tasks: 3" is older than that: cut then, `people` has no copy, and Tasks rightly shows no list to read again.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Read it again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3" }
         connected = false
-        // Tasks read again while it stays open ("Read it again"): from the kept copy.
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Read it again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        // Tasks read again while it stays open: from the kept copy.
         tap("Read it again")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3, as last read" }
         hiddenNow = true

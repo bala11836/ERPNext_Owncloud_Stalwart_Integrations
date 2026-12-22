@@ -73,7 +73,7 @@ MS, SIZE, FLAG, AT = _whole(0, LONGEST_MS), _whole(0, LARGEST), _whole(0, 1), _w
 ROWS = {
     'call': ({'call': _call, 'at': AT, 'ms': MS, 'up': SIZE, 'down': SIZE, 'sent': FLAG, 'net': _one_of(NETS),
               'metered': FLAG, 'band': _one_of(BANDS), 'private': FLAG, 'open': FLAG},
-             {'id': _request_id, 'connect': MS, 'out': MS, 'first': MS, 'status': _whole(100, 599),
+             {'id': _request_id, 'turn': MS, 'connect': MS, 'out': MS, 'first': MS, 'status': _whole(100, 599),
               'end': _one_of(CALL_ENDS), 'err': _one_of(ERRORS), 'signal': _whole(0, 4)}),
     'wait': ({'call': _call, 'id': _request_id, 'at': AT, 'waited': MS, 'end': _one_of(WAIT_ENDS), 'offline': FLAG,
               'open': FLAG}, {}),
@@ -155,7 +155,7 @@ def join(rows, traces, offset_s=0):
     (both in time order, so one pass is enough). A row that got one has `server_ms` (null when the server did not time
     it). Answers the counts over the calls: `matched`; `answer_lost` (the server answered, the phone saw no answer);
     `not_arrived` (the phone sent it, no row and no good answer: lost on the way in, or stopped at the gateway);
-    `slow_outside` (on Wi-Fi, more than 3 seconds of it outside the server)."""
+    `slow_outside` (on Wi-Fi, more than 3 seconds of it outside the server, its wait for a turn on the phone aside)."""
     mine = {}
     for row in sorted(rows, key=lambda r: r['at']):
         if 'id' in row:  # none: mail, not a call of this server's trace
@@ -181,7 +181,7 @@ def join(rows, traces, offset_s=0):
     return {'matched': len(hit), 'answer_lost': sum('status' not in r for r in hit),
             'not_arrived': sum(r['sent'] and r.get('status', 599) >= 400 for r in calls if 'server_ms' not in r),
             'slow_outside': sum(r['net'] == 'wifi' and r['server_ms'] is not None
-                                and r['ms'] - r['server_ms'] > OUTSIDE_SLOW_MS for r in hit)}
+                                and r['ms'] - r.get('turn', 0) - r['server_ms'] > OUTSIDE_SLOW_MS for r in hit)}
 
 
 SUMMARY = ('name', 'user', 'received_at', *HEADER, 'clock_offset_s', 'rows_dropped', 'calls', 'waits', 'rows_bad',

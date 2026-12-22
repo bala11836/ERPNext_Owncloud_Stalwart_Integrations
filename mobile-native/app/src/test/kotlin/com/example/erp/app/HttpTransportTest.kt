@@ -79,6 +79,17 @@ class HttpTransportTest {
         assertFalse("bare JSON", answer(409, """{"message": "Conflict"}""").frappe)
     }
 
+    /** P321: the server's own time comes from the answer's `Date` header; without one, or a damaged one, there is none. */
+    @Test
+    fun anAnswersDateHeaderIsTheServersTime() {
+        fun answer(header: String) = Pretend(200, "{\"message\": {\"count\": 0}}", header).use { server ->
+            HttpTransport(server.base).callWithSendToken("T".repeat(43), "frappe.ping", emptyMap(), id, read = true) as Reply.Answer
+        }
+        assertEquals(java.time.Instant.parse("2026-12-22T04:00:00Z").toEpochMilli(), answer("Date: Tue, 22 Dec 2026 04:00:00 GMT\r\n").serverMs)
+        assertNull(answer("").serverMs)
+        assertNull(answer("Date: soon\r\n").serverMs)
+    }
+
     /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
     @Test
     fun aRefusalsCodeIsReadFromItsHeaders() {
@@ -261,6 +272,24 @@ class HttpTransportTest {
             assertTrue(sent, sent.endsWith("""{"site":"SITE-0001","remarks":null}"""))
             assertFalse("the token is never part of an address", sent.lineSequence().first().contains("token"))
         }
+    }
+
+    /** P331: a call that may no longer go when its turn comes sends no request at all, whatever its kind. */
+    @Test
+    fun p331_aCallThatMayNoLongerGoSendsNothing() {
+        val no = { false }
+        fun quiet(what: String, call: (HttpTransport) -> Any?): Any? = Pretend(200, "{}").use { server ->
+            call(HttpTransport(server.base)).also { Thread.sleep(50); assertTrue("$what: ${server.request}", server.request.isBlank()) }
+        }
+        fun held(reply: Any?) = assertTrue("$reply", (reply as Reply.NoConnection).let { !it.sent })
+        held(quiet("a read") { it.callAs("t", "frappe.ping", emptyMap(), id, read = true, go = no) })
+        held(quiet("a save") { it.callAs("t", "frappe.ping", emptyMap(), id, go = no) })
+        held(quiet("a decision") { it.callAs("t", com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1"), id, go = no) })
+        held(quiet("the send token") { it.callWithSendToken("send-token_123", "custom_hr.api.self_check_in", emptyMap(), id, go = no) })
+        val part = java.io.File.createTempFile("p331", ".part")
+        assertTrue(quiet("a file") { it.fetch("t", "custom_hr.api.file", emptyMap(), part, 10, id, go = no) } is Fetched.Lost)
+        assertNull(quiet("a picture") { it.picture("t", "custom_hr.api.photo", emptyMap(), id, go = no) })
+        part.delete()
     }
 
     /** BG-1 (J15): the send-only token goes in its own header, alone: no `Authorization`, no waiting check-in's header. */
@@ -930,8 +959,12 @@ class HttpTransportTest {
      * nothing, so a large body's write blocks).
      */
     private class Hang(private val trickle: Boolean = false, private val read: Boolean = true, private val head: String = "") : AutoCloseable {
-        private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val clients = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+
+        /** P333: trickled answers that stopped because the phone ended the connection, and the connections taken. */
+        val ended = java.util.concurrent.atomic.AtomicInteger()
+        val taken: Int get() = clients.size
 
         init {
             thread(isDaemon = true) {
@@ -944,7 +977,11 @@ class HttpTransportTest {
                             if (trickle) {
                                 val out = client.getOutputStream()
                                 out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n$head\r\n{".toByteArray())
-                                while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
+                                try {
+                                    while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
+                                } finally {
+                                    ended.incrementAndGet()
+                                }
                             }
                         }
                     }
@@ -959,6 +996,9 @@ class HttpTransportTest {
             clients.forEach { runCatching { it.close() } }
         }
     }
+
+    /** P333: the ordinary calls' threads, as [HttpTransport.CALLS]. */
+    private val poolSize = 4
 
     /** Every call's total limit [ms] instead of the real ones (none stays none: the face download's pages). */
     private fun short(ms: Long) = { method: String, save: Boolean -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { ms } }
@@ -977,6 +1017,132 @@ class HttpTransportTest {
             assertTrue("$reply", reply is Reply.NoConnection)
             assertFalse("a read sends no body", (reply as Reply.NoConnection).sent)
             assertTrue("ended at the limit, not after 30 s: $took ms", took in 350..5_000)
+        }
+    }
+
+    /**
+     * P333 (older fault): a trickling answer's connection is really ended soon after the limit. Before, only a disconnect
+     * from another thread ended it, and that could wait behind the call's own reads for as long as the server trickled.
+     */
+    @Test
+    fun aTricklingCallsConnectionIsEndedSoonAfterItsLimit() = ownPool { calls ->
+        Hang(trickle = true).use { server ->
+            HttpTransport(server.base, limit = short(400), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+            val until = System.nanoTime() + 3_000_000_000L
+            while (server.ended.get() < 1 && System.nanoTime() < until) Thread.sleep(20)
+            assertEquals(1, server.ended.get())
+        }
+    }
+
+    /**
+     * P333: the ordinary calls' pool has 4 threads. With 4 calls stuck on trickling answers, a 5th call still gets its
+     * turn once their limits pass, because their disconnects run outside that pool; and all 4 stuck connections are ended.
+     */
+    @Test
+    fun fourStuckCallsAreEndedAndAFifthStillFinishes() = ownPool { calls ->
+        Hang(trickle = true).use { server ->
+            val stuck = poolFull(server, 2_000, calls)
+            val (reply, _) = nextCall(10_000, calls)
+            assertTrue("$reply", reply is Reply.Answer)
+            stuck.forEach { it.join(5_000) }
+            val until = System.nanoTime() + 10_000_000_000L
+            while (server.ended.get() < poolSize && System.nanoTime() < until) Thread.sleep(50)
+            assertEquals(poolSize, server.ended.get())
+        }
+    }
+
+    /**
+     * P333 review: a pool of [poolSize] threads of the test's own, as [HttpTransport.CALLS], so these timing tests never
+     * share the app's pool with other tests' calls.
+     */
+    private fun ownPool(block: (java.util.concurrent.ExecutorService) -> Unit) {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(poolSize) { Thread(it).apply { isDaemon = true } }
+        try {
+            block(pool)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /**
+     * [poolSize] calls to [server] on their way at once in [calls] (it is full), each with the total limit [ms], each on
+     * a thread of its own; [save]: a POST (a photo save's way), else a read.
+     */
+    private fun poolFull(server: Hang, ms: Long, calls: java.util.concurrent.ExecutorService, save: Boolean = false): List<Thread> {
+        val stuck = (1..poolSize).map { thread { HttpTransport(server.base, limit = short(ms), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = !save) } }
+        val until = System.nanoTime() + 1_500_000_000L
+        while (server.taken < poolSize && System.nanoTime() < until) Thread.sleep(20)
+        assertEquals("all $poolSize calls on their way at once", poolSize, server.taken)
+        return stuck
+    }
+
+    /** A call to a server that answers at once, with the total limit [ms]: the reply and how long it took. */
+    private fun nextCall(ms: Long, calls: java.util.concurrent.ExecutorService): Pair<Reply, Long> = Pretend(200, "{\"message\": \"pong\"}").use { ok ->
+        timed { HttpTransport(ok.base, limit = short(ms), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
+    }
+
+    /**
+     * P333: waiting for a turn does not eat a call's own limit. Four calls stay stuck for 3 s; a 5th whose own limit is
+     * only 500 ms still goes out and is answered once a thread frees, within its turn's allowance plus its own limit.
+     */
+    @Test
+    fun aCallsLimitStartsWhenItsTurnComes() = ownPool { calls ->
+        Hang(trickle = true).use { server ->
+            val stuck = poolFull(server, 3_000, calls)
+            val (reply, took) = nextCall(500, calls)
+            assertTrue("$reply", reply is Reply.Answer)
+            assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 500))
+            stuck.forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333: the disconnects need threads of their own (ENDS). Four calls to a server that never sends a byte would hold all
+     * 4 call threads until each read's own 30 s timeout if their disconnects waited in the same queue; a 5th call with a
+     * 2 s limit must finish long before that.
+     */
+    @Test
+    fun silentCallsAreEndedAtTheirLimitSoTheNextCallIsNotHeldBack() = ownPool { calls ->
+        Hang().use { server ->
+            val stuck = poolFull(server, 1_000, calls)
+            val (reply, took) = nextCall(2_000, calls)
+            assertTrue("$reply", reply is Reply.Answer)
+            assertTrue("$took ms, not the 30 s read timeout", took < 10_000)
+            stuck.forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333 review: with four saves (a photo save's way) stuck in all 4 ordinary threads, a decision and a sign-in's token renewal
+     * still start at once in their own lane ([HttpTransport.FIRST]), never after the saves' minute; so does the start call as a
+     * step of a sign-in. An ordinary read waits, a screen's own read of the same start call too. The saves last about 6 s.
+     */
+    @Test
+    fun aDecisionAndASignInStepNeverWaitBehindFourSaves() = ownPool { calls ->
+        val first = java.util.concurrent.Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
+        try {
+            Hang(trickle = true).use { server ->
+                val stuck = poolFull(server, 6_000, calls, save = true)
+                // One answering server per call: a pretend server answers one connection.
+                fun <T> answered(block: (HttpTransport) -> T): T = Pretend(200, "{\"message\": \"ok\"}").use { ok ->
+                    block(HttpTransport(ok.base, limit = short(10_000), calls = calls, first = first) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } })
+                }
+                val (decided, decidedMs) = answered { http -> timed { http.call(com.example.erp.core.OtherApprovals.DECIDE, mapOf("request_id" to id, "name" to "PE-1", "action" to "Approve"), id) } }
+                assertTrue("$decided", decided is Reply.Answer)
+                assertTrue("the decision started at once: $decidedMs ms", decidedMs < 1_000)
+                val (renewed, renewedMs) = answered { http -> timed { http.form("frappe.integrations.oauth2.get_token", "grant_type=refresh_token", id) } }
+                assertTrue("$renewed", renewed is Reply.Answer)
+                assertTrue("the renewal started at once: $renewedMs ms", renewedMs < 1_000)
+                val start = com.example.erp.core.SignIn.BOOTSTRAP
+                val (begun, begunMs) = answered { http -> timed { http.callAs("t", start, emptyMap(), id, read = true, start = true) } }
+                assertTrue("$begun", begun is Reply.Answer)
+                assertTrue("the sign-in's start call started at once: $begunMs ms", begunMs < 1_000)
+                val (_, readMs) = answered { http -> timed { http.callAs("t", start, emptyMap(), id, read = true) } }
+                assertTrue("an ordinary read waits for a turn: $readMs ms", readMs >= 1_000)
+                stuck.forEach { it.join(5_000) }
+            }
+        } finally {
+            first.shutdownNow()
         }
     }
 
@@ -1133,7 +1299,7 @@ class HttpTransportTest {
     /** b83: once the limit has passed the gate runs no more work (no open, write or progress of the ended call). */
     @Test
     fun aClosedGateRunsNoMoreWork() {
-        val gate = HttpTransport.Gate(Speed.begin("frappe.ping", null) { false })
+        val gate = HttpTransport.Gate()
         var ran = 0
         assertEquals(1, gate.unlessEnded { ++ran })
         gate.close()
@@ -1144,7 +1310,7 @@ class HttpTransportTest {
     /** b83: a write on its way when the limit passes ends before close() returns (the late answer comes after it). */
     @Test(timeout = 10_000)
     fun aWriteOnItsWayEndsBeforeTheGateCloses() {
-        val gate = HttpTransport.Gate(Speed.begin("frappe.ping", null) { false })
+        val gate = HttpTransport.Gate()
         val inside = java.util.concurrent.CountDownLatch(1)
         val done = java.util.concurrent.atomic.AtomicBoolean()
         val writer = thread { gate.unlessEnded { inside.countDown(); Thread.sleep(300); done.set(true) } }
@@ -1315,8 +1481,8 @@ class HttpTransportTest {
             assertEquals(listOf("call", name, saved, 200, 1), listOf("k", "call", "id", "status", "sent").map(row::get))
             assertEquals("""{"site":"SITE-0001"}""".length, row.getInt("up"))
             assertEquals("""{"message": "Ramesh"}""".length, row.getInt("down"))
-            val marks = listOf("connect", "out", "first", "ms").map(row::getLong)
-            assertEquals("connected, written, first byte, end: $marks", marks.sorted(), marks)
+            val marks = listOf("turn", "connect", "out", "first", "ms").map(row::getLong)
+            assertEquals("its turn, connected, written, first byte, end: $marks", marks.sorted(), marks)
             assertFalse(row.has("end") || row.has("err"))
             assertFalse("no value, no address", "Ramesh" in "$row" || "SITE" in "$row" || "127.0.0.1" in "$row")
 

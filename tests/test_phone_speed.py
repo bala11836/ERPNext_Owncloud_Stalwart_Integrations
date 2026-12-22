@@ -30,7 +30,7 @@ NOW = int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
 def call(**changes):
-    out = {'k': 'call', 'call': CALL_NAME, 'id': str(uuid.uuid4()), 'at': NOW, 'ms': 900, 'connect': 100, 'out': 200,
+    out = {'k': 'call', 'call': CALL_NAME, 'id': str(uuid.uuid4()), 'at': NOW, 'ms': 900, 'turn': 40, 'connect': 100, 'out': 200,
            'first': 850, 'up': 1200, 'down': 340, 'sent': 1, 'status': 200, 'net': 'mobile', 'metered': 1,
            'band': '1_to_5', 'private': 0, 'open': 1}
     out.update(changes)
@@ -234,18 +234,19 @@ class Joined(Base):
         lost, never = call(status=None, end='no_answer'), call(status=None, end='no_answer')
         held = call(status=503, sent=0, end='held')
         waited, mail = wait(), call(call='mail', id=None)
+        queued = call(net='wifi', ms=9000, turn=8500)  # slow on the phone itself, waiting for its turn
         gateway, unlisted = call(status=502), call()  # stopped in front of the server; answered but not traced
-        for row in (plain, slow, lost, waited):
+        for row in (plain, slow, lost, waited, queued):
             self.trace(row)
         self.trace(never, user='other@example.com')  # another person's trace row is not this phone's
-        name = self.send_speed([plain, slow, lost, never, held, waited, mail, gateway, unlisted])['name']
+        name = self.send_speed([plain, slow, lost, never, held, waited, mail, gateway, unlisted, queued])['name']
         found = self.read(name)
         times = {r['id']: r.get('server_ms', 'none') for r in found['rows'] if 'id' in r}
-        self.assertEqual(times, {plain['id']: 300, slow['id']: 300, lost['id']: 300, waited['id']: 300,
+        self.assertEqual(times, {plain['id']: 300, slow['id']: 300, lost['id']: 300, waited['id']: 300, queued['id']: 300,
                                  never['id']: 'none', held['id']: 'none', gateway['id']: 'none',
                                  unlisted['id']: 'none'})
         self.assertEqual({k: found['batch'][k] for k in ('matched', 'answer_lost', 'not_arrived', 'slow_outside')},
-                         {'matched': 3, 'answer_lost': 1, 'not_arrived': 2, 'slow_outside': 1})
+                         {'matched': 4, 'answer_lost': 1, 'not_arrived': 2, 'slow_outside': 1})
         self.assertTrue(all(q[0] == 'App Request Trace' and q[1]['user'] == 'tester@example.com' for q in self.asked))
 
     def test_a_resend_with_the_same_id_is_matched_try_by_try(self):

@@ -4,51 +4,6 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
-
-- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
-  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
-  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
-  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
-- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team, and once a day how fast it worked. Never other apps."
-- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
-  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
-  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
-- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
-  in code: every call, one batch a day, 14 days on the server, and on the phone at most 1 MB and 7 days.
-- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
-  recording reaches a call. No new permission, library, timer or key.
-- **Bound to the person, as the reports are:** only after they tapped OK on the reports' notice, deleted unsent when
-  someone else signs in and with the reports at a sign-out. A sign-out does not try to send them.
-- **Own limits on the server:** 4 uploads a day per phone and 512 MB on the site, apart from the reports', so a report is
-  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
-- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
-  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
-- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
-  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
-- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
-  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
-  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
-  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
-  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`.
-  AI-assisted by Claude Code.
-
-### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
-
-- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
-  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
-  record of a call can be matched with the server's.
-- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
-  can tell which. It works for every phone from the day it is installed, with no new app.
-- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
-  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
-- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
-  (would need the request ID there; may come later).
-- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
-  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
-  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
-
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
@@ -91,6 +46,58 @@ discussion that led to a decision is not repeated here.
 - **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
+### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
+  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
+  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
+  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
+- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team, and once a day how fast it worked. Never other apps."
+- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
+  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
+  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
+- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
+  in code: every call, one batch a day, 14 days on the server, and on the phone at most 1 MB and 7 days.
+- **The phone's own queue (P333):** a call may wait for its turn on the phone; that wait is its own number (`turn`), so it is
+  never taken for a slow network.
+- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
+  recording reaches a call. No new permission, library, timer or key.
+- **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
+  sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
+  recorded, written or sent; the sign-out's one last try is for the reports alone.
+- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
+  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
+  before are asked again. The app is not given to anyone before that.
+- **Own limits on the server:** 4 uploads a day per phone and 512 MB on the site, apart from the reports', so a report is
+  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
+- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
+  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
+- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
+  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
+- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
+  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
+  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
+  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`,
+  `AccountTest`.
+  AI-assisted by Claude Code.
+
+### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
+  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
+  record of a call can be matched with the server's.
+- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
+  can tell which. It works for every phone from the day it is installed, with no new app.
+- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
+  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
+- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
+  (would need the request ID there; may come later).
+- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
+  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
+  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
 
 ### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
 
@@ -174,6 +181,32 @@ discussion that led to a decision is not repeated here.
   `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
   `tests/test_thinclient_locale.py`.
 
+### An approval alert that is tried again reaches the person's current phone; a new phone wakes the waiting alerts (P352, P353, 21 December 2026)
+
+- **Status: decided (owner, 21 December 2026, issue #225: "go" for B and C).**
+- **Why:** a retry (P299) looked for the phone by the record it was first tried on. Registering keeps one phone per
+  person and deletes the older record, so after a reinstall or a new phone the retry found nothing and was dropped:
+  the approval alert was lost. Google's "address gone" (`UNREGISTERED`) deleted the phone record named on the send,
+  and registering did not touch the person's waiting retries, so they waited up to 20 minutes for their next try.
+- **Decision:**
+  1. **P352:** each retry goes to the person's current enabled phone (looked up by the person, not by the first
+     phone). The send keeps a fingerprint (SHA-256) of the push address it last tried, never the address; Google's
+     "address gone" removes only the phone whose address has that fingerprint, so an answer about an old address
+     never removes a newer phone. A person with no enabled phone: the retry is dropped as before (the mail follows).
+  2. **P353:** `register_device` makes the person's waiting retries that were last tried on another address (a new
+     phone) due at once (next try now, and one sweep queued after the registration commits); a cold start of the same
+     phone keeps the growing wait and Google's `Retry-After`, and other people's sends are untouched. The sends are
+     updated before the old phone is removed, the same lock order as a retry (send, then phone). Its answer adds `waiting`, how many of the
+     person's alerts wait for a retry: a count only, never names, amounts or documents. The app reads its Inbox again
+     when the count is above zero, so what waits shows even before the alert arrives.
+- **App:** `Account` reads `waiting` from the registration's answer and tells the open app, which reads the Inbox
+  again (the same path as an arriving alert). Contract fingerprint renewed (additive: one more field in an answer)
+  and added to every app contract set; no minimum raised.
+- **Where:** `mobile_push/sender.py` (`deliver`, `_settle`, `resend`), `mobile_push/api.py` (`register_device`,
+  `_wake`), DocType `Mobile Push Send` (`token_hash`), `custom_hr/contract.py`; guide
+  `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
+  `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
+
 ### Test reports from the phone, in the release app for the first 3 months (P331, 21 December 2026)
 
 - **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
@@ -185,6 +218,10 @@ discussion that led to a decision is not repeated here.
   suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
   nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
   for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
+- **Only the reports are tried (the owner's agent's review, 22 December 2026):** once a sign-out is asked for, no
+  sender of waiting work starts or goes on (`Account.signOutDue`): the person was told that it is erased. One guard on the
+  signed connection, asked before every single call (`Account.heldBack`), not one in each sender: a sender can make two
+  calls for one item. Asked once more when the request leaves: a call can wait a minute for its turn (P333). The background job and the 15-minute check of what waits (P321) have their own token, so their own check; chat has its own connection, so it is closed.
 - **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
   storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
   process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
@@ -360,6 +397,41 @@ discussion that led to a decision is not repeated here.
 - **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
   `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
+  repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq`), also when the first step's alert and removal were both lost
+  (owner's review of #473, 22 December 2026): the phone keeps the server's time of the first reading that listed each
+  mark (the answer's `Date` in the site's time zone, never the phone's clock), or Inbox's own `waiting_since`, and an
+  alert with a later `seq` rings; a time that is not known rings too. Open: when the first step's removal and the next
+  step's alert are both lost, marks alone cannot tell the steps apart and the check stays quiet. What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
+  cannot be told apart. One ring too many is accepted; a silent approval is not.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS` except the number check's two receiver calls (P184), only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
 
 ### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
 
@@ -14252,6 +14324,68 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
+
+### An interrupted sign-out wipe is finished at the next start (P323, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026, on #225):** P323 agreed, with the owner's two conditions: (1) the note is
+  on the phone's storage before the first wipe step; (2) the unfinished wipe is finished before any sign-in can resume
+  (the stored session, the QR or key sign-in, a background job).
+- **What:** `Account.wipe()` writes a note (`account-wipe`, `wipe-started`, `commit`) before its first step and
+  removes it after the last. The account's constructor and `ErpApp.onCreate` finish a noted wipe before anything uses
+  the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
+  that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
+  sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the file of the kept
+  copies and the opened files are deleted; if it is still refused, every step runs, nobody signs in on that run, and
+  the note is written after the steps, so the next start finishes the wipe. The kept copies are now wiped by deleting
+  their file (emptying it is a write, which a full phone refuses). An error in one part of the lock's forget no longer
+  keeps the app's sign-in key, the number-check receiver's key, the lock's file and the alerts from going. An error of
+  the machine itself still ends the process, after the app is locked.
+- **Left out (22 December 2026):** finding a due wipe at the start without its note, by "the account names a person and
+  the lock's key is gone". Ordinary phones look the same: signed in and closed before the key was made; the key erased
+  after five misses or a new fingerprint; the reason read and the new key not made yet; a screen lock removed. They
+  would be signed out and lose their sign-up request by mistake. A test holds that none of them starts a wipe.
+- **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
+  re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
+  again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
+  erased. The background send job (`SendJob.runOnce`) and the send wake (`AlertService`) send nothing while a wipe is
+  unfinished.
+- **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
+  chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button agreed on 22 December 2026, its own pull request; until then, the app's storage cleared in the
+  phone's settings, or the app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
+- **Together with P331's sign-out mark (22 December 2026, the owner's agent's four points for this merge):** both stay.
+  The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
+  stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
+  for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
+  files and their key count as the other keys do (`PhoneReports.forget`).
+- **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
+- **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
+  try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
+  person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
+  user ID, lock numbers) can stay. A sign-in key is deleted by its name only by the first run of a wipe, which clears
+  the records; a rerun finds one that stayed only in the chip's list, and Android gives an empty list when its key store
+  cannot list (read in its source for 9, 11, 12 and 16). So a rerun can miss such a key, but only when the list fails
+  while the deletions work; it has no record and signs nothing. A phone being registered for face work at the very moment
+  of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this
+  change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe`
+  the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
+  network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
+  runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
+- **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
@@ -14277,3 +14411,49 @@ check themselves in keep their existing workflows.
 - **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
 - **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
   `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### The phone runs at most 6 server calls at once; decisions and sign-ins have 2 of them (P333, 22 December 2026)
+
+- **Decided:** at most 6 of the app's server calls at once, fixed, as agreed with the owner (no setting, no text). Two
+  of the 6 are kept for decisions and sign-ins, as proposed in the owner's agent's review on #478 and taken in the same
+  pull request (developer, 22 December 2026). One exception stays as it was: the pages of the workers' face numbers
+  (`face_download`), one at a time and only on a phone with face work, have no total limit and run outside both pools,
+  so there can be a 7th call.
+- **What:** the phone app's ordinary server calls run on a pool of 4 threads; the others wait their turn in a queue and
+  are never refused, so no outbox send is lost. A decision (every signed decision method) and every step of a sign-in
+  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in, and the start call `bootstrap`
+  when it finishes a sign-in or follows an unlock) run on a lane of the other 2 threads, so they start at once even
+  when the 4 are full. So does the start call that reads why a write's token was refused, before its renewal: a signed
+  decision answered 401 has its whole path in the lane, so four transfers never push it past its signature's life (120 s
+  by default). A call's own limit (20 s a read, 60 s a save, 40 s a mail
+  request, a file by its size) starts when its turn comes; the wait for the turn has its own allowance (the call's
+  limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
+  The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
+  limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The first is every
+  start of the app: after a sign-in or an unlock, "Try again", the recovery's own tries and a re-read of stale settings.
+  Those after an unlock run one at a time; only the start that ends a sign-in can briefly overlap one of them. A
+  refused write asks one read. Each ends within 20 s, and a decision waits at least 60 s for its turn: it would lose it
+  only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+  read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
+  hold both threads of the lane.
+- **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone
+  calls to the server.
+- **Why:** before, there was no cap at all: a busy moment could start any number of connections at once on a field
+  phone. And without the lane, photo saves or file downloads could hold every thread for up to a minute (a file:
+  longer), so an approval or a token renewal behind them waited about 60 s and could fail with nothing sent.
+- **Residual risk:** a call can now take its own limit plus its wait, up to 2 minutes for a save (60 s wait + 60 s
+  limit) and 80 s for a read, when all 4 ordinary threads hold long calls. Ordinary saves and reads can still wait
+  behind four long file transfers; they then end as "no answer" and the outbox and screens try again by themselves.
+  Decisions and sign-ins wait only behind 2 others of their kind (another decision or a renewal: up to 60 s each).
+  A name lookup that hangs cannot be ended: its caller is answered at the limit, but the lookup keeps its thread of the
+  pool until the phone's system gives it up, so several at once can hold a pool or the lane for longer than the limits.
+  A server that trickles bytes can hold the face pages' own call for as long as it trickles; it takes no thread of the pools.
+- **Alternatives:** a pool of 2 of their own for file transfers (it leaves photo saves, which are ordinary saves with a
+  60 s limit, with the approvals, so a decision could still wait a minute behind them); a lane of 2 beside 6 ordinary
+  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect); the start call in the
+  lane by its name, every screen's own read with it (a decision could wait behind those reads).
+- **Where:** `mobile-native/app/.../HttpTransport.kt` (`CALLS`, `FIRST`, `ENDS`, `bounded`, `queueMs`), README "The connection";
+  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
+  limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.

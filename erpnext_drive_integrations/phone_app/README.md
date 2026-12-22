@@ -497,7 +497,7 @@ A server call (`k` = `call`):
 | `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:token`, `signin:revoke` (the mail sign-in's own), `other`. The steps of the app's sign-in are never recorded: nobody is signed in yet |
 | `id` | the call's `X-Request-ID` (a UUID); left out for mail and its sign-in |
 | `at` | when it began, the phone's clock, epoch ms |
-| `connect`, `out`, `first`, `ms` | from the beginning, in ms: connected (name lookup and TLS included), the body written, the answer's first byte, the end; the first three left out when not reached. A connection that was still open connects in a few ms |
+| `turn`, `connect`, `out`, `first`, `ms` | from the beginning, in ms: its turn among the app's own calls came (at most 4 at once, decisions and sign-in steps 2 more), connected (name lookup and TLS included), the body written, the answer's first byte, the end; the first four left out when not reached. A connection that was still open connects in a few ms |
 | `up`, `down` | bytes of the body sent and of the answer read (after unzipping) |
 | `sent` | 1 when the request was written, 0 when it was not |
 | `status`, `end`, `err` | the answer's status; why it has none or was cut: `no_answer`, `unsafe`, `past_limit`, `held` (the app waited for a busy server and did not ask); the error's class name from a fixed list |
@@ -509,7 +509,7 @@ A wait of the offline send queue (`k` = `wait`): `call`, `id`, `at` (when it lef
 
 On arrival each row is matched with that person's own App Request Trace rows by request ID and call name; the nearest
 in time when a resend used the ID again. A matched row gets `server_ms`; the batch keeps the counts `matched`,
-`answer_lost`, `not_arrived` and `slow_outside` (on Wi-Fi, more than 3 seconds outside the server).
+`answer_lost`, `not_arrived` and `slow_outside` (on Wi-Fi, more than 3 seconds outside the server, `turn` aside).
 
 At most 4 uploads a day per phone, not counted with the reports; at most 512 MB on the site, apart from the reports'
 cap. Kept as the reports are (`private/test-phone-report/speed/sp-<32 hex>`, rows encrypted, 14 days). Refusals: the

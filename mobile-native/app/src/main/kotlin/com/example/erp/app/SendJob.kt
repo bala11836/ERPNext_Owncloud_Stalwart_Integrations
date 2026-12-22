@@ -55,9 +55,10 @@ class SendJob : JobService() {
         private const val BACKOFF_MS = 30_000L
         private const val TAG = "SendJob"
 
-        /** Plans the job (what waits goes when a network is there). Replaces the one planned. */
+        /** Plans the job (what waits goes when a network is there). Replaces the one planned. Not once a sign-out is due (P331). */
         fun plan(context: Context) {
             val app = context.applicationContext
+            if (Account.signOutDue(app)) return
             val network = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
@@ -75,11 +76,11 @@ class SendJob : JobService() {
             context.applicationContext.getSystemService(JobScheduler::class.java)?.cancel(ID)
         }
 
-        /** The token's connection: the header alone, never `Authorization`; `request_status` as a read. */
-        internal var connect: (String) -> Transport = { token ->
+        /** The token's connection: the header alone, never `Authorization`; `request_status` and `waiting` (A1) as reads. Its second: [HttpTransport.callAs]'s `go`. */
+        internal var connect: (String, () -> Boolean) -> Transport = { token, go ->
             if (BuildConfig.SERVER.isEmpty()) Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
             else HttpTransport(BuildConfig.SERVER).let { http ->
-                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS) }
+                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS || method == com.example.erp.core.Approvals.WAITING, go = go) }
             }
         }
 
@@ -97,6 +98,9 @@ class SendJob : JobService() {
          * nothing and empties this safe; the open app shows why at its next opening. No token, nothing it may send: done.
          */
         internal fun runOnce(context: Context): PassEnd {
+            // P331 (the owner's agent's review of a697b1608) and P323 (Opus re-review of a508a5c75, 2): a sign-out is asked for
+            // or its wipe is not finished ([Account.signOutDue] asks both): the wipe takes what waits, unsent.
+            if (Account.signOutDue(context)) return PassEnd.DONE
             val alive = if (PhoneLock.hasKey(context)) lockKey(context) else false
             if (alive == null) return PassEnd.AGAIN
             if (!alive) {
@@ -111,8 +115,13 @@ class SendJob : JobService() {
             if (!SendBox.sending.compareAndSet(false, true)) return PassEnd.AGAIN
             try {
                 val box = SendBox.items(context) ?: return PassEnd.STOPPED
+                // P331: read before every call too, for a sign-out asked for while this pass runs. The mark first, then the token
+                // (the review of b33d59e38): the wipe takes the token and clears the mark last, so once it is done the token is gone.
+                val goes = { !Account.signOutDue(context) && SendBox.token(context)?.token == token.token }
+                val server = connect(token.token, goes) // asked again when a call that waited for its turn leaves (P333)
+                val line = Transport { method, args, id -> if (goes()) server.call(method, args, id) else Reply.NoConnection("this sign-in is over") }
                 var end = BackgroundSend.pass(
-                    token.user, box.items, connect(token.token), clock(context), SendBox.offset(context),
+                    token.user, box.items, line, clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
                     answer = { answer ->
                         // P336: the wait ended here; the open app only tells it later ([OutboxStore] adoptAnswers).
@@ -122,7 +131,7 @@ class SendJob : JobService() {
                     drop = { id, forGood -> SendBox.drop(context, id, forGood) },
                 )
                 // P288: then the site entries and exits waiting, with the same token.
-                if (end != PassEnd.TOKEN_ENDED) when (com.example.erp.app.fence.FenceWatch.send(context, token.user, connect(token.token))) {
+                if (end != PassEnd.TOKEN_ENDED) when (com.example.erp.app.fence.FenceWatch.send(context, token.user, line)) {
                     com.example.erp.core.FenceTimes.Step.DONE -> Unit
                     com.example.erp.core.FenceTimes.Step.KEEP -> if (end == PassEnd.DONE) end = PassEnd.AGAIN
                     com.example.erp.core.FenceTimes.Step.TOKEN_ENDED -> end = PassEnd.TOKEN_ENDED
@@ -150,6 +159,8 @@ class SendJob : JobService() {
                 // B1: a refusal (`phone_only`, `key_suspended`, an unreadable answer) leaves no token and no copies; no
                 // answer at all keeps what is held until the next start.
                 if (got != null) SendBox.keepToken(context, got) else if (reply is Reply.Answer) SendBox.forgetToken(context)
+                // A1: the background check of "what waits for me" only when the server lets the token read it.
+                if (got != null) WaitCheck.follow(context, (reply as Reply.Answer).fields["calls"])
             }
             // Planned again at every start answer while something waits (a job the system dropped comes back).
             if (SendBox.token(context)?.user == user && (SendBox.items(context)?.items?.isNotEmpty() == true || com.example.erp.app.fence.FenceWatch.waiting(context))) plan(context)

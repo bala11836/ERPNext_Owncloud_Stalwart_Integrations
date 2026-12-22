@@ -56,6 +56,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   12 hours without a connection; photos kept offline at most 200 MB and 7 days, of the person's own sites.
 - **Sign-up** (owner, 27 November 2026): the user name is the full mail address; 6-digit codes by our own mail and
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
+- **Call limits and lanes** (P333, 22 December 2026): each server call has its own limit (20 s a read, 60 s a save,
+  40 s a mail request, a file by its size). At most 6 calls run at once: 4 for ordinary calls, 2 kept for decisions and
+  sign-in steps (the start call after a sign-in or unlock, and the one after a refused write, too), so those start at
+  once even when 4 uploads or downloads fill the 4. One exception: the pages of the workers' face numbers, one at a time
+  on a phone with face work, have no total limit and run beside the 6. The rest wait their turn, never
+  refused, and the limit starts at the turn, so a call can take its own limit plus its wait: up to 2 minutes for a
+  save, 80 s for a read. A call with no turn in time ends as "no answer", nothing sent, and the outbox or the screen
+  tries again by itself.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
@@ -180,13 +188,21 @@ For the first 3 months the release app sends the app team a report of its own st
   without waiting reports there is no wait. No signal, a busy server (also one whose `Retry-After` still runs: nothing
   is sent before it ends) or a failed send only means the reports are deleted unsent; the person is told nothing about
   it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for this") a sign-out kept them.
+- **What waits is not sent any more:** from the tap on "Sign out" the app's own connection sends only the phone reports
+  (and the start call, which carries no work): no waiting save, approval, team mark, receiver's message or face download,
+  also not the second call of one item, nor a call that still waits for its turn (P333). The background job sends no save and no site entry or exit, the 15-minute check of
+  what waits (P321) neither asks nor rings, and the reports
+  no longer carry the waiting check-in that every other call has in a header. Chat is closed too; its library stops in the
+  background, so a message may still go in the first moments. Otherwise only a call already on its way ends. The person was told that this work is
+  erased; the question before the sign-out does not name unsent chat messages. If the wipe failed and the same person
+  signs in again, that sign-in finishes the wipe first or does not start (P323), so their new work is neither held back nor erased later.
 - **The app closed during the try** (swiped away, the phone switched off): the sign-out was marked on the phone first, so
   the next start of the app wipes everything before any screen, job or alert, and sends nothing. The server was not told
   then, so it still holds what the phone has erased: the access token ends within an hour, the sign-in at its longest age
   (30 days as set by default), the send-only token and the mail sign-in until each ends by itself, and this phone's
   alert address stays with the person until someone signs in on the phone; the phone's own copies are erased, and
-  a phone without its key shows no alert. If that wipe itself fails, the app starts, an unlock signs nobody in, and the
-  next start tries the wipe again. An administrator can end the sign-in sooner. A phone too full to take the mark
+  a phone without its key shows no alert. If that wipe itself fails, the app starts and says "Sign-out is not finished. Close
+  and open the app to finish it.", an unlock signs nobody in, and the next start or sign-in tries the wipe again (P323). An administrator can end the sign-in sooner. A phone too full to take the mark
   makes no try: it wipes at once and tells the server as usual.
 - **One state for every screen:** while "Signing you out…" runs, Back does nothing, and an app screen opened again shows
   the same and neither reads nor asks for the fingerprint lock.
@@ -213,12 +229,14 @@ For the first 3 months the release app sends the app team a report of its own st
 While the owner's setting `speed_record` is yes for the person (Phone App Settings; the phone learns it at a start), the
 app records its own speed and sends it once a day (the owner and the MD, 22 December 2026).
 
-- **What a record holds:** for each server call its name, request ID, start, the times until it was connected, sent,
+- **What a record holds:** for each server call its name, request ID, start, the times until its turn came, it was connected, sent,
   answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
   each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
   only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
-- **Whose:** only after the person tapped OK on the reports' notice. Another person signing in deletes it unsent, and a
-  sign-out or a wipe takes it with the reports; a sign-out does not wait for it.
+- **Whose:** only after the person tapped OK on a notice that names it. Today's reports' notice does not yet, so nobody
+  is recorded (`Account.speedAllowed`); the owner and the MD decide the text and how it is asked. Another person signing
+  in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
+  recorded or sent.
 - **Kept:** sealed with the reports' key, at most 1 MB and 7 days; the oldest go first, and the next batch says how many.
 - **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
   reports' own rules (a batch without an answer waits and goes again unchanged).

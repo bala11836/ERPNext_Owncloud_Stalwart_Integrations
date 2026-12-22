@@ -101,7 +101,7 @@ Speed records, the batches and then one batch's rows:
 
 A batch's counts say where to look: `answer_lost` (the server answered, the phone saw nothing), `not_arrived` (sent, no
 good answer and no trace on the server: lost on the way in or stopped at the gateway), `slow_outside` (on Wi-Fi, more than 3 seconds outside
-the server). In a row, `ms` minus `server_ms` is the network and the gateway.
+the server). In a row, `ms` minus `turn` (the wait on the phone itself) and `server_ms` is the network and the gateway.
 
 `bench_report_screen` prints the JPEG as base64 (`jpeg_base64`) to the command's output; it never writes a file.
 

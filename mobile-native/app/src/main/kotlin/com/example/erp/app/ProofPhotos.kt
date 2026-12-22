@@ -107,7 +107,5 @@ object ProofPhotos {
 
     /** PP5: every photo file goes (works while locked: deleting needs no key). */
     @Synchronized
-    fun wipe(context: Context) {
-        dir(context).deleteRecursively()
-    }
+    fun wipe(context: Context): Boolean = dir(context).deleteRecursively() // P323: false when something could not be deleted
 }

@@ -176,6 +176,59 @@ class SpeedTest {
         assertFalse("a server that does not send the setting takes none", com.example.erp.core.AppSettings.DEFAULTS.speedRecord)
     }
 
+    /** The notice's text of today does not name this record: an OK on it (P331's, all [PhoneReports.signIn] asks) allows none. */
+    @Test
+    fun anOkOnTheOldNoticeRecordsNobody() {
+        PhoneReports.forget(app)
+        val before = PhoneReports.signIn
+        val settings = SettingsInUse.now
+        val ok = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        val folder = speed.folder
+        fun started() {
+            PhoneReports.afterStart(app)
+            while (Thread.getAllStackTraces().keys.any { it.name == "phone-report-start" }) Thread.sleep(10)
+            record(Speed.BUFFER)
+            Speed.drain()
+        }
+        try {
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
+            PhoneReports.signIn = { _, _ -> speed.me }
+            ok.edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
+            started()
+            assertFalse("the old text", folder.exists())
+            ok.edit().putBoolean(Account.SPEED_NOTICE, true).commit()
+            started()
+            assertEquals("a text that names it", 1, speed.files().size)
+        } finally {
+            PhoneReports.signIn = before
+            SettingsInUse.now = settings
+            ok.edit().clear().commit()
+        }
+    }
+
+    /** A sending of the speed batch that takes long never holds up a report's own (a sign-out's last try waits 5 s only). */
+    @Test
+    fun theBatchOnItsWayHoldsNoReportBack() {
+        record(1)
+        Speed.drain()
+        val hold = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        val slow = PhoneReports.SignedIn("a", 1, { 1 }, Transport { _, _, _ -> asked.countDown(); hold.await(); Reply.Answer(200) })
+        speed.day++
+        val batch = kotlin.concurrent.thread { speed.start(slow) }
+        try {
+            assertTrue(asked.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            PhoneReports.keep(app, "a", JSONObject().put("report_id", UUID.randomUUID().toString()).put("kind", "crash").toString(), System.currentTimeMillis())
+            val report = kotlin.concurrent.thread { PhoneReports.send(app, speed.me) }
+            report.join(5_000)
+            assertFalse("the report went meanwhile", report.isAlive)
+            assertEquals("crash", speed.uploads.single()["kind"])
+        } finally {
+            hold.countDown()
+            batch.join(10_000)
+        }
+    }
+
     @Test
     fun aNewProcessGoesOnForTheSamePerson() {
         record(1)

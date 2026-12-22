@@ -97,6 +97,7 @@ class CallTimes(
     private val call = SpeedRecord.call(name)
     private val id = SpeedRecord.id(requestId)
     private val began = nano()
+    private var turn: Long? = null
     private var connect: Long? = null
     private var out: Long? = null
     private var first: Long? = null
@@ -111,6 +112,9 @@ class CallTimes(
     private fun now() = ((nano() - began) / 1_000_000).coerceIn(0, SpeedRecord.LONGEST_MS)
 
     private inline fun mark(set: () -> Unit) = synchronized(this) { if (ms == null) set() }
+
+    /** Its turn among the app's own calls came (P333: at most 4 at once). */
+    fun turned() = mark { turn = now() }
 
     /** Connected (name lookup and TLS done); a request without a [body] is on its way with it. */
     fun connected(body: Boolean) = mark { if (connect == null) connect = now(); if (!body) sent = true }
@@ -137,7 +141,7 @@ class CallTimes(
     /** The row, once [stop]ped. */
     fun row(net: SpeedRecord.Net, open: Boolean): String = synchronized(this) {
         SpeedRecord.line(listOf(
-            "k" to "call", "call" to call, "id" to id, "at" to at.coerceAtLeast(1), "ms" to (ms ?: now()), "connect" to connect, "out" to out, "first" to first,
+            "k" to "call", "call" to call, "id" to id, "at" to at.coerceAtLeast(1), "ms" to (ms ?: now()), "turn" to turn, "connect" to connect, "out" to out, "first" to first,
             "up" to up, "down" to down, "sent" to sent, "status" to status, "end" to end, "err" to err, "net" to net.kind, "metered" to net.metered,
             "band" to net.band, "signal" to net.signal, "private" to privateRoute, "open" to open,
         ))

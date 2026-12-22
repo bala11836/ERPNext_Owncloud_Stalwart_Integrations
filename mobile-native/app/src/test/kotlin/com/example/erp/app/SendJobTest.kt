@@ -160,6 +160,25 @@ class SendJobTest {
         assertEquals("the second is not sent", 1, calls.size)
     }
 
+    /**
+     * P331 (the review of b33d59e38): the first answer meets a sign-out that is asked for and done in the meantime: its wipe
+     * cleared the mark last, and the pass still holds the events and the token in memory. The second entry does not go.
+     */
+    @Test
+    fun p331_aSignOutDoneDuringAPassStopsTheNextSiteEntry() {
+        for (id in listOf("e-1", "e-2")) {
+            assertTrue(com.example.erp.app.fence.FenceWatch.keep(app, com.example.erp.core.FenceTimes.Event(id, me, "SITE-A", id == "e-1", "2026-12-06 08:00:00", 0, null, System.currentTimeMillis())))
+        }
+        reply = {
+            signOutAsked(true)
+            SendSafe.wipe(app)
+            signOutAsked(false)
+            Reply.Answer(200, fields = mapOf("name" to "ATT-1"))
+        }
+        SendJob.runOnce(app)
+        assertEquals("exactly one call", listOf(com.example.erp.core.FenceTimes.EVENT), calls.map { it.second })
+    }
+
     /** Google's wake-up, a crossing of a site's circle and a kept save all plan through [SendJob.plan]. */
     @Test
     fun p331_noJobIsPlannedOnceASignOutIsAskedFor() {

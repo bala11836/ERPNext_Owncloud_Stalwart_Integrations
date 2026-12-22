@@ -181,7 +181,7 @@ class AccountTest {
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
-            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(gateS, java.util.concurrent.TimeUnit.SECONDS) } }
+            gate?.let { (held, latch) -> if (method.substringBefore('?') == held) { gateWaits.incrementAndGet(); latch.await(gateS, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
             scripted[method.substringBefore('?')]?.let { queue -> synchronized(queue) { queue.removeFirstOrNull() } }?.let { return it }
@@ -3717,13 +3717,182 @@ class AccountTest {
         assertTrue(later.reportsNoticeDue(contact))
     }
 
-    /** P331 (the review of a697b1608): with nobody signed in the notice is not due, and still nothing is allowed. */
+    /**
+     * P331 (the reviews of a697b1608 and b33d59e38): the sign-in ends just after [PhoneReports.signedIn] read who it is (played
+     * at that very read). The notice is then not due, as nobody is in, and still nothing is allowed: it was not read.
+     */
     @Test
     fun p331_aSignInThatChangesLetsNoReportThroughBeforeTheOk() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
         Account.reportsContact = CONTACT
-        val account = account(server)
-        assertFalse(account.reportsNoticeDue())
-        assertFalse(account.reportsAllowed())
+        fun field(name: String) = Account::class.java.getDeclaredField(name).apply { isAccessible = true }
+        val real = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        var changed = false
+        field("prefs").set(account, object : android.content.SharedPreferences by real {
+            override fun getString(key: String?, defValue: String?): String? = real.getString(key, defValue).also {
+                if (key == "user") { field("door").set(account, Door.Out()); changed = true }
+            }
+        })
+        assertNull(PhoneReports.signedIn(app, account))
+        assertTrue("it changed inside the read", changed)
+        assertFalse("nobody is in: not due", account.reportsNoticeDue())
+    }
+
+    /** The mark a sign-out sets before its few seconds of sending phone reports. */
+    private fun signOutAsked(due: Boolean) = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, due).commit()
+
+    /** Runs [work] while the server holds [method]'s answer; a sign-out is asked for meanwhile. */
+    private fun askedDuring(server: Pretend, method: String, work: () -> Unit) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        server.gateWaits.set(0)
+        server.gate = method to latch
+        val run = thread { work() }
+        try {
+            until("$method is on its way") { server.gateWaits.get() == 1 }
+            signOutAsked(true)
+        } finally {
+            server.gate = null
+            latch.countDown()
+            run.join(10_000)
+        }
+        assertFalse("it ended", run.isAlive)
+    }
+
+    /**
+     * P331 (the review of b33d59e38): one item can make two calls. A tried check-in asks `request_status` first; the sign-out
+     * is asked for during it: the check-in itself does not go, and nothing after it. Before the mark it was ready to go.
+     */
+    @Test
+    fun p331_aTriedItemIsNotSentWhenTheSignOutComesDuringItsQuestion() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val box = OutboxStore.of(app)
+        val status = com.example.erp.core.Requests.STATUS
+        val checkIn = com.example.erp.core.Attendance.CHECK_IN
+        val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
+        val flush = { box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {}) }
+        fun sent(method: String) = server.asked.count { it.substringBefore('?') == method }
+        assertTrue(box.keep(waitingCheckIn().copy(tried = true))) // its first send had no answer
+        server.scripted[status] = ArrayDeque(List(20) { notReceived })
+        askedDuring(server, status, flush)
+        assertEquals("only its question", 1 to 0, sent(status) to sent(checkIn))
+        signOutAsked(false)
+        flush()
+        assertEquals("it was ready to go", 1, sent(checkIn))
+        box.forget()
+        Unit
+    }
+
+    /** P331 (the same review): an approval whose signature was used asks `request_status`, then is sent once more: not after the mark. */
+    @Test
+    fun p331_anApprovalIsNotSentAgainWhenTheSignOutComesDuringItsQuestion() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "done", "keep_days": 90}}"""))
+        askedDuring(server, com.example.erp.core.Requests.STATUS) {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        }
+        assertEquals("sent once", 1, server.asked.count { it == method })
+        signOutAsked(false)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** P331 (the same review): the one guard: every call and every file is held back, but a phone report and the start call go. */
+    @Test
+    fun p331_onceASignOutIsAskedForOnlyThePhoneReportsGo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        signOutAsked(true)
+        server.requests.clear()
+        val refused = Reply.Answer(401)
+        assertEquals(refused, account.transport.call(ping, emptyMap(), callId))
+        assertEquals(refused, account.reader.call(ping, emptyMap(), callId))
+        assertEquals(Fetched.Refused(401, null), account.fetch("face_file", emptyMap(), java.io.File(app.cacheDir, "p331.part"), 10, {}))
+        assertNull(account.picture("entry_photo", emptyMap()))
+        assertTrue("nothing left the phone", server.requests.isEmpty())
+        account.transport.call(PhoneReports.METHOD, emptyMap(), callId)
+        account.reader.call(SignIn.BOOTSTRAP, emptyMap(), callId)
+        assertEquals(listOf(PhoneReports.METHOD, SignIn.BOOTSTRAP), server.asked)
+        assertTrue("held back is not signed out", account.door is Door.In)
+        signOutAsked(false)
+        assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+    }
+
+    /**
+     * P331 (the same review): the wipe failed at the start and the mark stays; the SAME person signs in again. Their sign-in does
+     * that wipe first, so the mark neither holds back what they do from now on nor erases it at the next start.
+     */
+    @Test
+    fun p331_theSamePersonsNewSignInFinishesTheWipeThatFailed() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        signedInAndOpen(server)
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        val next = account(server) // the next start; its wipe failed, played by the mark that stays
+        signOutAsked(true)
+        assertFalse(next.opened())
+        signIn(next, server)
+        assertEquals("a@example.com", person(next.door))
+        assertFalse("the mark is gone", next.signOutDue)
+        assertNull("what waited is gone", Safe(app).sealed(OutboxStore.NAME))
+        assertTrue("the new sign-in is taken up", open(next))
+        assertEquals("and its work goes", 200, (next.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+    }
+
+    /** P331: a start answer that comes while a sign-out is sending its reports does not wipe before it: the reports still go. */
+    @Test
+    fun p331_aStartAnswerDuringTheSendingDoesNotWipeBeforeIt() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        one.set(null, account) // the app's one account, as in the app: another one made now would do the wipe itself
+        try {
+            withReports(limitMs = { 30_000 }) { lock ->
+                val latch = java.util.concurrent.CountDownLatch(1)
+                server.gate = PhoneReports.METHOD to latch
+                val out = thread { account.signOut() }
+                until("the first report is on its way") { server.gateWaits.get() == 1 }
+                account.start()
+                assertTrue("the mark stays", account.signOutDue)
+                assertTrue("nothing is wiped yet", PhoneReportsTest.left(app).isNotEmpty())
+                latch.countDown()
+                out.join(40_000)
+                assertEquals("both went", 2, sentReports(server).size)
+                assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+                noReportLeft(lock)
+            }
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /** P331 (the same review): chat has a queue and a connection of its own: closed as soon as the sign-out is asked for. */
+    @Test
+    fun p331_chatIsClosedBeforeTheReportsAreSent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports(limitMs = { 30_000 }) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val closed = java.util.concurrent.atomic.AtomicInteger()
+            ChatStore.hold(java.lang.reflect.Proxy.newProxyInstance(ChatClient::class.java.classLoader, arrayOf(ChatClient::class.java)) { _, m, _ ->
+                if (m.name == "close") closed.incrementAndGet()
+                null
+            } as ChatClient)
+            server.gate = PhoneReports.METHOD to latch
+            val out = thread { account.signOut() }
+            until("the first report is on its way") { server.gateWaits.get() == 1 }
+            assertEquals("chat is closed already", 1, closed.get())
+            latch.countDown()
+            out.join(40_000)
+            assertNull(ChatStore.client())
+        }
     }
 
     /** P331 (the same review): a build that names nobody to ask sends no report, whatever was read. */

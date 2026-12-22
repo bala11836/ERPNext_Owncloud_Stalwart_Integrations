@@ -68,21 +68,6 @@ class ReceiverInboxTest {
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, listener)
     }
 
-    /** P331: the hand-over asks for the next message before each call: none once a sign-out is asked for. */
-    @Test
-    fun p331_noMessageIsHandedOverOnceASignOutIsAskedFor() {
-        val file = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
-        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
-        ReceiverInbox.heard(app, "+919876543210", listOf("VERIFY ABCD2345"))
-        assertEquals(1, ReceiverInbox.all().size)
-        file.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
-        try {
-            assertTrue(ReceiverInbox.all().isEmpty())
-        } finally {
-            file.edit().clear().commit()
-        }
-    }
-
     @Test
     fun onlyOurMessageIsKeptAndGoesWhenTheGrantGoes() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

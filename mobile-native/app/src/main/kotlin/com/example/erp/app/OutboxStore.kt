@@ -490,7 +490,6 @@ class OutboxStore private constructor(private val app: Context) {
         var keepDays = Requests.KEEP_DAYS
         var again = false
         for (item in Outbox.order(kept().items, me)) {
-            if (Account.signOutDue(app)) return false // P331: also a run that began before the sign-out: nothing more goes
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
             passed.incrementAndGet()

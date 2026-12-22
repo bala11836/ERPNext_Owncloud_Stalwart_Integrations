@@ -473,7 +473,7 @@ class Account(
         val mine = generation
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
-        val first = usable(mine) ?: return Reply.Answer(401)
+        val first = usable(mine, method) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
@@ -486,7 +486,7 @@ class Account(
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) reply else instead ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
-        if (generation != mine) return reply
+        if (heldBack(method) || generation != mine) return reply
         val again = http.callAs(second.access, method, args, trackingId, read)
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
@@ -508,13 +508,13 @@ class Account(
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
-        val first = usable(mine) ?: return Fetched.Refused(401, null)
+        val first = usable(mine, method) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var instead: Reply? = null
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
-        if (generation != mine) return got
+        if (heldBack(method) || generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
@@ -529,7 +529,7 @@ class Account(
     fun picture(method: String, args: Map<String, String?>, refused: (Reply.Answer) -> Unit = {}): ByteArray? {
         val http = http ?: return null
         val mine = generation
-        val first = usable(mine) ?: return null
+        val first = usable(mine, method) ?: return null
         return http.picture(first.access, method, args, id(), refused)?.takeIf { generation == mine }
     }
 
@@ -545,6 +545,19 @@ class Account(
         val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
         return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
+
+    /**
+     * P331 (the owner's agent's review of a697b1608; the review of b33d59e38): from the tap on "Sign out" to the end of its
+     * wipe nothing goes under this sign-in but the phone reports' last try; the person was told that what waits is erased.
+     * Asked just before every single call ([usable], and again after a renewal), so a sender that makes two calls for one
+     * item stops between them too. A call held back answers 401, as for nobody: what waits stays for the wipe. The start
+     * call still goes: it carries no work, and after a wipe that failed a new sign-in needs it to be wiped for ([use]).
+     * The sign-out's own calls to the server ([tellServer]) do not pass here.
+     */
+    private fun heldBack(method: String) = signOutDue && method != PhoneReports.METHOD && method != SignIn.BOOTSTRAP
+
+    /** The pair for one call of [method] now; null: nothing is sent. The mark first, then the sign-in: a wipe clears the mark last. */
+    private fun usable(mine: Int, method: String): Tokens? = usable(mine)?.takeUnless { heldBack(method) || generation != mine }
 
     private fun usable(mine: Int): Tokens? {
         // Read, then checked: a bound call never goes out with a later person's token.
@@ -979,7 +992,11 @@ class Account(
         val answer = startMap(text)
         val who = SignIn.who(answer)
         if (firstHand && who != null) {
-            if (SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
+            // P331 (the review of b33d59e38): a new sign-in (its pair is nobody's yet) beside a sign-out whose wipe failed at
+            // the start: that wipe now, for the same person too, or the mark would hold back and later erase their new work.
+            // Not for a start answer that comes while a sign-out runs: that sign-out sends its reports first, then wipes.
+            val unfinished = fresh != null && freshOwner == null && signOutDue
+            if (unfinished || SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
                 // S24: the earlier person's data goes, the key too, before anything of this one is written.
                 val mine = tokens()
                 wipe()
@@ -1108,6 +1125,7 @@ class Account(
         // P331 (the owner's review of 259da64e4): marked on the phone's storage first, so a sign-out whose app is closed
         // before the wipe is done at the next start ([finishSignOut]). The wipe clears the mark with this file.
         val marked = noteWritten(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
+        ChatStore.close() // chat sends what waits by itself, on its own connection: closed as at the lock; the wipe deletes its store
         // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
         // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left. No mark (the storage
         // refused it, such as a full phone): no attempt, the wipe comes at once.
@@ -1275,8 +1293,8 @@ class Account(
         internal var reportsContact: String = BuildConfig.REPORTS_CONTACT
 
         /**
-         * The person was told that what waits here is erased: from the mark on, no sender of waiting work starts or goes on
-         * (the open app, the outbox's run, the send job, the site entries, the face work, the receiver's messages).
+         * The person was told that what waits here is erased: from the mark on nothing of it goes. [heldBack] asks this for
+         * every signed call; the send job, with its own token, asks it itself.
          */
         internal fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
 

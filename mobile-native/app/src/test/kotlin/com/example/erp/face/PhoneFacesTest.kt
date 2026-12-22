@@ -2096,6 +2096,18 @@ class PhoneFacesTest {
         assertTrue(now.done > 0)
     }
 
+    /** P331 (the review of b33d59e38): the sign-in ends (a sign-out is asked for) while a file comes: no further file is asked for. */
+    @Test
+    fun p331_noFurtherFileOnceTheSignInEnds() {
+        FaceFiles.pins = emptyMap()
+        var same = true
+        var asked = 0
+        val line = files({ name, part, size -> asked++; same = false; whole(name, part, size) })
+        val now = FaceFiles.runNow(app, FaceLine(line.reader, line.transport, line.fetch) { same }, false, Env())
+        assertEquals(1, asked)
+        assertEquals(FilesNow.Kind.NONE to "", now.kind to now.words)
+    }
+
     @Test
     fun aWholeThatIsShortIsDamaged() {
         FaceFiles.pins = emptyMap()

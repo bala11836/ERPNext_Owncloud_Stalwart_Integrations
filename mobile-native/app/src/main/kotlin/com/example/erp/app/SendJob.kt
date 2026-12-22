@@ -114,9 +114,13 @@ class SendJob : JobService() {
             if (!SendBox.sending.compareAndSet(false, true)) return PassEnd.AGAIN
             try {
                 val box = SendBox.items(context) ?: return PassEnd.STOPPED
-                // P331: read before every call too, for a sign-out asked for while this pass runs.
+                // P331: read before every call too, for a sign-out asked for while this pass runs. The mark first, then the token
+                // (the review of b33d59e38): the wipe takes the token and clears the mark last, so once it is done the token is gone.
                 val server = connect(token.token)
-                val line = Transport { method, args, id -> if (Account.signOutDue(context)) Reply.NoConnection("a sign-out is due") else server.call(method, args, id) }
+                val line = Transport { method, args, id ->
+                    if (Account.signOutDue(context) || SendBox.token(context)?.token != token.token) Reply.NoConnection("this sign-in is over")
+                    else server.call(method, args, id)
+                }
                 var end = BackgroundSend.pass(
                     token.user, box.items, line, clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },

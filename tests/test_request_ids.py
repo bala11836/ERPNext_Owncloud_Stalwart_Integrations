@@ -363,11 +363,17 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
         self.assertEqual((value, frappe.local.response.get('code')), (['cue'], 'in_progress'))
 
     def test_the_alert_of_an_undone_block_is_written_after_the_rollback_and_kept(self):
-        for fails in (False, True):
+        for fails in ('', 'alert', 'rollback too'):
             with self.subTest(fails=fails):
                 site, seen = Site(), []
                 rollback = frappe.db.rollback
-                frappe.db.rollback = lambda: (seen.append('rollback'), rollback())
+
+                def roll():
+                    seen.append('rollback')
+                    if fails == 'rollback too' and seen.count('rollback') == 2:
+                        raise RuntimeError('the connection is gone')
+                    rollback()
+                frappe.db.rollback = roll
                 frappe.db.commit = lambda: seen.append('commit')
 
                 def alert(person):

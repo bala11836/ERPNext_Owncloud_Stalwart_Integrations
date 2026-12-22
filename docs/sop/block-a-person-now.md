@@ -51,7 +51,12 @@ tell the owner yourself.
 
 A block the database undid leaves none of these. It leaves one critical alert, without a name: "A block of a person was
 not finished. Open the app and block the person again." It closes by itself once that person is blocked with every step
-done.
+done, and only then: it can also open although the block was done in the meantime (the same block sent twice at the same
+moment). Block the person again in that case too; blocking twice does no harm.
+
+Another admin who sees this alert finds out whom it is about at the sign-in service: the key that was suspended at the
+time of the alert, with a reason that starts with `block-person:`. An alert that is no longer needed can be deleted in
+the Desk (System Alert).
 
 ## Lifting the block
 
@@ -65,11 +70,14 @@ done.
   ended, those in other applications may live until they expire.
 - **The phone says the block is still being carried out, or "Approval saved on the phone. It will send by itself.":**
   the block is not finished yet. When the database undid it, the phone key is usually suspended already, but the face
-  phones are not removed. Make sure that it gets finished:
-  - "Try again" is shown: the phone did not keep the block and does not send it by itself. Press "Try again".
-  - The phone saved it: it sends the same block again by itself. Afterwards it says only "Approval
-    sent.", so read the three steps in the Activity Log entry.
-  - The alert "A block of a person was not finished" is still open, or there is no Activity Log entry: do not wait for
-    the phone. Block the person again, from another admin's phone if yours still keeps the first one. Blocking twice
-    does no harm.
+  phones are not removed. Do not wait for the phone:
+  - The server takes the same block again only within two minutes of your fingerprint (the setting
+    `decision_signature_seconds`, 120 by default). "Try again" uses that same fingerprint, so press it at once.
+  - A block the phone saved is sent only when the phone is unlocked, the app comes to the front or the network changes,
+    which is often too late.
+  - The phone says "This approval could not be sent in time. Open it again and decide again.": the block was not done.
+    Block the person again.
+  - The phone says "Approval sent.": the block was carried out. Read the three steps in the Activity Log entry.
+  - The alert "A block of a person was not finished" is open, or there is no Activity Log entry: block the person again,
+    from another admin's phone if yours still keeps the first one and shows no block button.
 - **Blocked the wrong person:** lift as above and tell the person; the record stays.

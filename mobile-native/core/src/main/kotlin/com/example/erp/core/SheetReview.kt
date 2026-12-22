@@ -31,7 +31,7 @@ package com.example.erp.core
  * |     |                                                         | more")                                                       |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
  * |     |                                                         | never counted as refused or approved; the zone words only     |
- * |     |                                                         | for `review_one_by_one`                                       |
+ * |     |                                                         | P332: only when `warnings` is outside_zones alone |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
  */
@@ -89,7 +89,7 @@ object SheetReview {
     const val MOVED_SITE = "This worker moved to another site. Nothing was decided for this worker. Read the sheet again."
 
     /** P315: servers that take a decision per entry and check `site` (0d1b73eaf3e8 on; 43c4b34fe2cb had no site check); an unknown, newer one is tried. */
-    val CONTRACTS = setOf("0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a")
+    val CONTRACTS = setOf("0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced")
 
     /** The one-step sheet is offered only to a server that takes it; an older one keeps each entry's own page. */
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -221,8 +221,11 @@ object SheetReview {
                 } else {
                     Result(name, false, notTold(verdict), told = false, verdict = verdict)
                 }
-                // S13 (P215): left out of the batch on purpose; its own page approves it.
-                code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
+                // S13 (P215): left out of the batch on purpose; its own page approves it. P332: a server that names the
+                // entry's `warnings` keeps it out for any warning: the zone words only when outside every zone is the
+                // one warning (it always carries `outside_fence` too, said once as on the entry page); otherwise, and
+                // from an older server that names none, the plain ones.
+                code == "review_one_by_one" -> Result(name, false, if (zoneOnly(r["warnings"])) ON_ITS_OWN else ON_ITS_OWN_PLAIN, onItsOwn = true)
                 r["skipped"] == true -> Result(name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
                 code == "changed" && decidedBy(r) != null -> Result(name, false, decidedBy(r)!!, verdict = verdict)
                 else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String, verdict), verdict = verdict)
@@ -237,6 +240,10 @@ object SheetReview {
         val at = Attendance.time(r["decided_at"] as? String)?.let { " on ${Format.dayTime(it)}" }.orEmpty()
         return "Already decided by ${Inbox.short(by)}$at. Nothing was changed for this worker."
     }
+
+    /** S13, P332: outside every zone is the only warning the server names. */
+    private fun zoneOnly(warnings: Any?): Boolean =
+        (warnings as? List<*>)?.map { it.toString() }?.minus("outside_fence") == listOf("outside_zones")
 
     private val NO_TRACE = Trace("", "", 0, emptyList())
 

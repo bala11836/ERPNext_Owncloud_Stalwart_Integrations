@@ -54,17 +54,22 @@ Editor (this module, `editor-wopi.ejs`):
   ONLYOFFICE's compiled engine and cannot be changed; white text on the
   selected header is impossible in sheet views (one text colour for all
   headers). Only ONLYOFFICE's official theme tokens are used.
-- **Private sheet views:** every person automatically works in their own view
-  per sheet ("Private - <name>"), reused on reopening, so filters and sorting
-  do not change what others see; protected sheets are skipped; no green
-  "Sheet View mode" headers.
+- **Private sheet views:** a person works in their own view per sheet
+  ("Private - <name>"), made at their first filter or sort and reused on reopening,
+  so their filters do not change what others see; protected sheets are skipped; no
+  green "Sheet View mode" headers. **Sorting is shared** (owner, 22 December 2026):
+  ONLYOFFICE's sort rewrites the cells in every view (sdkjs v10.0.0.169
+  `WorksheetView.sortRange` -> `Workbook._doSort`, no view check), so a sort changes
+  the order for everyone; the first sort after opening a spreadsheet asks first
+  (`makeSortQuestion`, `SORT_QUESTION`): Sort runs it, Cancel or Esc drops it;
+  no more questions until the file is opened again. Filters never ask.
   Loop guard (21 Nov 2026): one created view per person, sheet and visit; no second attempt while one is in flight. Before, creating a view fired the sheet-changed event before the rename showed in the list, so another view was created each time (22 "Temporary View N" in one shared workbook). Tested by a headless-Chrome simulation (`tests/test_onlyoffice_private_views.py`). Stray "Temporary View N" views already in a file are removed by hand in View manager.
   New views are recognised by being new (28 Nov 2026, P117): the editor has named a new view "Temporary View N"
   and "ViewN"; the keeper knew only the first name, renamed nothing and made a view at each attempt (seven
   "ViewN" in one file on the test site). It now takes the active view whose name was not in the list before.
   Views left behind under such names are not removed automatically.
-  Isolation (23 Nov 2026, P61): a private view exists to keep each person's filters and sorting out of
-  everyone else's work (others may see the views; their cursors stay visible, they only show where someone
+  Isolation (23 Nov 2026, P61): a private view exists to keep each person's filters (~~and sorting~~: replaced
+  22 Dec 2026, sorting is shared) out of everyone else's work (others may see the views; their cursors stay visible, they only show where someone
   is). ONLYOFFICE refuses to create or rename a view while another person has View manager open or is
   changing views; the keeper used to try once and give up, leaving the person in the shared Default view.
   Now a refused creation or rename is tried again every 4 s (at most 10 times per sheet and visit; a view
@@ -283,3 +288,11 @@ faulty statement; on an editor without it, filters are cleared before upload
     python3 tools/onlyoffice_filter_check.py --sudo
 
 and record the result in `filter-view-check.json`; the tests fail until the recorded image equals the pinned one.
+
+## India: typed dates read dd-mmm-yy (register OFFICE-11)
+
+With the India region (en-IN), `patch_sdkjs.py` gives a date typed as numbers (22-12-26, 22/12/2026, 2026-12-22) the
+format `dd-mmm-yy` (22-Dec-26) and puts `dd-mmm-yy` first in English (India)'s list of date formats. The region's
+short date stays dd-mm-yyyy (formula bar, TODAY(), built-in format 14). Each change applies only when ONLYOFFICE's
+statement is found exactly once; otherwise the start log says `NOT applied ... (register OFFICE-11)` and the editor
+starts unpatched. The script also writes the browsers' compressed copy `sdk-all.js.gz` again when it no longer matches.

@@ -4,6 +4,49 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
+
+- **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
+  sorting changes the order for everyone, and the texts say so. Then, the same day, "actually, lets build that sort
+  warning feature / let the warning be a little serious", and "go" to this table (it replaced a one-time notice after
+  the first sort, which was never released):
+
+  | Situation | What the person sees | What they can do |
+  |---|---|---|
+  | Sorts for the first time since opening the file | "This file may be used by other people, and sorting can't be kept private: it changes the row order for everyone. Sort only if this is your own file. Do you still want to sort?" | Sort / Cancel |
+  | Pressed Cancel | Nothing changes, no other message | Keep working |
+  | Pressed Sort | The sort runs; no more questions until the file is opened again | Keep working |
+  | The sort itself fails | ONLYOFFICE's own message, as today | As today |
+ **Replaces in part** "Private sheet views isolate
+  filters; every person is kept in their own view (P61)" (owner, 23 November 2026), and the sentence "their filters
+  and sorting still never reach other people" of "A private sheet view only from the first filter or sort" (22 December
+  2026): their filters never reach other people; their sorting does.
+- **Why (evidence):** in a private sheet view, one person's sort reordered the rows for a second person in the normal
+  view on the test site (round of 22 December 2026, two made-up accounts). ONLYOFFICE sdkjs at tag `v10.0.0.169` (the
+  editor we run, 10.0.0 build 169): `cell/view/WorksheetView.js` line 21755, `WorksheetView.prototype.sortRange`,
+  calls `_doSort` after its lock checks; `cell/model/Workbook.js` line 14261, `_doSort`, sorts the range by rewriting
+  the cells themselves. Neither checks the active sheet view, so a sort is a change to the shared data, in every view.
+  Keeping sorting private would mean changing ONLYOFFICE's sort itself, carried at every upgrade.
+- **What:**
+  - The first sort after a spreadsheet is opened asks the question above, in our own dialog over the editor, before
+    anything else (before a view is made or the sort waits for it). Cancel has the focus, Tab moves between the two
+    buttons, Esc is Cancel, and no key reaches the sheet while it is open: the keys are taken at the editor frame's
+    window, because the editor takes the focus back after its filter menu closes (found on the test site the same
+    day: Esc went to the sheet and the question stayed). Sort runs the sort with what the person chose;
+    it then waits for the person's own view, as a filter does. Cancel drops it. A sort answered after the person
+    moved to another sheet is dropped. Filters never ask.
+  - Outside one's own view: "You are in "<view name>", another person’s view: filters you change here change it for
+    them." and "You are in the shared Default view: filters you change here change it for everyone." (sorting no
+    longer named there).
+  - The guide says: "each person works in their own sheet view, so their filters don't change what others see.
+    Sorting changes the row order for everyone. Before a person's first sort in a file, the editor asks whether to go
+    ahead."
+- **Alternative (not taken):** patch ONLYOFFICE's sort so it reorders only the view (a change in its compiled engine,
+  re-applied and re-tested at every upgrade).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
+  `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
+  tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
 ### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
 
 - **Decided (owner, 22 December 2026, "yes" to these four, as recommended):**
@@ -8077,7 +8120,8 @@ own policies, hosts and mail transport.
   exact values: `integrations/onlyoffice/README.md`.
 - **Private sheet views by default:** every person works in their own view
   per sheet ("Private - <name>", reused), shown without the green sheet-view
-  headers, so filters and sorting do not change what others see.
+  headers, so filters and sorting do not change what others see. (Sorting: replaced 22 December 2026, "Sorting
+  is shared (ONLYOFFICE limit)".)
 - **How:** ONLYOFFICE Community ignores layout options, so a patched copy of
   its WOPI start page (Apache-2.0) applies the layout in the editor frame,
   using only official API calls and theme tokens, pinned to the image by
@@ -8479,6 +8523,12 @@ the biometric and the location fence, no selfie" above).
 *Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Private sheet views isolate filters; every person is kept in their own view (P61)
+
+**Replaced in part (owner, 22 December 2026):** the view is made at the person's first filter or sort on a sheet,
+not at every visit; see "A private sheet view only from the first filter or sort" below.
+**Replaced in part (owner, 22 December 2026):** sorting is not kept out of other people's work: ONLYOFFICE's sort
+rewrites the cells in every view; see "Sorting is shared (ONLYOFFICE limit), owner 22 December 2026" above.
+
 - **Decision:** a private sheet view exists only to keep each person's filters and sorting out of everyone
   else's work. Others may see the views, and other people's cursors stay visible (they only show where someone
   is working; data is shared, the last value entered in a cell wins). The editor keeps every person in their own
@@ -13808,6 +13858,105 @@ check themselves in keep their existing workflows.
   change.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### The site's locale: India by default, for the ERP and the office editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible / give thousand separator in indian style (lakhs and crores, not in
+  millions) xx,xx,xx,xxx / add few more locale parameters specific to india / let all this captured and configured in
+  onlyoffice / as default"; then "yes, you build erp and onlyoffice".
+- **What:** one setting, `locale` on Desk Web Settings (System Manager), default India, choices India and United
+  Kingdom (refusal `locale_not_offered`). It sets:
+  - **ERP (System Settings):** date format dd-mm-yyyy (the pinned Frappe v16 offers no dd-MMM-yy; dd-mm-yyyy is the
+    nearest), number format `#,##,###.##` (and with it amounts in words in lakhs and crores), first day of the week
+    Monday; country India, currency INR and time zone Asia/Kolkata only when empty (a new time zone on a live site
+    would shift how stored times read). Time stays 24-hour (Frappe offers only 24-hour formats).
+  - **Only untouched values are written:** empty, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous
+    locale's value. An admin's own choice is kept. Applied once at install, once through a patch at the update that
+    brings it, and when the setting changes; never at every migrate, so a choice is not written again.
+  - **Our own pages and mails:** dates dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05", for every locale.
+  - **ONLYOFFICE:** `editorConfig.region` from the locale (India en-IN), carried Desk -> Drive -> the editor's start
+    page with the existing look and "mode?" messages; en-IN when Drive does not answer. Before, the region was empty
+    because oCIS never sends one, and the editor used the language's region (en-US: m/d/yyyy, groups of three).
+- **Not done, and why:** the financial year (April to March) lives in ERPNext's Fiscal Year records, made with the
+  company; the locale does not create company data. dd-MMM-yy in Frappe's own Desk and in ONLYOFFICE's default date
+  would need changes to their code; not done. (ONLYOFFICE's part changed the same day: see "India: a typed date
+  shows as dd-mmm-yy in the editor" below.) A file's own cell formats stay as saved. The phone app's own
+  `date_format` (Phone App Settings) is the colleague's to change.
+- **Alternatives:** a deployment-profile value for the editor's region only (an admin could not change it without a
+  deploy); patching ONLYOFFICE's code to force dd-MMM-yy (more upkeep at every upgrade).
+- **Where:** `portal/site_locale.py`, `portal/patches/locale_defaults.py`, Desk Web Settings, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/onlyoffice/editor-wopi.ejs`, `onboarding/respond.py` and our page
+  scripts; register FRAPPE-40 and OFFICE-10; guide `docs/guides/office-editor.md`; tests `tests/test_site_locale.py`.
+  AI-assisted by Claude Code.
+
+### A private sheet view only from the first filter or sort (P61 change, owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "yes" to the recommended change. Replaces P61's "every person is kept in
+  their own view" (owner, 23 November 2026) with "own view from the first filter or sort".
+- **What:** opening a spreadsheet or moving between sheets makes no view; a person who already has their own view on
+  the sheet is moved into it. The first filter or sort a person asks for outside their own view is held: their view
+  is made (or named), and the filter or sort is applied in it. Their filters still never reach other
+  people. ~~Their sorting never reaches other people~~ (replaced the same day: "Sorting is shared (ONLYOFFICE
+  limit), owner 22 December 2026"). When the view cannot be made within 20 seconds (another person has View manager open), the filter or sort
+  is not applied and the notice says "Your filter did not work just now. Try again." (owner, 22 December 2026, "as recommended";
+  ~~"Your filter or sort was not applied: your own view could not be made just now. Try again in a moment."~~). At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
+  person works in the normal view. The notice about working outside one's own view shows only after the person
+  filtered or sorted on that sheet.
+- **Why:** a view for every sheet anyone opened filled workbooks with views nobody used, showed ONLYOFFICE's Sheet
+  View tip on every first visit, and with a date filter on a sheet made the save fail (OFFICE-8) just by opening it.
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`makePrivateViewKeeper`, `FILTER_CALLS`, `makeViewNotice`),
+  register OFFICE-1, guide `docs/guides/office-editor.md`, tests `tests/test_onlyoffice_private_views.py`.
+  AI-assisted by Claude Code.
+
+### ONLYOFFICE's "Sheet View mode" tip is off for everyone (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "when we open a file first time in editor, it shows a dialogue on private
+  views and it repeats if not clicked on it. if possible make this goaway. we dont need it first time neither want
+  it to annoy users"; then "yes" to the recommended fix.
+- **What:** the editor's start page sets ONLYOFFICE's own switch for that tip (`sse-hide-sheet-view-tip`, the one its
+  ✕ sets for a visit) before the person's view is entered, so the tip never shows. Nothing else of the editor's
+  messages changes.
+- **Alternatives:** hide the tip with CSS (it would still take the focus); keep it and set it once per browser
+  (it would still show to everyone once).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs`, register OFFICE-1, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_editor.py`. AI-assisted by Claude Code.
+
+### Drive's recent files: names only, no time (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "the time is showing against recent file list. i didn't ask for this.";
+  then "yes" to the recommended fix.
+- **What:** the Recent list in Drive's left pane (P268) shows each file's name only. The time it changed still orders
+  the list (newest first) and the search; it is no longer shown. Replaces P268's "each with name and time"
+  (20 December 2026), which the owner's table had not asked for.
+- **Also:** Drive's page script gets a new name, `workspace-20261222-erp.js`, so browsers load the changed script
+  (this change and the locale region of the same day).
+- **Where:** `integrations/drive/workspace.js` (block P268), `integrations/drive/config/web-with-picker.json`, guide
+  `docs/guides/drive-and-work-photos.md`, register (Drive), tests `tests/test_drive_recent.py`. AI-assisted by Claude
+  Code.
+
+### India: a typed date shows as dd-mmm-yy in the editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "i want dd-mmm-yy to be default date format in spreadsheet", then "go, add
+  22-Dec-26 to this release". Replaces, for the editor, the locale entry's "dd-MMM-yy ... in ONLYOFFICE's default date
+  would need changes to their code; not done" (same day).
+- **What:** with the India region (en-IN), a date typed into a cell as numbers (22-12-26, 22/12/2026, 2026-12-22)
+  is stored as a date and shown as 22-Dec-26 (`dd-mmm-yy`); 22-Dec-26 typed with the month name shows the same.
+  `dd-mmm-yy` is first in English (India)'s own list of date formats. Day first stays: 05-01-27 is 5 January 2027.
+  Other regions are unchanged.
+- **What stays, and why:** ONLYOFFICE's "short date" for India stays dd-mm-yyyy. It is also the text shown while
+  editing a date (the formula bar) and the format of TODAY(), DATE() and Excel's built-in short-date cells. Making it
+  dd-mmm-yy would show two-digit years while editing, so retyping a 2045 date would turn it into 1945, and files
+  would carry it as Excel's "system short date". A TODAY() cell therefore shows 22-12-2026 unless formatted.
+  A cell or column already formatted in a file keeps its format.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` changes two statements of ONLYOFFICE's built spreadsheet script at
+  the editor's start, only when each is found exactly once; otherwise it logs "NOT applied (register OFFICE-11)" and
+  the editor starts unpatched. It now also writes the compressed copy browsers receive (`sdk-all.js.gz`) again when it
+  no longer matches, which a correction applied at a later start (OFFICE-8 too) otherwise missed.
+- **Alternatives:** change en-IN's short date (breaks editing of years, above); a deployment setting for the format
+  (ONLYOFFICE has none: the date given to typed text comes from its code).
+- **Where:** `integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-11, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_sdk_correction.py`. AI-assisted by Claude Code.
 
 ### Desks: desk 2 from 16 GB, swap, a faster start, the PC's own touchpad, desk 2 plugged in later (P281, owner, 21 December 2026)
 

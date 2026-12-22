@@ -84,7 +84,7 @@ object SignedDecision {
 
     /**
      * SD20: the calls the server refuses (`decision_too_old`) once `signal_seconds` passed since the signature, since they
-     * name no document whose revision it could compare. The same list as API.md "No late resend" (test_mobile_native
+     * name no document whose revision it could compare. The same list as API.md "No late resend" (test_decision_windows
      * compares them). A call the server takes late one day: take it out here, nothing else.
      */
     val NO_LATE: Set<String> = setOf(

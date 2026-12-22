@@ -1029,7 +1029,7 @@ class ServerApprovalsTest {
         // request again by itself at the app's next pass, with no new fingerprint.
         absent("Try again")
         assertEquals(1, sent.size)
-        compose.runOnIdle { Recover.pulse++ }
+        passNow()
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])

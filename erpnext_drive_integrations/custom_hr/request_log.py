@@ -18,6 +18,7 @@ what was sent is kept beside the first answer, and the same ID with other conten
 Late saves (owner, 6 December 2026, OUT-1 item 3): a write the phone kept without signal and sent later carries its own
 time; `late_save` checks it and `once` keeps it on the row (`made_on_phone_at`).
 """
+import contextlib
 import functools
 import hashlib
 import json
@@ -323,8 +324,9 @@ def _tell_undone(person):
         admin_tools.tell_unfinished(person)
         frappe.db.commit()
     except Exception as error:  # noqa: BLE001
-        frappe.db.rollback()
         frappe.logger().error(f'person_block: the alert of an undone block was not written ({type(error).__name__})')
+        with contextlib.suppress(Exception):  # the connection itself may be gone
+            frappe.db.rollback()
 
 
 def fresh(earlier, refresh):

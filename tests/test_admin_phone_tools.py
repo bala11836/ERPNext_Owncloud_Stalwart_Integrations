@@ -441,6 +441,17 @@ class AdminTools(gates.Site):
         self.assertEqual(send('c' * 20)['code'], 'done')
         self.the_block_holds()
 
+    def test_only_a_block_of_that_person_closes_the_alert_in_any_letter_case(self):
+        self.as_admin()
+        send = self.database('the first phone')
+        self.assertEqual(send(), 'in_progress')
+        admin_tools.tell_unfinished(PERSON.upper())  # undone again, the name as that app typed it
+        self.assertEqual(self.open_alerts(), [('critical', UNFINISHED, '')], 'one alert for one person')
+        self.assertEqual(admin_tools.block_person(ADMIN2, 'another person altogether')['code'], 'done')
+        self.assertIn(('critical', UNFINISHED, ''), self.open_alerts(), "another person's block leaves it open")
+        self.assertEqual(admin_tools.block_person(PERSON.upper(), 'the same person, typed otherwise')['code'], 'done')
+        self.assertNotIn(('critical', UNFINISHED, ''), self.open_alerts())
+
     def test_a_block_that_is_not_done_leaves_the_unfinished_alert_open(self):
         self.as_admin()
         send = self.database('the first phone')
@@ -492,14 +503,20 @@ class AdminTools(gates.Site):
                 self.assertEqual(detail, 'Who and why is in the Activity Log (subject "block-person"). ' + said)
 
     def test_the_sop_says_that_the_admin_blocks_again_when_a_block_was_not_finished(self):
-        # Review of #502. The app keeps a signed block and sends it again (SD6), or shows "Try again": neither is relied on.
+        # Review of #502. The app keeps the block, but the server refuses its resend after `decision_signature_seconds`,
+        # since a block names no document (presence.stale_check): the admin blocks again.
         sop = ' '.join((Path(__file__).parents[1] / 'docs/sop/block-a-person-now.md').read_text(encoding='utf-8').split())
         case = sop.split('**The phone says the block is still being carried out')[1].split('- **')[0]
-        for words in ('Press "Try again"', 'do not wait for the phone. Block the person again'):
+        for words in ('Do not wait for the phone', 'within two minutes of your fingerprint', 'decision_signature_seconds',
+                      'This approval could not be sent in time. Open it again and decide again.": the block was not done. '
+                      'Block the person again.'):
             self.assertIn(words, case)
         self.assertIn(admin_tools.UNFINISHED, sop)
         self.assertIn(admin_tools.TOKEN_LEFT, sop)
         self.assertNotIn('leave it to the phone', sop)
+        block = Path(admin_tools.__file__).read_text(encoding='utf-8').split('def block_person(')[1].split('\ndef ')[0]
+        self.assertIn('presence.guard(rules.APPROVE)', block, 'no document named: these two minutes hold')
+        self.assertNotIn('decides(', block)
 
     def test_a_lock_wait_that_ran_out_loses_its_own_step_only(self):
         # The database undoes that one statement: the rest holds, and the answer says which part failed, as before.

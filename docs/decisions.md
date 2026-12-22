@@ -8,8 +8,8 @@ discussion that led to a decision is not repeated here.
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
   is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is
-  rolled back too, and the call is answered `in_progress`: no result is kept, and the app sends the same request again,
-  which carries it out. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
+  rolled back too, and the call is answered `in_progress`: no result is kept, and the same request sent again carries it
+  out, as long as the server still takes its signature. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
   comes back after any failure without a code, for the rest of its own time (`request_log.give_back`), so that resend is
   not refused; after a refusal, which has a code, it stays used up. A resend after that time is refused as any late one
   is: the person checks in again.
@@ -29,10 +29,11 @@ discussion that led to a decision is not repeated here.
   token that is left cannot be ended at the sign-in service, so the alert of a failed step says for it: "Not done: this
   person's phone may still send waiting work. Block the person again." Whether one is left is looked at after the sign-in
   service was asked, and a look that fails counts as one left and stops nothing.
-- **Who sends the block again:** the app keeps a signed block answered `in_progress` and sends it again by itself, as
-  every signed decision (core `SignedDecision`, SD6); where it could not keep it, it shows "Try again". The alert is for
-  the case that neither happens. The sign-in service accepts a suspend of a key that is suspended already (tried on a
-  test sign-in service), so the block sent again answers `done`.
+- **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
+  it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
+  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
+  sends the same signature, so the same limit holds. The sign-in service accepts a suspend of a key that is suspended
+  already (tried on a test sign-in service), so a second block answers `done`.
 - **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
   call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
 - **Where:** `custom_hr/request_log.py` (`once`, `_tell_undone`), `custom_hr/admin_tools.py` (`_end_sessions`, `tell_unfinished`),

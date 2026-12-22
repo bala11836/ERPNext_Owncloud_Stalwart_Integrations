@@ -4,6 +4,31 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
+
+- **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
+  months on production the app sends full reports, its log and one screen picture (sensitive screens included) as two
+  separate parts, after a crash or when the reader account asks; deleted after 14 days; per-phone limits; a visible
+  "Reporting on" line and a notice when a person joins. Only one reader account, used by the agents, reads them;
+  no desk screen, admins do not browse them. The screen part ends by the owner's setting `phone_report_screens` three
+  months after the app first sends from production (the date is written here as an exception when it is known); then
+  logs only, for good. The wake-up push goes at normal priority and "send a report" is the only remote action.
+- **Server rules:** `phone_app.api.upload_test_report` takes JSON fields from the app's own people and goes the way
+  `report_crash` goes; the reader's calls answer only from the listed private address ranges (checked in code). Refusals for good answer 417,
+  limits and a full store answer 429 (the phone keeps the report). The two parts are encrypted with the site's key in
+  the site's private folder, outside every served folder and not a doctype. The reader is the one account named
+  in the server's site config (`phone_report_reader`), holding only `Phone Report Reader`, a Website User, signed in
+  by its API key only, from an address in `phone_report_reader_networks`; only an owner gives the role or changes its
+  keys. Every reader call is logged in a separate file kept one year (`read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
+  every change is in the version history. Reports older than 14 days are deleted daily and by every upload and reader
+  call, since nothing watches the scheduler. The reader's API key is never in the repository, a pull request or a log.
+- **Why:** a USB cable ties a phone to one desk; with reports sent by the app, problems on real phones are seen at once.
+  Agents only and a short life, because a screen picture can show anything the person sees.
+- **Where:** `phone_app/test_reports.py`, `phone_app/test_report_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`,
+  `hooks.py`, `mobile_push/rules.py`, `custom_hr/app_settings.py`, Phone App Settings; contract renewed (additive, no
+  minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
+  [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
+
 ### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
 
 - **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
@@ -157,6 +182,57 @@ discussion that led to a decision is not repeated here.
   alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
   tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
   `counted`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
+
+### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225: "go"):** a read-only Desk report, **Face Check Results**, of the
+  online face checks P354 keeps (Field Face Attempt rows of kind `match`, and `failed_check` with one of the five
+  reasons). Two views:
+  - **Counts**, one row per day and site: Face checks, Matched, No one close enough (`none`), Not sure who it is
+    (`uncertain`), Not a live face (`not_live`), Photo of a photo (`photo_of_photo`), Looks like a worker from another
+    team (`other_team`; the words the owner's agent suggested);
+  - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
+    known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
+    the match line, "Far" below that, "No face came close" when the row kept no score (the
+    words the owner's agent suggested; agreed), empty for a photo of a photo.
+- **Never the score in this report:** the number is not in the report, any call of the report or any log it writes.
+  Field Face Attempt's own list, report view and `/api/resource` still show `score` to HR Manager and System Manager
+  (both have read and report, no export right); a System Manager can still export that list with the score from its
+  report view, since Frappe lets a System Manager export any list. The owner decided on 21 December 2026 to keep
+  them readable until the staff-trial review (#225).
+  "How close" is empty for a photo of a photo (nobody was compared).
+- **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
+  and the log: `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 switches a report
+  to prepared after one run over 15 seconds; owner's agent, review on #472), a run as a background job is refused,
+  and the period is at most 92 days (a fixed safety limit in code, not a setting). `site` has no index; fine at
+  today's numbers.
+- **No export:** an allow-list in the report itself, whoever asks: inside a web request it runs only when the path
+  ends in `frappe.desk.query_report.run` (with no other `cmd` in the form), the call the Desk, dashboard charts and
+  number cards use. Everything else is refused with "This report opens on screen only.": Export (`export_query`,
+  which Frappe v16 allows any System Manager; found by the owner's agent, review on #472), the server-side report
+  PDF (`download_report_pdf`), Auto Email Report's "Download" and "Send Now", and "Export in background" (a job).
+  Print opens on screen and its PDF button is refused too; only the browser's own print (or save as PDF) of the screen
+  cannot be stopped. Permissions are not widened.
+- **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; any
+  other path (export, the server PDF, Auto Email Report, a background run): "This report opens on screen only."
+- **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
+  Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
+  refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
+- **Every view is logged** in Frappe's Access Log, as the viewer: who, this report, the view and its filters, when;
+  Frappe queues the row, so a view is refused only when the queueing itself fails. The log holds no
+  face data.
+- **"Close" margin:** `report_close_margin`, owner only, 0.05 by default (0.01 to 0.20), in Field Face Settings; the
+  line is the one the server matches with (`face_service.rules()`), read at each view, never copied. The margin is not
+  sent to the phone.
+- **Not built:** no phone screen (it goes with the admin console, not agreed); no photos; no new face data; nothing in
+  the checking phone's answer; no alert, so no names in one.
+- **Rows the report leaves out:** a picked name's failed check (its outcome is the pick's), a phone's own check, and
+  a failed check from before P354 (it has no reason).
+- **Where:** guide `docs/guides/field-attendance.md` ("The face check report"); `custom_hr/report/face_check_results/`,
+  `custom_hr/app_settings.py` (`face_report_roles`), `custom_hr/face_settings.py` (`report_close_margin`,
+  `SERVER_ONLY`), the doctypes Field Face Settings and Phone App Settings, `custom_hr/README.md`;
+  tests `tests/test_face_check_results.py`. No contract change: no mobile-facing call or record changed.
+  AI-assisted by Claude Code.
 
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
@@ -13595,6 +13671,34 @@ check themselves in keep their existing workflows.
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
 
+### The QR computer sign-in is a per-build switch: on in test builds, refused in production (P322, 20 December 2026)
+
+- **Decided (the owner's agent's K11 review of the QR route, 17 December 2026):** a per-build switch instead of a
+  hard-coded value, a negative handshake test with an independent vector, and a QR code that does not ask for a
+  sign-in refused at scan time. Beyond those three, this change also opens the one-at-a-time gate again after a start
+  that fails. **Owner, 20 December 2026:** P322 is this switch, and switching it on in production stays the owner's
+  decision; "QR stays off in production until it works end to end on test". **The owner's agent's review of this
+  change (22 December 2026):** a build with the switch on must talk to the test site, and the sign-in itself checks
+  the switch too.
+- **What:** the Gradle property `erpQrRoute` (`on` or `off`, default `off`; anything else stops the build) sets
+  `BuildConfig.QR_ROUTE`, which `HybridRoute.ON` reads. A test build is made with `-PerpQrRoute=on`; `checkAll` runs
+  without it and the tests check the default is off. The production guard (RC5) refuses a release with it on, and
+  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its host
+  is `erpTestServer`'s) and, when `erpTestSignInHost` is set, `erpSignInHost` is that host; `checkProductionGuard`
+  runs those cases too. Limit: with no test sign-in host set, the build cannot tell the sign-in service apart; the
+  test site shares it. `HybridRun.start` itself refuses while the switch is off, not only the screen. H24: every kind
+  other than "ga" is refused when scanned (a code without a kind counts as a sign-in), before the relay or the advert:
+  "mc" (make a key) with its own sentence, any other kind as "not a sign-in code". A fault after the gate is entered
+  abandons the run, wipes the code and opens the gate. New tests: a computer without the QR code's private key never
+  gets a frame accepted; one fixed-key handshake vector from an independent Noise library (noiseprotocol 0.3.1), made
+  again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
+- **Why:** the test site needs a phone build with the route on to prove the QR sign-in end to end, while every
+  production build stays off.
+- **Server:** no change; the app contract and its fingerprint are unchanged.
+- **Where:** guide `docs/guides/sign-in.md` (P322 note under "Decided, not built (P82)"), SOP
+  `docs/sop/second-devices.md` (The rules); `mobile-native/README.md`; `mobile-native/app/build.gradle.kts`;
+  `app/hybrid/HybridRun.kt`, `core/hybrid/Hybrid.kt` and their tests. AI-assisted by Claude Code.
+
 ### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
 
 - **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
@@ -13614,3 +13718,30 @@ check themselves in keep their existing workflows.
   change.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### Every warned entry is approved on its own, checked on the server; every batch locks in one order (P332, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026):** M1 and M2 of the plan; the owner's agent agreed B1, B2, C1 (a), C3
+  and C4 on #225 (21 December 2026). Review on #477 (22 December 2026): permissions before the locks; the day check of a rejection's
+  exception keeps its locking read.
+- **What (M1):** `review_entry` in a batch Approve refuses an entry with any warning the app shows
+  (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
+  the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
+  gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
+  field names. A batch Reject and the single `review` are unchanged.
+- **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
+  same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
+  review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and
+  reviews the entries in (employee, entry) order. An entry this person may not review is refused as before and locks
+  nothing. The answer keeps the request's order.
+- **Isolation:** the test database runs REPEATABLE READ (read by the owner's agent, 22 December 2026). The day check
+  in `attendance_exception.record_day` stays a locking read (`for_update`): the Employee lock alone does not refresh
+  the snapshot; the locking read sees the newest committed row (see the allocation-limit and request-ID entries); a
+  rare gap-lock deadlock rolls one side back and the phone resends.
+- **App (C3):** for `review_one_by_one` the zone sentence shows only when `warnings` names outside every zone alone;
+  otherwise the existing "Approve this one on its own." An older app shows the zone sentence for any warned entry the
+  server refuses until it updates (accepted by the owner's agent).
+- **Where:** `custom_hr/service.py` (`review_many`, `may_review`, `review_entry`, `BATCH_WARNINGS`),
+  `custom_hr/API.md` ("review and review_many"), guide
+  `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
+  `SheetReviewTest.kt`. AI-assisted by Claude Code.

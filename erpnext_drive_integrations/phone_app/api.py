@@ -2,6 +2,7 @@
 and both are refused with `not_available` when the feature switch `phone_app` is off.
 
 - `report_crash(report)`: one crash report, with no personal data (see `crash_rules.py` for the fields).
+- `upload_test_report(**fields)`: one report from the phone, its log and one screen picture (P331; `test_reports.py`).
 - `cockpit_cards()`: which of ERPNext's Number Cards this person sees on Cockpit, with what the phone sends to
   ERPNext's own call to read each figure as the person. It computes no figure.
 - `app_home(versions)`: the phone's home in one answer (Cockpit's cards with their counts, the Inbox, the unread
@@ -23,6 +24,16 @@ def report_crash(report=None):
     crash_too_large, crash_rate_limited, request_id_mismatch, not_signed_in, not_allowed (a website or portal
     account, or no employee and none of the app's roles), not_available (the feature is off)."""
     return crash.receive(report)
+
+
+@frappe.whitelist(methods=['POST'])
+def upload_test_report(**fields):
+    """One report from the phone (P331; test_reports.receive): a JSON object of text-or-null fields. Answers {ok, name,
+    repeated, screen_kept}. Refused for good (417): report_invalid, report_field_not_allowed, report_too_large,
+    screen_invalid, request_id_mismatch. Refused for now (429): report_rate_limited, report_store_full. Also
+    not_signed_in, not_allowed, not_available."""
+    from erpnext_drive_integrations.phone_app import test_reports
+    return test_reports.receive(fields)
 
 
 @frappe.whitelist(methods=['GET', 'POST'])

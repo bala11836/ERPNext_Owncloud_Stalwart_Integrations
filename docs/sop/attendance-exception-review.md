@@ -135,8 +135,10 @@ change is in its version history. The admin alert is resolved and the Inbox item
   Frappe HR, which then makes the day's attendance itself).
 - **"Only a submitted attendance record can be linked."** The linked Attendance is a draft. HR (never one who marked or
   verified the worker that day) opens it in the Attendance screen and submits it; then save the exception again. If it
-  is the wrong record, link the right one or empty the field in the Desk form. An exception stays open until then, also
-  one a draft was linked to before 22 December 2026.
+  is the wrong record, link the right one or empty the field in the Desk form. When the day is already paid (a submitted
+  salary slip covers it) the submit is refused (`payroll_done`): HR discards the draft, the field is emptied in the Desk
+  form, and the pay is put right in the next payroll. An exception stays open until then, also one a draft was linked to
+  before 22 December 2026.
 - **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
   and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.
   HR learns of such a day from the notice above (P325): tap **Open the problem**, check with the site whether the

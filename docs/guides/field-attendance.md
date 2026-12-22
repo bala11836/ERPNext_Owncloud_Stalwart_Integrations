@@ -36,10 +36,17 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 5. Every person who marks: a **field attendance phone** ([field phones](../sop/field-phones.md)).
 6. Release checks before going live: `service.sites_with_project_managers_who_mark`,
    `service.project_managers_who_mark_anywhere`, `service.teams_outside_departments` (all read-only).
-7. Before the deploy of the 22 December 2026 change (P325 follow-up), **on the version still running**: the draft
-   Attendance records that nobody can submit after it. Two read-only queries for `bench --site <site> mariadb`; HR
-   submits each draft listed whose day was worked and discards the others (Frappe's **Discard**; a linked draft cannot be deleted), then both lists are empty. On a version
-   without `closed_at_reject` (before P316) leave out the last `OR (...)` of the second.
+7. **Once, only for the first deploy that brings the 22 December 2026 change** (P325 follow-up; a new site skips
+   this): before that deploy, on the version still running, settle the draft Attendance records that nobody can submit
+   after it. The two read-only queries below, for `bench --site <site> mariadb`, list them:
+   - The day was worked: HR **submits** the draft, never one who marked or verified that worker that day (the version
+     still running does not check who submits, so HR checks it).
+   - The day is already paid (`payroll_done`: a submitted salary slip covers it): the submit is refused. HR discards
+     the draft, and the pay is put right in the next payroll.
+   - Any other draft: HR discards it (Frappe's **Discard**; a linked draft cannot be deleted).
+
+   Then both lists are empty. On a version without `closed_at_reject` (before P316) leave out the last `OR (...)` of
+   the second query.
 
    ```sql
    -- drafts linked to a closed problem

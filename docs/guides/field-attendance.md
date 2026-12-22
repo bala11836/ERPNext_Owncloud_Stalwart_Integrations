@@ -110,8 +110,9 @@ the online face checks went, by day and site or one failed check at a time:
 - **Hand marking only after N failed checks in a row of one capture session** (owner, 1 December 2026; "in a row" per
   session settled the same day), with a photo compared afterwards, always approved by the project manager; a picked
   name counts as a hand mark; every pick counts as a failed attempt, a match included (owner, 1 December 2026).
-- **The weekly watch** (owner, 1 December 2026): 3 hand marks of a worker in a rolling 7 days open re-registration;
-  10 % of a supervisor's marks by hand put them on review (an exception, P156). "A week" is a rolling 7 days.
+- **The weekly watch** (owner, 1 December 2026): 3 hand marks of a worker in the counting days (`face_count_window_days`, owner only; default 7, a rolling window) open
+  re-registration; 10 % of a supervisor's marks by hand put them on review (an exception, P156). "A week" is those
+  counting days (P310), never a calendar week.
 - **The hourly limit never opens hand marking** (owner, 1 December 2026).
 - **A phone not synced for 2 days marks nobody** (owner, 1 December 2026; default 2 "a site without signal needs a
   day of slack", range 1 to 3; ~~3, 1 to 14~~).

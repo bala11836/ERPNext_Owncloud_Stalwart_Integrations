@@ -697,8 +697,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks **in a row** mean
   "mark by hand" (P155: of a capture session, see below; the worker's own count in a row, since their last recorded
   recognition, last hand mark or last confirmed registration, with no time window, only informs), and the project
-  manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
-  re-registration too.
+  manager is told. `hand_marks_before_reregistration` marks by hand within the rolling `face_count_window_days`
+  (7 by default) open re-registration too.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
   added as a self-update template, up to `adaptive_templates`, the oldest replaced first. The registration's templates
@@ -834,8 +834,9 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
 | `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and a picked name); P155 |
-| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
-| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
+| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker within `face_count_window_days` that open re-registration; P155 |
+| `face_count_window_days` | 7 | 7 to 30 | **Owner only.** The rolling days hand marks are counted over (re-registration, on the phone too, and the supervisor review); P310 |
+| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) within `face_count_window_days`, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone hides and locks its face data (no wipe for days alone; owner, 6 December 2026) |
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
@@ -901,6 +902,7 @@ list.
 | `payslips` | yes | yes or no | Payslips in the app. |
 | `tasks_small_step_fingerprint` | no | yes or no | Fingerprint for a small task step. |
 | `tasks_count` | overdue, today, to_confirm | overdue, today, to_confirm | What the Tasks number counts. |
+| `tasks_soon_days` | 7 | 1 to 30 | Days that count as "due soon" and "this week" for tasks: the server's task numbers and groups and the app's lists; also the due date the app suggests for a new task. |
 | `chat_one_to_one` | no | yes or no | One-to-one chats: a display choice the app applies; no server of ours enforces it. |
 | `chat_announcement_posters` | HR User | roles that exist | Roles that post announcements: a role that does not exist on the site is left out. |
 | `chat_pin_announcements` | yes | yes or no | Pin announcements. |

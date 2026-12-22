@@ -35,7 +35,10 @@ object RulesCheck {
 
     private fun p(label: String, vararg aura: FloatArray) = Person(label, aura.toList(), DoubleArray(0), 0)
 
-    fun run(strangers: Array<FloatArray>): List<Case> {
+    /** P310: the cases are written for the values fixed before P310, so they run with those, whatever the server stored. */
+    fun run(strangers: Array<FloatArray>): List<Case> = com.example.erp.core.FaceNumbers.asBefore { runFixed(strangers) }
+
+    private fun runFixed(strangers: Array<FloatArray>): List<Case> {
         require(strangers.size >= 50) { "needs the strangers" }
         // Three different people: strangers far from each other (below 0.2), so nothing else decides.
         val picks = mutableListOf(0)

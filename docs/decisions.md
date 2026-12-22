@@ -4,6 +4,102 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
+
+- **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
+  day):** every value that the phone and the server each held their own copy of is now one admin setting on the
+  server, with today's value as its default and a range checked on save; the phone reads it from the answer it
+  already gets and keeps today's value only as its fallback.
+- **New settings:** `tasks_soon_days` (Phone App Settings, 7, 1 to 30: "due soon", "this week" and the due date the
+  app suggests for a new task); `face_count_window_days` (Field Face Settings, 7, 7 to 30: the rolling days hand
+  marks are counted over, for re-registration and the supervisor review); `number_check_late_hours` (Phone Sign Up
+  Settings, 24, 1 to 72: how long a late message from the receiver phone still counts, sent to it as `keep_s`).
+  `face_count_window_days` and `number_check_late_hours` are security numbers and owner-only (the owner's rule of 30
+  November 2026; the owner's agent on #458, 20 December 2026); held-value check for the face setting; the sign-up
+  page's security numbers (`number_check_late_hours`, `number_check_tries_day`, `rekey_match_percent`) have none yet:
+  a follow-up, proposed to the owner (their range still applies when read). `tasks_soon_days` is an admin setting.
+- **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
+  `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
+  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from the stored face download's `limits`
+  (so a cold start without signal has them too). The phone follows a stricter server value but never a looser one
+  than before P310; loosening on the phone needs the MD and the owner. Offline team marking uses the same numbers. For
+  the "this face is someone else's" refusals a lower line is the stricter one, so there the phone uses at most 0.45.
+  The re-registration "not the same person" refusals use `resembles_floor` too (never below 0.30). The receiver phone
+  stores the last `keep_s` and, after a restart, once the app is opened, keeps messages for that value (at most 72
+  hours); while the app is still locked after a restart it uses 24 hours (the sealed value cannot be read yet).
+- **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
+  December 2026).
+- **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the
+  boundary's `point_accuracy_m`), the alert sounds per kind (a table, not one value), and every security limit (P311
+  or the MD's decision). These are phase 2.
+- **Where:** `custom_hr/app_settings.py`, `custom_hr/face_settings.py`, `phone_app/signup_rules.py`,
+  `team_tasks/rules.py`, `custom_hr/face_offline.py`, `phone_app/number_check.py`; the app's `AppSettings`, `Tasks`,
+  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables; guides
+  [field attendance](guides/field-attendance.md), [team tasks and the Inbox](guides/team-tasks-and-inbox.md) and
+  [checking a mobile number](guides/number-verification.md); SOPs
+  [field face enrolment and consent](sop/field-face-enrolment-and-consent.md) and [team capture](sop/team-capture.md).
+  AI-assisted by Claude Code.
+
+### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
+
+- **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the
+  alternative?"):** the viewer for the thin clients' support screen (P194, "Support with the person's consent") is the
+  UltraVNC Viewer for Windows, 64-bit, installed as "UltraVNC Viewer Only" (no UltraVNC server on the administrator's
+  computer). TigerVNC's viewer is the alternative on record; noVNC was considered and set aside.
+- **Who may look: the signed-in administrator, not a computer** (owner, 21 December 2026: "keep admin for now. later
+  when we difine support roles, we an delegate"; then "dont go by devices. its always the logged user and his
+  previleges"). The administrator signs in to the private network (the Tailscale client) with their own account
+  through the sign-in service, on whatever computer they use. What they reach comes from being an administrator
+  (`group:admins` in the private network's rules, which already reach every node), not from the computer: the
+  computer is not tagged `tag:admin`, which stays for machines that act for the administrators. The person at the thin
+  client sees the administrator's sign-in name in the consent prompt. Administrators view for now; a support role
+  (users with a narrower privilege) comes later, as its own decision.
+  This changes what was agreed on 7 December 2026 (P194): the outer gate "`tag:admin` only" -> the administrator's
+  own sign-in (`group:admins`).
+- **View-only is the baseline** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate or
+  execute any commands in the remote session. thats the baseline"). The administrator starts the viewer with
+  `/viewonly`. That switch belongs to the viewer and can be turned off from its menu, so it is not the lock: the thin
+  client itself refuses keys and clicks (wayvnc with its input disabled, carried by P347, the thin-client part of live
+  Screen help) from the next thin-client update, which is where the baseline is enforced. Until that update is on a thin client, the viewer's switch is the only thing that
+  keeps input off an accepted session.
+- **With P347 (live Screen help):** P347 opens the same support screen from the ERP (noVNC on the computer page, through
+  an ERP bridge that passes the asking administrator's name to the gate over one private-network rule, `tag:erp` to
+  the thin clients' VNC port). UltraVNC is the desktop path that P347's plan keeps for administrators on the private
+  network. Both go through the same gate and the same consent; neither is a second way round it.
+- **No VNC password, "None" security** (as decided for P194 on 7 December 2026): the thin client's gate asks the
+  person to accept and has no VNC password. UltraVNC's viewer accepts the "None" security type and first asks whether
+  to trust a server without a password; the administrator answers yes. The session runs inside the private network,
+  which encrypts it.
+- **Comparison (checked 21 December 2026):**
+
+  | Candidate | Licence (file read) | Latest release | Activity, last 12 months | Advisories, last 12 months | Platform | View-only switch |
+  |---|---|---|---|---|---|---|
+  | UltraVNC Viewer | GPL-3.0: [LICENSE](https://github.com/ultravnc/UltraVNC/blob/main/LICENSE), the GPL v3 text; source files `GPL-3.0-or-later` | 1.8.3.2, the newest the [official site](https://uvnc.com/downloads/ultravnc.html) lists as a release (tag 4 November 2026); 1.8.3.5 and 1.8.4.6 are beta ("dev") builds (December 2026); 1.8.3.3 and 1.8.3.4 are [source tags](https://github.com/ultravnc/UltraVNC/tags) only (18 and 24 November 2026), with no published build | 249 commits by 14 authors, 212 of them by one lead maintainer; not archived; last commit 8 December 2026 | [NVD](https://nvd.nist.gov/vuln/search) for the viewer: CVE-2026-7831 and CVE-2026-7838 (through 1.8.2.2, fixed), CVE-2026-128321 (Tight JPEG, high; [OSV](https://osv.dev/vulnerability/CVE-2026-128321) lists 1.8.2.4 to 1.8.2.6, fixed in 1.8.3.0 by commit d9a22c8); the rest are for the server, the repeater or 1.2.x. [GitHub advisories](https://github.com/ultravnc/UltraVNC/security/advisories): one, from 2022. None open at 1.8.3.2 for the viewer; the security fixes in 1.8.3.3 and 1.8.3.4 change the server (`winvnc`) | Windows (7 or newer) | yes: `/viewonly`, and "View only" in its menu |
+  | TigerVNC viewer (alternative) | GPL-2.0: [LICENCE.TXT](https://github.com/TigerVNC/tigervnc/blob/master/LICENCE.TXT), the GPL v2 text | [1.16.2](https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2), 26 March 2026 (no release in the last three months) | 454 commits by 37 authors, three main developers; last push 14 December 2026 | CVE-2026-34352 (x0vncserver, the server; fixed in 1.16.2); none for the viewer | Windows, macOS, Linux | yes: `ViewOnly` |
+  | noVNC (considered) | MPL-2.0 for its core: [LICENSE.txt](https://github.com/novnc/noVNC/blob/master/LICENSE.txt) | [1.7.0](https://github.com/novnc/noVNC/releases), 28 April 2026 | not counted | [GitHub advisories](https://github.com/novnc/noVNC/security/advisories): none listed | a web page in the browser | yes (`view_only`) |
+
+- **Why UltraVNC:** a Windows viewer with current releases, installers signed with an Authenticode certificate
+  (Certum open-source code signing) and SHA-256 sums on the release page, a view-only switch, and the "None" security
+  type our gate uses. TigerVNC stays the alternative (several maintainers, Windows, macOS and Linux; its last release
+  is older than three months). noVNC was set aside: it needs a web page and a WebSocket bridge to be served and kept,
+  where the viewer needs nothing on our servers.
+- **Choosing a tool, the points that do not fit:** single sign-on (point 4) does not apply to a viewer, which signs in
+  to nothing; the sign-in is the private network's, through the sign-in service. "More than one active maintainer"
+  (point 5) is weak for UltraVNC (one lead maintainer does most of the work); TigerVNC is the way out if it stops. No
+  image to pin (point 8): the installer is pinned by version and its SHA-256, and kept in our own copies. It runs only
+  on an administrator's computer; nothing on our servers or thin clients changes.
+- **Checked for the download (21 December 2026):** `UltraVNC_1832_x64_Setup.exe` from the official site's download
+  (served from the project's own mirror, uvnc.eu): its SHA-256 equals the one on the
+  [1.8.3.2 page](https://uvnc.com/downloads/ultravnc/175-ultravnc-1-8-3-2.html)
+  (`ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7`), and Windows reports its Authenticode signature
+  valid (an "Open Source Developer" certificate from Certum Code Signing 2021 CA, valid until 9 May 2027, timestamped).
+  Not installed or run in this check.
+- **Not checked:** the viewer against a thin client (needs a signed-in administrator's computer and a thin client);
+  whether the zlib and libjpeg-turbo updates in 1.8.3.3 fix anything the 1.8.3.2 viewer uses (the open zlib advisories
+  are in parts a VNC viewer does not use, by reading their descriptions only).
+- **Where:** SOP `docs/sop/thin-client-image.md` ("Support with the person's consent"), guide `docs/guides/thin-clients.md`
+  (section 4), `docs/open-source.json`. AI-assisted by Claude Code.
+
 ### Stalwart 1.3.2: security upgrade, prepared and tested on the test site (P361, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "go" for "Mail server security upgrade (Stalwart 1.3.2): prepare and test it on

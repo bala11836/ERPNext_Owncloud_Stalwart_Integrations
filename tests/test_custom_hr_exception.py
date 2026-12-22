@@ -1640,6 +1640,24 @@ class RecordDay(Base):
         self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
         self.assertEqual((self.made, self.logged, self.exceptions[self.name].get('attendance_record')), ([], [], None))
 
+    def test_a_slip_submitted_while_this_waited_is_seen_also_without_an_assignment(self):
+        # P24 review: a person's own rejected check-in; without a Field Worker Assignment the submit asks nothing.
+        exists, guards = self.frappe.db.exists, self.real_guards()
+        self.patch(self.frappe.db, 'exists', exists)  # real_guards gives everybody an assignment
+        asked, sql = [], self.frappe.db.sql
+
+        def slips(query, values=None, **kw):
+            if 'tabSalary Slip' not in query:
+                return sql(query, values, **kw)
+            asked.append((query.endswith('LOCK IN SHARE MODE'), list(self.employee_locks)))
+            return [Row(name='SS-1')]
+        self.patch(self.frappe.db, 'sql', slips)
+        guards.before_submit_attendance(Row(employee='EMP-1', attendance_date=date(2026, 11, 30), status='Present', flags=Row()))
+        self.assertEqual(asked, [], 'the submit does not ask for this person')
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
+        self.assertEqual(asked, [(True, ['EMP-1'])], 'a locking read, after the employee is locked')
+        self.assertEqual((self.made, self.logged, self.exceptions[self.name].get('attendance_record')), ([], [], None))
+
     def test_two_sites_one_day_each_sites_hr_exec_records_their_own(self):
         # P325 (owner, 22 December 2026, #225): "Pass the exception from record_day, and accept any matching exception
         # in the Desk guard." SITE-1 has the open problem of setUp; SITE-2's day was closed at the rejection.

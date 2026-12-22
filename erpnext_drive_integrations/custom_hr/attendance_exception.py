@@ -726,6 +726,9 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         if status not in DAY_STATUSES:
             service.stop('Choose Present or Half Day.', 'status_unknown')
         service.lock_employee(doc.employee)  # two HR people at once wait here, as the approval path does
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        # A slip submitted while this waited; the Attendance's submit asks only for a field-managed worker.
+        hr_writes.not_paid(doc.employee, doc.attendance_date)
         if _day_cancelled(doc, locked=True):  # cancelled (cancel_day) while this waited
             service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
         existing = frappe.db.get_value('Attendance', {'employee': doc.employee, 'attendance_date': doc.attendance_date,

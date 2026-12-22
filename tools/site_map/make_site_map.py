@@ -202,6 +202,13 @@ def published_sha256(asset):
     return None
 
 
+def https_only(url):
+    """The address as given; anything but https is refused (a scene or the index names the file, not we)."""
+    if urllib.parse.urlsplit(str(url)).scheme != 'https':
+        raise Refused(f'not an https address: {str(url)[:200]}; the server keeps its current map')
+    return url
+
+
 MAX_PICTURE_BYTES = 2 << 30  # the most a picture may be, whatever size is published (a full tile is a few hundred MB)
 
 
@@ -217,7 +224,7 @@ def checked_download(asset, path, opener=None):
         raise Refused('the scene publishes a picture larger than 2 GB; the server keeps its current map')
     limit = expected_size or MAX_PICTURE_BYTES
     digest, size = hashlib.sha256(), 0
-    with (opener or urllib.request.urlopen)(asset['href'], timeout=600) as answer, open(path, 'wb') as out:
+    with (opener or urllib.request.urlopen)(https_only(asset['href']), timeout=600) as answer, open(path, 'wb') as out:
         while chunk := answer.read(1 << 20):
             size += len(chunk)
             if size > limit:  # stop at once: never more than the published size (or the ceiling) is read
@@ -287,11 +294,11 @@ def building_urls(index_lines, keys):
 
 
 def fetch_buildings(bbox, index_url=BUILDINGS_INDEX):
-    with urllib.request.urlopen(index_url, timeout=300) as answer:
+    with urllib.request.urlopen(https_only(index_url), timeout=300) as answer:
         urls = building_urls(io.TextIOWrapper(answer, encoding='utf-8'), quadkeys_for(bbox))
     lines = []
     for url in urls:
-        with urllib.request.urlopen(url, timeout=300) as answer:
+        with urllib.request.urlopen(https_only(url), timeout=300) as answer:
             lines += gzip.decompress(answer.read()).decode('utf-8').splitlines()
     return clip_buildings(lines, bbox)
 
@@ -316,6 +323,26 @@ def metadata(scene, buildings, elevation=None, terrain=True):
             'terrain_source': TERRAIN_SOURCE if terrain else None, 'made_by': MADE_BY}
     if elevation:
         meta['elevation_min_m'], meta['elevation_max_m'] = elevation
+    return meta
+
+
+MAX_DETAILS = 8 << 20  # the server unpacks no more of a file's details (site_map.MAX_DETAILS)
+
+
+def details_bytes(meta):
+    return json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode()
+
+
+def fitted_metadata(scene, buildings, elevation=None, terrain=True):
+    """The details, measured before anything is sent: too large for the server with the building outlines, they go
+    without them (and without their credit), said in words; still too large: refused."""
+    meta = metadata(scene, buildings, elevation, terrain)
+    if len(details_bytes(meta)) >= MAX_DETAILS:
+        print(f'{len(buildings["features"])} buildings are too many for one map file: the map goes without buildings '
+              '(a smaller --size-km keeps them)')
+        meta = metadata(scene, dict(buildings, features=[]), elevation, terrain)
+        if len(details_bytes(meta)) >= MAX_DETAILS:
+            raise Refused('the map\'s details are too large for the server, also without buildings; it keeps its current map')
     return meta
 
 
@@ -383,7 +410,7 @@ def write_pmtiles(tiles, meta, bbox, min_zoom, max_zoom):
     root = directory(entries)
     if 127 + len(root) > 16384:
         raise Refused('too many tiles for one root directory: make the box smaller or lower --max-zoom')
-    meta_bytes = gzip.compress(json.dumps(meta, separators=(',', ':'), ensure_ascii=False).encode(), mtime=0)
+    meta_bytes = gzip.compress(details_bytes(meta), mtime=0)
     root_at, meta_at = 127, 127 + len(root)
     data_at = meta_at + len(meta_bytes)
     w, s, e, n = bbox
@@ -579,11 +606,11 @@ def make(args, today=None):
     buildings = fetch_buildings(bbox, args.buildings_index) if not args.no_buildings else \
         {'type': 'FeatureCollection', 'features': []}
     elevation = (round(min(heights), 1), round(max(heights), 1)) if heights else None
-    data = write_pmtiles(tiles, metadata(scene, buildings, elevation, bool(args.hillshade)), bbox,
-                         args.min_zoom, args.max_zoom)
+    meta = fitted_metadata(scene, buildings, elevation, bool(args.hillshade))
+    data = write_pmtiles(tiles, meta, bbox, args.min_zoom, args.max_zoom)
     if args.out:
         Path(args.out).write_bytes(data)
-    print(f'{len(tiles)} tiles, {len(buildings["features"])} buildings, {len(data) / 1e6:.2f} MB')
+    print(f'{len(tiles)} tiles, {len(meta["buildings"]["features"])} buildings, {len(data) / 1e6:.2f} MB')
     if args.no_upload:
         return 0
     answer = upload(args.server, args.site, data, read_token(args.token_file), args.allow_http)

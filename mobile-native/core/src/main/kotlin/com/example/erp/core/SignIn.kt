@@ -481,7 +481,7 @@ object SignIn {
         // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
         "b71032abb88e",
         // 22 Dec 2026 (additive): 132a8f3b2130, P298 (b71032abb88e) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
-        "132a8f3b2130",
+        "132a8f3b2130", "b380a5750a1a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

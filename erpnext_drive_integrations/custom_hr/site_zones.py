@@ -456,7 +456,7 @@ def propose_drawn(site, label, points, signed=None, signature=None, request_id=N
         return refuse(RuleError('This drawing has no request identifier. Update the app.', 'request_id_needed'))
     try:
         sent = json.loads(points) if isinstance(points, str) else points
-    except ValueError:
+    except (ValueError, RecursionError):  # not JSON, or nested too deep
         sent = None  # refused below as `points_invalid`
     try:  # not a list, or over the corner cap: refused before any corner is read or the list is kept for the request log
         if not isinstance(sent, list):

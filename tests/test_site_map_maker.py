@@ -236,7 +236,61 @@ class Checksum(unittest.TestCase):
         upload.assert_not_called()
 
 
+    def test_only_https_addresses_are_opened(self):
+        never = mock.Mock(side_effect=AssertionError('nothing is opened'))
+        for url in ('http://example.org/a/TCI.tif', 'file:///etc/passwd', 'ftp://example.org/x', '/etc/passwd'):
+            with self.subTest(url=url), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(m.urllib.request, 'urlopen', never):
+                with self.assertRaises(m.Refused):
+                    m.checked_download(dict(self.asset(), href=url), Path(folder) / 'visual.tif')
+                with self.assertRaises(m.Refused):
+                    m.fetch_buildings(BOX, url)
+            index = lambda asked, timeout=None: contextlib.closing(  # noqa: E731  the index itself is fine, its row is not
+                io.BytesIO(f'Location,QuadKey,Url,Size\nIndia,123301331,{url},1KB\n'.encode()))
+            with self.subTest(index_names=url), mock.patch.object(m.urllib.request, 'urlopen', side_effect=index) as opened:
+                with self.assertRaises(m.Refused):
+                    m.fetch_buildings(BOX, 'https://example.org/index.csv')
+                self.assertEqual(opened.call_count, 1)
+
+
 class Buildings(unittest.TestCase):
+    def test_details_too_large_for_the_server_go_without_buildings_or_not_at_all(self):
+        from tests.test_site_map import ROOT
+        server = (ROOT / 'erpnext_drive_integrations/custom_hr/site_map.py').read_text(encoding='utf-8')
+        self.assertIn('\nMAX_DETAILS = 8 << 20 ', server)
+        self.assertEqual(m.MAX_DETAILS, 8 << 20, 'the same limit as the server')
+        scene = stac()[1]
+        buildings = m.clip_buildings((FIXTURES / 'buildings.geojsonl').read_text(encoding='utf-8').splitlines(), BOX)
+        whole, bare = (len(m.details_bytes(m.metadata(scene, b))) for b in (buildings, dict(buildings, features=[])))
+
+        def made(limit):
+            """make() to a file, with the limit; the file's details and what was printed."""
+            out = io.StringIO()
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(m, 'MAX_DETAILS', limit), \
+                    mock.patch.object(m, 'stac_search', return_value=[scene]), \
+                    mock.patch.object(m, 'pick_scene', return_value=scene), \
+                    mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
+                    mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
+                    mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
+                    mock.patch.object(m, 'fetch_buildings', return_value=buildings), contextlib.redirect_stdout(out):
+                path = Path(folder) / 'map.pmtiles'
+                args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--no-upload', '--out', str(path)])
+                try:
+                    m.make(args)
+                except m.Refused:
+                    self.assertFalse(path.exists(), 'no file is made')
+                    raise
+                return read_pmtiles(path.read_bytes())['metadata'], out.getvalue()
+
+        meta, said = made(whole + 200)  # 200: make() may add nothing more than this test measured
+        self.assertEqual((len(meta['buildings']['features']), 'without buildings' in said), (3, False))
+        self.assertIn('Microsoft', meta['attribution'])
+        meta, said = made(bare + 1)
+        self.assertEqual((meta['buildings']['features'], 'without buildings' in said, ' 0 buildings' in said), ([], True, True))
+        self.assertNotIn('Microsoft', meta['attribution'])
+        with self.assertRaises(m.Refused):
+            made(bare)
+
     def test_only_buildings_in_the_box_with_measured_heights(self):
         lines = (FIXTURES / 'buildings.geojsonl').read_text(encoding='utf-8').splitlines()
         kept = m.clip_buildings(lines, BOX)['features']

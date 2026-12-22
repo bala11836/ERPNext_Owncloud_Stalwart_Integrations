@@ -884,8 +884,9 @@ class Drawn(Faked):
                              ([dict(latitude='x', longitude=1)], 'point_invalid')):
             with self.subTest(code=code):
                 self.refused(self.draw(points=points), code)
-        self.refused(self.z.propose_drawn('S1', 'P', 'not json', signed='s', signature='g',
-                                          request_id='draw-request-bad-json'), 'points_invalid')
+        for bad in ('not json', '[' * 1_000_000):  # the second is nested too deep to read
+            self.refused(self.z.propose_drawn('S1', 'P', bad, signed='s', signature='g',
+                                              request_id='draw-request-bad-json'), 'points_invalid')
         from erpnext_drive_integrations.custom_hr import request_log
         with mock.patch.object(request_log, 'once') as once:  # not a list: refused before the request log
             self.refused(self.z.propose_drawn('S1', 'P', json.dumps({'latitude': 17.4}), signed='s', signature='g',

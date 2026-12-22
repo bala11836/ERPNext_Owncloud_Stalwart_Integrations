@@ -4,8 +4,13 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.example.erp.core.Door
 import com.example.erp.core.KeyScope
 import com.example.erp.core.SignInConfig
+import com.example.erp.core.SignedIn
 import com.example.erp.core.Tracer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,22 +43,31 @@ class SigningOutTest {
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val before = oneAccount.get(null) to oneDesk.get(null)
+    private val base = "https:" + "//erp.example.invalid" // in two parts: no address in the source
     private val lockFile get() = app.getSharedPreferences("lock", Context.MODE_PRIVATE)
     private lateinit var account: Account
     private val screens = mutableListOf<ActivityController<MainActivity>>()
 
     @Before
     fun aPhoneWithAKey() {
-        val base = "https:" + "//erp.example.invalid" // in two parts: no address in the source
-        account = Account(app, SignInConfig(base, "client-1", "erp.example.invalid", "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
-        oneAccount.set(null, account)
+        Account.reportsContact = "" // no reports' notice but where a test asks for it
+        newProcess()
         oneDesk.set(null, SignupDesk(app, account, HttpTransport(base, "0.1.0", base), KeyScope.of("example.invalid")!!, base to base, "erp.example.invalid", main = { it() }, worker = { it() }))
         Session.askOnArrival = false
         lockFile.edit().putString(PhoneLock.WRAPPED, "a-locked-data-key").commit()
     }
 
+    /** The app's one account, made anew from what the phone holds, as each start of its process does. */
+    private fun newProcess() {
+        account = Account(app, SignInConfig(base, "client-1", "erp.example.invalid", "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
+        oneAccount.set(null, account)
+    }
+
     @After
     fun restore() {
+        Account.reportsContact = BuildConfig.REPORTS_CONTACT
+        PlayedKeyStore.keys.clear()
+        Session.lock()
         screens.forEach { runCatching { it.pause().stop().destroy() } }
         java.security.Security.removeProvider("AndroidKeyStore")
         lockFile.edit().clear().commit()
@@ -110,6 +124,35 @@ class SigningOutTest {
         screen.resume()
         assertTrue("nothing was asked", Session.askOnArrival)
         assertEquals("the lock's file is left to the wipe", true, lockFile.contains(PhoneLock.WRAPPED))
+    }
+
+    /** The review of 53682cd03: the reports' notice, its OK and the next start of the app, on the app's real screen. */
+    @Test
+    fun theReportsNoticeIsReadOnceAndNotShownAtTheNextStart() {
+        java.security.Security.addProvider(PlayedKeyStore())
+        PlayedKeyStore.keys["app-lock"] = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES")
+        Account.reportsContact = "A Person, 00000 00000"
+        val title = "This is a test app"
+        val shown = { compose.onAllNodesWithText(title).fetchSemanticsNodes().size to compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
+        val signedIn = {
+            Account::class.java.getDeclaredMethod("show", Door::class.java).apply { isAccessible = true }
+                .invoke(account, Door.In(SignedIn("a@example.com", "Person A", false, emptyList(), emptyList())))
+        }
+        signedIn()
+        val first = screen()
+        assertEquals("locked: the lock first, no notice yet", 0, shown().first)
+        Session.open(ByteArray(32) { 7 })
+        compose.waitForIdle()
+        assertEquals("the notice, not the app's screens", 1 to false, shown())
+        compose.onNodeWithText("OK").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("the app's screens", 0 to true, shown())
+        first.pause().stop().destroy()
+        screens.clear()
+        newProcess()
+        signedIn()
+        screen()
+        assertEquals("the next start: no notice", 0 to true, shown())
     }
 
     /** The review of 4a238991e: a sign-up link's fingerprint question, asked for in those seconds. */

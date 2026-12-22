@@ -27,7 +27,9 @@ discussion that led to a decision is not repeated here.
   a test build and "This app sends reports to the app team" in any other. Whom to ask (a name and a phone number) is a
   private build value, `erpReportsContact`; an app made with a server and without it stops the build. That it was read is
   kept with the person's data and goes with the wipe, so someone who signs out and in again reads it once more: keeping
-  it longer would leave a trace of a person after a sign-out.
+  it longer would leave a trace of a person after a sign-out. Read first, then send (the review of 22 December 2026):
+  before the OK nothing is taken, drawn or sent, also not when the server asks; a crash before a person's very first OK
+  may go unreported.
 - **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
   screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
   of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the

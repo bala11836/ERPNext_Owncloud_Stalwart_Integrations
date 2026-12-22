@@ -232,11 +232,14 @@ class Account(
      * P331 (the owner, 22 Dec 2026): the reports' notice is due: someone is signed in in a build that sends reports (it
      * has a [contact]) and has not tapped OK yet. Kept with the person's data: the wipe takes it, as everything of theirs.
      */
-    fun reportsNoticeDue(contact: String = BuildConfig.REPORTS_CONTACT): Boolean =
+    fun reportsNoticeDue(contact: String = reportsContact): Boolean =
         contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(REPORTS_NOTICE, false)
 
-    /** The person tapped OK on the reports' notice. */
-    fun reportsNoticeRead() = prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
+    /** The person tapped OK on the reports' notice: only from here on is anything taken or sent; what is kept goes now. */
+    fun reportsNoticeRead() {
+        prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
+        PhoneReports.afterStart(app)
+    }
 
     private fun show(next: Door) {
         door = next
@@ -1045,6 +1048,8 @@ class Account(
      */
     @Synchronized
     fun opened(): Boolean {
+        // P331: the wipe of a sign-out failed at this start ([SIGN_OUT_DUE]): no unlock takes that sign-in up again.
+        if (signOutDue(app)) return false
         settle()
         // S-b: an erase decided while locked runs now, and the person is told how much went.
         if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
@@ -1256,6 +1261,9 @@ class Account(
 
         /** P331: the person in [FILE] tapped OK on the reports' notice. */
         private const val REPORTS_NOTICE = "reports-notice"
+
+        /** P331: whom the reports' notice names (the build's private `erpReportsContact`); a test sets its own. */
+        internal var reportsContact: String = BuildConfig.REPORTS_CONTACT
 
         private fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
 

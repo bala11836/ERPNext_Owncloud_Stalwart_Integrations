@@ -850,7 +850,7 @@ class MainActivity : FragmentActivity() {
                 } else if (view != null && noticeDue) {
                     Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         // Any build that is not a production release says "-test" after its version (build.gradle.kts).
-                        ReportsNotice("-test" in BuildConfig.VERSION_NAME, BuildConfig.REPORTS_CONTACT) {
+                        ReportsNotice("-test" in BuildConfig.VERSION_NAME, Account.reportsContact) {
                             account.reportsNoticeRead()
                             noticeDue = false
                         }

@@ -89,11 +89,12 @@ object PhoneReports {
     /**
      * Who is signed in: the sign-in's number and its person in one read ([Account.signedInAs]), the connection bound to
      * that number ([Account.transportFor]): after a sign-out or another person's sign-in every call of it answers 401 and
-     * nothing goes under the next one's token. Null when nobody is signed in: then nothing is taken, sent or deleted.
+     * nothing goes under the next one's token. Null when nobody is signed in, and until the person has read the reports'
+     * notice ([Account.reportsNoticeDue]: read first, then send): then nothing is taken, drawn, sent or deleted.
      * [e] is read before the person, so a [forget] that comes in between leaves no name key behind.
      */
     internal fun signedIn(context: Context, account: Account, e: Int = epoch.get()): SignedIn? =
-        account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }
+        account.signedInAs()?.takeUnless { account.reportsNoticeDue() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }
 
     /** [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. */
     internal var signIn: (Context, Int) -> SignedIn? = { context, e -> signedIn(context, Account.of(context), e) }

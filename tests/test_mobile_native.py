@@ -33,11 +33,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val reportsContact = providers.gradleProperty("erpReportsContact").getOrElse("").trim()', build)
         self.assertIn('buildConfigField("String", "REPORTS_CONTACT", "\\"$reportsContact\\"")', build)
         self.assertIn('Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name)', build)
-        self.assertIn('?.let { throw GradleException(it) }\n    }\n}\n', build)
+        self.assertIn('        reportsContactProblem(providers.gradleProperty("erpServer").getOrElse(""), providers.gradleProperty("erpReportsContact").getOrElse(""))?.let { throw GradleException(it) }\n    }\n}\n', build)
         self.assertNotIn('erpReportsContact', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertEqual(activity.count('noticeDue = account.reportsNoticeDue()\n'), 2)
-        self.assertLess(activity.index('} else if (view != null && noticeDue) {'), activity.index('} else if (view != null) AppFrame('))
+        order = [activity.index(branch) for branch in ('if (signingOut) {\n', '} else if (!Session.isOpen) {', '} else if (view != null && front != null) {', '} else if (view != null && noticeDue) {', '} else if (view != null) AppFrame(')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('account.reportsNoticeRead()\n                            noticeDue = false\n', activity)
         # No name written in a resource: the launcher label comes only from the build value.
         for xml in (NATIVE / 'app/src').rglob('*.xml'):
             self.assertNotIn('name="app_name"', xml.read_text(encoding='utf-8'), xml)
@@ -453,7 +455,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (door is Door.In) PhoneReports.afterStart(app)', main['Account.kt'])
         # The review of 75484458d: one sign-in per pass (its number read with the person, sent through transportFor),
         # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
-        self.assertIn('account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
+        # And read first, then send (the review of 53682cd03): no sign-in for the reports before the OK on their notice.
+        self.assertIn('account.signedInAs()?.takeUnless { account.reportsNoticeDue() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
         self.assertRegex(main['Account.kt'], r'@Synchronized\n    fun signedInAs\(\): Pair<Int, String>\? \{\n        if \(door !is Door\.In\) return null')
         # Before a report is looked at, before the call and after it: the same sign-in, and nothing forgotten meanwhile.
         self.assertEqual(reports.count('if (me.now() != me.made || moved(e)) break'), 3)

@@ -51,6 +51,10 @@ class AccountTest {
     private val ping = "frappe.ping"
     private val callId = "req_0123456789abcdef"
 
+    init {
+        Account.reportsContact = "" // no reports' notice but where a test asks for it, whatever this build's private values
+    }
+
     private class Request(val path: String, val head: String, val body: String) {
         val bearer: String? get() = head.lineSequence().firstOrNull { it.startsWith("Authorization:", ignoreCase = true) }?.substringAfter("Bearer ")?.trim()
         val form: Map<String, String> get() = body.split("&").filter { "=" in it }.associate { URLDecoder.decode(it.substringBefore("="), "UTF-8") to URLDecoder.decode(it.substringAfter("="), "UTF-8") }
@@ -341,6 +345,7 @@ class AccountTest {
         forgetHrDraft()
         forgetTaskDraft()
         Account.noteWritten = { _, run -> run() }
+        Account.reportsContact = BuildConfig.REPORTS_CONTACT
     }
 
     /**
@@ -3620,6 +3625,40 @@ class AccountTest {
     }
 
     /**
+     * P331 (the review of 53682cd03): the wipe fails at the next start before the safe is emptied. The sign-in is still
+     * on the phone, but an unlock does not take it up; the start after it wipes it.
+     */
+    @Test
+    fun p331_anUnlockAfterAFailedWipeSignsNobodyIn() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        val failing = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == Safe.FILE && Thread.currentThread().stackTrace.any { it.methodName == "wipe" }) throw IllegalStateException("played")
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+        try {
+            one.set(null, null)
+            Account.finishSignOut(failing)
+            val next = one.get(null) as Account
+            assertTrue("the sign-in is still there", storedRaw().containsKey(Account.TOKENS))
+            assertFalse("not taken up", open(next))
+            assertEquals(Door.Out(null), next.door)
+            Session.lock()
+            one.set(null, null)
+            Account.finishSignOut(app)
+            assertEquals(Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
+            assertEquals(nothing, storedRaw())
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /**
      * P331 (the same review): the phone's storage refuses the mark (full): no attempt to send, the wipe comes at once. The
      * app still runs, so the server is told as at every sign-out: the alert address removed, then the token ended.
      */
@@ -3667,6 +3706,48 @@ class AccountTest {
         signIn(later, server)
         assertEquals("b@example.com", person(later.door))
         assertTrue(later.reportsNoticeDue(contact))
+    }
+
+    /**
+     * P331 (the review of 53682cd03): read first, then send. Before the person's OK on the notice a start and a push take
+     * no report, draw no picture and call no server; what is kept stays. The OK itself sends it, not only the next start.
+     */
+    @Test
+    fun p331_nothingIsTakenOrSentBeforeTheNoticeIsRead() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val screens = PhoneReports.screenNow
+        val logs = PhoneReports.logOf
+        val pictures = java.util.concurrent.atomic.AtomicInteger()
+        val working = { Thread.getAllStackTraces().keys.any { it.name == "phone-report" || it.name == "phone-report-start" } }
+        val push = mapOf("kind" to PhoneReports.KIND)
+        until("the start's own look ends") { !working() }
+        withReports {
+            try {
+                one.set(null, account)
+                Account.reportsContact = "A Person, 00000 00000"
+                PhoneReports.screenNow = { pictures.incrementAndGet(); PhoneReports.Shot(null, null, PhoneReports.NOT_OPEN) }
+                PhoneReports.logOf = { _, _ -> "" }
+                PhoneReports.afterStart(app)
+                assertTrue(PhoneReports.onPush(app, push))
+                until("the start and the push end") { !working() }
+                assertEquals("no picture", 0, pictures.get())
+                assertTrue("no call", sentReports(server).isEmpty())
+                assertEquals("no new report, and the kept ones stay", 2, PhoneReports.kept(app).size)
+                account.reportsNoticeRead()
+                until("the kept reports go at the OK") { !working() && sentReports(server).size == 2 }
+                assertTrue(PhoneReports.kept(app).isEmpty())
+                assertTrue(PhoneReports.onPush(app, push))
+                until("a push takes one now") { !working() && sentReports(server).size == 3 }
+                assertEquals(1, pictures.get())
+            } finally {
+                until("nothing runs on") { !working() }
+                PhoneReports.screenNow = screens
+                PhoneReports.logOf = logs
+                one.set(null, before)
+            }
+        }
     }
 
     /** P331 (the same review): one sign-out at a time in the process, and the screen in use is told of its end. */

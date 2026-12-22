@@ -109,7 +109,7 @@
   `BoundaryWalk` (W27-W32).
 - Drawn zones (P298): per site (Field Site, `zone_settings`) `drawn_needs_site_confirm` on (`1`/`0`). Phone App Settings
   (the admin) `drawn_max_area_m2` 200,000 (10,000–500,000,000: the largest zone drawn on the map, never above
-  `max_area_m2`, which walks and circles keep; a limit that cannot be used switches off drawing only). Site maps (site config `custom_hr_site_map`): `upload_token_sha256`
+  `max_area_m2`, which walks and circles keep; a limit that cannot be used switches off drawing only; the same key left in the site config `custom_hr_boundary` is ignored). Site maps (site config `custom_hr_site_map`): `upload_token_sha256`
   (none: no upload), `max_mb` 25 (1–256; Frappe's own `max_file_size` is 25 MB too and stays as it is).
 - Drawn zones and site maps (P298): `custom_hr/site_zones.py` (`propose_drawn`, `confirm_by_check_in`,
   `confirm_by_walk`), `custom_hr/site_boundary_service.py` (`start` with `confirm`), `custom_hr/service.py`

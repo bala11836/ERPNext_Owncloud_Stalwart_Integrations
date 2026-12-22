@@ -2,6 +2,7 @@ package com.example.erp.core
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 
@@ -22,7 +23,8 @@ import kotlin.math.cos
  * | F3  | undo                                                       | the drawing before the last change (add, move or close)    |
  * | F4  | close with fewer than 3 corners                            | refused in words, the drawing stays open                   |
  * | F5  | close with two sides crossing                              | refused in words, the drawing stays open                   |
- * | F6  | close with an area below the smallest or above the largest | refused in words, the drawing stays open                   |
+ * | F6  | close with an area below the smallest or above the largest | refused in words (above: the limit in hectares), the       |
+ * |     |                                                            | drawing stays open; the server's refusal in the same words |
  * | F7  | close with more corners than a fence may have; a tap past  | refused in words; no corner added past the limit           |
  * |     | the limit                                                  |                                                            |
  * | F8  | close with a good shape                                    | closed; a tap or a move then changes nothing until undo    |
@@ -67,6 +69,17 @@ object FenceShape {
     const val CROSSES = "Two sides of the fence cross. Move a corner so that no sides cross."
     const val TOO_SMALL = "The fence is too small for a place of work. Draw it around the whole place."
     const val TOO_LARGE = "The fence is larger than one site may be. Draw a smaller one, or split it into zones."
+
+    /** F6 (owner, 22 December 2026, #476): a drawing over the largest drawn area; the server's site_boundary.DRAWN_TOO_LARGE. */
+    fun drawnTooLarge(limitM2: Double) =
+        "This drawing is larger than ${hectares(limitM2)}, the most that may be drawn on the map. Draw a smaller one, or walk the edge instead."
+
+    /** A limit in whole hectares, else with at most two decimals, rounded down (the server's site_boundary.hectares). */
+    fun hectares(m2: Double): String {
+        val value = BigDecimal(m2.toString()).movePointLeft(4).setScale(2, RoundingMode.DOWN)
+        val text = String.format(Locale.US, "%,.2f", value).trimEnd('0').trimEnd('.')
+        return if (text == "1") "1 hectare" else "$text hectares"
+    }
 
     fun tooMany(limit: Int) = "A fence may have at most $limit corners."
 
@@ -154,15 +167,15 @@ object FenceShape {
 
     private fun same(a: Corner, b: Corner) = abs(a.latitude - b.latitude) <= 1e-7 && abs(a.longitude - b.longitude) <= 1e-7
 
-    /** F4-F7, F16: what is wrong with the shape, in words; null when the server would take it. */
-    fun problem(corners: List<Corner>, limits: Limits): String? {
+    /** F4-F7, F16: what is wrong with the shape, in words; null when the server would take it. [drawn]: on the map, not walked. */
+    fun problem(corners: List<Corner>, limits: Limits, drawn: Boolean = false): String? {
         val shape = kept(corners)
         return when {
             shape.size < 3 -> TOO_FEW
             shape.size > limits.maxPoints -> tooMany(limits.maxPoints)
             crosses(shape) -> CROSSES
             areaM2(shape) < limits.minAreaM2 -> TOO_SMALL
-            areaM2(shape) > limits.maxAreaM2 -> TOO_LARGE
+            areaM2(shape) > limits.maxAreaM2 -> if (drawn) drawnTooLarge(limits.maxAreaM2) else TOO_LARGE
             else -> null
         }
     }
@@ -194,7 +207,7 @@ data class Drawing(val corners: List<FenceShape.Corner> = emptyList(), val close
 
     /** F4-F8: closed when the shape is good; otherwise the same drawing and the problem in words. */
     fun close(limits: FenceShape.Limits): Pair<Drawing, String?> =
-        FenceShape.problem(corners, limits)?.let { this to it } ?: (Drawing(FenceShape.kept(corners), true, this) to null)
+        FenceShape.problem(corners, limits, drawn = true)?.let { this to it } ?: (Drawing(FenceShape.kept(corners), true, this) to null)
 
     val areaM2: Double get() = FenceShape.areaM2(FenceShape.kept(corners))
 }
@@ -340,6 +353,9 @@ object DrawnFence {
             (reply.status == 404 && !reply.frappe)) -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
             Sent.Done(Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
+        // F6: the limit may be lower than when the page opened: the server's own number. Without it, the general refusal.
+        reply is Reply.Answer && reply.fields["code"] == "area_too_large" ->
+            Sent.Refused(reply.fields["max_area_m2"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let(FenceShape::drawnTooLarge) ?: REFUSED)
         reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"]))
         else -> Sent.Refused(REFUSED)
     }
@@ -349,7 +365,6 @@ object DrawnFence {
         "too_few_points" -> FenceShape.TOO_FEW
         "boundary_crosses" -> FenceShape.CROSSES
         "area_too_small" -> FenceShape.TOO_SMALL
-        "area_too_large" -> FenceShape.TOO_LARGE
         "too_many_points" -> "The fence has more corners than a fence may have. Remove some corners."
         "site_unknown" -> "This site is not known. Go back and open the site list again."
         "request_id_mismatch" -> "This fence was already sent with other corners. Look at the site's zones before drawing it again."

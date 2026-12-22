@@ -86,8 +86,31 @@ class DrawnFenceTest {
     @Test
     fun f6AreaOutsideTheLimits() {
         assertEquals(FenceShape.TOO_SMALL, square(0.00005).close(limits).second)
-        assertEquals(FenceShape.TOO_LARGE, square(0.1).close(limits.copy(maxAreaM2 = 1_000_000.0)).second)
+        val large = limits.copy(maxAreaM2 = 200_000.0)
+        val words = "This drawing is larger than 20 hectares, the most that may be drawn on the map. Draw a smaller one, or walk the edge instead."
+        assertEquals(words, square(0.1).close(large).second)
+        assertEquals("a walked fence keeps its words", FenceShape.TOO_LARGE, FenceShape.problem(square(0.1).corners, large))
+        // From the server, with its own number (the limit was lowered while the page was open); without one, no number is made up.
+        fun answered(limit: String?) = DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "area_too_large", "max_area_m2" to limit)))
+        assertEquals(DrawnFence.Sent.Refused(words), answered("200000.0"))
+        assertEquals(DrawnFence.Sent.Refused(FenceShape.drawnTooLarge(15_000.0)), answered("15000"))
+        for (bad in listOf(null, "", "x", "0", "NaN")) assertEquals(bad, DrawnFence.Sent.Refused(DrawnFence.REFUSED), answered(bad))
         assertFalse(square(0.00005).close(limits).first.closed)
+    }
+
+    /** The server's own `hectares` is run on this list too (tests/test_site_zones.py). */
+    @Test
+    fun f6TheLimitInHectares() {
+        for ((m2, words) in listOf(
+            200_000.0 to "20 hectares",
+            15_000.0 to "1.5 hectares",
+            10_000.0 to "1 hectare",
+            10_099.0 to "1 hectare",
+            12_345.0 to "1.23 hectares",
+            19_999.0 to "1.99 hectares",
+            1_000_000.0 to "100 hectares",
+            500_000_000.0 to "50,000 hectares",
+        )) assertEquals(words, FenceShape.hectares(m2))
     }
 
     @Test

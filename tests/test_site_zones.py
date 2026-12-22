@@ -20,6 +20,7 @@ import importlib
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 import types
 import unittest
@@ -1058,7 +1059,14 @@ class Drawn(Faked):
     def test_a_drawn_zone_has_its_own_largest_area(self):
         # Owner and MD, 22 December 2026 (question 1 of #476): the admin's drawn_max_area_m2; walks keep max_area_m2.
         large = corners(side=0.005)  # about 550 m by 530 m, 29 hectares
-        self.refused(self.draw(points=large), 'area_too_large')
+        answer = self.draw(points=large)
+        self.refused(answer, 'area_too_large')
+        self.assertEqual((answer['message'], answer['max_area_m2']), (
+            'This drawing is larger than 20 hectares, the most that may be drawn on the map. Draw a smaller one, or walk '
+            'the edge instead.', 200_000))
+        with self.assertRaises(RuleError) as walk:
+            site_boundary.validate([dict(p, accuracy_m=5) for p in large], {**self.z.values(), 'max_area_m2': 200_000})
+        self.assertEqual(str(walk.exception), 'The boundary is larger than one site may be.', 'a walk keeps its words')
         self.assertEqual((World.zones, self.z.drawn_capability()['max_area_m2']), ({}, 200_000))
         walked = [dict(p, accuracy_m=5) for p in large]
         self.assertGreater(site_boundary.validate(walked, self.z.values())[1], 200_000, 'the same edge walked is taken')
@@ -1084,11 +1092,38 @@ class Drawn(Faked):
         self.largest, self.frappe.conf['custom_hr_boundary'] = '20 ha', {}
         self.assertTrue(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['ok'])
 
+    def test_the_phone_and_the_server_say_the_same_about_a_drawing_too_large(self):
+        # Owner, 22 December 2026 (#476): the agreed sentences, word for word on both sides; the number by one list.
+        core = ROOT / 'mobile-native/core/src'
+        fence = (core / 'main/kotlin/com/example/erp/core/DrawnFence.kt').read_text(encoding='utf-8')
+        self.assertIn('"' + site_boundary.DRAWN_TOO_LARGE.replace('{limit}', '${hectares(limitM2)}') + '"', fence)
+        zones = (core / 'main/kotlin/com/example/erp/core/Zones.kt').read_text(encoding='utf-8')
+        self.assertIn(f'"drawn_too_large" -> "{self.z.OVER_THE_LIMIT_NOW}"', zones)
+        cases = re.findall(r'^ +([0-9_]+\.0) to "([^"]* hectares?)",$', (
+            core / 'test/kotlin/com/example/erp/core/DrawnFenceTest.kt').read_text(encoding='utf-8'), re.M)
+        self.assertGreaterEqual(len(cases), 8)
+        for m2, words in cases:
+            with self.subTest(m2=m2):
+                self.assertEqual(site_boundary.hectares(float(m2)), words)
+
+    def test_the_drawing_limit_left_in_the_site_config_is_ignored(self):
+        # The Opus recheck of 426f821b1 (R2): it moved to Phone App Settings; an old key stops no check-in, said once.
+        site_boundary._said_moved.cache_clear()
+        with self.assertLogs(site_boundary.__name__, 'WARNING') as said:
+            for _ in range(2):
+                self.assertEqual(site_boundary.settings({'drawn_max_area_m2': 'x', 'margin_m': 40})['margin_m'], 40)
+        self.assertEqual(len(said.output), 1)
+        with self.assertRaises(RuleError):
+            site_boundary.settings({'drawn_max_area': 1})
+
     def test_a_drawing_over_a_limit_lowered_since_is_not_approved(self):
         # The Opus recheck of b619f55e5 (S6): about 47,000 m² drawn, then the admin lowers the limit.
         zone = self.draw()['zone']
         self.largest = 20_000
-        self.refused(self.z.decide_zone(zone, 'approve', WHY), 'drawn_too_large')
+        answer = self.z.decide_zone(zone, 'approve', WHY)
+        self.refused(answer, 'drawn_too_large')
+        self.assertEqual(answer['message'], 'This drawing is larger than the limit set now. Ask for a smaller one, or raise '
+                                            'the limit in the settings.')
         self.assertEqual(World.zones[zone].status, 'Proposed')
         World.zones[zone].confirmed_how = 'walk'  # its walked corners replaced the drawn ones: a walk's limit
         self.assertEqual(self.z.decide_zone(zone, 'approve', WHY)['status'], 'Approved')

@@ -43,7 +43,7 @@ boundary changes.
    taps "Draw a new zone of <site> on the map". The site's map must have been made first (below).
 2. Tap the map at each corner, all the way round, with extra room: the picture can be 10 to 20 m off. Close the
    shape, give the zone a name and save with your fingerprint. It goes to the zone approver as any new zone. A drawing
-   may be at most 20 hectares (the admin's setting "Largest zone drawn on the map" in Phone App Settings): draw a larger place as several zones, or walk its edge.
+   may be at most 20 hectares (the admin's setting "Largest zone drawn on the map (m²)" in Phone App Settings): draw a larger place as several zones, or walk its edge.
 3. The approver checks the area shown on the approve step against the place of work, then approves or refuses.
 
 ## Confirming a drawn zone on site (P298)

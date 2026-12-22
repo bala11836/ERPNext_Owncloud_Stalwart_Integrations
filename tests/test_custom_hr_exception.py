@@ -509,7 +509,7 @@ class DrawnZoneAfterARejection(Base):
 class DrawnZoneEndToEnd(Base):
     """P298: the entry is rejected through service.review_entry and the zone it confirmed changes, with nothing between
     them replaced."""
-    def test_rejecting_the_check_in_leaves_the_zone_not_confirmed(self):
+    def drawn_zone(self):
         from erpnext_drive_integrations.custom_hr import site_zones
         logged = []
         self.patch(self.frappe, 'log_error', lambda **k: logged.append(k.get('title')))
@@ -520,12 +520,33 @@ class DrawnZoneEndToEnd(Base):
         real = self.frappe.get_doc
         self.frappe.get_doc = lambda arg, name=None, **k: zone if arg == site_zones.ZONE else real(arg, name)
         self.frappe.db.get_values = lambda doctype, filters, *a, **k: [Row(name='Z1')] if matches(zone, filters) else []
+        return zone, logged
+
+    def test_rejecting_the_check_in_leaves_the_zone_not_confirmed(self):
+        zone, logged = self.drawn_zone()
         self.rejected('FAE-9')
         self.assertEqual((zone.site_confirmed, logged), (1, []), 'another entry')
         self.assertEqual(self.rejected('FAE-1')['state'], 'Rejected')
         self.assertEqual(logged, [])
         self.assertEqual((zone.site_confirmed, zone.confirmed_by, zone.confirmed_how, zone.confirmed_entry, zone.status),
                          (0, None, None, None, 'Approved'))
+
+    def test_another_good_check_in_takes_its_place(self):
+        # The Opus recheck of 426f821b1 (R5).
+        zone, logged = self.drawn_zone()
+        self.entry('FAE-2', entry_type='Self', submitted_at='2026-12-01', accuracy_m=8, location_missing=0,
+                   captured_offline=0, cue_offline=0, work_from_home=0, latitude=17.405,
+                   longitude=78.405).captured_by = 'pm@x'
+        corners = [Row(latitude=lat, longitude=lon) for lat, lon in ((17.4, 78.4), (17.4, 78.41), (17.41, 78.41), (17.41, 78.4))]
+        rows, value = self.frappe.get_all, self.frappe.db.get_value
+        self.frappe.get_all = lambda doctype, *a, **k: corners if doctype == 'Field Site Boundary Point' else rows(doctype, *a, **k)
+        self.frappe.db.get_value = lambda doctype, name=None, fields=None, **k: (
+            self.entries[name].state if (doctype, fields) == ('Field Attendance Entry', 'state') else value(doctype, name, fields, **k))
+        self.assertEqual(self.rejected('FAE-1')['state'], 'Rejected')
+        self.assertEqual((zone.site_confirmed, zone.confirmed_by, zone.confirmed_on, zone.confirmed_how,
+                          zone.confirmed_entry, logged), (1, 'pm@x', '2026-12-01', 'check_in', 'FAE-2', []))
+        self.assertEqual(self.rejected('FAE-2')['state'], 'Rejected')
+        self.assertEqual((zone.site_confirmed, zone.confirmed_entry, logged), (0, None, []), 'nobody is left')
 
 
 class NoReturn(Base):

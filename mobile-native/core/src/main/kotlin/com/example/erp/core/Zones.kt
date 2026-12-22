@@ -329,6 +329,8 @@ object Zones {
         "circle_invalid" -> "The centre or the radius is not right. Check the numbers."
         "area_too_small" -> "This circle is too small for a zone. Make the radius bigger."
         "area_too_large" -> "This circle is too big for a zone. Make the radius smaller."
+        // P298 (owner, 22 December 2026, #476): approving a drawing; the server's site_zones.OVER_THE_LIMIT_NOW.
+        "drawn_too_large" -> "This drawing is larger than the limit set now. Ask for a smaller one, or raise the limit in the settings."
         "zone_label_invalid" -> "This name cannot be used. Give a name of at most $LABEL_MAX letters."
         "zone_label_taken" -> "This site already has a zone with this name. Choose another name."
         "zone_limit_reached" -> "This site has as many zones as it may have. Stop using one first."

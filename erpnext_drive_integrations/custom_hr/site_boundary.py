@@ -9,8 +9,11 @@ Framework-independent: no Frappe here, so the rules are tested without a site. P
 projection around the polygon (equirectangular), which is accurate to well under a metre across a site-sized area;
 nothing new to install.
 """
+import functools
 import json
+import logging
 import math
+from decimal import ROUND_DOWN, Decimal
 
 from erpnext_drive_integrations.custom_hr.domain import RuleError
 
@@ -43,10 +46,21 @@ LIMITS = {
 EARTH_M = 6371000.0
 
 
+MOVED = ('drawn_max_area_m2',)  # P298: in Phone App Settings; left over in the site config it is ignored, never an error
+
+
+@functools.lru_cache(maxsize=None)  # said once per server process, not at every check-in
+def _said_moved(key):
+    logging.getLogger(__name__).warning('custom_hr_boundary: %s is ignored, set it in Phone App Settings', key)
+
+
 def settings(overrides=None):
     """The boundary settings with a site's overrides; a value outside its range is refused, never clamped."""
     values = dict(DEFAULTS)
     for key, value in (overrides or {}).items():
+        if key in MOVED:
+            _said_moved(key)
+            continue
         if key not in DEFAULTS:
             raise RuleError(f'Unknown site boundary setting: {key}.', 'setting_unknown')
         low, high = LIMITS[key]
@@ -228,6 +242,19 @@ def check_count(raw_points, values):
         raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
 
 
+# P298 (owner, 22 December 2026, #476): a drawing over the largest drawn area; the phone says the same words (core
+# FenceShape.drawnTooLarge), held together by tests/test_site_zones.py.
+DRAWN_TOO_LARGE = ('This drawing is larger than {limit}, the most that may be drawn on the map. Draw a smaller one, or walk '
+                   'the edge instead.')
+
+
+def hectares(area):
+    """An area in m² as whole hectares, else with at most two decimals, rounded down so a drawing of the size said is
+    never refused: 200,000 is "20 hectares", 15,000 "1.5 hectares"."""
+    text = f"{(Decimal(str(area)) / 10_000).quantize(Decimal('0.01'), ROUND_DOWN):,.2f}".rstrip('0').rstrip('.')
+    return f"{text} hectare{'' if text == '1' else 's'}"
+
+
 CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
 
 
@@ -258,7 +285,11 @@ def validate(raw_points, values, corners=False, drawn=False):
     if area < values['min_area_m2']:
         raise RuleError('The boundary is too small: the points look taken in one place.', 'area_too_small')
     if area > values['max_area_m2']:
-        raise RuleError('The boundary is larger than one site may be.', 'area_too_large')
+        error = RuleError(DRAWN_TOO_LARGE.format(limit=hectares(values['max_area_m2'])) if drawn else
+                          'The boundary is larger than one site may be.', 'area_too_large')
+        if drawn:
+            error.more = {'max_area_m2': values['max_area_m2']}  # the phone says the limit in its own words
+        raise error
     return kept, area
 
 

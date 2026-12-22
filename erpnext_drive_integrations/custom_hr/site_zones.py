@@ -62,7 +62,7 @@ def values():
 
 def refuse(error):
     frappe.local.response['http_status_code'] = 409
-    return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error)}
+    return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error), **getattr(error, 'more', {})}
 
 
 def deny(message):
@@ -143,12 +143,16 @@ def drawn_values():
     return {**limits, 'max_area_m2': largest}
 
 
+# Owner, 22 December 2026 (#476); the phone says the same words (core Zones.refusal), held together by a test.
+OVER_THE_LIMIT_NOW = 'This drawing is larger than the limit set now. Ask for a smaller one, or raise the limit in the settings.'
+
+
 def check_drawn_area(zone):
     """P298: a drawing waiting for approval still fits the largest drawn area, which the admin may have lowered since; a
     corner walk's shape is a walk's."""
     if source_of(zone) == 'drawn' and zone.get('confirmed_how') != 'walk' \
             and float(zone.get('area_m2') or 0) > drawn_values()['max_area_m2']:
-        raise RuleError('This drawing is larger than a zone drawn on the map may be now.', 'drawn_too_large')
+        raise RuleError(OVER_THE_LIMIT_NOW, 'drawn_too_large')
 
 
 def needs_site_confirm(zone, settings):
@@ -575,6 +579,7 @@ def _other_check_in(zone, rejected):
     """P298: the first other check-in that would have confirmed this drawn zone had it not been confirmed already: after
     it was drawn, by its drawer or a project manager, under `confirm_by_check_in`'s and its caller's conditions
     (service.self_capture: online, the server's cue, the face matched, not work from home), and not rejected; or None."""
+    # The site's project managers of today: one who left since does not keep a zone confirmed, one who came since may.
     limits, points = values(), _points(zone.name)
     managers = frappe.get_all('Field Site Member', filters={'parent': zone.site, 'parenttype': 'Field Site',
                                                             'team_role': 'Approver', 'enabled': 1}, pluck='user')
@@ -588,7 +593,8 @@ def _other_check_in(zone, rejected):
         if row.name == rejected or row.own_face_problem or not may_confirm_by_check_in(zone, row.captured_by) \
                 or not site_boundary.contains(points, row.latitude, row.longitude, limits['margin_m'])[0]:
             continue
-        # Read again under its lock: it may be being rejected right now.
+        # Read again under its lock: it may be being rejected right now. Two rejections that each need the other's entry
+        # deadlock (rare): the database cancels one request whole, with its rejection, and it is sent again.
         if frappe.db.get_value(ENTRY, row.name, 'state', for_update=True) in STANDING:
             return row
     return None

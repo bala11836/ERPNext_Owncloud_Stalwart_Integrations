@@ -207,7 +207,8 @@ discussion that led to a decision is not repeated here.
   Settings, the admin; 200,000 m² by default, 10,000 to 500,000,000), never above `max_area_m2`, which walked zones and
   circles keep; `bootstrap` sends the drawing's own limit, so the phone says it before signing; a drawing over a limit
   lowered since is not approved (`drawn_too_large`); a limit that cannot be used switches off drawing only
-  (`drawn_zones` null, `drawing_off`, logged); (2) a zone keeps which
+  (`drawn_zones` null, `drawing_off`, logged); both refusals and the setting's name in the owner's words (#476, 22 December
+  2026), the limit in hectares from the setting, for drawings only; (2) a zone keeps which
   check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`),
   another one that would have confirmed it and stands takes its place, else a zone in use goes back to "not confirmed on
   site"; under a savepoint, so it never stops the rejection, and a failure is in the

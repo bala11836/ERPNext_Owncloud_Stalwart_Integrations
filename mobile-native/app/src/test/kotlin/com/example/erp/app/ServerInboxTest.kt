@@ -615,7 +615,7 @@ class ServerInboxTest {
         tapAlert(approve)
         waitFor("Worker Two")
         shown("Attendance to approve")
-        waitFor("1 Dec 2026, Site A, Day shift")
+        waitFor("01-Dec-26, Site A, Day shift")
         shown("In: 08:52")
         // Nothing is signed or sent by opening it; no decision is offered before the person says they looked.
         assertEquals(emptyList<String>(), signed)
@@ -625,7 +625,7 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         waitFor("Approved.")
-        assertEquals(listOf("Approve attendance: Worker Two, Site A, 1 Dec 2026, Day shift"), signed)
+        assertEquals(listOf("Approve attendance: Worker Two, Site A, 01-Dec-26, Day shift"), signed)
         val call = sent.single()
         assertEquals(Approvals.REVIEW, call.method)
         assertEquals("FAE-2", call.args["name"])
@@ -666,7 +666,7 @@ class ServerInboxTest {
         tap("Reject with your fingerprint")
         compose.waitForIdle()
         shown("Not recognised. 4 tries left.")
-        assertEquals(listOf("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift"), signed)
+        assertEquals(listOf("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift"), signed)
         assertEquals(0, sent.size)
     }
 
@@ -807,7 +807,7 @@ class ServerInboxTest {
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf(Approvals.REVIEW, "Reject", "Not on site today", "3"), listOf(sent[1].method, sent[1].args["decision"], sent[1].args["remarks"], sent[1].args["revision"]))
         assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
-        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Reason: Not on site today", signed.last())
+        assertEquals("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift. Reason: Not on site today", signed.last())
     }
 
     /** F5 (P316): to a server that takes it, Reject first shows the optional Why; the chosen cause goes with the rejection. */
@@ -826,7 +826,7 @@ class ServerInboxTest {
         waitSent(1)
         waitFor("Rejected. The problem is closed.")
         assertEquals(listOf(Approvals.REVIEW, "Reject", "Supervisor"), listOf(sent[0].method, sent[0].args["decision"], sent[0].args["cause"]))
-        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Why: The supervisor's mistake", signed.last())
+        assertEquals("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift. Why: The supervisor's mistake", signed.last())
     }
 
     /** F5 (P316): an older server never gets a cause; Reject asks the fingerprint at once, as before. */
@@ -970,7 +970,7 @@ class ServerInboxTest {
         assertEquals("Flag", sent[0].args["decision"])
         assertEquals("Not on site at 09:00", sent[0].args["remarks"])
         assertEquals("5", sent[0].args["revision"])
-        assertEquals(listOf("Flag attendance: Worker Three, Site A, 1 Dec 2026, Day shift. Remark: Not on site at 09:00"), signed)
+        assertEquals(listOf("Flag attendance: Worker Three, Site A, 01-Dec-26, Day shift. Remark: Not on site at 09:00"), signed)
     }
 
     /** S5 (P173): an away-day incident's alert or row opens the Away-day incidents tool on that incident, for who has the tool. */
@@ -998,7 +998,7 @@ class ServerInboxTest {
         exceptionWaits = true
         show(exceptions = true)
         tapAlert(exception, null)
-        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         shown(com.example.erp.core.Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Open it on the web")
         // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
@@ -1007,7 +1007,7 @@ class ServerInboxTest {
         goTo = Place.INBOX
         waitFor("Attendance problem to answer")
         tap("Attendance problem to answer")
-        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         phoneBack()
         waitFor(com.example.erp.core.Exceptions.EMPTY)
         assertTrue(opened.isEmpty())
@@ -1098,7 +1098,7 @@ class ServerInboxTest {
         assertEquals(Approvals.HR_CONFIRM, sent.single().method)
         assertEquals(listOf("FAE-8", "Approve", "6"), listOf(sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
         assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
-        assertEquals(listOf("Approve check-out: PM Eight, Site A, 1 Dec 2026, Day shift. Checked out outside the site"), signed)
+        assertEquals(listOf("Approve check-out: PM Eight, Site A, 01-Dec-26, Day shift. Checked out outside the site"), signed)
     }
 
     @Test
@@ -1118,7 +1118,7 @@ class ServerInboxTest {
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf(Approvals.HR_CONFIRM, "FAE-9", "Reject", "2"), listOf(sent[0].method, sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
         assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
-        assertEquals(listOf("Reject attendance: PM Nine, Site A, 1 Dec 2026, Day shift. Checked in outside the site"), signed)
+        assertEquals(listOf("Reject attendance: PM Nine, Site A, 01-Dec-26, Day shift. Checked in outside the site"), signed)
     }
 
     @Test

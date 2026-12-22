@@ -43,7 +43,7 @@ class OfflineCopiesTest {
         val now = LocalDateTime.of(2026, 12, 6, 12, 0)
         assertEquals("No connection. Shown as of today, 10:42.", OfflineCopies.line(LocalDateTime.of(2026, 12, 6, 10, 42), now))
         assertEquals("No connection. Shown as of yesterday, 17:02.", OfflineCopies.line(LocalDateTime.of(2026, 12, 5, 17, 2), now))
-        assertEquals("No connection. Shown as of 3 Dec, 08:57.", OfflineCopies.line(LocalDateTime.of(2026, 12, 3, 8, 57), now))
+        assertEquals("No connection. Shown as of 03-Dec, 08:57.", OfflineCopies.line(LocalDateTime.of(2026, 12, 3, 8, 57), now))
         // An Inbox row from the copy while HR's part of the live list could not be read: the line says that instead.
         assertEquals(
             "Check-ins waiting for HR could not be read. Shown as of today, 10:42.",

@@ -13690,3 +13690,23 @@ check themselves in keep their existing workflows.
   `custom_hr/API.md` ("review and review_many"), guide
   `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
   `SheetReviewTest.kt`. AI-assisted by Claude Code.
+
+### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
+
+- **Decided:** the owner, 22 December 2026: "force date format in dd-mmm-yy format as far as possible"; the MD,
+  22 December 2026: "ok" (the plan on #225).
+- **What:** `dd-MMM-yy` is a fifth choice of the setting `date_format` and its default, on the server and in the app,
+  first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
+  "22-Dec". Month names are a fixed list of English three-letter names in the app, so neither the phone's language nor
+  its language data ("Sept") changes them. The first line of Cockpit keeps the date in one piece (hyphens that do not
+  break).
+- **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
+  like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
+  version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
+  wanted the old look on purpose cannot be told apart and sets it again.
+- **Unchanged:** amounts (already in the Indian grouping everywhere), times, month headings ("December 2026"), the
+  contract fingerprint (no call or record field changed). An app from before this change does not know the new value
+  and keeps showing "22 Dec 2026".
+- **Where:** `custom_hr/app_settings.py`, Phone App Settings, `custom_hr/patches/date_format_new_default.py`; app
+  `core/AppSettings.kt`, `core/Format.kt`, `TodayScreen.kt` (`unbrokenDate`); guide `docs/guides/phone-app.md`; tests
+  in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `AppSettingsTest.kt`. AI-assisted by Claude Code.

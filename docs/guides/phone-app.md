@@ -101,6 +101,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
+- **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
+  "22-Dec" where the year is this one. The admin can choose another of the five forms in Phone App Settings
+  (`date_format`). The month names are fixed English ones, whatever the phone's language.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
@@ -174,6 +177,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 | Site setting | `mobile_minimum_app_version` | none (`0.0.0`) | `number.number.number` |
 | Native Sign-in Settings (owner) | maximum age of a native sign-in | 30 days | 1 to 90 |
 | Field Face Settings (owner) | `days_without_sync_stop`, `days_without_contact_wipe`, `attestation_list_max_days` | 2, 7, 3 | 1 to 3, 1 to 30, 1 to 14 |
+| Phone App Settings (admin) | `date_format` | `dd-MMM-yy` | `dd-MMM-yy`, `d MMM yyyy`, `dd-MM-yyyy`, `dd/MM/yyyy`, `yyyy-MM-dd` |
 | The app (`core` `AppSettings`), until `bootstrap.settings` (P141) | lock minutes away, misses, hours offline | 3, 5, 12 | 1 to 30, 3 to 10, 1 to 24 |
 
 ## 6. SOPs and related guides

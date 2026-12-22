@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import json
 from pathlib import Path
 import re
 import unittest
@@ -1951,6 +1952,12 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
+    def test_the_phones_face_model_is_the_servers(self):
+        # P349: another `model_id` drops the hint without a word, so the two names move only together.
+        pinned = json.loads((ROOT / 'deployment/face-models.json').read_text(encoding='utf-8'))['model_id']
+        phone = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
+        self.assertIn(f'const val MODEL_ID = "{pinned}"', phone)
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')

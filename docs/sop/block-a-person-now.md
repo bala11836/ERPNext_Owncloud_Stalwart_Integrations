@@ -70,9 +70,11 @@ the Desk (System Alert).
   ended, those in other applications may live until they expire.
 - **The phone says the block is still being carried out, or "Approval saved on the phone. It will send by itself.":**
   the block is not finished yet. When the database undid it, the phone key is usually suspended already, but the face
-  phones are not removed. Do not wait for the phone:
-  - The server takes the same block again only within two minutes of your fingerprint (the setting
-    `decision_signature_seconds`, 120 by default). "Try again" uses that same fingerprint, so press it at once.
+  phones are not removed and the phone may still send its waiting work (its send-only token is live again). Do not wait
+  for the phone:
+  - The server takes the same block again only within two minutes of your first fingerprint (the
+    setting `decision_signature_seconds`, 120 by default). "Try again" asks for the fingerprint once more, but it is the
+    same request and goes with the first signature, so it does not give you more time.
   - A block the phone saved is sent only when the phone is unlocked, the app comes to the front or the network changes,
     which is often too late.
   - The phone says "This approval could not be sent in time. Open it again and decide again.": the block was not done.

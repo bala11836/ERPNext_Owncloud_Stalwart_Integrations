@@ -256,8 +256,8 @@ def block_person(user, reason):
 
 def tell_unfinished(user):
     """The database undid a block (`request_log.once`, `undone`): the key is suspended and the sign-ins are ended, but
-    the face phones, the Activity Log row and the block's own alert are gone. One critical admin alert, without a name,
-    so it is not forgotten when nobody sends the block again."""
+    the face phones are registered and the send-only token is live again, and the Activity Log row and the block's own
+    alert are gone. One critical admin alert, without a name, so it is not forgotten when nobody sends the block again."""
     _unfinished(user, 'open')
 
 

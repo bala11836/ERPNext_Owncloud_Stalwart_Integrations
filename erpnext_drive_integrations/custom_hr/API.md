@@ -3521,8 +3521,8 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 (`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live).
 `ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
 When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
-ended sign-ins stay so, and the same request sent again within `decision_signature_seconds` of the fingerprint does the
-whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
+ended sign-ins stay so, but the send-only token is live again (its end was undone too). The same request sent again
+within `decision_signature_seconds` of the first fingerprint does the whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
 with a new request ID. One critical admin alert without a name
 ("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the

@@ -32,7 +32,8 @@ discussion that led to a decision is not repeated here.
 - **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
   it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
   that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
-  sends the same signature, so the same limit holds. The sign-in service accepts a suspend of a key that is suspended
+  asks for the fingerprint once more, but the same request ID goes with the signature already made for it
+  (`Decisions.header`), so the same limit holds. The undo also makes the send-only token live again. The sign-in service accepts a suspend of a key that is suspended
   already (tried on a test sign-in service), so a second block answers `done`.
 - **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
   call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.

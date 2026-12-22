@@ -186,6 +186,39 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P331: the agents' reader calls of reports from phones are refused on the public ERP host at their paths
+    # (/api/method/, /api/v1/method/, /api/v2/method/), before any other route (nothing is served: no backend, every
+    # address refused). This router sees only the path: Frappe's `cmd` form (another path, the method named in the
+    # body) passes it, and is refused in the code, where each reader call answers only at its own /api/method/ path
+    # (test_reports.require_reader). The phone's upload is not under this prefix (its own router below).
+    cloud-native-phone-report-reader-denied:
+      rule: Host(`erp.example.com`) && (PathPrefix(`/api/method/erpnext_drive_integrations.phone_app.test_reports.`)
+        || PathPrefix(`/api/v1/method/erpnext_drive_integrations.phone_app.test_reports.`)
+        || PathPrefix(`/api/v2/method/erpnext_drive_integrations.phone_app.test_reports.`))
+      entryPoints:
+      - https
+      priority: 1000
+      service: noop@internal
+      middlewares:
+      - cloud-native-refused
+      tls: {}
+    # P331: the phone's report upload, the bearer route with a body cap at the gateway (3 MB; the server's own cap is
+    # 2.5 MB), so a bigger body is refused here before Frappe reads it. The `cmd` form is not seen here; the server
+    # takes the upload only at its own `/api/method/` path and counts the body's own bytes against 2.5 MB.
+    cloud-native-phone-report-upload:
+      rule: Host(`erp.example.com`) && (Path(`/api/method/erpnext_drive_integrations.phone_app.api.upload_test_report`)
+        || Path(`/api/v1/method/erpnext_drive_integrations.phone_app.api.upload_test_report`)
+        || Path(`/api/v2/method/erpnext_drive_integrations.phone_app.api.upload_test_report`))
+        && HeaderRegexp(`Authorization`, `(?i)^Bearer [A-Za-z0-9._~+/-]+=*$`)
+      entryPoints:
+      - https
+      priority: 330
+      service: public-erp@file
+      middlewares:
+      - cloud-native-report-upload-size
+      - cloud-native-clean-headers
+      - cloud-native-auth
+      tls: {}
     # P298 (MD, 21 December 2026: the site map upload runs only inside the private network): the upload is never
     # passed on this route, in every path form (/api/method/, v1, v2, any case) and the cmd form (?cmd=..., which the
     # phone never sends); the server refuses it too when the caller is signed in or came through the sign-in gateway
@@ -204,6 +237,13 @@ http:
       - cloud-native-auth
       tls: {}
   middlewares:
+    cloud-native-refused:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.1/32
+    cloud-native-report-upload-size:
+      buffering:
+        maxRequestBodyBytes: 3145728
     cloud-native-clean-headers:
       headers:
         customRequestHeaders:

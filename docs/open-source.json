@@ -1110,6 +1110,26 @@
       "note": "Let's Encrypt's ACME test server, for a local rehearsal of the certificate switch (P11) only; not shipped. v2.10.3 (11 Nov 2026), release checksums verified."
     },
     {
+      "name": "noiseprotocol",
+      "repo": "https://github.com/plizonczyk/noiseprotocol",
+      "licence": "MIT",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): makes the fixed-key Noise handshake vector the QR route's tests check against; not run by checkAll. 0.3.1 (PyPI, 3 Mar 2020). OSV (PyPI, 0.3.1): no known advisories (21 Dec 2026). Not actively maintained: last release March 2020, last commit May 2023, not archived; acceptable for a one-off test vector."
+    },
+    {
+      "name": "cryptography (Python)",
+      "repo": "https://github.com/pyca/cryptography",
+      "licence": "Apache-2.0 OR BSD-3-Clause",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): P-256 for noiseprotocol. 51.0.1 (PyPI). OSV (PyPI, 51.0.1): no known advisories (21 Dec 2026). Maintained (PyCA)."
+    },
+    {
       "name": "Synapse",
       "repo": "https://github.com/element-hq/synapse",
       "licence": "AGPL-3.0",

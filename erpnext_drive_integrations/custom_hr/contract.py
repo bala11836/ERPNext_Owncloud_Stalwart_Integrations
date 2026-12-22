@@ -32,12 +32,13 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
            'custom_hr/site_zones.py',
            # P298 (19 December 2026): each site's map file for drawing a zone on the map.
            'custom_hr/site_map.py')
+# P331: the reader calls in `phone_app/test_reports.py` are left out on purpose: only the agents' reader account calls them.
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'b71032abb88e'  # renewed 22 December 2026: P298 after the Opus review of 2ac542d9a: `propose_drawn` refuses a non-list `points` before the request log; on 29eb5338091d; additive, no minimum raised.
+FINGERPRINT = '132a8f3b2130'  # renewed 22 December 2026: P298 ('b71032abb88e') merged with the owner's main a240569d (P331, 'e3f44921a022'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

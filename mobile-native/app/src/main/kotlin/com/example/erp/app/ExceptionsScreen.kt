@@ -395,7 +395,8 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     val held = heldDecision(setOf(Exceptions.REVIEW, Exceptions.RECORD_DAY), name)
     // P316 (X2): the answer being given, kept by the page so the fixed bar at the foot sends what the question shows.
     val page = (read as? Part.Shown)?.value
-    val draft = remember(name, page?.exception?.revision) { page?.let { Draft(it) } }
+    // A page read again starts a fresh answer: keyed on [version] too, since a quick read may never show the page empty in between.
+    val draft = remember(name, page?.exception?.revision, version) { page?.let { Draft(it) } }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Look.Gap)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

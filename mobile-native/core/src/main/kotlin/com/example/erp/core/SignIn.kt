@@ -458,6 +458,8 @@ object SignIn {
         "bfb2db5c9d8d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
+        "cf96263c3e3f", "98e28489cc68",
         // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
         "6dbc54010b83",
         // 21 Dec 2026, P298 after the Opus review (additive): 21970997e75f, `site_map` URL-encodes the site in its `url`.
@@ -470,12 +472,16 @@ object SignIn {
         "5612f99a564c",
         // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
         "dc89fc661a31",
+        // 22 Dec 2026 (additive): e3f44921a022, P331 (98e28489cc68) merged with the owner's main 9fdbc5a1 (P310, dc89fc661a31); both sides kept.
+        "e3f44921a022",
         // 22 Dec 2026 (additive): 95a2582b83b6, P298 (5612f99a564c) merged with the owner's main 9fdbc5a1 (dc89fc661a31); both sides kept.
         "95a2582b83b6",
         // 22 Dec 2026 (additive): 29eb5338091d, then `propose_drawn` refuses over the corner cap first (the owner's review).
         "29eb5338091d",
         // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
         "b71032abb88e",
+        // 22 Dec 2026 (additive): 132a8f3b2130, P298 (b71032abb88e) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "132a8f3b2130",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

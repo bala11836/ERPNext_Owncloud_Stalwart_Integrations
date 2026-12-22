@@ -13715,7 +13715,7 @@ check themselves in keep their existing workflows.
   `review_many` refuses it; the next run takes it with the right lock. A job timeout (rq's `JobTimeoutException`) is
   not a row's error: the current row is rolled back and the job stops; the next run goes on with the rest. A failed
   row's Error Log entry is committed at once, so the next row's rollback cannot remove it.
-- **Where:** `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
+- **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.

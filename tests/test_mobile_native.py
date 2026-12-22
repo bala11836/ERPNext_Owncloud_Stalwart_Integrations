@@ -5,6 +5,7 @@ tools, so every contributor and the repository check see at once when a protecti
 """
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -885,6 +886,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('trust.checkServerTrusted(chain, "RSA", host)', link)
         self.assertEqual(link.count('peerCertificates'), 1)
         self.assertIn('verify(session.peerCertificates', link)
+        # P241: the node library is built on a build machine and never committed (pn/build-aar.sh).
+        aars = subprocess.run(['git', 'ls-files', '*.aar'], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(aars, '')
+        # P241 B6.1: a phone without arm64-v8a never loads the node library (this file is compiled only with -PpnShip=true).
+        binding = (NATIVE / 'app/src/pn/kotlin/com/example/erp/app/PnBinding.kt').read_text(encoding='utf-8')
+        self.assertIn('val go: PnGo? = if (!com.example.erp.core.PrivateNetwork.canLoad(android.os.Build.SUPPORTED_ABIS.toList())) null else object : PnGo {', binding)
         signup = kotlin['SignUp.kt']
         self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
         self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')

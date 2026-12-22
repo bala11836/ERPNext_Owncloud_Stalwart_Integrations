@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * The private network on the phone (b94) against a pretend node library and a pretend `pn_join`: the setting off
@@ -410,6 +411,27 @@ class PrivateLinkTest {
         } finally {
             PrivateLink.changed = {}
         }
+    }
+
+    /** B6.3: what the app really logs over a join, a refusal, a refused pin, the lock and a wipe: the fixed words, nothing else. */
+    @Test
+    fun theLogHoldsOnlyTheFixedWords() {
+        ShadowLog.clear()
+        follow()
+        PrivateLink.locked()
+        failures = 1 // the kept node does not start again, so a new key is asked (and refused)
+        follow { Reply.Answer(417, "the sentence of $server", fields = mapOf("code" to "control_unavailable")) }
+        val noCertificate = java.lang.reflect.Proxy.newProxyInstance(
+            javax.net.ssl.SSLSession::class.java.classLoader, arrayOf(javax.net.ssl.SSLSession::class.java),
+        ) { _, method, _ -> if (method.name == "getPeerCertificates") throw javax.net.ssl.SSLPeerUnverifiedException(server) else null } as javax.net.ssl.SSLSession
+        assertFalse(PrivateLink.pinned(pins, { _, _ -> true }).verify(server, noCertificate))
+        Safe.wipe(app)
+        assertEquals(
+            listOf("status Joining", "status On", "status Not joined", "status Joining", "join failed: IllegalStateException", "status Not joined", "pin refused", "status Off"),
+            ShadowLog.getLogsForTag("PrivateLink").map { it.msg },
+        )
+        val all = ShadowLog.getLogs().joinToString("\n") { "${it.tag} ${it.msg} ${it.throwable ?: ""}" }
+        for (secret in listOf(server, control, key, "100.100.0.5", String(secretState), "made-up-proxy-secret")) assertFalse(secret, secret in all)
     }
 
     @Test

@@ -71,6 +71,12 @@ class PhoneReportsTest {
 
     private val fakeLock = PlayedReportLock()
 
+    // The app's own, put back after each test: a late thread of another test class never meets this one's.
+    private val signInBefore = PhoneReports.signIn
+    private val lockBefore = PhoneReports.lock
+    private val logBefore = PhoneReports.logOf
+    private val writeBefore = PhoneReports.writeFile
+
     @Before
     fun clean() {
         File(app.noBackupFilesDir, "phone-reports").deleteRecursively()
@@ -87,7 +93,13 @@ class PhoneReportsTest {
     }
 
     @After
-    fun after() = clean()
+    fun after() {
+        clean()
+        PhoneReports.signIn = signInBefore
+        PhoneReports.lock = lockBefore
+        PhoneReports.logOf = logBefore
+        PhoneReports.writeFile = writeBefore
+    }
 
     private fun keepReport(id: String, owner: String = "a", now: Long = System.currentTimeMillis()) =
         PhoneReports.keep(app, owner, JSONObject().put("report_id", id).put("kind", "request").toString(), now)
@@ -573,6 +585,30 @@ class PhoneReportsTest {
         assertNothingLeft("small files")
     }
 
+    /** The Opus review of 15c6ad2a2: a pass of an ended sign-in that comes late leaves the next person's report alone. */
+    @Test
+    fun aLatePassLeavesTheNextSignInsReportAlone() {
+        keepReport("new", owner = "b")
+        // The sign-in is another one by now.
+        PhoneReports.send(app, PhoneReports.SignedIn("a", 1, { 2 }, transport))
+        assertEquals(1, PhoneReports.kept(app).size)
+        // Everything was forgotten since the pass began.
+        PhoneReports.send(app, me("a"), e = BEFORE)
+        assertEquals(1, PhoneReports.kept(app).size)
+        assertTrue(calls.isEmpty())
+    }
+
+    /** A write begun before a forget neither replaces nor deletes what the next sign-in wrote since. */
+    @Test
+    fun aLateWriteLeavesTheNextSignInsFilesAlone() {
+        PhoneReports.claim(app, "b", now = 2_000)
+        assertTrue(PhoneReports.pushAllowed(app, 1_000_000))
+        PhoneReports.claim(app, "a", now = 3_000, e = BEFORE)
+        assertFalse(PhoneReports.pushAllowed(app, 1_000_000 + PhoneReports.PUSH_GAP_MS, e = BEFORE))
+        assertEquals("b", PhoneReports.mark(app)?.owner)
+        assertEquals("1000000", File(app.noBackupFilesDir, "phone-report-last-push.txt").readText())
+    }
+
     /** A sign-out's attempt is not held by the pause after an earlier failure; every other sending is. */
     @Test
     fun onlyASignOutsAttemptPassesThePause() {
@@ -592,11 +628,11 @@ class PhoneReportsTest {
     fun theProcessStartDeletesAReportPastItsAge() {
         PhoneReports.signIn = { _, _ -> null }
         val now = System.currentTimeMillis()
-        keepReport("old", now = now)
+        keepReport("new", now = now)
+        // Made old last: keeping a report deletes the ones past their age too, and here only the start may.
         val dir = File(app.noBackupFilesDir, "phone-reports")
-        val old = File(dir, "${now - PhoneReports.MAX_AGE_MS - 1_000}-old.bin")
-        assertTrue(dir.listFiles()!!.single().renameTo(old))
-        keepReport("new")
+        val old = dir.listFiles()!!.single().copyTo(File(dir, "${now - PhoneReports.MAX_AGE_MS - 1_000}-old.bin"))
+        assertTrue(old.exists())
         PhoneReports.install(RuntimeEnvironment.getApplication())
         assertFalse(old.exists())
         assertEquals("the newer one stays", 1, dir.list()!!.size)
@@ -630,6 +666,9 @@ class PhoneReportsTest {
     }
 
     companion object {
+        /** An epoch before every forget: that of a pass or a write begun before one. */
+        const val BEFORE = -1
+
         /** Every file and folder of P331 on the phone now, by name. */
         fun left(app: Context): List<String> = app.noBackupFilesDir.list().orEmpty().filter { it.startsWith("phone-report") }
 

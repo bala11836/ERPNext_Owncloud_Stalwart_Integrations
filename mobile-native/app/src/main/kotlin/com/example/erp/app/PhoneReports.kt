@@ -176,9 +176,11 @@ object PhoneReports {
      * A sign-out's one attempt (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports,
      * then deletes whatever is left"; the MD the same day: "ok"): what is kept is sent under [account]'s sign-in, which
      * is still good, on its own thread. Returns when that is done or given up, after [LAST_SEND_MS] at the latest, and at
-     * once when nothing is kept; the caller then wipes ([forget]). A pause after a failed send is not waited for: there
-     * is no later try. A call still on its way then writes nothing back ([send], [forget]'s epoch). Nothing is shown and
-     * nothing is thrown. Never on the main thread, nor under the account's lock (the sending takes it).
+     * once when nothing is kept; the caller then wipes ([forget]). P331's own pause after a failed send is not kept to:
+     * there is no later try. The server's own Retry-After is (HttpTransport answers 429 by itself until then), and with
+     * the app locked or its start not through (`Account.signedInAs`) nothing goes: the reports are then only deleted. A
+     * call still on its way then writes nothing back ([send], [forget]'s epoch). Nothing is shown and nothing is thrown.
+     * Never on the main thread, nor under the account's lock (the sending takes it).
      */
     internal fun sendLast(context: Context, account: Account) {
         if (dir(context).list().isNullOrEmpty()) return
@@ -419,6 +421,8 @@ object PhoneReports {
     internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false) {
         if (!last && rests(context, System.currentTimeMillis())) return
         for (file in kept(context)) {
+            // A late pass never touches what the next sign-in keeps: not even to delete it as another person's.
+            if (me.now() != me.made || moved(e)) break
             val opened = open(file)
             val report = opened?.let { runCatching { JSONObject(it.second) }.getOrNull() }
             if (opened == null || opened.first != me.who || report == null) {

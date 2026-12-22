@@ -171,11 +171,13 @@ For the first 3 months the release app sends the app team a report of its own st
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
   unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);
-  without waiting reports there is no wait. No signal, a busy server or a failed send only means the reports are
-  deleted unsent; the person is told nothing about it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for
+  without waiting reports there is no wait. No signal, a busy server (also one whose `Retry-After` still runs: nothing
+  is sent before it ends) or a failed send only means the reports are deleted unsent; the person is told nothing about
+  it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for
   this") a sign-out kept them.
-- **Deleted without a try**, because no session of that person is left to send with: another person signing in on the
-  phone, and a sign-in the server or the phone ended (signed out elsewhere, unused too long).
+- **Deleted without a try**, because no session of that person can be used: another person signing in on the phone, a
+  sign-in the server or the phone ended (signed out elsewhere, unused too long), and a sign-out while the app is locked
+  or shows a page in place of its screens (it could not start, for example past the offline hours, or needs an update).
 - **Wiped** (with the mark and the name key) at a key erase (5 wrong tries, a new fingerprint), a deactivation
   (`account_disabled`, `no_access`, the server's ending codes) and the server's order to remove face work.
   A face withdrawal by role (a role without face work at a start, the attendance part's withdrawal) is not a wipe

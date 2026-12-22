@@ -7,7 +7,8 @@
 -keepattributes SourceFile,LineNumberTable
 
 # Debug and verbose lines are left out of the release; info, warnings and errors stay (P331: the phone reports carry
-# the app's own info lines in the first 3 months; every Log.i of the app writes fixed words, types and codes only).
+# the app's own info lines in the first 3 months). The app's 19 Log.i lines write fixed words, types and codes; two of
+# them (PhoneFaces.kt, "no EC key agreement on this chip") also pass the key store's exception: its message and stack.
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);

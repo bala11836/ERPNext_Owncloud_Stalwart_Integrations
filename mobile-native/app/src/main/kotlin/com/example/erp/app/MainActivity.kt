@@ -448,14 +448,17 @@ class MainActivity : FragmentActivity() {
      */
     private fun signOut() {
         if (signingOut) return
-        signingOut = true
         val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
+        signingOut = true
         work {
-            val tellServer = account.signOut()
-            runOnUiThread {
-                traces = tracer.all()
-                readLock()
-                signingOut = false
+            val tellServer = try {
+                account.signOut()
+            } finally { // however it ends, the lock is read again
+                runOnUiThread {
+                    traces = tracer.all()
+                    signingOut = false // first: [readLock] reads nothing during a sign-out
+                    readLock()
+                }
             }
             tellServer()
             tellMail()
@@ -606,7 +609,12 @@ class MainActivity : FragmentActivity() {
         opened(intent)
     }
 
+    /**
+     * Not during a sign-out: its wipe runs off the main thread and takes the lock's key before the lock's file, which
+     * read in between looks like a key the phone removed ("a new fingerprint"). [signOut] reads it when the wipe is done.
+     */
     private fun readLock(trouble: String? = null) {
+        if (signingOut) return
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
         // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
         if (lockView?.key == KeyState.LOST) desk.lockLost()

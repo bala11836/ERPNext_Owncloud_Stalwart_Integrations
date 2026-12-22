@@ -445,8 +445,8 @@ class MobileNativeTests(unittest.TestCase):
         # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
         self.assertIn('account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
         self.assertRegex(main['Account.kt'], r'@Synchronized\n    fun signedInAs\(\): Pair<Int, String>\? \{\n        if \(door !is Door\.In\) return null')
-        # Before the call and after it: the same sign-in, and nothing forgotten meanwhile.
-        self.assertEqual(reports.count('if (me.now() != me.made || moved(e)) break'), 2)
+        # Before a report is looked at, before the call and after it: the same sign-in, and nothing forgotten meanwhile.
+        self.assertEqual(reports.count('if (me.now() != me.made || moved(e)) break'), 3)
         # The owner's review of 1b50ab54a: forget moves the epoch first; the writes check it.
         self.assertIn('        epoch.incrementAndGet()\n        val dir = context.noBackupFilesDir', reports)
         # The Opus recheck of 20b86538e: the epoch is read before the person; reading a report never makes a key.
@@ -464,7 +464,11 @@ class MobileNativeTests(unittest.TestCase):
         ended = main['Account.kt'].split('    private fun ended(')[1].split('\n    }\n')[0]
         self.assertIn('\n        PhoneReports.forget(app)\n', ended)
         # Off the main thread; meanwhile nothing of the app can be tapped.
-        self.assertIn('        work {\n            val tellServer = account.signOut()\n', main['MainActivity.kt'])
+        self.assertIn('        work {\n            val tellServer = try {\n                account.signOut()\n            } finally {', main['MainActivity.kt'])
+        # The Opus review of 15c6ad2a2: the lock is not read while the wipe runs, and always once it has ended.
+        self.assertIn('    private fun readLock(trouble: String? = null) {\n        if (signingOut) return\n', main['MainActivity.kt'])
+        self.assertRegex(main['MainActivity.kt'], r'signingOut = false [^\n]*\n +readLock\(\)\n')
+        self.assertEqual(main['MainActivity.kt'].count('signingOut = '), 2)
         self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)
@@ -1589,7 +1593,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(', center)
         self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
-        self.assertIn('val tellServer = account.signOut()', main)
+        self.assertIn('val tellServer = try {\n                account.signOut()\n', main)
+        self.assertIn('            tellServer()\n            tellMail()\n', main)
         # The address is never written down or logged.
         for name, text in ((p.name, p.read_text(encoding='utf-8')) for p in KOTLIN.glob('*.kt')):
             self.assertNotRegex(text, r'Log\.[dewiv]\(|println\(|printStackTrace', name)

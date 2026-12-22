@@ -40,6 +40,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 |:--|:--|
 | [Field attendance](field-attendance.md) | Own check-in, team marking, faces, teams, approvals and exceptions |
 | [The phone app](phone-app.md) | Sign-in, the start answer, settings, alerts, the outbox and downloads |
+| [Reports from phones](test-phone-reports.md) | The app's log and screen picture for the agents, without a cable (P331) |
 
 **Workspace apps**
 

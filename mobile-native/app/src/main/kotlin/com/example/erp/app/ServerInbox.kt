@@ -36,7 +36,9 @@ import com.example.erp.core.EntryState
 import com.example.erp.core.Format
 import com.example.erp.core.PendingTeamRequest
 import com.example.erp.core.FaceWork
+import com.example.erp.core.InfoNotice
 import com.example.erp.core.Lead
+import com.example.erp.core.Notices
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.PhonePending
@@ -56,12 +58,14 @@ import com.example.erp.core.WaitingItem
 import com.example.erp.core.Zones
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.TeamDecisions
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 /**
  * Inbox against the real server (Release 1, MD 1 Dec 2026; rules and path table in core `Approvals`): [reader] for
@@ -69,7 +73,7 @@ import kotlinx.coroutines.withContext
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
 class ServerInbox(
-    private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null,
+    private val reader: Transport, private val writer: Transport, tracer: Tracer, fetcher: FileFetch? = null,
     /** b128: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
     private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
     /** P315: the signed-in server's contract (no call of its own); null: not known, the one-step sheet is not offered. */
@@ -91,6 +95,17 @@ class ServerInbox(
 
     /** b128: the entry's photo (`entry_photo`, which the server gives whoever may view the entry), decoded in memory only; null: none. */
     fun photo(name: String): ImageBitmap? = picture(ServerAttendance.ENTRY_PHOTO, mapOf("name" to name))?.let { ServerAttendance.decoded(it) }
+
+    /** P325: the notices of "For my information"; null when they could not be read. */
+    fun notices(): List<InfoNotice>? = read(Notices.ITEMS)?.let { Notices.parse(ServerAttendance.nested(it["inform"])) }
+
+    /** P325: the worked day of one attendance problem, for its notice's line; null when it could not be read. */
+    fun problemDay(name: String): LocalDate? = read(Exceptions.DETAIL, mapOf("name" to name))?.let { Attendance.day(it["attendance_date"]) }
+
+    /** P325: notices read (Outbox C47: nothing kept; a mark lost on the way leaves them unread, and they show again). */
+    fun markRead(keys: List<String>) {
+        if (keys.isNotEmpty()) writer.call(Notices.READ, mapOf("keys" to JSONArray(keys).toString()), UUID.randomUUID().toString())
+    }
 
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
@@ -287,6 +302,16 @@ fun ServerInboxScreen(
     // until a live reading of the list gives the row as the server says it now.
     var openFrom by remember { mutableStateOf<Long?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // P325: "For my information", the worked days of single closed days and the folded rows opened. Unreadable (or a
+    // server without the call): the notices as last read stay; they are information only and read again with the list.
+    var notices by remember { mutableStateOf<List<InfoNotice>>(emptyList()) }
+    var noticeDays by remember { mutableStateOf<Map<String, LocalDate>>(emptyMap()) }
+    var unfolded by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val noticeScope = rememberCoroutineScope()
+    fun readNotices(keys: List<String>) {
+        notices = notices.filter { it.key !in keys }
+        noticeScope.launch(Dispatchers.IO) { server.markRead(keys) }
+    }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
     var sending by remember { mutableStateOf(false) }
     // The tap the reading in progress began after, and the one the list on screen was read after.
@@ -355,6 +380,14 @@ fun ServerInboxScreen(
             // reading goes, as its removal would. Unreadable, a bare 404 or a refusal without `phone_only`: it stays.
             val several = known.several
             if (several != null && noneWaits) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = setOf(several))) }
+        }
+        // P325: the notices, read after the list shows; a single closed day's line reads its worked day.
+        launch {
+            val read = withContext(Dispatchers.IO) { server.notices() }
+            if (read == null) return@launch
+            notices = read
+            val single = Notices.fold(read).filter { it.size == 1 && Notices.opens(it[0]) == Lead.EXCEPTIONS && it[0].reason == Notices.SUPERVISOR_MISTAKE }.mapNotNull { it[0].name }
+            noticeDays = withContext(Dispatchers.IO) { single.mapNotNull { name -> (noticeDays[name] ?: server.problemDay(name))?.let { name to it } }.toMap() }
         }
         // P118: the other approvals' details for their rows, read after the list shows.
         other = OtherList.PENDING
@@ -505,6 +538,22 @@ fun ServerInboxScreen(
             // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
             if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed && listAsOf == null }, { version++ })
         }
+        if (notices.isNotEmpty()) SectionHeader(Notices.HEADING, count = Notices.count(notices).toString(), bucket = true)
+        for (row in Notices.fold(notices)) {
+            val first = row.first()
+            val folded = row.size > 1
+            val lead = if (folded) null else Notices.opens(first)
+            val problem = first.name?.takeIf { lead == Lead.EXCEPTIONS }?.let { name -> onException?.let { go -> { readNotices(listOf(first.key)); go(name) } } }
+            val zones = onZones?.takeIf { lead == Lead.ZONES }?.let { go -> { readNotices(listOf(first.key)); go() } }
+            RowCard(R.drawable.ic_bell, Notices.title(row), Notices.line(row, first.name?.let { noticeDays[it] }, now()), chevron = folded || zones != null, minHeight = 84.dp,
+                onClick = if (folded) ({ unfolded = unfolded + first.key }) else zones)
+            if (problem != null) OutlineButton(Notices.OPEN, problem)
+            if (folded && first.key in unfolded) for (one in row) {
+                RowCard(R.drawable.ic_bell, Notices.title(listOf(one)), Notices.line(listOf(one), null, now()), minHeight = 84.dp)
+                one.name?.let { name -> onException?.let { go -> OutlineButton(Notices.OPEN, { readNotices(listOf(one.key)); go(name) }) } }
+            }
+        }
+        if (notices.isNotEmpty()) OutlineButton(Notices.READ_ALL, { readNotices(notices.map { it.key }) })
     }
 }
 

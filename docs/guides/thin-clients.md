@@ -2745,6 +2745,54 @@ user-menu button.
   1 GB; a new table first), the text for a second monitor under 16 GB, and the texts for "no keyboard", "could not
   start" and "PC cannot run desks" in the plug-in flow (the agreed texts of 17-18 December 2026 stay until then).
 
+### 14.2 Changes of 22 December 2026: desks on screen sooner
+
+Owner, 21 December 2026: "desk1 is starting / desk2 is starting / these screens took a long time / anyway to decrease
+the time? ... like instantly"; 22 December 2026: "in this build. do it now". Measured on a laptop's desk: 32 s before
+the desk's own system ran, 10 s more to its screen, and at a desk's first start 1 min 35 s between its enrolment and its
+node name. Aim: each desk on its screen about 15 s after the PC's own start. Not wanted: keeping a desk's memory on disk.
+
+**Workflow:** nothing to do. No screen and no text changes.
+
+**Logic**
+
+- **The 32 s** was `live-media-timeout=30` on the desk's kernel line (14.1, removed on 21 December 2026); this update
+  carries that change to the PCs. Nothing else on a desk's own start waits by design: QEMU starts the desk's kernel
+  itself (`-kernel`: no boot menu, no firmware looking for a disk), the line has `quiet`, the host's own start and
+  console options are not passed on (`HOST_ONLY_KEYS`), and a desk has no serial port (`-serial none`).
+- **The desks start as soon as the host screen is up.** QEMU's window cannot open before it (found on the virtual PC,
+  18 December 2026), so that is the earliest point; the host service itself starts right after the start's mode is
+  decided, not after any desktop. While the host screen starts, the host looks every 0.25 s (`SCREEN_TICK`) instead
+  of every 2 s (`TICK`).
+- **Next to Windows, the desks' system is copied into memory from the host service's start**, in the background while
+  the host screen starts (`Host.system_early`), instead of when desk 1 starts. Only on a PC that is set up (no page of
+  its own to show first). A failure is logged and desk 1's start tries again, as before; the copy is checked the same.
+- **A desk's first start, enrolment to node name.** A new desk gives itself a private network only when its first
+  signed settings arrive. Applying them restarted the changed parts one after the other, in the order of their names,
+  each waited for: the kiosk, then the printers (`thinclient-printers` gives each printer that does not answer 45 s),
+  and only then the private network that names the node. Now the private network is restarted first, and the kiosk,
+  the printers and the private network are restarted without waiting for them (`systemctl --no-block`; systemd still
+  starts the support screen after the private network). A join that waits for its approval no longer holds the later
+  parts (touchpad, USB block, Web) until an administrator approves either.
+- **Measured and expected.** Measured (laptop, 21 December 2026, before these changes): 32 s, 10 s, 1 min 35 s.
+  Expected, from the code, not measured: about 30 s less per desk start (the timeout); up to 1.75 s less waiting for
+  the host screen; next to Windows, the copy's time overlapped with the host screen's start; at a desk's first start,
+  the kiosk's stop and 45 s per printer that does not answer less (which of these made the 1 min 35 s was not checked:
+  the desk's log was not read). Still in that window: the wait for the network (at most 30 s) and the settings fetch
+  (at most 20 s, again after 30 s when it fails).
+
+**Code**
+
+- `thinclient-settings`: `RESTART` (`kiosk`, `printers`, `tailnet` with `--no-block`), `FIRST`, `restart_order`,
+  `step`.
+- `thinclient-host`: `SCREEN_TICK`, `Host.round` (`screen_wait`), `Host.loop`, `Host.system_early`.
+- `tchost.py`: `desk_cmdline`, `HOST_ONLY_KEYS`, `qemu_command` (unchanged here).
+- Tests: `tests/test_thinclient_settings.py` (`RestartOrder`), `tests/test_thinclient_host.py` (`DesksStartSooner`),
+  `tests/test_thinclient_desks_1221.py` (`FasterStart`).
+- Not checked on a real PC yet: every time above. Found, not changed (it is the PC's own start, not the desks'): the
+  kiosk waits for `thinclient-profile-ctl`, which waits for the network (`network-online.target`, at most 30 s), so a
+  PC without a network shows its first page up to 30 s later.
+
 Written with AI assistance (Claude Code).
 
 ## 14. "Check PC compatibility to install Thin Client alongside your OS" from the stick, with the install in the same session (P293)
@@ -4361,10 +4409,18 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   own on its own data disk.
 - **Drivers.** Before 22 December 2026 the default profile left out all of `kernel/sound` and
   `kernel/drivers/media/usb`, so no PC and no desk had a speaker, a microphone or a webcam driver (and `thinclient-host`
-  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the system-on-chip sound drivers
-  (`sound/soc`, which need DSP firmware the image does not carry) and the USB TV tuners are left out; the PCs' own sound
-  (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that sets
-  `drop_module_dirs` itself must leave them out of its list too.
+  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the USB TV tuners are left out;
+  the PCs' own sound (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that
+  sets `drop_module_dirs` itself must leave them out of its list too.
+- **Laptop built-in microphones** (owner, 22 December 2026: "go as recommended"). Most Intel laptops from about 2020,
+  and some AMD ones, record from their built-in microphones through the audio DSP (Intel's SOF, AMD's ACP), whose
+  drivers are under `sound/soc` and which loads its firmware from Debian's `firmware-sof-signed`. Until this change
+  `sound/soc` was left out and that firmware was not in the image, so such a microphone had no driver. Now
+  `sound/soc` (with `sound/hda/ext` and the SoundWire bus in `drivers/soundwire`, never left out) stays and
+  `firmware-sof-signed` is in the default `firmware_packages`. Size, measured from Debian's packages (not from a
+  built image; Debian 13's kernel 6.12.117 and `firmware-sof-signed` 2025.01-1): the drivers under `sound/soc` are
+  3.6 MB (181 modules, already compressed); the firmware is 35 MB as files, 290 different ones, about 9 MB compressed;
+  so about 13 MB more in the image, estimated, not checked on a build.
 - **USB cameras work on the PC itself** (owner, 22 December 2026, "yes"): video class `0e` is in the default
   `usb.allow_classes` (section 19), replacing the line of the USB table of 20 December 2026 that blocked them; the
   webcam's microphone (audio class `01`) works as before. A desk never gets a webcam: a desk takes a USB device only
@@ -4396,13 +4452,19 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   `media_urls`) and `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`). `DEFAULT_LEVEL` (70) and the
   microphone's level (80) are constants in `tcsound.py` for now.
 - Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
-  extension's check, the drivers, the policy); `tests/test_thinclient.py` (the module check with the new default).
+  extension's check, the drivers and the laptop microphones' driver and firmware, the policy);
+  `tests/test_thinclient.py` (the module check with the new default).
 
 ### What only a real PC shows (not checked)
 
 - That the PC's own card plays and records at the levels set (the card's control names vary: the volume is the first of
   Master, PCM, Speaker, Headphone, Headset).
-- Newer Intel laptops whose sound needs the SOF DSP driver (`sound/soc`): they stay silent, as before.
+- Newer laptops whose sound goes through the audio DSP (`sound/soc`, `firmware-sof-signed`): that the driver loads,
+  that the speaker plays and that the built-in microphone records. On such laptops the built-in microphone is often a
+  separate recording device of the card (Intel: "DMIC", usually device 6) or a card of its own (AMD: `acp6x`), while
+  Chromium and desk 1's QEMU record from ALSA's "default" (the first card's first device), and no sound server picks
+  the microphone. Not checked whether the default then reaches the built-in microphone; if it does not, making it the
+  default is a further change for the owner.
 - A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
 - Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
 - A USB webcam on a PC without desks, in a Desk call; and on a PC with desks, that it stays with the PC.

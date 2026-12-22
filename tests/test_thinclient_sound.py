@@ -188,8 +188,18 @@ class TheImage(unittest.TestCase):
         drops = tc.check_profile({})['drop_module_dirs']
         self.assertNotIn('kernel/sound', drops)
         self.assertNotIn('kernel/drivers/media/usb', drops)
-        self.assertIn('kernel/sound/soc', drops)
         self.assertFalse(any(d.startswith('kernel/drivers/media/usb/uvc') or d.endswith('/gspca') for d in drops))
+
+    def test_laptop_microphones_have_their_driver_and_firmware(self):
+        # owner, 22 December 2026 ("go as recommended"): the SOF DSP drivers (sound/soc), what they need (sound/hda/ext,
+        # the SoundWire bus) and their firmware, so a newer laptop's built-in microphone has a driver
+        s = tc.check_profile({})
+        for kept in ('kernel/sound/soc', 'kernel/sound/soc/sof', 'kernel/sound/hda/ext', 'kernel/drivers/soundwire'):
+            self.assertFalse(any(kept == d or kept.startswith(d + '/') for d in s['drop_module_dirs']), kept)
+        self.assertIn('firmware-sof-signed', s['firmware_packages'])
+        self.assertIn('firmware-sof-signed', tc.packages(s))
+        self.assertEqual(tc.check_profile({'firmware_packages': ['firmware-sof-signed']})['firmware_packages'],
+                         ['firmware-sof-signed'])
 
     def test_the_kiosk_plays_and_records_and_the_service_runs(self):
         text = (MODULE / 'customize.sh').read_text(encoding='utf-8')

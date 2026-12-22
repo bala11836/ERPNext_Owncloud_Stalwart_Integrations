@@ -88,7 +88,11 @@ DEFAULTS = {
                           'firmware-brcm80211',
                           # The screen: Intel's display and power firmware, and AMD's, without which amdgpu and
                           # radeon cards show nothing (first office PC, 2 December 2026).
-                          'firmware-intel-graphics', 'firmware-amd-graphics'],
+                          'firmware-intel-graphics', 'firmware-amd-graphics',
+                          # Laptop built-in microphones (owner, 22 December 2026: "go as recommended"): most Intel
+                          # laptops from about 2020 and some AMD ones record through the SOF audio DSP (sound/soc),
+                          # which loads its firmware and topology from this package.
+                          'firmware-sof-signed'],
     'extra_packages': [],
     # zstd (7 December 2026): the stick is read as the system runs, and zstd unpacks several times faster than xz on
     # an older PC, for an image about 15 percent larger.
@@ -97,10 +101,12 @@ DEFAULTS = {
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
     # Sound and USB cameras stay (owner, 22 December 2026: "make sure cam, mic, speaker work. we might use matrix voice
     # calls and video conference in future"): before, all of kernel/sound and kernel/drivers/media/usb were left out,
-    # so no PC and no desk had a speaker, a microphone or a webcam driver. Left out now: the system-on-chip sound
-    # drivers (sound/soc, which need DSP firmware the image does not carry) and the USB TV-tuner drivers; kept: the PCs'
-    # own sound (HDA), USB headsets (sound/usb) and USB webcams (media/usb/uvc, gspca).
-    'drop_module_dirs': ['kernel/sound/soc', 'kernel/drivers/media/usb/dvb-usb', 'kernel/drivers/media/usb/dvb-usb-v2',
+    # so no PC and no desk had a speaker, a microphone or a webcam driver. Left out now: the USB TV-tuner drivers;
+    # kept: the PCs' own sound (HDA), USB headsets (sound/usb) and USB webcams (media/usb/uvc, gspca). The
+    # system-on-chip sound drivers (sound/soc: SOF, the laptops' digital microphones, with sound/hda/ext and the
+    # SoundWire bus in drivers/soundwire) stay too since the same day (owner: "go as recommended"), with their firmware
+    # (firmware-sof-signed, above): without them a newer laptop's built-in microphone had no driver.
+    'drop_module_dirs': ['kernel/drivers/media/usb/dvb-usb', 'kernel/drivers/media/usb/dvb-usb-v2',
                          'kernel/drivers/media/usb/em28xx', 'kernel/drivers/media/usb/cx231xx',
                          'kernel/drivers/media/usb/pvrusb2', 'kernel/drivers/media/usb/au0828',
                          'kernel/drivers/media/pci',
@@ -266,7 +272,7 @@ STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_p
     'vmd']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
-                    'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
+                    'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen', 'firmware-sof-signed'}
 SUITES = {'trixie': {'security': 'trixie-security', 'updates': 'trixie-updates'}}
 COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompression-level 19 -b 1M',
                'gzip': '-comp gzip -b 1M'}

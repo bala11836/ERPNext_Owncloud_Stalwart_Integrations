@@ -9302,10 +9302,11 @@ check themselves in keep their existing workflows.
   rebuilt with Go 1.27.5 and `golang.org/x/net` 0.64.0 (fixes GO-2026-7037, GO-2026-7038, GO-2026-7039,
   GO-2026-7049, GO-2026-7051 and GO-2026-7052 in the Go 1.27.4 and `x/net` 0.62.0 it was built with), its SHA-256
   in `pn/pn-aar.sha256` is pinned again, and the app's notices gain the Tailscale modules it carries.
-  **Done on 22 December 2026 (P241):** rebuilt with Go 1.27.5 and `golang.org/x/net` 0.64.0; `govulncheck` finds no
-  known advisory in it. Two build machines with empty caches gave the same SHA-256, now in `pn/pn-aar.sha256`, and
+  **Done on 22 December 2026 (P241):** rebuilt with Go 1.27.5 and `golang.org/x/net` 0.64.0.
+  `govulncheck` v1.11.0 (android/arm64, 22 December 2026): "No vulnerabilities found."
+  Two build machines with empty caches gave the same SHA-256, now in `pn/pn-aar.sha256`, and
   section 7 of the app's notices holds every module's licence files. It is still only in builds with `-PpnShip=true`,
-  for the test site; a production release refuses it.
+  for the test site: Gradle refuses it for any other server and in a production release.
 - **Where:** `mobile-native/` (`core` `SignIn`, `Attendance`; `app` `Account.kt`, `ServerAttendance.kt`,
   `PhoneSenses.kt`, `AttendanceScreen.kt`, `TeamScreen.kt`, `HttpTransport.kt`, `AppFrame.kt`, the manifest),
   `tests/test_mobile_native.py`, `docs/sop/field-face-enrolment-and-consent.md`. AI-assisted by Claude Code.

@@ -239,7 +239,9 @@ the admin key: without the service configured phones never join, whatever else i
 - The app writes one line to its own log (tag `PrivateLink`) at each change of This phone's row: `status Off`,
   `status Joining`, `status On` or `status Not joined` (B6.3; owner, 21 December 2026). These four are in debug
   builds only: a release build leaves out every info line. `pin refused` is a warning, in every build: the tunnel's
-  certificate matches no pin, or it is for a wrong host name. Fixed words only, never an address, key or name.
+  certificate matches no pin, or it is for a wrong host name. Four more warnings, in every build: `join failed`,
+  `stop failed`, `leave failed` and `chain not verified`, each followed only by the error's class name. Never an
+  address, a key, a person's name or the error's own text.
 
 **In the code.** `private_network/phone.py` (`join`, `people`, `keys_of`, `ready`, `remove_nodes_later`,
 `remove_nodes_job`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,

@@ -1350,9 +1350,11 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   `tools/pn_notices.py` writes from go.mod and the verified module cache, licence files word for word. Otherwise (`app/src/nopn`)
   `PrivateLink.library` stays null. A pin change is merged only after a second machine with empty caches built the
   same SHA-256. A phone without arm64-v8a cannot load the library: it has none (`PrivateNetwork.canLoad`), This phone
-  says the connection is not in this version, and the app works as before.
+  says the connection is not in this version. While `private_network_fallback` is yes the app then connects the normal
+  way; with it no, its calls wait for the company network, which that phone cannot join.
   **Not live:** the regular build has no library, so the setting `private_network` (B71, no by default) on gives one
-  quiet line and changes nothing; the owner's control server and how the library reaches the build are his to
+  quiet line and changes nothing while `private_network_fallback` (B73, yes by default) is yes; with it no, the server's
+  calls are held; the owner's control server and how the library reaches the build are his to
   decide. Off, every connection is opened exactly as before; the Go library is loaded only at a first join.
   Stage 3 (b108, off by default, core rows PN13-PN23): the join call is the server's
   `custom_hr.api.pn_join`, a signed decision (POST `{"request_id": ...}` with `X-Signed-Decision`): only after the
@@ -1468,7 +1470,8 @@ or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignI
 server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
 private) (compared in any letter case, a port, a path or a final
 dot ignored), when `erpFaceModels` is set (RC16: the regular app only), when `erpQrRoute` is `on` (the QR route,
-until the owner decides), or with `-PpnShip=true` (P241: the node library is for the test site only).
+until the owner decides), or with `-PpnShip=true` (P241: the node library is for the test site only; any
+build with it must have `erpServer` on the test site's host, as the QR route).
 `checkProductionGuard` (part of `checkAll`)
 runs the guard over made-up cases, and the QR route's own guard (any build with `erpQrRoute=on` must have `erpServer`
 on the test site's host). The messages name the setting, never its value. `gradle checkAll` builds the same release without

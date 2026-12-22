@@ -10,7 +10,7 @@ package com.example.erp.core
  * | #   | Way in                                                      | Result                                              |
  * |-----|-------------------------------------------------------------|-----------------------------------------------------|
  * | PN1 | the setting `private_network` is no (the default)           | OFF: nothing is asked, joined or routed; as before  |
- * | PN2 | yes, but this build carries no node library                 | NOT_IN_BUILD: as before, one quiet line on This phone |
+ * | PN2 | yes, but this build carries no node library                 | NOT_IN_BUILD: one quiet line on This phone; the calls as PN19-PN21 (the normal way only while the fallback is yes) |
  * | PN3 | yes, with the library, signed out or locked                 | OFF (a locked app holds no node: its key is sealed) |
  * | PN4 | yes, library, signed in and unlocked                        | JOIN                                                |
  * | PN5 | `pn_join` answered whole                                    | the join: key, control server, private address      |
@@ -18,7 +18,7 @@ package com.example.erp.core
  * | PN7 | the private address outside 100.64.0.0/10, or no port       | refused                                             |
  * | PN8 | the key empty, too long, or with other characters           | refused                                             |
  * | PN9 | `expires_in` missing, 0, past an hour, or not a number      | refused                                             |
- * | PN10| an answer that is not a 200 (a refusal, no connection)      | null: not joined; the app works as before           |
+ * | PN10| an answer that is not a 200 (a refusal, no connection)      | null: not joined; the calls as PN19-PN21 (the normal way only while the fallback is yes) |
  * | PN11| the server's own address                                    | the one target the tunnel allows: "host:443"        |
  * | PN12| the words shown                                             | fixed sentences, never the server's or the library's |
  *

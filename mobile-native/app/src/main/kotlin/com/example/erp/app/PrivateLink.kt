@@ -34,7 +34,7 @@ import javax.net.ssl.X509TrustManager
  *
  * [library] (b98): the gomobile binding of `mobile-native/pn` ([PnLibrary] on [PnBinding]) when the build has the library
  * (`pn/build-aar.sh`, checked by SHA-256); null without it, and then the setting on gives one quiet line and changes
- * nothing. The Go library is loaded only at the first join (the setting on, signed in, unlocked).
+ * nothing while the fallback is yes (with it no, the server's calls are held: [holds]). The Go library is loaded only at the first join (the setting on, signed in, unlocked).
  * ponytail: the node runs only while the app is open; no background service (stage 1).
  *
  * Stage 3 (b108; core rows PN13-PN23): the tunnel's TLS is also checked against the pins the company system sends

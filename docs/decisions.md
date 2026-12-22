@@ -13797,7 +13797,8 @@ check themselves in keep their existing workflows.
 - **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
   like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
   version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
-  wanted the old look on purpose cannot be told apart and sets it again.
+  wanted the old look on purpose cannot be told apart and sets it again. A settings version that cannot be read is
+  skipped and named in the error log, without what it holds: one bad row never stops a migrate.
 - **Unchanged:** amounts (already in the Indian grouping everywhere), times, month headings ("December 2026"), the
   contract fingerprint (no call or record field changed). An app from before this change does not know the new value
   and keeps showing "22 Dec 2026".

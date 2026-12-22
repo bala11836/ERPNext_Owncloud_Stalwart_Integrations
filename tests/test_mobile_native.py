@@ -2587,7 +2587,7 @@ class MobileNativeTests(unittest.TestCase):
         # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
         self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
-        self.assertIn('AutoRecover(outbox.waiting.any { (it.online && !Outbox.onlinePast(it, outbox.phoneClock())) || SignedDecision.late(it) }, send)', box)
+        self.assertIn('AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
         self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
         # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
         alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

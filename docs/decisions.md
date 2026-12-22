@@ -13741,3 +13741,32 @@ check themselves in keep their existing workflows.
   `custom_hr/API.md` ("review and review_many"), guide
   `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
   `SheetReviewTest.kt`. AI-assisted by Claude Code.
+
+### The automatic check-out locks as a batch does: the Employee row first, one entry at a time (P332 follow-up, 22 December 2026)
+
+- **Asked (owner's agent, 22 December 2026, after #477):** "the auto check-out job `close_due_entries`
+  (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
+  that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
+  first there too, in a later PR, or tell me why it can't deadlock."
+- **Agreed (owner's agent, 22 December 2026):** "agreed, as a P332 follow-up bug fix with no new behaviour for
+  anyone", with three conditions: a row whose entry changed between the read and the lock (already checked out by
+  hand, or rejected) is skipped, not written; one row's error never ends the job early; the test covers one row
+  failing while the next row is still written. All three hold: the re-check runs after both locks, a failing row is
+  rolled back, logged and the loop goes on, and the test fails the second of four rows, sees the third written and
+  the fourth (checked out by hand meanwhile) skipped.
+- **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
+  transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
+  entries. The two orders could form a cycle.
+- **What:** each due entry is closed in its own transaction: the entry's Employee row (`FOR UPDATE`, never refusing a
+  former employee, as `hr_writes._lock`), then the entry, the same re-check as before, the write, a commit. A row
+  that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
+  on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
+  order stay.
+- **From the review (22 December 2026):** an entry whose employee is no longer the one locked is skipped, as
+  `review_many` refuses it; the next run takes it with the right lock. A job timeout (rq's `JobTimeoutException`) is
+  not a row's error: the current row is rolled back and the job stops; the next run goes on with the rest. A failed
+  row's Error Log entry is committed at once, so the next row's rollback cannot remove it.
+- **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
+  (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
+  `tests/test_request_ids.py` (scheduler only, never a request).
+  AI-assisted by Claude Code.

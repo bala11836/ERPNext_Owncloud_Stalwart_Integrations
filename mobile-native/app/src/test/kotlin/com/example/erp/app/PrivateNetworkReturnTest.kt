@@ -84,7 +84,7 @@ class PrivateNetworkReturnTest {
     private fun start() = mapOf(
         "user" to "a@example.com", "full_name" to "Person A", "manager" to "false", "sites" to "[]", "check_in_sites" to "[]", "version" to "0.2.0",
         "contract" to SignIn.KNOWN_CONTRACTS.first(), "minimum_app_version" to "0.0.0", "decision_windows" to TestWindows.JSON,
-        "settings" to """{"private_network": "yes", "private_network_fallback": "$fallback", "private_network_pins": "${pins.single()}"}""",
+        "settings" to """{"private_network": "yes", "private_network_fallback": "$fallback", "private_network_pins": ["${pins.single()}"]}""",
     )
 
     private inner class Played : HttpTransport(base, "0.1.0") {
@@ -116,11 +116,12 @@ class PrivateNetworkReturnTest {
         Safe.wipe(app)
         Recover.reset()
         SettingsInUse.start(com.example.erp.core.AppSettings.DEFAULTS) // once in a process: the screen made below keeps the start answer's
+        Session.back() // an earlier test's screen left; its clock is not this test's
         Session.open(ByteArray(32) { 7 })
         Session.askOnArrival = false
         PrivateLink.library = library
         PrivateLink.server = host
-        account = Account(app, SignInConfig(base, "client-1", host, "/signed-in"), "0.1.0", PhoneLock(app), Tracer(), transport = { _, _ -> Played() })
+        account = Account(app, SignInConfig(base, "client-1", host, "/signed-in"), "0.1.0", PhoneLock(app), Tracer(), boot = { 1 }, transport = { _, _ -> Played() })
         oneAccount.set(null, account)
         assertTrue(Safe(app).put(Account.TOKENS, Tokens("access-1", "refresh-1", System.currentTimeMillis() + 3_600_000).sealed()))
     }
@@ -146,6 +147,7 @@ class PrivateNetworkReturnTest {
     private fun joined(check: () -> Reply = { Reply.Answer(200) }) {
         account.start()
         assertTrue(account.signedIn)
+        assertEquals("the played settings are in use", pins to (fallback == "yes"), PrivateNetwork.pins(SettingsInUse.now) to SettingsInUse.now.privateNetworkFallback)
         PrivateLink.follow(app, true, true, host, pins, check) {
             Reply.Answer(200, fields = mapOf("key" to "hskey-auth-MADEupKEY0123456789", "control_url" to "https:" + "//control.example.com", "server_address" to "100.100.0.5:443", "expires_in" to "600"))
         }
@@ -238,7 +240,7 @@ class PrivateNetworkReturnTest {
     fun aDeadTunnelIsTriedAtASlowingPace() {
         joined()
         val checks = java.util.concurrent.atomic.AtomicInteger()
-        account = Account(app, account.config, "0.1.0", PhoneLock(app), Tracer(), transport = { _, _ ->
+        account = Account(app, account.config, "0.1.0", PhoneLock(app), Tracer(), boot = { 1 }, transport = { _, _ ->
             object : HttpTransport(base, "0.1.0") {
                 override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean, go: () -> Boolean): Reply {
                     if (method == PrivateNetwork.CHECK_CALL) checks.incrementAndGet()

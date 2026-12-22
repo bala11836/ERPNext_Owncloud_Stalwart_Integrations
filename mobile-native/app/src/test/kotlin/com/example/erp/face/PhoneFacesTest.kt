@@ -132,6 +132,7 @@ class PhoneFacesTest {
         PhoneFaces.wipeThread = null
         com.example.erp.app.OutboxStore.of(app).forget()
         com.example.erp.app.OutboxStore.of(app).senders = emptyMap()
+        com.example.erp.core.FaceNumbers.stored = null
         outboxClock?.let { com.example.erp.app.OutboxStore.of(app).phoneClock = it }
         TeamMarks.lastFailedCheck = null
         PhoneFaces.onWipe.clear()
@@ -154,7 +155,7 @@ class PhoneFacesTest {
         .put("server_now_utc", if (sendsUtc) java.time.Instant.ofEpochMilli(clock.wall + serverAhead).atOffset(java.time.ZoneOffset.UTC).toString() else JSONObject.NULL).put("time_zone", "Asia/Kolkata").put("data_epoch", 0)
         .put("settings_version", 4).toString()
 
-    private val limits = JSONObject().put("match_line", 0.45).put("match_margin", 0.05).put("resembles_floor", 0.3)
+    private var limits = JSONObject().put("match_line", 0.45).put("match_margin", 0.05).put("resembles_floor", 0.3)
         .put("live_ok", 0.8).put("live_floor", 0.3).put("reregistration_attempts", 3).put("reregistration_days", 7)
         .put("reregistration_min_hours", 1).put("attempt_window_minutes", 10).put("picks_before_block", 5)
         .put("failed_checks_mark_by_hand", 5).put("hand_marks_before_reregistration", 3).put("days_without_sync_stop", 2)
@@ -234,6 +235,32 @@ class PhoneFacesTest {
         assertEquals("FFP-0001", PhoneFaces.held(app)!!.phone)
         assertTrue(PhoneFaces.markable(app))
         assertEquals(listOf(false), key.madeRsa)
+    }
+
+    /**
+     * P310: a cold start without signal (a new process, the phone restarted, no server) still uses the stored face
+     * download's numbers for the face engine, not the values built into the app.
+     */
+    @Test
+    fun aColdStartWithoutSignalUsesTheStoredFaceNumbers() {
+        limits = JSONObject(limits).put("match_line", 0.5).put("reregistration_attempts", 4).toString()
+        registeredWithFaces()
+        com.example.erp.core.FaceNumbers.stored = null // a new process: nothing in memory
+        restart()
+        assertEquals(0.45, MATCH_AURA, 0.0)
+        assertNotNull(PhoneFaces.held(app)) // read from storage only: no server call is set up
+        assertEquals(0.5, MATCH_AURA, 0.0)
+        assertEquals(4, FAILS_NEEDED)
+    }
+
+    /** P310: a wipe (sign-out, withdrawal, key erase) puts the face engine back on the values fixed before. */
+    @Test
+    fun aWipeForgetsTheStoredFaceNumbers() {
+        limits = JSONObject(limits).put("match_line", 0.5).toString()
+        registeredWithFaces()
+        assertEquals(0.5, MATCH_AURA, 0.0)
+        PhoneFaces.wipe(app)
+        assertEquals(0.45, MATCH_AURA, 0.0)
     }
 
     /** Cleanup 2.65 c, h: the held faces are sealed as plain numbers (core HeldFaces), never as a JSON text. */

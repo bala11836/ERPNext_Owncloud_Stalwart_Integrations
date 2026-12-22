@@ -98,7 +98,8 @@ class SendJob : JobService() {
          * nothing and empties this safe; the open app shows why at its next opening. No token, nothing it may send: done.
          */
         internal fun runOnce(context: Context): PassEnd {
-            // P331 (the owner's agent's review of a697b1608): a sign-out is asked for: the wipe takes what waits, unsent.
+            // P331 (the owner's agent's review of a697b1608) and P323 (Opus re-review of a508a5c75, 2): a sign-out is asked for
+            // or its wipe is not finished ([Account.signOutDue] asks both): the wipe takes what waits, unsent.
             if (Account.signOutDue(context)) return PassEnd.DONE
             val alive = if (PhoneLock.hasKey(context)) lockKey(context) else false
             if (alive == null) return PassEnd.AGAIN

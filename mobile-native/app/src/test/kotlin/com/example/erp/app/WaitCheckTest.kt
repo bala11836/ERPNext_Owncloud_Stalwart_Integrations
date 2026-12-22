@@ -96,8 +96,15 @@ class WaitCheckTest {
         assertFalse(WaitCheck.runOnce(app))
         assertEquals(emptyList<String>(), calls)
         assertEquals(emptyMap<Int, String?>(), shown())
-        // The same check without the mark does both.
+        // P323: nor while a sign-out's wipe is not finished: its own note, without the mark.
         signOutAsked(false)
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit(commit = true) { putBoolean(Account.WIPE_STARTED, true) }
+        assertFalse(WaitCheck.runOnce(app))
+        assertEquals(emptyList<String>(), calls)
+        assertEquals(emptyMap<Int, String?>(), shown())
+        // The same check without either does both.
+        note.edit(commit = true) { clear() }
         WaitCheck.runOnce(app)
         assertEquals(rung("2 waiting for you"), shown())
     }

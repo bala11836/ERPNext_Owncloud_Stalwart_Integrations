@@ -206,13 +206,13 @@ object PhoneReports {
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
      * meanwhile, so a report, mark, time or key being made while this runs never survives it.
+     * P323: false when a file or the key stayed; each is tried all the same, and a sign-out's wipe then runs again.
      */
-    fun forget(context: Context) {
+    fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        File(dir, DIR).deleteRecursively()
-        for (name in listOf(SEEN, NAME_KEY, LAST_PUSH, REST)) File(dir, name).delete()
-        lock.forget()
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it).deleteRecursively() }
+        return lock.forget() && files.all { it }
     }
 
     /** Moved by every [forget]; a write begun before it keeps nothing. */
@@ -458,7 +458,9 @@ object PhoneReports {
     internal interface Lock {
         fun seal(plain: ByteArray): ByteArray?
         fun open(sealed: ByteArray): ByteArray?
-        fun forget()
+
+        /** False when the key may still be there. */
+        fun forget(): Boolean
     }
 
     /**
@@ -466,16 +468,14 @@ object PhoneReports {
      * may ask then), as the second safe's (SendSafe); never in StrongBox (too slow for 2 MB). Made at its first use.
      */
     internal object KeyStoreLock : Lock {
-        private const val ALIAS = "phone-report-key"
+        const val ALIAS = "phone-report-key"
         private const val STORE = "AndroidKeyStore"
         private const val AES_GCM = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
 
-        /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it. */
+        /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it, and says so. */
         @Synchronized
-        override fun forget() {
-            runCatching { java.security.KeyStore.getInstance(STORE).apply { load(null) }.deleteEntry(ALIAS) }
-        }
+        override fun forget(): Boolean = ChipKey.gone(ALIAS)
 
         /** The key kept, or null when there is none: a report being read while [forget] runs never makes a new one. */
         private fun key(): javax.crypto.SecretKey? =

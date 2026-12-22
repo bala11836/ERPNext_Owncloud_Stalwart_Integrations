@@ -1199,12 +1199,14 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **The links of a day (P325):** `Attendance` `before_validate` refuses `attendance_request` and `leave_application` set by
   hand. Relies on HRMS inserting its own days with `ignore_permissions`, on `check_leave_record` setting the leave in the
   controller's `validate`, after `before_validate`, and on the Desk's Amend and `frappe.copy_doc` copying both `no_copy` fields.
-  A draft or an amended copy moved to another worker or date loses both.
+  A draft or an amended copy moved to another worker or date loses both for good: put back to the right date, the request link
+  does not return, so a later cancel of that request leaves the day in place and HR cancels it by hand.
+  **Loud**: "Not permitted" where HRMS or an amendment sets one another way.
 - **A cancel as it is stored (P325):** `before_cancel` of Leave Application, Attendance Request and Compensatory Leave
   Request refuses other values than the stored ones for whose and which days. Needed because Frappe (v16.63.1,
   `document.py` `_save`) stores what the caller sent before `on_cancel`, and HRMS finds the days by it (`attendance_request.py`
   `on_cancel`, `leave_application.py` `cancel_attendance`). **Loud** if HRMS changes such a field itself before the cancel.
-  **Loud**: "Not permitted" where HRMS or an amendment sets one another way. Re-check: approve a request, cancel it and a leave in the Desk
+  Re-check: approve a request, cancel it and a leave in the Desk
   (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard

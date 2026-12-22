@@ -13,7 +13,8 @@ discussion that led to a decision is not repeated here.
   (true whether the change left the phone or not; the minutes are the server's setting). The line at the bottom names
   the change and says only "No answer yet."
 - **After the minutes:** the app never sends the change again. It asks the server for the first answer of that request ID
-  and names the change: not made, made, or could not be checked, with one button that opens the person or setting. "Not
+  and names the change: not made, made, or could not be checked, with one button that opens the person or setting (after a block only "OK", as a worker
+  without a desk account is in no list of people). "Not
   made" is said only when it is certain: no send left the phone whole, or the server still does not know the request 15
   minutes after the last possible send. Every send, the outbox's and a page's own, is noted in the safe first, and is not
   sent when that cannot be written; while a change waits, its page has no button. A change only partly done is said so. The name is shown only inside the open app, never in a notification or a log.

@@ -309,6 +309,20 @@ class AdminPhoneScreensTest {
         shown("Back to the list")
     }
 
+    /** P311: the phone's clock is ahead: the page gives the company system's own sentence, never "could not be sent in time". */
+    @Test
+    fun aClockThatIsAhead_isSaidOnThePage() {
+        val said = "The phone's clock is ahead. Check the date and time, then do it again."
+        answers += Reply.Answer(417, said, mapOf("code" to "signature_expired", "reason" to "clock_ahead"), frappe = true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Give the role HR User")
+        type("Reason", "New HR helper")
+        tap("Give the role HR User with your fingerprint")
+        shown(said)
+        absent(com.example.erp.core.SignedDecision.EXPIRED)
+    }
+
     /** SD21 on the receivers (b113: their changes are signed decisions now). */
     @Test
     fun aKeptReceiverChange_saysThatItMayNotGoThrough() {

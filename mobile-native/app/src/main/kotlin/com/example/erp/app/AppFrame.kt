@@ -879,10 +879,9 @@ fun AppFrame(
     }
 }
 
-/** SD22: the screen of a change by [method] that was not made, made without an answer, or could not be checked; null: none offered. */
+/** SD22: the screen of a change by [method] that was not made, made without an answer, or could not be checked; null: none offered (a block: a worker without a desk account is not in People). */
 internal fun changeTool(method: String?, tools: Collection<Tool>): Tool? = when (method) {
     com.example.erp.core.AdminPhone.ROLE_SET, com.example.erp.core.AdminPhone.USER_ENABLE -> listOf(Tool.PEOPLE)
-    com.example.erp.core.AdminLists.BLOCK -> listOf(Tool.PEOPLE, Tool.PHONES)
     com.example.erp.core.AdminLists.LIFT -> listOf(Tool.PHONES)
     com.example.erp.core.AdminPhone.SETTING_SET -> listOf(Tool.ADMIN_SETTINGS)
     com.example.erp.core.AdminPhone.SAVE_SITE, com.example.erp.core.AdminPhone.CREATE_SHIFTS -> listOf(Tool.SITES)

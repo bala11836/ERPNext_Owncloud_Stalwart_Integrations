@@ -331,7 +331,7 @@ object SignedDecision {
     /** SD22: which person, setting or phone the button opens (its own name on the server, never shown); null: the list only. */
     private fun opens(item: Pending): String? = when (item.method) {
         AdminPhone.SETTING_SET -> "${item.args["page"]}\n${item.args["key"]}"
-        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminLists.BLOCK -> item.args["user"]
+        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE -> item.args["user"]
         AdminLists.LIFT -> item.args["name"]
         // The payload's first field is the name of a site that exists (AdminPhone.payload); a new site has none yet.
         AdminPhone.SAVE_SITE -> Regex("""^\{"name":"([^"\\]+)"""").find(item.args["payload"].orEmpty())?.groupValues?.get(1)

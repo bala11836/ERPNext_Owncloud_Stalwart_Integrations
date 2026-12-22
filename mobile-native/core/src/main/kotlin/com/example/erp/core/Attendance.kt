@@ -756,7 +756,8 @@ data class FaceMark(
 /**
  * A refusal's `code` stands at the top of the server's answer, beside the sentence; [Saver] hands on the sentence
  * only. This keeps each refusal's code by its tracking number until the screen takes it. The real connection must
- * put the answer's top-level `code` into the reply's fields (for the lead to wire).
+ * put the answer's top-level `code` into the reply's fields (for the lead to wire). A phone's clock that is ahead (P311)
+ * hands on no code, so every page shows the server's own sentence about the clock and none calls it "too late".
  */
 class RefusalCodes(private val inner: Transport) : Transport {
     private val codes = HashMap<String, String>()
@@ -769,7 +770,7 @@ class RefusalCodes(private val inner: Transport) : Transport {
     override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
         keep(trackingId, null)
         val reply = inner.call(method, args, trackingId)
-        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"])
+        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"].takeUnless { reply.fields["reason"] == SignedDecision.CLOCK_AHEAD })
         return reply
     }
 

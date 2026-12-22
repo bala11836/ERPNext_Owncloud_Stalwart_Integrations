@@ -231,7 +231,7 @@ private class KeptStep(val step: PhoneStep, val key: String, val args: Map<Strin
  * fingerprint, sent once.
  */
 @Composable
-fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, /** SD22: this phone, or this person's phone, first. */ open: String? = null) {
+fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, /** SD22: this phone first. */ open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.phones() }
     var opened by remember { mutableStateOf(open) }
@@ -246,7 +246,7 @@ fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> 
         if (!sending) sentHere = false
         wasSending = sending
     }
-    val phone = opened?.let { which -> read?.value?.let { all -> all.firstOrNull { it.name == which } ?: all.firstOrNull { it.user == which } } }
+    val phone = opened?.let { which -> read?.value?.let { all -> all.firstOrNull { it.name == which } } }
     if (phone != null && read?.problem == null) {
         PhonePage(server, phone, sign, onBack = { opened = null }, onFresh = { opened = null; again() }, onSent = { sentHere = true })
         return

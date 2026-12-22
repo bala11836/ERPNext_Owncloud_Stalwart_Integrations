@@ -250,18 +250,19 @@ reads, only inside the open, unlocked app (never in a notification, a log or on 
 |:--|:--|:--|
 | No answer yet, the minutes are not over | No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again. | Wait. The app tries again by itself in these minutes; the page has no button meanwhile. |
 | The line at the bottom of every page, until the app knows | *The change*. No answer yet. | Go on with other work. Once the minutes are over, the app asks as soon as it has a connection. |
-| The phone's clock is ahead | Your change was not made: *the change*. The phone's clock is ahead. Check the date and time, then do it again. | Correct the clock, then Open, and do it again. |
+| The phone's clock is ahead | Your change was not made: *the change*. The phone's clock is ahead. Check the date and time, then do it again. | Correct the clock, then Open, and do it again. Right after sending, the page itself says the last two sentences. |
 | It surely never arrived | Your change was not made: *the change*. It must reach the company system within 2 minutes. Do it again when there is a connection. | Open, and do it again. |
 | It was made, only the answer was lost | The company system has your change: *the change*. Open it to see how it is now. | Open, and look. |
 | Only a part was made (a block with a failed step, a sheet with entries left out) | Only a part of this was done: *the change*. Open it and do the rest. | Open, and do the rest. |
 | It cannot be known | It could not be checked whether this was done: *the change*. Open it and look. If it is not done, do it again. | Open, look, and do it again if needed. |
 | Refused because it changed meanwhile | The site has changed meanwhile, so this was stopped: *the change*. Open it and look at it again. (or "The setting", "The account") | Open, and look. |
-| A block (no page shows whether a person is blocked) | "This was done: ...", or the lines above ending in "do it again: blocking twice does no harm." | Do it again when not sure: the server repeats the steps, and one already done stays done. |
+| A block (no page shows whether a person is blocked) | "This was done: ...", or the lines above ending in "do it again: blocking twice does no harm." | Do it again when not sure: the server repeats the steps, and one already done stays done. The button is "OK": a worker without a desk account is in no list of people. |
 
 *The change* is what the fingerprint question said, without the reason, for example "Block this person now: *name*".
 "Not made" is said only when no send left the phone whole, or when the server still does not know the request 15 minutes
 after the last send that was possible (a request may run at most 10 minutes there). Every send, from the waiting list or
-from a page, is noted on the phone before it goes; one that cannot be noted is not sent. When the server gives no readable
+from a page, is noted on the phone before it goes; one that cannot be noted is not sent. While the server is
+busy, the open app asks again by itself, at first after seconds and later every 5 minutes. When it gives no readable
 answer for 90 days, the change ends as "could not be checked". The minutes run on the phone's time
 since it was started, so a changed clock moves nothing; after a restart they count as over. Signing out erases a waiting
 change, and the sign-out question names it.

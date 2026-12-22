@@ -274,7 +274,7 @@ class SignedDecisionTest {
         assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
         assertFalse(SignedDecision.lateNotMade(item).ok)
         assertEquals("Not made of an item kept by an older app", "Your change was not made: a change made on this phone. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
-        assertEquals("w@example.com", SignedDecision.lateUnknown(item).about)
+        assertNull("a blocked worker may be in no list", SignedDecision.lateUnknown(item).about)
         fun opens(method: String, vararg args: Pair<String, String?>) = SignedDecision.lateMade(item.copy(method = method, args = mapOf(*args))).about
         assertEquals("app\ngrace_minutes", opens(AdminPhone.SETTING_SET, "page" to "app", "key" to "grace_minutes"))
         assertEquals("FP-1", opens(AdminLists.LIFT, "name" to "FP-1"))
@@ -297,10 +297,15 @@ class SignedDecisionTest {
         }
         // S2: the phone's clock is ahead: not late, and surely not made, also when an earlier send may have left.
         val said = "The phone's clock is ahead. Check the date and time, then do it again."
-        val ahead = Saver(Tracer()) { _, _, _ -> Reply.Answer(417, said, mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD), frappe = true) }.save(id, "a", AdminLists.BLOCK, emptyMap())
+        val clock = Transport { _, _, _ -> Reply.Answer(417, said, mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD), frappe = true) }
+        val codes = RefusalCodes(clock)
+        val ahead = Saver(Tracer(), codes).save(id, "a", AdminLists.BLOCK, emptyMap())
+        val code = codes.take(id)
+        assertNull("no page can call it too late", code)
         assertEquals("the page says it too", said, ahead.sentence)
         for (item in listOf(block(), block().copy(unsent = true)))
-            assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, SignedDecision.EXPIRED_CODE) as Settled.Done).told.sentence)
+            assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, code) as Settled.Done).told.sentence)
+        assertEquals("an ordinary approval sent later", Told(id, "Not accepted: Approval. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)

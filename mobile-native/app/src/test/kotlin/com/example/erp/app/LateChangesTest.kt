@@ -133,7 +133,7 @@ class LateChangesTest {
         val server = Server(status("not_received"))
         flush(server)
         assertEquals("asked first, then sent", listOf(Requests.STATUS, AdminLists.BLOCK), server.calls)
-        assertEquals(Told(id, MADE, ok = true, AdminLists.BLOCK, USER), box().told.single())
+        assertEquals(Told(id, MADE, ok = true, AdminLists.BLOCK), box().told.single())
         assertTrue(box().waiting.isEmpty())
     }
 
@@ -144,7 +144,7 @@ class LateChangesTest {
         val server = Server(Reply.NoConnection("no signal"))
         flush(server)
         assertEquals("nothing sent, nothing to ask", emptyList<String>(), server.calls)
-        assertEquals(Told(id, NOT_MADE, ok = false, AdminLists.BLOCK, USER), box().told.single())
+        assertEquals(Told(id, NOT_MADE, ok = false, AdminLists.BLOCK), box().told.single())
         assertTrue(box().waiting.isEmpty())
         assertNull("done again under the same ID it is signed again", DECISIONS.made(id))
     }
@@ -271,6 +271,26 @@ class LateChangesTest {
         }
         compose.onNodeWithText("$NAMED. No answer yet.").assertIsDisplayed()
         compose.onNodeWithText("Saved on this phone", substring = true).assertDoesNotExist()
+    }
+
+    /** A server that is busy at the one run after the minutes is asked again by itself, more and more rarely. */
+    @Test
+    fun afterTheMinutes_aBusyServerIsAskedAgainByItself() {
+        for (reply in listOf(Reply.Answer(503), Reply.NoConnection("no answer"), status("in_progress"))) {
+            signed(left = true)
+            later(2 * MINUTE + 1_000)
+            for ((more, wait) in listOf(0L to 5_000L, MINUTE to 61_000L, 60 * MINUTE to 300_000L)) {
+                later(more)
+                asked.clear()
+                flush(Server(reply))
+                assertTrue("$reply $wait: $asked", asked.single() in wait * 7 / 10..wait * 13 / 10)
+            }
+            later(MINUTE, boot = clock.boot + 1)
+            asked.clear()
+            flush(Server(reply))
+            assertTrue("after a restart: $asked", asked.single() >= 200_000)
+            box().forget()
+        }
     }
 
     /** S4: passes run only while it can still go through; one whose answer never settles keeps no screen's passes slow. */
@@ -417,7 +437,7 @@ class LateChangesTest {
 
     @Test
     fun theOpenButtonOpensThePersonOrTheSetting_andTheLineGoes() {
-        signed(left = false)
+        signed(left = false, method = AdminPhone.USER_ENABLE)
         later(2 * MINUTE)
         flush(Server(Reply.NoConnection("no signal")))
         val opened = mutableListOf<Pair<Tool?, String?>>()
@@ -430,8 +450,8 @@ class LateChangesTest {
         assertEquals(listOf<Pair<Tool?, String?>>(Tool.PEOPLE to USER), opened)
         compose.onNodeWithText(NOT_MADE).assertDoesNotExist()
         assertTrue(box().told.isEmpty())
-        for (method in SignedDecision.NO_LATE - com.example.erp.core.SheetReview.METHOD) assertTrue(method, changeTool(method, Tool.entries) != null)
-        assertEquals("no People on this server: the phone's page", Tool.PHONES, changeTool(AdminLists.BLOCK, listOf(Tool.PHONES)))
+        for (method in SignedDecision.NO_LATE - com.example.erp.core.SheetReview.METHOD - AdminLists.BLOCK) assertTrue(method, changeTool(method, Tool.entries) != null)
+        assertNull("a blocked worker may be in no list: only OK", changeTool(AdminLists.BLOCK, Tool.entries))
         assertNull(changeTool(AdminPhone.SETTING_SET, listOf(Tool.PHONES)))
     }
 

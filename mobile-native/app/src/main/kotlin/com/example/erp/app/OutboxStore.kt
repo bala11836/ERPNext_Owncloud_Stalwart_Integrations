@@ -23,6 +23,7 @@ import com.example.erp.core.BackgroundSend
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
@@ -503,7 +504,7 @@ class OutboxStore private constructor(private val app: Context) {
             for (owner in senders.values) owner.mend()
             tidyPhotos()
             for (round in 1..ROUNDS) {
-                if (!once(writer, reader, tracer, now, progress, boxTried) || round == ROUNDS) return
+                if (!once(writer, reader, tracer, now, progress, boxTried, spread) || round == ROUNDS) return
                 // b56 S1: spread, so the phones of one site do not ask again in the same second.
                 pause(spread.wait(AGAIN_MS))
             }
@@ -523,12 +524,12 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /** One pass over what waits; true when something waits for `in_progress` (or a server failure) and is asked again soon. */
-    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit, boxTried: Set<String>): Boolean {
+    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit, boxTried: Set<String>, spread: Spread): Boolean {
         val me = user() ?: return false
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
         var again = false
-        lateOnes(me)
+        lateOnes(me, spread)
         for (item in Outbox.order(kept().items, me)) {
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
@@ -646,14 +647,20 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * SD22, before each pass: a change the server refuses late whose time is over and that surely never left the phone is
      * told at once, also without a connection; for one still in its time a run is asked for right after it. One that may
-     * have left waits for its question in [once]; [ResendLost] is asked again, so its passes end. N6: with no readable answer
+     * have left waits for its question in [once], asked again by itself as long after as it waited already, within the
+     * recovery's shortest and longest wait (a busy server); [ResendLost] is asked again, so its passes end. N6: with no readable answer
      * until the server has forgotten its ID, it is closed as "could not be checked".
      */
-    private fun lateOnes(me: String) {
+    private fun lateOnes(me: String, spread: Spread) {
         for (item in kept().items.filter { it.user == me && SignedDecision.late(it) }) when {
             !SignedDecision.lateOver(item, phoneClock()) -> nextSend = minOf(nextSend, item.limitMs!! - (phoneClock().sinceBootMs - item.mark!!.sinceBootMs) + LATE_AFTER_MS)
             item.unsent || Outbox.tooOld(item.copy(limitMs = null), phoneClock().wallMs, Requests.KEEP_DAYS) -> closeLate(item.id) { it.unsent }
-            else -> changes++
+            else -> {
+                changes++
+                val now = phoneClock()
+                val pastMs = item.mark?.takeIf { it.boot == now.boot }?.let { now.sinceBootMs - it.sinceBootMs - (item.limitMs ?: 0L) } ?: Long.MAX_VALUE
+                nextSend = minOf(nextSend, spread.wait(pastMs.coerceIn(Recovery.WAITS_MS.first(), Recovery.WAITS_MS.last())))
+            }
         }
     }
 
@@ -754,7 +761,7 @@ class OutboxStore private constructor(private val app: Context) {
 @Composable
 internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) =
     // Only while within its minutes: one whose answer never settles cannot keep every screen's passes slow.
-    // SD22: so is a change the server refuses late; after its minutes the next run (as above) asks about it.
+    // SD22: so is a change the server refuses late; after its minutes the outbox's own later runs ask about it.
     AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)
 
 /**

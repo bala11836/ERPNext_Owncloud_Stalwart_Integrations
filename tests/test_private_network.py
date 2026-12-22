@@ -2,6 +2,7 @@
 the control server (Headscale v0.29's REST API, faked here), and the page's calls on a fake site with the real
 module. The API key is never returned, shown or logged."""
 import datetime
+import http.client
 import io
 import json
 import sys
@@ -267,6 +268,14 @@ class KeyService(unittest.TestCase):
     def test_removal_sends_ids_with_their_times(self):
         service, seen = self.call(200, {'ok': True, 'removed': ['5', 'x'], 'failed': 1})
         self.assertEqual(service.remove_phone_nodes([('17', '2026-12-13T09:59:00Z')]), (['5'], 1))
+        # Security review of the follow-up, 3: an answer that says nothing is never read as "all done".
+        for answer in ({}, {'removed': []}, {'failed': 0}, {'removed': [], 'failed': None}, {'removed': [], 'failed': '0'},
+                       {'removed': [], 'failed': False}, {'removed': [], 'failed': -1}, {'removed': None, 'failed': 0}):
+            with self.assertRaises(thinclient_approval.RuleError, msg=answer) as caught:
+                self.call(200, dict(answer, ok=True))[0].remove_phone_nodes([('17', '2026-12-13T09:59:00Z')])
+            self.assertFalse(caught.exception.down, 'the service answers: the next person is still asked for')
+        service, seen = self.call(200, {'ok': True, 'removed': ['5', 'x'], 'failed': 1})
+        service.remove_phone_nodes([('17', '2026-12-13T09:59:00Z')])
         self.assertEqual(seen[-1][::2], ('http://100.64.0.10:8087/phone-nodes-remove',
                                          {'keys': [{'id': '17', 'created': '2026-12-13T09:59:00Z'}]}))
 
@@ -281,6 +290,19 @@ class KeyService(unittest.TestCase):
             with self.assertRaises(thinclient_approval.RuleError, msg=bad):
                 thinclient_approval.service_config({'url': 'http://100.64.0.10:8087', 'token': 't' * 40,
                                                     'phone_token': bad})
+
+    def test_nothing_answering_is_told_apart_from_a_refusal(self):
+        # Security review of the follow-up, 2: IncompleteRead is no OSError, so it went through and killed the job.
+        def cut(*_args, **_kwargs):
+            raise http.client.IncompleteRead(b'')
+
+        def ask(service):
+            with self.assertRaises(thinclient_approval.RuleError) as caught:
+                service.remove_phone_nodes([('17', '2026-12-13T09:59:00Z')])
+            return caught.exception.code, caught.exception.down
+        self.assertEqual(ask(thinclient_approval.Service(self.SERVICE, opener=cut)), ('approval_service_error', True))
+        self.assertEqual(ask(self.call(502, {'code': 'headscale_unreachable'})[0]), ('approval_service_error', True))
+        self.assertEqual(ask(self.call(400, {'code': 'bad_request'})[0]), ('approval_service_error', False))
 
     def test_errors_carry_a_code_never_the_services_text(self):
         service, _ = self.call(500, {'code': 'x', 'message': 'one-time-key-value'})
@@ -320,14 +342,16 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.keys = []      # Phone Network Key rows: name, key_id, user, made_at
     frappe.events = []    # inserts, commits and the key service's acknowledgements, in order
 
-    def get_all(doctype, filters=None, fields=None, **_):
+    def get_all(doctype, filters=None, fields=None, limit_page_length=20, **_):
         if doctype == 'Employee':
             return list(frappe.employee)
         if doctype == 'Phone Network Key':
             if 'removal' in filters:
-                return [dict(r) for r in frappe.keys if r.get('removal')]
+                return [dict(r) for r in frappe.keys if r.get('removal')][:limit_page_length or None]
             if 'user' in filters:
-                return [dict(r) for r in reversed(frappe.keys) if r['user'] == filters['user']]
+                until = filters.get('creation', ['<=', '9999'])[1]
+                return [dict(r) for r in reversed(frappe.keys) if r['user'] == filters['user']
+                        and str(r['creation']) <= until][:limit_page_length or None]
             return [dict(r) for r in frappe.keys if r['name'] in set(filters['name'][1])]
         assert doctype == 'Activity Log'
         op, value = filters['subject']
@@ -339,9 +363,9 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     return frappe
 
 
-def key_row(key_id, user, created='2026-12-13T09:59:00Z'):
-    return {'name': f'{key_id} {created}', 'key_id': key_id, 'user': user, 'made_at': created,
-            'control_server': 'https://vpn.example.com'}
+def key_row(key_id, user, created='2026-12-13T09:59:00Z', phone_key='f' * 64):
+    return {'name': f'{key_id} {created}', 'key_id': key_id, 'user': user, 'made_at': created, 'phone_key': phone_key,
+            'control_server': 'https://vpn.example.com', 'creation': datetime.datetime(2026, 12, 13, 10, 0)}
 
 
 class Page(unittest.TestCase):
@@ -513,7 +537,8 @@ class FakeMaker:
     def __init__(self):
         self.made, self.expired, self.acked, self.removals = [], [], [], []
         self.key_id, self.created, self.fail, self.expire_fails, self.ack_fails = '17', '2026-12-13T09:59:00Z', None, False, False
-        self.remove_answer, self.remove_fails = None, False
+        self.remove_answer, self.remove_fails, self.asks = None, False, 0
+        self.refuses = set()   # key ids the service refuses, while it answers for the others
 
     def phone_key(self, tag, seconds, ephemeral):
         if self.fail:
@@ -533,8 +558,14 @@ class FakeMaker:
         self.expired.append(key_id)
 
     def remove_phone_nodes(self, keys):
+        self.asks += 1
+        self.events.append('remove')
+        assert 1 <= len(keys) <= 200, 'the service refuses more'
         if self.remove_fails:
-            raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error')
+            raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error',
+                                                down=True)
+        if self.refuses & {i for i, _ in keys}:
+            raise thinclient_approval.RuleError('The approval service refused.', 'approval_service_error')
         self.removals.append(list(keys))
         return self.remove_answer or ([str(i) for i, _ in keys], 0)
 
@@ -569,8 +600,11 @@ class Join(unittest.TestCase):
 
         def set_value(doctype, name, field, value=None, update_modified=True):
             if doctype == 'Phone Network Key':
+                before = name['removal']
                 for row in frappe.keys:
-                    if row['name'] in name['name'][1] and not ('removal' in name and row.get('removal')):
+                    mark = row.get('removal')
+                    fits = mark == before if isinstance(before, str) else bool(mark) == (tuple(before) == ('is', 'set'))
+                    if row['name'] in name['name'][1] and fits:
                         row.update(field)
                 return
             next(row for row in frappe.activity if row['name'] == name)[field] = value
@@ -600,7 +634,7 @@ class Join(unittest.TestCase):
                     if self_.key_record_fails:
                         raise RuntimeError('database down')
                     self.name = self['name']
-                    frappe.keys.append(dict(self))
+                    frappe.keys.append(dict(self, creation=self_.NOW))
                     return
                 self.name = f'log-{len(frappe.activity)}'
                 frappe.activity.append(dict(self, name=self.name, creation=self_.NOW))
@@ -616,6 +650,11 @@ class Join(unittest.TestCase):
             state['signed'].append((action, strict))
             if state['signature']:
                 refuse('signature', state['signature'])
+
+        def key_mark(user):
+            if state['mark'] is None:
+                refuse('The phone\'s key cannot be checked right now.', 'key_check_unavailable')
+            return state['mark']
         fakes = {
             'erpnext_drive_integrations.custom_hr.app_settings': {
                 'alert': lambda key, title, detail, state='open', severity='warning':
@@ -626,7 +665,7 @@ class Join(unittest.TestCase):
                 'require_signed_decision': signed},
             'erpnext_drive_integrations.custom_hr.send_token': {
                 'in_use': lambda: state['send_only'], 'refuse_send_only': lambda what=None: refuse('send only', 'send_only'),
-                'key_mark': lambda user: state['mark'], '_sign_in_ends_at': lambda binding: state['ends']},
+                'REKEYED': 'rekeyed', 'key_mark': key_mark, '_sign_in_ends_at': lambda binding: state['ends']},
             'erpnext_drive_integrations.custom_hr.request_log': {'refuse': None},
             'erpnext_drive_integrations.portal.mobile': {
                 'token_binding_now': lambda: state['binding'], 'binding_device': lambda b: b['device'],
@@ -891,8 +930,11 @@ class Join(unittest.TestCase):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
 
-    def record(self, key_id, user, created='2026-12-13T09:59:00Z'):
-        self.frappe.keys.append(key_row(key_id, user, created))
+    def record(self, key_id, user, created='2026-12-13T09:59:00Z', **change):
+        self.frappe.keys.append(dict(key_row(key_id, user, created), **change))
+
+    def marks(self):
+        return [row.get('removal') for row in self.frappe.keys]
 
     def test_a_leavers_phone_nodes_are_removed_through_the_key_service_and_only_theirs(self):
         phone = self.load()
@@ -903,7 +945,8 @@ class Join(unittest.TestCase):
                                      'user': 'worker@example.com'})   # a planted log row: never sent
         phone.remove_nodes_later('worker@example.com', 'sessions_ended')
         self.assertEqual(self.frappe.enqueued, [(phone.JOB, {'queue': 'short', 'enqueue_after_commit': False,
-                                                              'user': 'worker@example.com', 'why': 'sessions_ended'})])
+                                                              'user': 'worker@example.com', 'why': 'sessions_ended',
+                                                              'at': str(self.NOW)})])
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'sessions_ended'), 2)
         self.assertEqual(self.maker.removals, [[('19', '2026-12-13T10:30:00Z'), ('17', '2026-12-13T09:59:00Z')]],
                          'the person\'s keys, newest first, each with its time')
@@ -915,10 +958,15 @@ class Join(unittest.TestCase):
         phone = self.load()
         later = []
         self.frappe.db.after_commit = types.SimpleNamespace(add=later.append)
+        self.record('17', 'worker@example.com')
         phone.remove_nodes_later('worker@example.com', 'user_disabled')
         self.assertEqual((len(self.frappe.enqueued), len(later)), (1, 1), 'at once, whatever the request does')
+        after = self.NOW + datetime.timedelta(seconds=2)
+        self.frappe.utils.now_datetime = lambda: after
         later[0]()
-        self.assertEqual(self.frappe.enqueued[0], self.frappe.enqueued[1])
+        first, second = (kwargs for _, kwargs in self.frappe.enqueued)
+        self.assertEqual((first['at'], second), (str(self.NOW), dict(first, at=str(after))),
+                         'a key made between the two is still ended')
 
     def test_a_removal_that_fails_part_way_is_logged(self):
         phone = self.load()
@@ -934,7 +982,9 @@ class Join(unittest.TestCase):
         phone = self.load()
         self.record('17', 'worker@example.com')
         self.assertEqual(phone.retry_removals(), 0)
-        self.assertEqual((self.maker.removals, self.alerts), ([], []), 'nothing waits: nothing asked')
+        self.assertEqual((self.maker.removals, self.alerts), ([], [('phone-nodes-not-removed', 'resolved', 'warning')]),
+                         'nothing waits: nothing asked, and a close that was lost is sent again')
+        self.alerts.clear()
         self.maker.remove_fails = True
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 0)
         self.record('30', 'worker@example.com')   # a key of a later, proper sign-in: never touched by the retry
@@ -943,7 +993,7 @@ class Join(unittest.TestCase):
         later = self.NOW + datetime.timedelta(hours=1)
         self.frappe.utils.now_datetime = lambda: later
         phone.remove_nodes_job('worker@example.com', 'user_disabled')
-        self.assertEqual(self.frappe.keys[0]['removal_since'], self.NOW, 'counted from the first failure')
+        self.assertEqual(self.frappe.keys[0]['removal_since'], self.NOW, 'counted from the first try')
         self.frappe.keys[1].update(removal=None, removal_since=None)
         self.assertEqual(phone.retry_removals(), 1)
         self.assertEqual(self.alerts, [('phone-nodes-not-removed', 'open', 'critical')])
@@ -964,19 +1014,132 @@ class Join(unittest.TestCase):
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 1)
 
     def test_removal_is_off_without_the_phone_token_and_never_fails_the_caller(self):
+        # The one deliberate way to stop removals (SOP thin-client-approval.md, C1.7): only `phone_token` taken out.
         phone = self.load(service={'url': SERVICE['url'], 'token': 't' * 40})
         self.record('17', 'worker@example.com')
         phone.remove_nodes_later('worker@example.com', 'kill_switch')
         self.assertEqual(self.frappe.enqueued, [])
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
-        self.assertEqual(self.maker.removals, [])
+        self.assertEqual((self.maker.asks, self.marks()), (0, [None]))
         phone = self.load()
+        phone.remove_nodes_later('nobody@example.com', 'kill_switch')
+        self.assertEqual(self.frappe.enqueued, [], 'no keys, no job')
         self.assertEqual(phone.remove_nodes_job('nobody@example.com', 'kill_switch'), 0, 'no keys, no call')
         self.record('17', 'worker@example.com')
         self.maker.remove_fails = True
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
         self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
                                                'kill_switch: approval_service_error')])
+
+    def test_a_key_service_setting_that_is_off_or_wrong_never_drops_a_removal(self):
+        # Security review of the follow-up, 1 (blocking): no mark, no retry and no alert.
+        for service in (None, {}, 'typo', dict(SERVICE, enabled=False), dict(SERVICE, url='http://8.8.8.8'),
+                        dict(SERVICE, phone_token='short'), {'phone_token': SERVICE['phone_token']}):
+            phone = self.load(service=service)
+            self.record('17', 'worker@example.com')
+            phone.remove_nodes_later('worker@example.com', 'user_disabled')
+            self.assertEqual(len(self.frappe.enqueued), 1, service)
+            self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 0)
+            self.assertEqual((self.marks(), self.maker.asks), (['user_disabled'], 0), service)
+            self.assertIn(('private-network: phone nodes not removed', 'user_disabled: no key service'),
+                          self.frappe.logged)
+            later = self.NOW + datetime.timedelta(hours=1)
+            self.frappe.utils.now_datetime = lambda later=later: later
+            self.assertEqual((phone.retry_removals(), self.alerts),
+                             (1, [('phone-nodes-not-removed', 'open', 'critical')]), service)
+            self.assertEqual(self.marks(), ['user_disabled'], 'the retry keeps it too')
+            self.frappe.conf['cloud_thinclient_approval'] = SERVICE   # the operator put the setting right
+            self.assertEqual((phone.retry_removals(), self.marks()), (0, [None]), service)
+            self.assertEqual(self.maker.removals, [[('17', '2026-12-13T09:59:00Z')]])
+
+    def test_a_job_that_dies_leaves_its_mark_committed_before_the_service_is_asked(self):
+        # Security review of the follow-up, 2.
+        phone = self.load()
+        self.record('17', 'worker@example.com')
+        self.maker.remove_phone_nodes = mock.Mock(side_effect=MemoryError())   # a killed worker
+        with self.assertRaises(MemoryError):
+            phone.remove_nodes_job('worker@example.com', 'user_disabled')
+        self.assertEqual((self.marks(), self.frappe.events), (['user_disabled'], ['commit']))
+        del self.maker.remove_phone_nodes
+        self.assertEqual((phone.retry_removals(), self.marks()), (0, [None]))
+
+    def test_every_key_is_asked_for_in_parts_of_200_and_a_finished_part_is_done(self):
+        # Security review of the follow-up, 4: keys after the 200th were never sent.
+        phone = self.load()
+        for n in range(450):
+            self.record(str(1000 + n), 'worker@example.com')
+        self.maker.refuses = {'1449'}   # in the first part: the newest
+        phone.remove_nodes_job('worker@example.com', 'user_disabled')
+        self.assertEqual([len(part) for part in self.maker.removals], [200, 50])
+        self.assertEqual(self.marks(), [None] * 250 + ['user_disabled'] * 200)
+        self.maker.refuses, self.maker.removals = set(), []
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual([len(part) for part in self.maker.removals], [200])
+
+    def test_one_refused_key_holds_back_nobody_else_and_the_alert_stays_until_nothing_waits(self):
+        # Security review of the follow-up, 4.
+        phone = self.load()
+        long_ago = self.NOW - datetime.timedelta(hours=2)
+        self.record('17', 'worker@example.com', removal='user_disabled', removal_since=long_ago)
+        for n in range(250):
+            self.record(str(1000 + n), f'person{n}@example.com', removal='user_disabled', removal_since=long_ago)
+        self.maker.refuses = {'17'}
+        self.assertEqual(phone.retry_removals(), 1)
+        self.assertEqual(self.marks(), ['user_disabled'] + [None] * 250)
+        self.assertEqual(self.alerts, [('phone-nodes-not-removed', 'open', 'critical')])
+        self.maker.refuses = set()
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual(self.alerts[-1][1], 'resolved')
+
+    def test_a_removal_marked_during_a_pass_keeps_the_alert_open(self):
+        phone = self.load()
+        self.record('17', 'worker@example.com', removal='user_disabled', removal_since=self.NOW)
+
+        def removed(keys):
+            self.record('18', 'other@example.com', removal='user_disabled', removal_since=self.NOW)
+            return ['5'], 0
+        self.maker.remove_phone_nodes = removed
+        self.assertEqual((phone.retry_removals(), self.alerts), (1, []), 'nothing says "back to normal" yet')
+
+    def test_a_service_that_is_down_is_asked_once_in_a_pass(self):
+        phone = self.load()
+        for n in range(3):
+            self.record(str(n + 1), f'person{n}@example.com', removal='user_disabled', removal_since=self.NOW)
+        self.maker.remove_fails = True
+        self.assertEqual((phone.retry_removals(), self.maker.asks), (3, 1))
+
+    def test_a_new_phone_keeps_its_own_key(self):
+        # Security review of the follow-up, 6: the enrolment is noticed up to 5 minutes late, after the new phone joined.
+        phone = self.load()
+        self.record('17', 'worker@example.com', phone_key='e' * 64)   # the old phone
+        self.record('18', 'worker@example.com', phone_key=None)       # from before this field
+        self.record('19', 'worker@example.com')                       # the new phone, joined before the sweep
+        later = self.NOW + datetime.timedelta(seconds=1)
+        self.record('20', 'worker@example.com', phone_key='d' * 64, creation=later)   # made after the event
+        self.state['mark'] = None   # the sign-in service cannot tell now which phone is the person's
+        phone.remove_nodes_job('worker@example.com', 'rekeyed', str(self.NOW))
+        self.assertEqual((self.maker.asks, self.marks()), (0, ['rekeyed'] * 3 + [None]))
+        self.assertIn(('private-network: phone nodes not removed', 'rekeyed: key_check_unavailable'), self.frappe.logged)
+        self.state['mark'] = 'f' * 64
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual([[i for i, _ in part] for part in self.maker.removals], [['17', '18']])
+        self.assertEqual(self.marks(), [None] * 4)
+
+    def test_a_person_switched_off_loses_every_key_also_with_a_new_phone_waiting(self):
+        phone = self.load()
+        self.record('17', 'worker@example.com', phone_key='e' * 64)
+        self.record('19', 'worker@example.com')
+        self.maker.remove_fails = True
+        phone.remove_nodes_job('worker@example.com', 'rekeyed')
+        self.assertEqual(self.marks(), ['rekeyed', None], 'the new phone\'s key is not in it')
+        self.frappe.keys[1].update(removal='rekeyed', removal_since=self.NOW)   # and where it could not be told yet
+        phone.remove_nodes_job('worker@example.com', 'user_disabled')
+        self.assertEqual(self.marks(), ['user_disabled'] * 2)
+        phone.remove_nodes_job('worker@example.com', 'rekeyed')
+        self.assertEqual(self.marks(), ['user_disabled'] * 2, 'a new phone never cancels it')
+        self.maker.remove_fails = False
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual([[i for i, _ in part] for part in self.maker.removals], [['17', '19']])
 
 
 class PhoneNetworkKeyDoctype(unittest.TestCase):

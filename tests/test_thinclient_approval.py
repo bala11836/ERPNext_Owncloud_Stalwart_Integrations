@@ -9,6 +9,7 @@ presence guard are faked. The typed-code command, the fallback, is run with a fa
 """
 import datetime
 import hashlib
+import http.client
 import importlib
 import importlib.util
 import io
@@ -478,16 +479,64 @@ class ServicePhoneKeys(unittest.TestCase):
     def test_a_removal_that_failed_goes_on_at_every_sweep_until_it_succeeds(self):
         # Second review of #487, 1: the key was tried again, its node never.
         hs = FakePhoneHeadscale(nodes=[phone_node('1', '41'), phone_node('2', '9')], fail={'node/1'})
-        pair = ('41', '2026-12-13T06:00:00Z')   # a key long past its own expiry: only its node is left
+        pair = ('41', '2026-12-13T06:00:00Z')   # not in the file any more
         self.assertEqual(svc.remove_phone_nodes(hs, self.pending, {pair}, NOW),
                          {'ok': True, 'removed': [], 'failed': 1})
-        self.assertEqual(self.pending.load(), [{'id': pair[0], 'created': pair[1], 'end': True}])
+        self.assertEqual(self.pending.load(), [{'id': pair[0], 'created': pair[1], 'end': True,
+                                                'until': (NOW + datetime.timedelta(hours=1)).timestamp()}])
         svc.sweep(hs, self.pending, NOW + datetime.timedelta(days=2))
         self.assertEqual(len(self.pending.load()), 1, 'still refused: kept, however long it takes')
         hs.fail.clear()
         svc.sweep(hs, self.pending, NOW + datetime.timedelta(days=2, seconds=10))
         self.assertEqual(self.pending.load(), [])
         self.assertEqual([c[1] for c in hs.calls if c[0] == 'DELETE'], ['node/1'] * 3, 'never another person\'s node')
+
+    def test_after_a_lost_file_a_key_is_watched_until_it_can_no_longer_be_used(self):
+        # Security review of the follow-up, 5: the key may still be open, and its phone joins again after the removal.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        pair = ('41', '2026-12-13T06:00:00Z')
+        out = svc.remove_phone_nodes(hs, self.pending, {pair}, NOW)
+        self.assertEqual((out['removed'], out['failed']), (['1'], 1), 'its node goes; not finished')
+        hs.nodes = [phone_node('7', '41')]
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(minutes=59))
+        self.assertEqual([c[1] for c in hs.calls if c[0] == 'DELETE'], ['node/1', 'node/7'])
+        hs.nodes = [phone_node('8', '41')]
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(hours=1))
+        self.assertEqual([c[1] for c in hs.calls if c[0] == 'DELETE'], ['node/1', 'node/7', 'node/8'], 'once more')
+        self.assertEqual(self.pending.load(), [])
+        self.assertFalse([c for c in hs.calls if c[1] == 'preauthkey/expire'], 'never by an id this file does not know')
+
+    def test_an_answer_that_is_no_list_of_nodes_is_never_read_as_none_left(self):
+        # Security review of the follow-up, 3.
+        pair = ('41', CREATED[:19] + 'Z')
+        for nodes in ({}, None, 'x', {'1': phone_node('1', '41')}):
+            hs = FakePhoneHeadscale()
+            hs.nodes = nodes
+            with self.assertRaises(svc.Refused, msg=nodes) as refused:
+                svc.remove_phone_nodes(hs, self.pending, {pair}, NOW + datetime.timedelta(days=1))
+            self.assertEqual(refused.exception.code, 'headscale_unreachable')
+            self.assertEqual([e['id'] for e in self.pending.load()], ['41'], 'kept for the next sweep')
+        for body, good in ((b'', False), (b'[]', False), (b'null', False), (b'x', False), (b'{}', True),
+                           (http.client.IncompleteRead(b''), False)):
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.read.side_effect = [body]
+            client = svc.Headscale('http://100.64.0.5:8085', 'k', opener=lambda *a, **k: answer)
+            if good:
+                self.assertEqual(client.call('DELETE', 'node/1'), {})
+                continue
+            with self.assertRaises(svc.Refused, msg=body) as refused:
+                client.call('GET', 'node')
+            self.assertEqual(refused.exception.code, 'headscale_unreachable')
+
+    def test_a_sweep_stops_at_a_control_server_that_is_down_also_for_keys_nobody_acknowledged(self):
+        hs = FakePhoneHeadscale()
+        for ident in ('41', '42', '43'):
+            hs.answer = dict(hs.answer, id=ident)
+            svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+        hs.calls.clear()
+        hs.down = True
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=200))
+        self.assertEqual((len(hs.calls), len(self.pending.load())), (1, 3), 'one time-out, not one for each key')
 
     def test_a_control_server_that_is_down_is_asked_once_and_everything_is_kept(self):
         # Second review of #487, 5: not one time-out for each key.

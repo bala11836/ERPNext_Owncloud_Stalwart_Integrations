@@ -581,9 +581,12 @@ def user_changed(doc, method=None):
 
 
 def employee_changed(doc, method=None):
-    """Employee, on_update: an Employee no longer Active ends their user's send-only tokens."""
-    if doc.get('user_id') and doc.get('status') and doc.get('status') != 'Active':
-        end(doc.get('user_id'), USER_DISABLED)
+    """Employee, on_update: an Employee no longer Active ends their user's send-only tokens, also when the same save takes
+    the user off the Employee."""
+    if doc.get('status') and doc.get('status') != 'Active':
+        before = doc.get_doc_before_save()
+        for user in dict.fromkeys((doc.get('user_id'), before.get('user_id') if before else None)):
+            end(user, USER_DISABLED)
 
 
 WAKE_MARK = 'unformat:send_wake:'

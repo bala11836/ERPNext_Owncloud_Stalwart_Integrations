@@ -532,11 +532,21 @@ class WhatEndsIt(SendToken):
     def test_disabling_the_user_or_the_employee_ends_it_at_once(self):
         send_token.user_changed(Bag(name='pm@x', enabled=1))
         self.assertEqual(self.row()['status'], 'Live')
-        send_token.employee_changed(Bag(user_id='pm@x', status='Active'))
+        def saved(before, **now):
+            send_token.employee_changed(Bag(now, get_doc_before_save=lambda: before))
+        saved(Bag(user_id='pm@x'), user_id='pm@x', status='Active')
         self.assertEqual(self.row()['status'], 'Live')
-        send_token.employee_changed(Bag(user_id='pm@x', status='Left'))
+        saved(None, user_id='pm@x', status='Left')   # a new record
         self.assertEqual(self.row()['end_reason'], 'user_disabled')
         self.refused_send('send_token_invalid', self.raw)
+
+    def test_an_employee_set_to_left_and_taken_off_the_user_in_one_save_ends_it_too(self):
+        # Security review of the P241 follow-up, 7: `user_id` is empty by the time of on_update.
+        with mock.patch('erpnext_drive_integrations.private_network.phone.remove_nodes_later') as nodes:
+            send_token.employee_changed(Bag(user_id=None, status='Left',
+                                            get_doc_before_save=lambda: Bag(user_id='pm@x', status='Active')))
+        nodes.assert_called_once_with('pm@x', 'user_disabled')
+        self.assertEqual(self.row()['end_reason'], 'user_disabled')
 
     def test_a_suspended_key(self):
         with mock.patch.object(presence, 'suspended', return_value=True):

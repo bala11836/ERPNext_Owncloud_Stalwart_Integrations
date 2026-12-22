@@ -152,8 +152,10 @@ this service only acts on a code the ERP sends.
   - `POST /phone-nodes-remove` with `{"keys": [{"id", "created"}, ...]}` (1 to 200): expires those of these keys that
     may still be used, then deletes the nodes tagged exactly `tag:phone` that joined with one of these keys, matched on
     id **and** `createdAt`. Answers `{"ok", "removed", "failed"}` (`failed`: the keys not finished), or
-    `headscale_unreachable` at the first request the control server does not answer. The keys not finished stay in the
-    pending file, are never acknowledged again, and are tried at every check between requests until they are done.
+    `headscale_unreachable` at the first request the control server does not answer, or answers with no list of nodes.
+    The keys not finished stay in the pending file, are never acknowledged again, and are tried at every check between
+    requests until they are done. A key the file does not know is never expired by its id; it counts as not finished until
+    an hour after its `createdAt`, and its nodes are removed until then.
   - More codes: `unknown_key` (404).
 - `GET /healthz`: `{"ok": true}`. Nothing else is served.
 - It answers only addresses in `APPROVAL_ALLOW_FROM` (its own check) and systemd's IP firewall allows only what the

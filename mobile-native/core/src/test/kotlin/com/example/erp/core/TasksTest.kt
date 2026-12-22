@@ -197,6 +197,9 @@ class TasksTest {
         assertTrue(Tasks.dueSoon(due, today))
         assertTrue(Tasks.dueSoon(due, today.minusDays(6)))
         assertFalse(Tasks.dueSoon(due, today.minusDays(7)))
+        // P310: the server's `tasks_soon_days` widens or narrows it; 7 when not given.
+        assertTrue(Tasks.dueSoon(due, today.minusDays(7), soonDays = 8))
+        assertFalse(Tasks.dueSoon(due, today.minusDays(1), soonDays = 1))
         // A finished task is never late, a task without a date never due.
         assertEquals(0, Tasks.daysLate(due.copy(state = TaskState.DONE), today.plusDays(9)))
         assertFalse(Tasks.dueSoon(due.copy(dueDate = null), today))

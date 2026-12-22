@@ -178,9 +178,20 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **A support session needs the person's consent** (owner, 7 December 2026). No VNC password: a connection starts only
   after the person at the thin client accepts "Support wants to see your screen: Accept / Decline"; a banner with **End
   now** shows while it runs; declined or unanswered is refused; every request and answer is logged (who, device, when,
-  the answer). The tag (`tag:admin` only) and the private network stay the outer gates. Why: the person is the lock and
-  it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody can look
-  at a thin client nobody is sitting at; for those the answer is a reload of the image.
+  the answer). ~~The tag (`tag:admin` only) and the private network stay the outer gates.~~ (replaced 21 December
+  2026, below: the administrator's own sign-in and the private network are the outer gates). Why: the person is the
+  lock and it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody
+  can look at a thin client nobody is sitting at; for those the answer is a reload of the image.
+- **Who looks, with what, and view-only** (owner, 21 December 2026, P348; decision log "the support screen is viewed
+  with UltraVNC's viewer"): a signed-in administrator looks, on whatever computer they use; what they reach comes from
+  their own sign-in to the private network through the sign-in service (`group:admins`), not from the computer, which
+  carries no tag ("dont go by devices. its always the logged user and his previleges"). Administrators view for now; a
+  support role with a narrower privilege comes later. The viewer is the UltraVNC Viewer (Windows, "Viewer Only"),
+  started with `/viewonly`; TigerVNC's viewer is the alternative. View-only is the baseline ("only the screen is
+  shared. remote admin can't operate or execute any commands in the remote session. thats the baseline"); the thin
+  client itself refuses keys and clicks (wayvnc with its input disabled) from the next thin-client update, so the
+  baseline does not rest on the viewer's switch. Steps: SOP `thin-client-image.md`, "Support with the person's
+  consent".
 - **A support session is view-only** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate
   or execute any commands in the remote session. thats the baseline"). The thin client itself refuses the viewer's
   keys, clicks and pasted text (wayvnc `--disable-input`), so it does not depend on the viewer. See section 20.

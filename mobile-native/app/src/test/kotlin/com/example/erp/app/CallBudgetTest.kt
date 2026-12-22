@@ -460,49 +460,59 @@ class CallBudgetTest {
         }
     }
 
-    /** CB9: Verify my number asks its status every 20 s +-20 % only while the screen is shown; nothing once it is left. */
+    /**
+     * CB9: Verify my number asks its status every 20 s +-20 % only while the screen is shown; nothing once it is left.
+     *
+     * The screen's loop reads the steady clock on each of its seconds and stands still while a question is out. The question
+     * itself goes to a worker, so right after a second nobody can see here whether one is starting. A second therefore counts
+     * only once the loop went round again; else a slow worker eats seconds, and the screen seems to ask too seldom.
+     */
     @Test
     fun cb9_theNumberCheckAsksOnlyWhileShownAndSpread() {
         NumberCheckIds.clear()
-        // b62: each status answer says another number of tries (2, 3, 4, 2, ...), so the test sees when the screen has the
-        // latest answer, not only that the call came back (the answer is still read on the worker after that).
-        val statusAnswers = AtomicInteger()
-        fun tries(n: Int) = 2 + (n - 1) % 3
-        val numberMeter = Meter({ method, args, id ->
-            val reply = numberServer.call(method, args, id)
-            if (method == com.example.erp.core.NumberCheck.START || method == com.example.erp.core.NumberCheck.PENDING) reply
-            else (reply as Reply.Answer).copy(fields = reply.fields + ("tries_left" to "${tries(statusAnswers.incrementAndGet())}"))
-        }, answerMs = 0)
-        fun answered() = statusAnswers.get().let { n -> n > 0 && compose.onAllNodesWithText("${tries(n)} tries left today").fetchSemanticsNodes().isNotEmpty() }
+        val numberMeter = Meter(numberServer, answerMs = 0)
+        var clockReads = 0
+        fun asked() = numberMeter.calls.count { it == "number_check_status" }
+        /** One more second of the screen's loop: the question of the second before, if any, was made and answered. */
+        fun second() {
+            val seen = clockReads
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(1_000); clockReads > seen }
+        }
+        /** Until one more question was made and answered: the next is at least 14 s away, so none is starting. */
+        fun untilAsked() {
+            val before = asked()
+            repeat(60) { if (asked() == before) second() }
+            second()
+        }
         val server = ServerNumberCheck(numberMeter, numberMeter, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
-            compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
+            compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { clockReads++; 1_000_000L }) } } }
             row("Verify my number")
-            waitFor("left")
-            compose.waitUntil(WAIT_MS) { numberMeter.onWay.get() == 0 && answered() }
-            val before = numberMeter.calls.count { it == "number_check_status" }
-            // A second at a time: each status question goes off the main thread and the countdown waits for it.
-            repeat(120) {
-                compose.mainClock.advanceTimeBy(1_000)
-                compose.waitUntil(WAIT_MS) { numberMeter.onWay.get() == 0 && answered() }
-                compose.waitForIdle()
+            // The code is on the phone, and the start's own status answer and the waiting list are in.
+            compose.waitUntil(WAIT_MS) {
+                NumberCheckIds.live != null && compose.onAllNodesWithText("Getting a code.").fetchSemanticsNodes().isEmpty() &&
+                    numberMeter.calls.contains("number_checks_pending") && numberMeter.onWay.get() == 0
             }
-            val asked = numberMeter.calls.count { it == "number_check_status" } - before
+            untilAsked()
+            val before = asked()
+            repeat(120) { second() }
+            val asked = asked() - before
             println("b57 number check: $asked status questions in 120 s")
-            assertTrue("Call budget for the number check: $asked status questions in 120 s, at most 7 (every 16 to 24 s)", asked in 4..7)
-            // In the background (CREATED): nothing is asked.
+            assertTrue("Call budget for the number check: $asked status questions in 120 s, 5 to 7 expected (every 16 to 24 s)", asked in 5..7)
+            // In the background (CREATED): nothing is asked, and the loop that asks stands still (seen here at once, without a worker).
+            untilAsked()
             compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
             compose.waitForIdle()
-            val hidden = numberMeter.calls.size
+            val hidden = numberMeter.calls.size to clockReads
             repeat(60) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
-            assertEquals("Call budget for the number check: nothing asked while the app is not in front", hidden, numberMeter.calls.size)
+            assertEquals("Call budget for the number check: nothing asked while the app is not in front (calls, loop)", hidden, numberMeter.calls.size to clockReads)
             compose.runOnIdle { onScreen = false }
             compose.waitForIdle()
-            val left = numberMeter.calls.size
+            val left = numberMeter.calls.size to clockReads
             compose.mainClock.advanceTimeBy(120_000)
             compose.waitForIdle()
-            assertEquals("Call budget for the number check: nothing asked once the screen is left", left, numberMeter.calls.size)
+            assertEquals("Call budget for the number check: nothing asked once the screen is left (calls, loop)", left, numberMeter.calls.size to clockReads)
         } finally {
             NumberCheckIds.clear()
         }

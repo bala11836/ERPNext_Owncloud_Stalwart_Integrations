@@ -91,10 +91,11 @@ class Computer(jobs.Jobs):
                 mock.patch.object(app_settings, 'alert',
                                   side_effect=lambda *a, **k: self.alerts.append((a, k))),
                 mock.patch.object(late_save, '_zone', return_value='UTC'),
+                mock.patch.object(fake, 'enqueue', side_effect=self.queued),
                 mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.owner)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.drawn = []
+        self.drawn, self.tried = [], []
         fake.db.employees[ADMIN2] = 'EMP-BOSS'
         self.computer(ADMIN)
         self.keep()
@@ -172,6 +173,13 @@ class Computer(jobs.Jobs):
     def qr(self, text, title=''):
         self.drawn.append((text, title))
         return '<svg/>'
+
+    def queued(self, method, queue=None, enqueue_after_commit=True, **kwargs):
+        """The job of a refused try; it runs whatever becomes of the request (the test runs it itself)."""
+        if method.endswith('.record_tried'):
+            assert enqueue_after_commit is False, 'a refused request never commits'
+            return self.tried.append(kwargs)
+        return gates.enqueue(method, queue, enqueue_after_commit, **kwargs)
 
     # ---------- who calls ----------
     def computer(self, user, device='qr', sid=None):
@@ -476,9 +484,16 @@ class AnotherPerson(Computer):
         change = self.start()['change']
         self.phone(ADMIN2)
         self.turned_away('change_not_yours', api.computer_change, change)
-        # `logged` keeps the row although the request itself was undone
-        self.assertEqual([(r['user'], r['subject']) for r in self.records if r['doctype'] == 'Activity Log'],
-                         [(ADMIN2, 'computer-change: change_not_yours')])
+        self.confirm_refused('change_not_yours', change)
+        self.phone()
+        self.confirm_refused('change_mismatch', change, value='6')
+        self.assertEqual([], self.records, 'the request itself is undone')
+        self.assertEqual([(t['user'], t['what']) for t in self.tried],
+                         [(ADMIN2, 'change_not_yours'), (ADMIN2, 'change_not_yours'), (ADMIN, 'change_mismatch')])
+        computer_changes.record_tried(**self.tried[0])  # the background job
+        log, = self.records
+        self.assertEqual((log['user'], log['subject']), (ADMIN2, 'computer-change: change_not_yours'))
+        self.assertIn(ADMIN, log['content'])
 
     def test_a_change_of_a_person_who_is_no_admin_any_more(self):
         change = self.start()['change']

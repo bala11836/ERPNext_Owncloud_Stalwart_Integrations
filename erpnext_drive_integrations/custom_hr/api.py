@@ -991,11 +991,11 @@ def admin_setting_set(page, key, value=None, reason=None, request_id=None, befor
     from erpnext_drive_integrations.custom_hr import admin_phone
     require_user()
     if computer_request is not None:
-        return computer_changes.logged(lambda: request_log.once(
+        return request_log.once(
             'admin_setting_set', request_id,
             lambda: computer_changes.confirm(computer_request, page, key, value, reason, before),
             content=dict(page=page, key=key, value=value, reason=reason, before=before,
-                         computer_request=computer_request)))
+                         computer_request=computer_request))
     return request_log.once('admin_setting_set', request_id,
                             lambda: admin_phone.change_setting(page, key, value, reason, before),
                             content=dict(page=page, key=key, value=value, reason=reason, before=before))
@@ -1046,7 +1046,7 @@ def computer_change(change):
     `admin_setting_set` with exactly these values and `computer_request`. Refusals: phone_only, not_allowed,
     change_gone, change_not_yours, computer_signed_out, stale_decision, limit_reached."""
     require_user()
-    return computer_changes.logged(lambda: computer_changes.show(change))
+    return computer_changes.show(change)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -1055,8 +1055,8 @@ def computer_change_stop(change, request_id=None):
     """The admin's key phone, "Not me": the change is stopped and the admins and the owners are told. Answers `code`
     `done`. Refusals: phone_only, not_allowed, change_gone, change_not_yours, in_progress, limit_reached."""
     require_user()
-    return computer_changes.logged(lambda: request_log.once(
-        'computer_change_stop', request_id, lambda: computer_changes.stop(change), content=dict(change=change)))
+    return request_log.once('computer_change_stop', request_id, lambda: computer_changes.stop(change),
+                            content=dict(change=change))
 
 
 # Approve on the phone, started on a computer (P183): see phone_requests.py.

@@ -57,9 +57,6 @@ COMPUTER_DEVICES = (rules.QR,)
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
-# Refusals that may mean someone tries it on: written down although the request itself is undone.
-LOGGED = ('change_not_yours', 'change_mismatch')
-TRIED_LOCAL = 'p364_tried'
 
 
 def _refuse(message, code, exc=None):
@@ -272,7 +269,7 @@ def confirm(change, page, key, value, reason, before):
     sent = (page, key, admin_phone.as_text(admin_phone.sent_value(value)), str(reason or '').strip(),
             None if before is None else str(before).strip())
     if sent != (row.setting_page, row.setting_key, row.new_value or '', row.reason, row.before_value or ''):
-        _tried(row)
+        _tried(row, 'change_mismatch')
         _refuse(_('What was sent is not the change you were shown. Nothing was changed. Scan the code again.'),
                 'change_mismatch')
     if admin_phone.known_setting(page, key)[4]:
@@ -345,7 +342,7 @@ def _gone():
 
 
 def _not_yours(row):
-    _tried(row)
+    _tried(row, 'change_not_yours')
     _refuse(_('Another person\'s account started this change. You cannot confirm it. Nothing was changed.'),
             'change_not_yours', frappe.PermissionError)
 
@@ -374,23 +371,18 @@ def _log(user, what, detail):
         frappe.log_error(title=f'{RECORD} not recorded')
 
 
-def _tried(row):
-    presence._set_local(TRIED_LOCAL, f'The change was started by {row.user} on the computer signed in at '
-                                     f'{_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}).')
+def _tried(row, what):
+    """A refusal that may mean someone tries it on is written down although the request itself is undone: by a
+    background job queued now, never by a commit in a request that keeps its ID (as face_phone.record_refused)."""
+    frappe.enqueue('erpnext_drive_integrations.custom_hr.computer_changes.record_tried', queue='short',
+                   enqueue_after_commit=False, user=frappe.session.user, what=what, detail=(
+                       f'The change was started by {row.user} on the computer signed in at '
+                       f'{_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}). Nothing was changed.'))
 
 
-def logged(call):
-    """Carry `call` out; a refusal of LOGGED is written down after the request's own work is undone (the refusal would
-    undo the row too)."""
-    try:
-        return call()
-    except Exception:
-        code = (getattr(frappe.local, 'response', None) or {}).get('code')
-        if code in LOGGED:
-            frappe.db.rollback()
-            _log(frappe.session.user, code, (presence._local(TRIED_LOCAL) or '') + ' Nothing was changed.')
-            frappe.db.commit()
-        raise
+def record_tried(user, what, detail):
+    """Background job (`_tried`)."""
+    _log(user, what, detail)
 
 
 STOPPED_TITLE = 'A settings change from a computer was stopped with "Not me"'

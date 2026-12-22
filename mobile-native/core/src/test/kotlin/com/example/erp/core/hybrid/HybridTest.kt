@@ -48,7 +48,7 @@ class HybridTest {
         val qrText = "FIDO:/" + bytesToDigits(Cbor.encode(mapOf(0L to compressed(identity.public as ECPublicKey), 1L to secret, 2L to 2L, 3L to 1_790_000_000L, 5L to "ga")))
         lateinit var channel: Channel
         private lateinit var noise: Noise
-        private val ephemeral = Hybrid.newKeyPair()
+        val ephemeral = Hybrid.newKeyPair()
 
         /** Hears the advert; null when it is not this code's. */
         fun hear(advert: ByteArray): ByteArray? {
@@ -274,6 +274,91 @@ class HybridTest {
         val once = computerChannel.seal(byteArrayOf(1))
         phoneChannel.open(once)
         assertThrows(javax.crypto.AEADBadTagException::class.java) { phoneChannel.open(once) }
+    }
+
+    /**
+     * Owner's K11 review, point 2: a computer with the right psk (it heard the advert) but without the QR code's private
+     * key cannot open the phone's answer, and no frame it seals with the keys it gets is accepted by the phone.
+     */
+    @Test(timeout = 30_000)
+    fun withoutTheQrPrivateKeyTheAnswerDoesNotOpenAndNoFrameIsAccepted() {
+        val p = Pair2()
+        val out = p.session.received(p.computer.hear(p.advert)!!, p.clock)
+        assertNull(out.end)
+        val (answer, greeting) = out.send
+        val psk = Hybrid.psk(p.computer.secret, Hybrid.readAdvert(Hybrid.eidKey(p.computer.secret), p.advert)!!)
+        val qrKey = p.computer.identity.public as ECPublicKey
+        val wrongStatic = Hybrid.newKeyPair().private
+        fun attacker() = Noise(qrKey, psk).also { it.start(p.computer.ephemeral) }
+        assertThrows(javax.crypto.AEADBadTagException::class.java) { attacker().finish(answer, p.computer.ephemeral, wrongStatic) }
+        // Going on anyway with the keys it got: it cannot read the phone's greeting, and the phone accepts nothing from it.
+        val channel = attacker().finish(answer, p.computer.ephemeral, wrongStatic, checkAnswer = false)
+        assertThrows(javax.crypto.AEADBadTagException::class.java) { channel.open(greeting) }
+        val frame = channel.seal(byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest()))
+        val refused = p.session.received(frame, p.clock)
+        assertNull("no fingerprint asked", refused.ask)
+        assertTrue(refused.send.isEmpty())
+        assertEquals(HybridWords.DAMAGED, refused.end!!.sentence)
+        assertEquals(Session.Phase.ENDED, p.session.phase)
+    }
+
+    /**
+     * Owner's K11 review, point 2: one fixed handshake from outside this code. Made with the noiseprotocol library
+     * (Python, version 0.3.1, github.com/plizonczyk/noiseprotocol) running Noise_KNpsk0_P256_AESGCM_SHA256 with its
+     * own handshake and cipher state, P-256 plugged in through `cryptography` (points sent uncompressed, 65 bytes),
+     * prologue 0x01, fixed keys: the computer's static key 01..20, its ephemeral 21..40, the phone's ephemeral 41..60,
+     * psk 61..80 (hex, counting up). Chromium's v2_handshake_unittest.cc has no fixed-key vector (only round trips).
+     * The phone must answer with exactly the library's second message and get the library's two transport keys.
+     * Made again with `mobile-native/tools/noise_vector.py` (pinned versions and the exact P-256 adapter there).
+     */
+    @Test(timeout = 30_000)
+    fun theHandshakeMatchesAnIndependentNoiseLibraryWithFixedKeys() {
+        fun private(hexKey: String) = java.security.KeyFactory.getInstance("EC")
+            .generatePrivate(java.security.spec.ECPrivateKeySpec(java.math.BigInteger(1, unhex(hexKey)), Hybrid.P256))
+        fun pair(pub: ByteArray, priv: String) = KeyPair(Hybrid.fromUncompressed(pub), private(priv))
+        val computerStatic = Hybrid.fromUncompressed(unhex(
+            "04515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f4536be3a50f318fbf9a5475902a221502bef0d57e08c53b2cc0a56f17d9f9354"))
+        val computerStaticPrivate = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+        val computerEphemeralPrivate = "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"
+        val phoneEphemeral = pair(unhex(
+            "04261efbd3550cf068ef013ed7366ba32f5d6fe557b4b2abce8ade58cba168a55e1788a0b29a56a6abec4084c0c96bd3dcbca6b507f35dbea9e985708479d8bdc9"),
+            "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60")
+        val psk = unhex("6162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80")
+        val message1 = unhex(
+            "041f140146bfb1b251f84f4ddbe0d4cdcfd77afd984a9520e35794021f8312bb9eec995a08b1fa7704df3dcc0b50a9665263fb7711f95f9f8a449c5096e47c892be5140038b0e6ad6fcd0f713935f8baf3")
+        val message2 = "04261efbd3550cf068ef013ed7366ba32f5d6fe557b4b2abce8ade58cba168a55e1788a0b29a56a6abec4084c0c96bd3dcbca6b507f35dbea9e985708479d8bdc909c9160e2afc5ce2245964d1969598ba"
+        val computerToPhone = unhex("27cca364689e7dcf1b2eab34e2d95234643fafa30b28a653aa6ffce9317dcd35")
+        val phoneToComputer = unhex("89a42e8bcc8b8ce94dd5635b610d9193ee19932a627d11984c613999d75ee923")
+
+        // The computer's side of this code writes the library's first message.
+        val computerEphemeral = pair(message1.copyOf(65), computerEphemeralPrivate)
+        val computer = Noise(computerStatic, psk)
+        assertEquals(hex(message1), hex(computer.start(computerEphemeral)))
+        // The phone answers with the library's second message.
+        val (answer, phone) = Noise(computerStatic, psk).respond(message1, computerStatic, phoneEphemeral)
+        assertEquals(message2, hex(answer))
+        // The transport keys are the library's: a frame sealed with each key opens on the right side.
+        fun sealWith(key: ByteArray, message: ByteArray): ByteArray = Channel(read = ByteArray(32), write = key.copyOf()).seal(message)
+        assertArrayEquals(byteArrayOf(1, 4), phone.open(sealWith(computerToPhone, byteArrayOf(1, 4))))
+        val toComputer = phone.seal(byteArrayOf(9))
+        assertArrayEquals(byteArrayOf(9), Channel(read = phoneToComputer.copyOf(), write = ByteArray(32)).open(toComputer))
+        // And the computer's side of this code agrees.
+        val computerChannel = computer.finish(answer, computerEphemeral, private(computerStaticPrivate))
+        assertArrayEquals(byteArrayOf(9), computerChannel.open(toComputer))
+    }
+
+    @Test(timeout = 30_000)
+    fun h24ACodeAskingToMakeAKeyIsRefusedAtScanTime() {
+        fun code(kind: String?): Hybrid.Qr {
+            val c = Computer()
+            val map = mutableMapOf<Long, Any>(0L to compressed(c.identity.public as ECPublicKey), 1L to c.secret)
+            if (kind != null) map[5L] = kind
+            return Hybrid.parseQr("FIDO:/" + bytesToDigits(Cbor.encode(map)))
+        }
+        assertNull(code(null).refusal)
+        assertNull(code("ga").refusal)
+        assertEquals(HybridWords.NO_NEW_KEY, code("mc").refusal)
+        assertEquals(HybridWords.NOT_A_CODE, code("dc").refusal)
     }
 
     // ---- the path table -----------------------------------------------------------------------------------------

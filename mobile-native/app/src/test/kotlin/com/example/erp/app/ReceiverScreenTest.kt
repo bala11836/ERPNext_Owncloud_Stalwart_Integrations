@@ -249,7 +249,8 @@ class ReceiverScreenTest {
         key.make(ByteArray(16))
         writes += refused("not_allowed")
         show()
-        compose.waitUntil(WAIT_MS) { checkAgainShown() }
+        // "Check again" shows as the refusal lands; `bootstrap` is read just after it, off the main thread: wait for both.
+        compose.waitUntil(WAIT_MS) { checkAgainShown() && rereads.get() >= 1 }
         assertEquals(1, rereads.get())
         compose.onNode(hasText("Check again") and hasClickAction()).performClick()
         compose.waitUntil(WAIT_MS) { rereads.get() >= 2 }

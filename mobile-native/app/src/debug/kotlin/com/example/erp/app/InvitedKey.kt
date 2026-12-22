@@ -55,7 +55,7 @@ internal fun InvitedKeyScreen(here: InviteHere?) {
                 desk.enrolling -> desk.enrolName?.let { Text("The key is for $it.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 offered != null -> Notice(StatusKind.INFO, "An invitation link opened the app. Tap Make my key to use it.")
                 else -> OutlinedTextField(
-                    pasted, { pasted = it; wrong = false }, Modifier.fillMaxWidth(), label = { Text("Invitation link (hidden)") },
+                    pasted, { pasted = it; wrong = false }, Modifier.fillMaxWidth().keyField(), label = { Text("Invitation link (hidden)") },
                     singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner),
                     // Never learnt by the keyboard, never shown on the screen.
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

@@ -850,9 +850,6 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
                                                'kill_switch: approval_service_error')])
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class PhoneNetworkKeyDoctype(unittest.TestCase):
     """B3: the key record is written by the server only; System Manager may read it, nobody may change it."""
@@ -869,3 +866,7 @@ class PhoneNetworkKeyDoctype(unittest.TestCase):
         self.assertTrue(doc['fields'])
         for field in doc['fields']:
             self.assertEqual(field.get('read_only'), 1, field['fieldname'])
+
+
+if __name__ == '__main__':
+    unittest.main()

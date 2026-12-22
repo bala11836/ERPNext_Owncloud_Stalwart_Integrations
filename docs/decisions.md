@@ -13623,7 +13623,8 @@ check themselves in keep their existing workflows.
   and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
   people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
   marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
-  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  attendance). A face capture that was rejected before it became an entry counts since the entry "A rejected face
+  capture counts as a mark" below. Who submits a draft that someone else
   saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;

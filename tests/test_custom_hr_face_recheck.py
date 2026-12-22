@@ -629,7 +629,7 @@ class Around(Harness):
                 sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
             else:
                 sys.modules['erpnext_drive_integrations.custom_hr.guards'] = saved
-        self.assertEqual(made, [(QUEUE, ['site', 'state', 'next_check_at'])])
+        self.assertEqual(made, [(QUEUE, ['site', 'state', 'next_check_at']), (QUEUE, ['captured_by', 'attendance_date'])])
 
     def test_the_record_and_the_promotion_steps(self):
         definition = json.loads((HR / 'doctype' / 'field_face_capture' / 'field_face_capture.json')

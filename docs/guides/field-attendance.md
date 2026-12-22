@@ -228,6 +228,9 @@ the online face checks went, by day and site or one failed check at a time:
   was given, never more than `check_in_cue_seconds` before arrival, never after its arrival. Why:
   the person checked in when they did; a lost answer should not move the time. Limit: past the step's window the
   check-in is still refused (`cue_expired`) and the person checks in again.
+- **The automatic check-out** (P141; P332 follow-up, 22 December 2026): a present entry left open is checked out at the
+  time fixed at its check-in (`auto_check_out_hours`, default 12). A job looks every minute and closes each due entry on
+  its own; one that fails is logged and tried again at the next run, and the others are still closed.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody

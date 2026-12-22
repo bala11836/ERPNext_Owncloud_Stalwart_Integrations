@@ -118,20 +118,30 @@ class PhoneLock(context: Context) {
      */
     @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
     fun forget(): Boolean {
+        // P323 (Opus review of cfa697fe8, 4): a part that throws never keeps the later ones from going (the app's keys, the
+        // lock's file, the alerts); the error goes on to the wipe at the end, which then counts as unfinished.
+        var error: Throwable? = null
+        fun part(run: () -> Boolean): Boolean = try {
+            run()
+        } catch (e: Throwable) {
+            if (error == null || e is VirtualMachineError) error = e
+            false
+        }
         runCatching { store().deleteEntry(ALIAS) }
-        val safe = Safe.wipe(app)
-        val send = SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
-        Session.lock()
-        com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
-        ChatStore.forget(app) // and the chat store (chat plan, C19)
+        val safe = part { Safe.wipe(app) }
+        val send = part { SendSafe.wipe(app) } // BG-1: the second safe and its key, and the job
+        part { Session.lock(); true }
+        part { com.example.erp.face.FaceKit.forget(app) } // the face files go with the key (plan of 1 Dec)
+        part { ChatStore.forget(app) } // and the chat store (chat plan, C19)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
         // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
         // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
-        SignupStore(app).forgetKey()
-        AppKey.forget(app) // and the app's own sign-in key (P82)
-        ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
-        val lock = prefs.edit().clear().commit()
-        val alerts = AlertCenter.clear(app)
+        part { SignupStore(app).forgetKey(); true }
+        part { AppKey.forget(app); true } // and the app's own sign-in key (P82)
+        part { ReceiverChip.forget(app); true } // and the number-check receiver's key (S6, b88)
+        val lock = part { prefs.edit().clear().commit() }
+        val alerts = part { AlertCenter.clear(app) }
+        error?.let { throw it }
         // P323 (Opus re-review of a508a5c75, 3): false when a file could not be emptied; the wipe then counts as unfinished.
         return safe && send && lock && alerts
     }

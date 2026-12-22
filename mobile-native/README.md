@@ -499,8 +499,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
     or the app's start, and the whole wipe runs again at the next start and before any new sign-in. While it is not
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
-    refuses the note (full), the wipe's own copies and opened files go first to make room; if it still refuses, every
-    step runs, the same sentence is shown and nobody signs in on that run.
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

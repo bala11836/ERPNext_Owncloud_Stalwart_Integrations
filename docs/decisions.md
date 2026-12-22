@@ -13595,9 +13595,16 @@ check themselves in keep their existing workflows.
   the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
   that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
   sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
-  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the wipe's own copies
-  and opened files are deleted; if it is still refused, every step runs and nobody signs in on that run. An error of
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the file of the kept
+  copies and the opened files are deleted; if it is still refused, every step runs, nobody signs in on that run, and
+  the note is written after the steps, so the next start finishes the wipe. The kept copies are now wiped by deleting
+  their file (emptying it is a write, which a full phone refuses). An error in one part of the lock's forget no longer
+  keeps the app's sign-in key, the number-check receiver's key, the lock's file and the alerts from going. An error of
   the machine itself still ends the process, after the app is locked.
+- **Left out (22 December 2026):** finding a due wipe at the start without its note, by "the account names a person and
+  the lock's key is gone". Ordinary phones look the same: signed in and closed before the key was made; the key erased
+  after five misses or a new fingerprint; the reason read and the new key not made yet; a screen lock removed. They
+  would be signed out and lose their sign-up request by mistake. A test holds that none of them starts a wipe.
 - **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
   re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
   again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
@@ -13605,11 +13612,16 @@ check themselves in keep their existing workflows.
   `start`), so a lost last answer is still repaired by `status`. The background send job (`SendJob.runOnce`) and the
   send wake (`AlertService`) send nothing while a wipe is unfinished.
 - **Unchanged:** what is wiped and when; no server change, no contract change.
-- **Known limits:** a refused `commit()` is checked by source-text tests only (Robolectric cannot force it); if the note
-  never reaches the storage, nothing reruns after a restart, and the deleted fingerprint key is the safeguard (the old
-  safe cannot be read); the fingerprint key's own delete is not counted (a key chip that does not answer would
-  otherwise lock the phone out for good); the start-up wipe runs on the main thread, before anything can use the
-  account (condition 2), to be measured on a phone.
+- **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
+  try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
+  person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
+  user ID, lock numbers) can stay. Not reported, only logged or tried again by the next wipe: the key chip's deletes
+  (the fingerprint key, `AppKey.forget`, `ReceiverChip.forget`; a chip that does not answer would otherwise lock the
+  phone out for good), and inside `PhoneFaces.wipe` the face files, the face folder, the face key and the team's marks,
+  and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the safe's
+  file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything can
+  use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
-  `AlertCenter.kt`, `PhoneLock.kt`, `Safe.kt`, `SendSafe.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
-  tests in `AccountTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+  `AlertCenter.kt`, `PhoneLock.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
+  tests in `AccountTest`, `KeptCopiesTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.

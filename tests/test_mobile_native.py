@@ -810,12 +810,14 @@ class MobileNativeTests(unittest.TestCase):
     def test_offline_copies_are_sealed_in_the_safe_and_never_hold_pay(self):
         kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
         # b34: every copy goes through the safe (sealed with the data key), in its own file, never in plain storage.
-        self.assertIn('Safe(context, Safe.COPIES)', kept)
+        self.assertIn('private val safe get() = Safe(app, Safe.COPIES)', kept)  # P323: never an older view of a deleted file
         self.assertIn('safe.put(mapOf(name to text, INDEX to', kept)
         # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
         # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
         self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
-        self.assertIn('fun wipe(context: Context): Boolean {\n            val emptied = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
+        self.assertIn('fun wipe(context: Context): Boolean {', kept)
+        # P323 (Opus review of cfa697fe8, 5): the file is deleted, under the lock; emptied only where it could not be.
+        self.assertIn('val emptied = synchronized(LOCK) { context.applicationContext.deleteSharedPreferences(Safe.COPIES) || Safe.clear(context, Safe.COPIES) }', kept)
         self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
         # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
@@ -906,9 +908,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
                          ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('fun note() = noteWritten(true, wiping(app).edit().putBoolean(WIPE_STARTED, true).commit())\n        var noted = note() || note()', account)
+        self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
-        self.assertIn('fun removed() = noteWritten(false, wiping(app).edit().remove(WIPE_STARTED).commit())', account)
+        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).commit() }', account)
         self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
         for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
             self.assertIn(step, account)

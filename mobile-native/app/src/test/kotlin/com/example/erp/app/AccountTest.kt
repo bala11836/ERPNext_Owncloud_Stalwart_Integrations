@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.erp.core.AppSettings
 import com.example.erp.core.CrashReport
 import com.example.erp.core.Door
+import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.Outcome
@@ -15,6 +16,7 @@ import com.example.erp.core.SignInFailure
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
 import com.example.erp.core.Welcome
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
@@ -341,7 +343,7 @@ class AccountTest {
         Account.wipeStepFault = {}
         Safe.wipeFault = {}
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
-        Account.noteWritten = { _, ok -> ok }
+        Account.noteWritten = { _, run -> run() }
         Account.noteStuck = false
     }
 
@@ -3523,9 +3525,9 @@ class AccountTest {
     }
 
     /**
-     * P323 (Opus review of 73c687413): the lock's forget stops half-way with an error (the safe's wipe throws after the
-     * key went, before the safe's file, the lock's file and the open app are cleared). In the same process nothing of the
-     * earlier person is handed out or taken up again, the door stays out, and the next start finishes the wipe.
+     * P323 (Opus review of 73c687413): the safe's wipe stops half-way with an error, after the key went and before the
+     * safe's file is cleared. In the same process nothing of the earlier person is handed out or taken up again, the door
+     * stays out, and the next start finishes the wipe.
      */
     @Test
     fun p323_aWipeStoppedHalfWayInTheLockLeavesNothingToTakeUp() = Pretend().use { server ->
@@ -3646,21 +3648,23 @@ class AccountTest {
 
     /**
      * P323 (owner's review of 3086bd617, 1): a storage that refuses the note (full): every step still runs, the sign-out
-     * says it did not finish, and nobody signs in on this run until a wipe writes and removes the note.
+     * says it did not finish, and nobody signs in on this run until a wipe writes and removes the note. The note is really
+     * never written here, so only what this run remembers holds it (Opus review of cfa697fe8, 2).
      */
     @Test
     fun p323_aNoteTheStorageRefusesStillWipesEveryStepAndHoldsThisRun() = Pretend().use { server ->
         val steps = wipeSteps(server)
         val again = signedInAndOpen(server)
-        Account.noteWritten = { write, ok -> if (write) false else ok }
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
         val ran = mutableListOf<Int>()
         Account.afterWipeStep = { ran += it }
         again.signOut(null)
         assertEquals("every step ran", (0 until steps).toList(), ran)
         assertEquals(Account.SIGNOUT_UNFINISHED, (again.door as Door.Out).why)
+        assertEquals("the storage has no note", nothing, plain(Account.WIPING))
         assertTrue("held in this run", Account.wipeDue(app))
         assertNull("nobody signs in on this run", again.begin())
-        Account.noteWritten = { _, ok -> ok }
+        Account.noteWritten = { _, run -> run() }
         assertNotNull("the storage takes it again: the wipe finishes, then the sign-in starts", again.begin())
         assertFalse(Account.wipeDue(app))
     }
@@ -3672,13 +3676,151 @@ class AccountTest {
     @Test
     fun p323_aNoteTheStorageKeepsLetsNobodySignInThisRun() = Pretend().use { server ->
         val account = signedInAndOpen(server)
-        Account.noteWritten = { write, ok -> if (!write) false else ok }
+        Account.noteWritten = { writing, run -> run() && writing } // the phone forgets the note, its storage does not
         account.signOut(null)
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("held in this run", Account.wipeDue(app))
         assertNull("nobody signs in on this run", account.begin())
-        Account.noteWritten = { _, ok -> ok }
+        Account.noteWritten = { _, run -> run() }
         assertNotNull("the note can go: the wipe finishes, then the sign-in starts", account.begin())
         assertFalse(Account.wipeDue(app))
+    }
+
+    private fun prefsFile(name: String) = File(app.dataDir, "shared_prefs/$name.xml")
+
+    /**
+     * P323 (Opus review of cfa697fe8, 2 and 5): a refused note is tried again at once, and once more after the kept copies'
+     * file and the opened files are deleted to make room; taken then, the sign-out ends as any other.
+     */
+    @Test
+    fun p323_aRefusedNoteIsTriedAgainAndOnceMoreAfterMakingRoom() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertTrue(Safe(app, Safe.COPIES).put("copy-1", "{}"))
+        val opened = File(DriveOpen.root(app), "one/plan.pdf").apply { parentFile!!.mkdirs(); writeText("x") }
+        val there = mutableListOf<Pair<Boolean, Boolean>>()
+        Account.noteWritten = { writing, run ->
+            if (!writing) run() else {
+                there += prefsFile(Safe.COPIES).exists() to opened.exists()
+                there.size == 3 && run()
+            }
+        }
+        account.signOut(null)
+        assertEquals("the copies' file and the opened file at each try", listOf(true to true, true to true, false to false), there)
+        assertEquals("taken before the steps: an ordinary sign-out", Account.SIGNED_OUT, (account.door as Door.Out).why)
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 1): a note refused before the steps is written after them, so the next start finishes
+     * the wipe although this run's memory is gone.
+     */
+    @Test
+    fun p323_aNoteRefusedBeforeTheStepsIsWrittenAfterThemForTheNextStart() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var tries = 0
+        Account.noteWritten = { writing, run -> if (writing && ++tries <= 3) false else run() }
+        Account.wipeStepFault = { if (it == 1) throw Broken() } // so something is left for the next start
+        account.signOut(null)
+        assertEquals("three tries before the steps, one after", 4, tries)
+        assertEquals("the storage has the note", true, plain(Account.WIPING)[Account.WIPE_STARTED])
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("left: the tokens", storedRaw().isNotEmpty())
+        Account.wipeStepFault = {}
+        Account.noteStuck = false // the process is gone, and what it remembered
+        Session.lock()
+        assertWiped(account(server), "noted after the steps")
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 1): "the account names a person and the lock's key is gone" is also what these
+     * ordinary phones look like, so it is never taken for a wipe that is due: nothing is wiped at their start.
+     */
+    @Test
+    fun p323_aPhoneWithoutTheLocksKeyIsNeverTakenForADueWipe() = Pretend().use { server ->
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        fun starts(why: String, user: String?) {
+            Session.lock()
+            val next = account(server)
+            assertFalse("$why: no key", PhoneLock.hasKey(app))
+            assertFalse("$why: no wipe due", Account.wipeDue(app))
+            assertEquals("$why: no step ran", 0, ran)
+            assertEquals("$why: the person stays", user, next.user)
+        }
+        starts("newly installed", null)
+        signIn(account(server), server)
+        starts("signed in, the app closed before the key was made", "a@example.com")
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.LOSS, KeyLoss.MISSES.name).commit()
+        starts("the key erased", "a@example.com")
+        PhoneLock(app).forgetLoss()
+        starts("a new key asked for, not made yet", "a@example.com")
+    }
+
+    /** A folder that cannot be deleted whole: a folder in it lets nothing go (Linux, not as root: the build machines). Returns its end. */
+    private fun stuck(dir: File): () -> Unit {
+        val held = File(dir, "held").apply { mkdirs() }
+        File(held, "left").writeText("x")
+        held.setWritable(false)
+        return { held.setWritable(true) }
+    }
+
+    /** A plain file whose writes the storage really refuses (a folder stands in its place). Returns its end. */
+    private fun refusing(name: String): () -> Unit {
+        plain(name) // read before: only the writes fail
+        val xml = prefsFile(name)
+        val backup = File(xml.path + ".bak")
+        xml.delete()
+        File(xml, "left").mkdirs()
+        backup.mkdirs()
+        return { backup.delete(); xml.deleteRecursively() }
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 3): each part of the wipe that really could not be done keeps the note and the
+     * sign-out says so; once it can, the next start finishes.
+     */
+    @Test
+    fun p323_aPartThatCouldNotBeDoneKeepsTheNoteAndTheSignOutSaysSo() = Pretend().use { server ->
+        val parts = mapOf(
+            "the safe" to { refusing(Safe.FILE) },
+            "the private network's folder" to { stuck(File(app.noBackupFilesDir, "pn")) },
+            "the proof photos" to { stuck(File(app.noBackupFilesDir, "proof-photos")) },
+            "the send copies" to { stuck(File(app.noBackupFilesDir, "send-items")) },
+            "the face folder" to { stuck(File(app.filesDir, "face")) },
+            "the downloaded faces' last step" to { refusing("face-phone") },
+            "the chat store" to { stuck(ChatStore.dir(app)) },
+            "the account's plain file" to { refusing(Account.FILE) },
+            "the opened files" to { stuck(DriveOpen.root(app)) },
+        )
+        for ((part, block) in parts) {
+            val account = signedInAndOpen(server)
+            val end = block()
+            try {
+                account.signOut(null)
+            } finally {
+                end()
+            }
+            assertEquals("$part: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertTrue("$part: the note stays", Account.wipeDue(app))
+            Session.lock()
+            assertWiped(account(server), "$part, then possible")
+        }
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 4): the safe's wipe throws; the app's sign-in key, the lock's file and the alerts
+     * (after the receiver's key) go all the same, and the sign-out is not called done.
+     */
+    @Test
+    fun p323_theKeysAndTheAlertsGoEvenWhenTheSafesWipeThrows() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val files = listOf(AppKey.FILE, "alerts")
+        for (file in files) app.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        Safe.wipeFault = { throw Broken() }
+        account.signOut(null)
+        for (file in files) assertEquals("$file is empty", nothing, plain(file))
+        assertFalse("the lock's key is gone", PhoneLock.hasKey(app))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("the note stays", Account.wipeDue(app))
     }
 }

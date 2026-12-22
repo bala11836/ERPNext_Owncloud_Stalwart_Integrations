@@ -1135,7 +1135,7 @@ class Account(
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
         // P323 (Opus review of 73c687413, 5): a note that did not reach the storage is a failed wipe, never a silent one.
         // Opus re-review of a508a5c75, 3: tried once more before the steps.
-        fun note() = noteWritten(true, wiping(app).edit().putBoolean(WIPE_STARTED, true).commit())
+        fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }
         var noted = note() || note()
         if (!noted) {
             // P323 (owner's review of 3086bd617, 1): a full storage: the wipe's own copies and opened files go first, to make
@@ -1211,11 +1211,14 @@ class Account(
         } catch (e: Throwable) {
             caught(e, "lock")
         }
+        // P323 (Opus review of cfa697fe8, 1): a note refused before the steps is written now that they made room, so the next
+        // start runs the whole wipe again. Refused once more: only this run is held (the decision entry's known limit).
+        if (!noted) noteStuck = !note()
         fatal?.let { throw it }
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
             // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).
-            fun removed() = noteWritten(false, wiping(app).edit().remove(WIPE_STARTED).commit())
+            fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).commit() }
             if (removed() || removed()) {
                 noteStuck = false
             } else {
@@ -1302,8 +1305,8 @@ class Account(
         @Volatile
         internal var noteStuck = false
 
-        /** The result of a write ([write]) or removal of the note; replaced in tests only, to play a storage that refuses it. */
-        internal var noteWritten: (write: Boolean, ok: Boolean) -> Boolean = { _, ok -> ok }
+        /** Runs the note's write ([writing]) or removal; replaced in tests only, to play a storage that refuses it. */
+        internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
 
         /**
          * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe

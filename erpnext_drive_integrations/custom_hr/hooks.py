@@ -22,7 +22,7 @@ doc_events = {
     "Department": {"on_update": "erpnext_drive_integrations.custom_hr.approver_role.changed", "on_trash": "erpnext_drive_integrations.custom_hr.approver_role.changed"},
     "File": {"validate": "erpnext_drive_integrations.custom_hr.guards.protect_file", "on_trash": "erpnext_drive_integrations.custom_hr.guards.protect_file"},
     "Employee Checkin": {"validate": "erpnext_drive_integrations.custom_hr.guards.block_frappe_hr_checkin"},
-    "Attendance": {"before_cancel": "erpnext_drive_integrations.custom_hr.guards.before_cancel_attendance", "validate": "erpnext_drive_integrations.custom_hr.guards.validate_attendance", "before_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance", "on_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance"},
+    "Attendance": {"before_cancel": "erpnext_drive_integrations.custom_hr.guards.before_cancel_attendance", "validate": "erpnext_drive_integrations.custom_hr.guards.validate_attendance", "before_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance", "on_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance", "before_change": "erpnext_drive_integrations.custom_hr.guards.before_change_attendance"},
     # P174: work from home is asked and decided with Frappe HR's leave application; never for a supervisor; a
     # supervisor's work on a day of approved leave is flagged and the project manager told.
     "Leave Allocation": {"before_insert": ["erpnext_drive_integrations.custom_hr.hr_writes.carry_second_mark", "erpnext_drive_integrations.custom_hr.hr_writes.assignment_links"], "validate": ["erpnext_drive_integrations.custom_hr.hr_writes.keep_second_mark", "erpnext_drive_integrations.custom_hr.hr_writes.assignment_links"], "before_submit": "erpnext_drive_integrations.custom_hr.hr_writes.second_approver_only", "on_submit": "erpnext_drive_integrations.custom_hr.hr_writes.submitted"},
@@ -37,6 +37,11 @@ doc_events = {
     # P290: a waiting first face's alert follows who may decide it (a move of the worker, a project manager joining or leaving).
     "Field Worker Assignment": {"after_insert": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "on_update": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "after_delete": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change"},
     "Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"},
+}
+# P325: the other half of a submitted Half Day; HRMS's tool writes it past every document hook.
+override_whitelisted_methods = {
+    "hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance":
+        "erpnext_drive_integrations.custom_hr.guards.mark_employee_attendance",
 }
 permission_query_conditions = {
     "Field Attendance Entry": "erpnext_drive_integrations.custom_hr.permissions.entry_query",

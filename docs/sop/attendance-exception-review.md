@@ -133,6 +133,9 @@ change is in its version history. The admin alert is resolved and the Inbox item
   or changing its employee, date or status (except to **On Leave** with a leave type); and for a **Half Day** with a leave type when no approved leave application
   covers that day (for a real half day of leave, the leave is applied for and approved in
   Frappe HR, which then makes the day's attendance itself).
+- **The Employee Attendance Tool refuses the other half of a Half Day** and names people: nobody was marked. You marked or
+  verified those people that day, or their payroll for the day is done. Take them off the list and mark the others
+  again; another HR person marks the ones you marked. A paid day is not changed: the pay is put right in the next payroll.
 - **"Only a submitted attendance record can be linked."** The linked Attendance is a draft. HR (never one who marked or
   verified the worker that day) opens it in the Attendance screen and submits it; then save the exception again. If it
   is the wrong record, link the right one or empty the field in the Desk form. When the day is already paid (a submitted

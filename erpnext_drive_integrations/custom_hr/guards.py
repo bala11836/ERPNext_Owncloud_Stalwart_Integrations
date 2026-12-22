@@ -230,6 +230,72 @@ def before_submit_attendance(doc, method=None):
         hr_writes.not_paid(doc.employee, doc.attendance_date)
 
 
+def _other_half_refusal(employee, day):
+    """Why this person may not change the other half of a worker's submitted Half Day (`half_day_status`, a day's pay):
+    `own_record` when they captured or verified the worker that day, at any site; `payroll_done` when a submitted
+    salary slip covers a field worker's day (before_submit_attendance's rule); else None (P325, owner, 22 December 2026)."""
+    from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes
+    if attendance_exception._own_mark(employee, day, frappe.session.user):
+        return 'own_record'
+    if hr_writes.field_managed(employee) and hr_writes.payroll_done(employee, day):
+        return 'payroll_done'
+    return None
+
+
+def before_change_attendance(doc, method=None):
+    """The other half set by an approved Attendance Request (P325). HRMS writes it with `db_set`, which runs no validate,
+    only `before_change`, before the value is stored (HRMS v16.60.2, attendance_request.py
+    `create_or_update_attendance`); a refusal here undoes the whole approval. A leave application writes the same way
+    and keeps its own path: it names itself on the day."""
+    old = doc.get_doc_before_save()
+    if (not old or old.docstatus != 1 or old.status != 'Half Day'
+            or (old.get('half_day_status') or '') == (doc.get('half_day_status') or '')
+            or (old.get('leave_application') or '') != (doc.get('leave_application') or '')):
+        return
+    refusal = _other_half_refusal(old.employee, old.attendance_date)
+    if refusal == 'own_record':
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        attendance_exception.refuse_own_mark()
+    if refusal:
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        hr_writes.stop(hr_writes.PAYROLL_DONE)
+
+
+# Shown after the refusal's own sentence (docs/decisions.md, P325): the tool marks many people in one go.
+OTHER_HALF_NEXT = 'Nobody was marked. Take these people off the list and mark the others again: '
+
+
+@frappe.whitelist(methods=['POST'])
+def mark_employee_attendance(mark_half_day: bool | None = False, **kwargs):
+    """HRMS's Employee Attendance Tool, with the other half's rules asked first (P325): HRMS sets `half_day_status` with
+    one UPDATE for everybody chosen, which runs no document hook (v16.60.2, employee_attendance_tool.py). One refused
+    person refuses the call before anything is written, by name, so nobody is left out unseen."""
+    if mark_half_day:
+        _check_other_halves(kwargs.get('half_day_employee_list'), kwargs.get('date'), kwargs.get('half_day_status'))
+    from hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool import mark_employee_attendance as original
+    return frappe.call(original, mark_half_day=mark_half_day, **kwargs)
+
+
+def _check_other_halves(employees, day, value):
+    # Permission first, and only days this person may read: nobody else learns whose payroll is done.
+    frappe.has_permission('Attendance', 'write', throw=True)
+    employees = frappe.parse_json(employees)
+    rows = frappe.get_list('Attendance', filters={'employee': ['in', employees], 'attendance_date': day, 'docstatus': 1,
+                                                  'status': 'Half Day'},
+                           fields=['employee', 'employee_name', 'attendance_date', 'half_day_status'], limit=0) if employees else []
+    refused = {}
+    for row in rows:
+        if (row.get('half_day_status') or '') != (value or ''):
+            why = _other_half_refusal(row.employee, row.attendance_date)
+            refused.setdefault(why, {})[row.employee] = row.employee_name or row.employee
+    from frappe.utils import escape_html
+    from erpnext_drive_integrations.custom_hr import domain, hr_writes, service
+    for code, sentence, error in (('own_record', domain.OWN_RECORD, frappe.PermissionError),
+                                  ('payroll_done', str(hr_writes.PAYROLL_DONE), None)):
+        if refused.get(code):
+            service.stop(f'{sentence} {OTHER_HALF_NEXT}{escape_html(", ".join(refused[code].values()))}', code, error)
+
+
 def before_cancel_attendance(doc,method=None):
     if doc.get('custom_field_entry'):
         frappe.throw('This attendance is linked to approved field evidence. Ask the field approver to review it; direct cancellation is blocked.')

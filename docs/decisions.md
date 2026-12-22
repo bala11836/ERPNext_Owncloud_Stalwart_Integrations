@@ -13663,6 +13663,33 @@ check themselves in keep their existing workflows.
   `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
   tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
 
+### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go as recommended": the own-mark rule and the payroll rule also guard
+  `half_day_status` on a submitted Half Day, through both HRMS's attendance tool and an approved attendance request.
+- **Why:** the other half decides half a day's pay, and HRMS writes it past the checks of a save. The attendance tool sets
+  it with one UPDATE for everybody chosen (HRMS v16.60.2, `employee_attendance_tool.py`, lines 239 to 249), which runs no
+  document hook at all. An approved attendance request uses `db_set` (`attendance_request.py`, lines 244 to 246), which
+  runs no `validate`, only `before_change`.
+- **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
+  that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
+  leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
+  is not affected, and setting the value the day already has asks nothing.
+- **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
+  whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
+  first, so nobody else learns whose payroll is done.
+- **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
+  already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
+  whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and
+  the same rules for the Administrator, whom those rules leave out.
+- **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
+  that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
+  successfully"); a database trigger (not a supported extension point).
+- **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `before_change_attendance`, `mark_employee_attendance`),
+  `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with

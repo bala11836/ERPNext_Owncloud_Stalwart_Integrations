@@ -220,7 +220,10 @@ the online face checks went, by day and site or one failed check at a time:
   shown to them); an HR Head, or another HR Exec of the site, who did neither records it. In the
   Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status
   (22 December 2026). Two are left to Frappe HR and not asked: **On Leave** with a leave type (also when a draft is
-  changed to it), and a **Half Day** with a leave type when an approved leave application covers that day. A problem links only a **submitted** Attendance
+  changed to it), and a **Half Day** with a leave type when an approved leave application covers that day. The **other
+  half of a submitted Half Day** (Frappe HR's **Employee Attendance Tool**, or an approved **Attendance Request**) follows
+  the same two rules: not by who captured or verified the worker that day, and not once payroll for the day is done. In
+  the tool one refused person refuses the whole list, by name, and nobody is marked (22 December 2026). A problem links only a **submitted** Attendance
   (`attendance_not_submitted`): nobody can submit a draft once its problem is closed by a review. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is

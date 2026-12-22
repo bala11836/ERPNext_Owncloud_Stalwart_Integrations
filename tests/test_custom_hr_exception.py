@@ -2196,6 +2196,150 @@ class DeskDrafts(Base):
         self.assertEqual(sorted(r[0] for r in db.execute(left)), ['HALF', 'LINKED', 'NONE'])
 
 
+class OtherHalf(Base):
+    """P325 (owner, 22 December 2026): the other half of a submitted Half Day follows the two rules too, on both of
+    HRMS's ways to write it (v16.60.2): the attendance tool's one UPDATE, reached through the overridden call, and an
+    approved Attendance Request's `db_set`. Each test goes through our hooks.py, so it fails when nothing is hooked."""
+    DAY = date(2026, 11, 30)
+    TOOL = 'hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool'
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from erpnext_drive_integrations.custom_hr import hooks, hr_writes
+        self.guards, self.hooks, self.paid = self.real_guards(), hooks, set()
+        self.entry()
+        self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.days = {e: self.half(e) for e in ('EMP-1', 'EMP-2')}
+        self.written = []
+
+        def original(employee_list, status, date, mark_half_day=False, half_day_status=None, half_day_employee_list=None):
+            self.written.append((employee_list, status))
+            for employee in json.loads(half_day_employee_list or '[]') if mark_half_day else []:
+                self.days[employee].update(half_day_status=half_day_status, modify_half_day_status=0)
+
+        module = types.ModuleType(self.TOOL)
+        module.mark_employee_attendance = original
+        parts = self.TOOL.split('.')
+        stubs = {'.'.join(parts[:n]): types.ModuleType('.'.join(parts[:n])) for n in range(1, len(parts))}
+        patcher = mock.patch.dict(sys.modules, dict(stubs, **{self.TOOL: module}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.original, self.may_write = original, True
+
+        def has_permission(doctype, ptype, throw=False):
+            if not self.may_write:
+                raise PermissionError(ptype)
+
+        def get_list(doctype, filters, fields, limit):
+            self.assertEqual((doctype, limit), ('Attendance', 0))
+            return [Row({f: d.get(f) for f in fields}) for d in self.days.values()
+                    if all(d[k] in v[1] if isinstance(v, list) else str(d[k]) == str(v) for k, v in filters.items())]
+
+        for name, value in (('call', lambda fn, **k: fn(**{a: v for a, v in k.items() if a != 'cmd'})),
+                            ('parse_json', lambda v: json.loads(v) if isinstance(v, str) else v),
+                            ('has_permission', has_permission), ('get_list', get_list)):
+            had = hasattr(self.frappe, name)
+            if not had:
+                setattr(self.frappe, name, None)
+                self.addCleanup(delattr, self.frappe, name)
+            self.patch(self.frappe, name, value)
+
+    def half(self, employee, **more):
+        return Row(dict(doctype='Attendance', name=f'ATT-{employee}', employee=employee, employee_name=f'Name {employee}',
+                        attendance_date=self.DAY, status='Half Day', half_day_status='Absent', docstatus=1), **more)
+
+    def answer(self, user, call):
+        """(code, sentence) of a refusal, None when it went through."""
+        self.frappe.session.user = user
+        self.frappe.local.response.clear()
+        try:
+            call()
+        except (Refused, PermissionError) as error:
+            return self.frappe.local.response.get('code'), str(error)
+
+    def tool(self, user, employees=('EMP-1', 'EMP-2'), value='Present'):
+        """The tool as its screen calls it: Frappe runs what hooks.py puts in place of HRMS's function."""
+        ours = getattr(self.hooks, 'override_whitelisted_methods', {}).get(self.TOOL + '.mark_employee_attendance')
+        run = getattr(self.guards, ours.rsplit('.', 1)[1]) if ours else self.original
+        return self.answer(user, lambda: self.frappe.call(
+            run, employee_list='["EMP-3"]', status='Present', date=str(self.DAY), mark_half_day=bool(employees),
+            half_day_status=value, half_day_employee_list=json.dumps(list(employees)), cmd=self.TOOL))
+
+    def db_set(self, user, employee, **values):
+        """Frappe's Document.db_set: the values on the document, `before_change`, then the database."""
+        stored = self.days[employee]
+        doc, old = Row(stored), Row(stored)
+        doc.update(values)
+        doc.get_doc_before_save = lambda: old
+        ours = self.hooks.doc_events['Attendance'].get('before_change')
+
+        def write():
+            if ours:
+                getattr(self.guards, ours.rsplit('.', 1)[1])(doc, 'before_change')
+            stored.update(values)
+        return self.answer(user, write)
+
+    def request(self, user, employee='EMP-1', **more):
+        return self.db_set(user, employee, half_day_status='Present', attendance_request='HR-ARQ-1', **more)
+
+    def halves(self):
+        return [d['half_day_status'] for d in self.days.values()]
+
+    def test_the_tool_refuses_who_marked_the_worker_by_name_and_marks_nobody(self):
+        for user in ('marker@x', 'sup@x'):  # verified, captured
+            code, sentence = self.tool(user)
+            self.assertEqual(code, 'own_record')
+            self.assertTrue(sentence.startswith(self.m.domain.OWN_RECORD) and sentence.endswith(': Name EMP-1'), sentence)
+        self.assertEqual((self.halves(), self.written), (['Absent', 'Absent'], []), 'nobody, the full days neither')
+        self.assertIsNone(self.tool('marker@x', ['EMP-2']), 'the others, marked again without that person')
+        self.assertIsNone(self.tool('hr@x'), 'another HR person')
+        self.assertEqual(self.halves(), ['Present', 'Present'])
+
+    def test_the_tool_refuses_a_paid_day_of_a_field_worker(self):
+        self.paid = {'EMP-2'}
+        code, sentence = self.tool('hr@x')
+        self.assertEqual((code, sentence.endswith(': Name EMP-2')), ('payroll_done', True), sentence)
+        self.assertEqual(self.halves(), ['Absent', 'Absent'])
+        self.patch(self.frappe.db, 'exists', lambda *a, **k: False)  # no team: as before_submit_attendance
+        self.assertIsNone(self.tool('hr@x'))
+
+    def test_the_tool_asks_only_where_a_half_day_changes(self):
+        self.paid = {'EMP-1', 'EMP-2'}
+        self.assertIsNone(self.tool('marker@x', value='Absent'), 'the same value again')
+        self.assertIsNone(self.tool('marker@x', []), 'full days only')
+        self.assertEqual(self.written, [('["EMP-3"]', 'Present')] * 2, "HRMS's own call runs with what it was sent")
+        self.days['EMP-1']['status'] = 'Present'
+        self.assertIsNone(self.tool('marker@x', ['EMP-1']))
+
+    def test_a_half_day_leave_does_not_open_the_worked_half(self):
+        self.days['EMP-1'].update(leave_type='Casual Leave', leave_application='HR-LAP-1', modify_half_day_status=1)
+        self.assertEqual(self.tool('marker@x')[0], 'own_record')
+        self.assertEqual(self.request('marker@x')[0], 'own_record')
+        self.assertIsNone(self.tool('hr@x'))
+
+    def test_who_may_not_write_attendance_learns_nothing_of_payroll(self):
+        self.paid, self.may_write = {'EMP-1'}, False
+        self.assertEqual(self.tool('clerk@x'), (None, 'write'))
+
+    def test_an_approved_request_follows_the_two_rules(self):
+        self.assertEqual(self.request('marker@x'), ('own_record', self.m.domain.OWN_RECORD))
+        self.paid = {'EMP-2'}
+        self.assertEqual(self.request('hr@x', 'EMP-2')[0], 'payroll_done')
+        self.assertEqual(self.halves(), ['Absent', 'Absent'], 'refused before it is stored')
+        self.assertIsNone(self.request('hr@x'), 'another person approves it')
+        self.assertEqual(self.halves(), ['Present', 'Absent'])
+
+    def test_a_leave_approval_and_other_writes_keep_their_own_paths(self):
+        self.paid = {'EMP-1'}
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', shift='Day'), 'not the other half')
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', half_day_status='Present', leave_type='Casual Leave',
+                                      leave_application='HR-LAP-1'), "Frappe HR's leave approval")
+        self.days['EMP-1'] = self.half('EMP-1', status='Absent', half_day_status=None)
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', status='Half Day', half_day_status='Absent'), 'no Half Day before')
+
+
 class SentAgain(Base):
     """A rejection is final at `submit` too (follow-up of #484): the real submit_entry on the fakes."""
 

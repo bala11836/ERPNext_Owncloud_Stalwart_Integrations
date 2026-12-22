@@ -1351,9 +1351,11 @@ def verified_before(entries,user):
 
 def keep_verifier(entry,user):
     """P325: this person verified an earlier version of the entry: a record of its own, once, that nobody edits or
-    deletes (guards.ControlledDocument). Called by the entry's save and once by the patch `earlier_verifiers`."""
-    if not verified_before([entry],user):
-        save(frappe.get_doc(dict(doctype=EARLIER_VERIFIER,entry=entry,user=user)))
+    deletes (guards.ControlledDocument). Called by the entry's save and once by the patch `earlier_verifiers`. Returns
+    whether it wrote one."""
+    if verified_before([entry],user):return False
+    save(frappe.get_doc(dict(doctype=EARLIER_VERIFIER,entry=entry,user=user)))
+    return True
 
 
 def may_review(doc,user):

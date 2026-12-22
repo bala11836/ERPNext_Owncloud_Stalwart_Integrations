@@ -20,8 +20,7 @@ def execute():
                 continue
             # An account or entry that is gone, or an account renamed since, cannot be given back.
             if frappe.db.exists('User', change[1]) and frappe.db.exists(ENTRY, version.docname):
-                service.keep_verifier(version.docname, change[1])
-                given += 1
+                given += service.keep_verifier(version.docname, change[1])
             else:
                 skipped += 1
     print(f'{service.EARLIER_VERIFIER}: {given} given back from the version history, {skipped} skipped '

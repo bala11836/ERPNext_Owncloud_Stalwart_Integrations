@@ -25,7 +25,7 @@
       "name": "Earlier verifiers of an attendance entry (P325)",
       "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_attendance_earlier_verifier/**"],
       "stacks": ["erp"],
-      "steps": ["after the migrate, check that the table exists (it must print true): bench --site <site> execute frappe.db.table_exists --args '[\"Field Attendance Earlier Verifier\", False]'. Without it an earlier verifier is silently not recognised, and sending such an entry again fails"],
+      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the DocType Field Attendance Earlier Verifier exists before the new code asks for it", "after the migrate, check that the table exists (it must print true): bench --site <site> execute frappe.db.table_exists --args '[\"Field Attendance Earlier Verifier\", False]'. Without it an earlier verifier is not recognised, answers may carry a message that the DocType is not found, and sending such an entry again fails"],
       "restart": []
     },
     {

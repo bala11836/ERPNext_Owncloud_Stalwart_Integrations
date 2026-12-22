@@ -13680,9 +13680,10 @@ check themselves in keep their existing workflows.
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It
   prints how many it gave back and how many it skipped, without names.
-- **Before the migrate** the new table is missing: reading it says "nobody" (Frappe's `exists` answers a missing table
-  with nothing), so the new rule is silently off; only a save that clears or replaces a verifier fails. The promotion
-  plan therefore checks after the migrate that the table exists.
+- **Before the migrate** the new DocType is missing: reading it says "nobody" (Frappe's `exists` answers a missing
+  table with nothing), so the new rule is off, and the answer may carry Frappe's message that the DocType is not found;
+  a save that clears or replaces a verifier fails. The promotion plan therefore migrates in a one-off container before
+  the new image serves anyone, and checks after it that the table exists.
 - **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
   is still told that it waits: the admin adds a second project manager to the site.
 - **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our

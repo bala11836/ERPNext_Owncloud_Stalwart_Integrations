@@ -2334,18 +2334,19 @@ class EarlierVerifiers(Base):
         data = lambda *changes: json.dumps({'changed': [list(c) for c in changes]})
         versions = [Row(docname='FAE-1', data=data(('state', 'Submitted', 'Verified'), ('verified_by', '', 'hr@x'))),
                     Row(docname='FAE-1', data=data(('verified_by', 'hr@x', ''), ('state', 'Returned', 'Draft'))),
+                    Row(docname='FAE-1', data=data(('verified_by', 'hr@x', ''))),  # verified again later
                     Row(docname='FAE-1', data=data(('verified_by', 'eng@x', 'gone@x'), ('verified_by', 'gone@x', ''))),
                     Row(docname='FAE-GONE', data=data(('verified_by', 'eng@x', '')))]
         asked, base = [], self.frappe.db.exists
         self.patch(self.frappe, 'get_all', lambda doctype, filters=None, **kw: asked.append((doctype, filters)) or versions)
         self.patch(self.frappe.db, 'exists', lambda doctype, name=None, *a: name not in ('gone@x', 'FAE-GONE')
                    if doctype in ('User', 'Field Attendance Entry') else base(doctype, name))
-        for _ in range(2):  # run again, nothing changes
+        for given in (2, 0):  # run again, nothing changes: only what it writes is counted
             said = io.StringIO()
             with contextlib.redirect_stdout(said):
                 self.patch_module.execute()
             self.assertEqual(self.earlier, [('FAE-1', 'hr@x'), ('FAE-1', 'eng@x')])
-            self.assertIn('2 given back from the version history, 2 skipped', said.getvalue())
+            self.assertIn(f'{given} given back from the version history, 2 skipped', said.getvalue())
             self.assertNotIn('@x', said.getvalue())
         self.assertEqual((asked[0][0], asked[0][1]['ref_doctype']), ('Version', 'Field Attendance Entry'))
         self.assertIn('erpnext_drive_integrations.custom_hr.patches.earlier_verifiers',

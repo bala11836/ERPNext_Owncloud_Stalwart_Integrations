@@ -1150,6 +1150,7 @@ class Account(
         }
         // Still not written: every step runs, the sign-out says it did not finish, and this run lets nobody sign in.
         if (!noted) noteStuck = true
+        noteSaved = noted
         var failed = !noted
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
@@ -1312,6 +1313,10 @@ class Account(
          */
         @Volatile
         internal var noteStuck = false
+
+        /** P323: the note of the wipe under way was on the storage before its steps, so the next start surely runs it again ([AppKey.forget]). */
+        @Volatile
+        internal var noteSaved = false
 
         /**
          * P323: the last wipe's note could not be written, and the phone has no space left: closing the app would end the

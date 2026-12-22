@@ -578,16 +578,18 @@ class AppKey internal constructor(
     /**
      * PK23: every sign-in key of this app and every record go, also a key whose record was lost. P323: false when a
      * record, a counter or a key could not be removed, or the chip still lists a key or does not answer; each is tried all
-     * the same. While a wipe is due ([Account.wipeDue]) the keys go first and the records only when every key is gone (the
-     * owner's agent's re-review of 7bf1241f1): the rerun then deletes a key that stayed by its name (Android's list is empty
-     * also when it cannot list), and [stored] gives no record out meanwhile. The lock's erase is not run again: there
-     * the records go first, whatever becomes of the keys, so a key that stayed is unusable.
+     * the same. While a wipe is due ([Account.wipeDue]) and its note is on the storage ([Account.noteSaved]) the keys go
+     * first and the records only when every key is gone (the owner's agent's re-review of 7bf1241f1): the rerun then deletes
+     * a key that stayed by its name (Android's list is empty also when it cannot list), and [stored] gives no record out
+     * meanwhile. The lock's erase is not run again, and a wipe whose note only this run remembers is not either once the
+     * app is closed (his review of 7b9ecc983): there the records go first, whatever becomes of the keys, so a key that
+     * stayed has no record and is unusable.
      */
     internal fun forget(): Boolean {
         val inChip = listed().orEmpty()
         val named = records.all.keys.map { PREFIX + it }
         fun clear() = records.edit().clear().commit()
-        val early = !Account.wipeDue(app) && clear()
+        val early = !(Account.wipeDue(app) && Account.noteSaved) && clear()
         val counted = synchronized(Counters) { counters.clear() }
         if (!counted) Log.e(TAG, "the sign-in counters could not be cleared")
         val deleted = (inChip + named).toSet().map(::deleteKey)

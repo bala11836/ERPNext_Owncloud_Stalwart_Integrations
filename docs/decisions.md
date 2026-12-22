@@ -13878,7 +13878,9 @@ check themselves in keep their existing workflows.
   2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
   gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
   came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
-  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before. The
+  same holds for a wipe whose note the storage refused (his review of the erase button, 22 December 2026): only the
+  running app knows of it, so once the app is closed nothing would hold a kept record back or run the wipe again.
 - **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
   server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
   with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
@@ -13915,9 +13917,13 @@ check themselves in keep their existing workflows.
 - **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
   unfinished left "not finished" on the page after a later try had finished it.
 - **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December).
+- **With it, from the review of the erase button (22 December 2026):** the order for the sign-in keys when the note was
+  refused (the entry above), and the erase page's failure text comes only while the erase is still offered: a wipe that
+  finishes just as "Erase" is tapped is no refusal.
 - **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
-  `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `SignOutPageTest`, `AccountTest` and
-  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
+  `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

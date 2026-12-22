@@ -1249,7 +1249,8 @@ class Account(
  * 15. the phone reports (P331; the owner and the MD, 22 Dec 2026): the unsent reports, their mark file, the name key, the
  *     push and pause times and the reports' own key (`PhoneReports.forget`, through `PhoneLock.forget`). A sign-out tries
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
-     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
+     * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).

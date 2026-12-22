@@ -62,10 +62,10 @@ class BatteryAskTest {
         return ok
     }
 
-    private fun show(maker: Maker, palette: Palette = Palettes.LIGHT, free: Boolean = false, onCheckIn: Boolean = false) {
+    private fun show(maker: Maker, palette: Palette = Palettes.LIGHT, free: Boolean = false, checkInOver: Place? = null) {
         battery = BatteryAsk(app)
         alerts = alerts.copy(maker = maker, batteryFree = free)
-        if (onCheckIn) goTo = Place.MORE
+        goTo = checkInOver
         val attendance = ServerAttendance(none, none, Tracer())
         compose.setContent {
             ErpTheme(palette) {
@@ -147,8 +147,14 @@ class BatteryAskTest {
     }
 
     @Test
-    fun neitherComesOverMyAttendance() {
-        show(Maker.OPPO, onCheckIn = true)
+    fun neitherComesOverMyAttendance() = neitherOverTheCheckInOver(Place.MORE)
+
+    /** My attendance opened from a Cockpit card is drawn over Cockpit's own place. */
+    @Test
+    fun neitherComesOverMyAttendanceOpenedFromCockpit() = neitherOverTheCheckInOver(Place.COCKPIT)
+
+    private fun neitherOverTheCheckInOver(place: Place) {
+        show(Maker.OPPO, checkInOver = place)
         compose.waitUntil(30_000) { goTo == null }
         compose.waitForIdle()
         assertEquals("over My attendance", 0, count(LINE) + count(TITLE))

@@ -14409,19 +14409,23 @@ check themselves in keep their existing workflows.
 ### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
 
 - **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because
-  going into Settings is hard for people on site. The card for some makers' phones was agreed with the owner the same
-  day; the pop-up is a change to that agreement, which the owner and the MD both agreed.
+  going into Settings is hard for people on site. The same day the owner agreed one card, once, on some makers' phones.
+- **Agreed on 22 December 2026:** the card's final wording, iQOO with Vivo, and the card also after "Allow".
 - **The pop-up:** on every phone, once, on the first open after sign-in, the app says "Allow the app to run in the
   background, so approval alerts and check-ins arrive." and "OK" leads to Android's own question
   (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Where that does not open, the phone's settings page for the app opens instead.
-  A phone where Android already leaves the app alone is not asked.
+  Back, or a tap outside the line, opens Android's question too. After "Don't allow" nothing more opens (the card
+  below still comes on its makers' phones); the settings page is only for a phone without the pop-up. A phone where
+  Android already leaves the app alone is not asked.
 - **The card:** then, once, on Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO only, among Cockpit's cards:
-  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" and "Not now". It comes after
+  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" (the filled main button) and
+  "Not now". Either one ends the card; the steps stay under Alerts and This phone. It comes after
   "Allow" too: Android's question does not switch on the maker's Autostart, and an app cannot ask for that.
 - **Once per install:** what was asked is kept with the phone's display settings and stays at sign-out. The app never asks
   again by itself; Alerts and This phone, "Background running", keep their button. If no settings page opens, the card
   stays and says so.
-- **Never in the way:** one at a time, only on the first page itself, never over the check-in, the lock or the sign-in.
+- **Never in the way:** one at a time, only on the first page itself, never over the check-in, an approval opened from an
+  alert, the lock or the sign-in.
 - **Replaces:** the choice of 2 December 2026 (b11) not to use Android's battery question. Its reason was Google Play's
   rule, which allows it for few kinds of app; the app is installed from the company's own page. **Before the app is ever
   published on Google Play, look at this again: Play may refuse the permission.**

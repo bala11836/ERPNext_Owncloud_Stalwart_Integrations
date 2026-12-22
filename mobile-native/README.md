@@ -1457,7 +1457,8 @@ It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignI
 or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
 server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
 private) (compared in any letter case, a port, a path or a final
-dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
+dot ignored), when `erpFaceModels` is set (RC16: the regular app only), or with `-PpnShip=true` (P241: the node
+library is for the test site only). `checkProductionGuard` (part of `checkAll`)
 runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.
 

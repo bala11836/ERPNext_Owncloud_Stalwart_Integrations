@@ -55,8 +55,9 @@ fun pnLibraryProblem(aar: File, pin: File): String? {
 
 // A release for the download page (release plan, step 5) is built with -PerpProduction=true (RC5, RC16). It refuses to
 // build without every private value, when a host it talks to or links to is the test site's (erpTestServer, also
-// private: the test site's address, compared by host) and with the face models inside. Any other build says "-test"
-// after its version, so a file without it went through these checks. The messages name the settings, never values.
+// private: the test site's address, compared by host), with the face models inside and with the node library
+// (-PpnShip=true: the test site only, P241). Any other build says "-test" after its version, so a file without it went
+// through these checks. The messages name the settings, never values.
 val production = providers.gradleProperty("erpProduction").getOrElse("") == "true"
 
 // A test build's own number (agreed with the owner, 21 Dec 2026): -PerpVersionCode=<digits> gives a debug build that
@@ -78,7 +79,7 @@ fun hostOf(address: String): String? = try {
  * Every host the app talks to or links to (erpServer, erpSignInHost, erpAppLinkHost, which is erpServer's when not set)
  * is compared with the test site's hosts. checkProductionGuard runs it over made-up cases.
  */
-fun productionProblem(value: (String) -> String, faceModels: String): String? {
+fun productionProblem(value: (String) -> String, faceModels: String, pnShip: Boolean): String? {
     val needed = listOf("erpAppId", "erpServer", "erpClientId", "erpSignInHost", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer")
     val empty = needed.filter { value(it).isEmpty() }
     if (empty.isNotEmpty()) return "A production release needs these private settings, empty now: $empty"
@@ -95,10 +96,11 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val onTest = hosts.filterValues { it in tests.values }.keys
     if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
     if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
+    if (pnShip) return "A production release has no node library yet (P241, the test site only): -PpnShip=true must not be set"
     return null
 }
 
-if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }
+if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels, pnShip)?.let { error(it) }
 
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
@@ -132,10 +134,11 @@ tasks.register("checkProductionGuard") {
             Triple("test sign-in host without a host", good + ("erpTestSignInHost" to web("/x")), noHost),
         )
         for ((name, values, want) in cases) {
-            val got = productionProblem({ values[it].orEmpty().trim() }, "")
+            val got = productionProblem({ values[it].orEmpty().trim() }, "", pnShip = false)
             check(if (want == null) got == null else got?.contains(want) == true) { "Production guard, case \"$name\": wanted ${want ?: "no refusal"}, got ${got ?: "no refusal"}" }
         }
-        check(productionProblem({ good[it].orEmpty() }, "models")?.contains("regular app") == true) { "Production guard: face models must be refused" }
+        check(productionProblem({ good[it].orEmpty() }, "models", pnShip = false)?.contains("regular app") == true) { "Production guard: face models must be refused" }
+        check(productionProblem({ good[it].orEmpty() }, "", pnShip = true)?.contains("no node library") == true) { "Production guard: the node library must be refused" }
     }
 }
 

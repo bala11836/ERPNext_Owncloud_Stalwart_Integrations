@@ -2315,7 +2315,9 @@ class MobileNativeTests(unittest.TestCase):
             self.assertIn(f'"{name}" to hostOf(', guard)
         self.assertIn('val onTest = hosts.filterValues { it in tests.values }.keys', guard)
         self.assertIn('host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }', build)
-        self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }', build)
+        self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels, pnShip)?.let { error(it) }', build)
+        # P241: the node library is for the test site only; checkProductionGuard runs the refusal (checkAll).
+        self.assertIn('productionProblem({ good[it].orEmpty() }, "", pnShip = true)?.contains("no node library") == true', build)
         self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
         self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
         # S4: the guard is RUN over made-up cases in checkAll (example.com only).

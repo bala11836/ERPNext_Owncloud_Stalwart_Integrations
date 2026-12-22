@@ -78,7 +78,8 @@ import kotlin.math.sqrt
 data class PhoneMatch(val employee: String?, val score: Double?, val recognised: Boolean)
 
 /**
- * The faces held on this phone for one site's markable workers, matched with the server's numbers ([limits]): each
+ * The faces held on this phone for one site's markable workers, matched with the server's numbers ([limits]), never
+ * looser than before P310 (core [FaceNumbers]: the match line and margin only higher, the floor only higher): each
  * worker's score is the best of their templates (API.md "The photo preparation"); a recognition needs the match line
  * and the margin over the next worker and over the closest stranger ([strangers]), and never a stranger on top.
  * [standing]: where each worker stands (the pick block), as the download gave it.
@@ -102,8 +103,8 @@ class HeldMatch(
         val next = scores.getOrNull(1)?.second ?: -1.0
         val stranger = strangers.maxOfOrNull { TeamOffline.cosine(a, it) } ?: -1.0
         // Without strangers nothing is recognised: the margin over the crowd cannot be measured (Rules C6).
-        val recognised = live && strangers.isNotEmpty() && top.second >= limits.matchLine && stranger < top.second &&
-            top.second - maxOf(next, stranger) >= limits.matchMargin
+        val recognised = live && strangers.isNotEmpty() && top.second >= FaceNumbers.matchLine(limits) && stranger < top.second &&
+            top.second - maxOf(next, stranger) >= FaceNumbers.matchMargin(limits)
         return PhoneMatch(top.first, top.second, recognised)
     }
 
@@ -116,7 +117,7 @@ class HeldMatch(
         val m = match(face, live = true)
         if (m.recognised && m.employee != employee) return Identified.Pick(accepted = false, otherWorker = true)
         val s = score(face, employee) ?: return Identified.Pick(accepted = false, otherWorker = false)
-        return Identified.Pick(accepted = s >= limits.resemblesFloor, otherWorker = false)
+        return Identified.Pick(accepted = s >= FaceNumbers.resemblesFloor(limits), otherWorker = false)
     }
 
     private fun best(a: FloatArray, templates: List<FloatArray>) = templates.maxOf { TeamOffline.cosine(a, it) }

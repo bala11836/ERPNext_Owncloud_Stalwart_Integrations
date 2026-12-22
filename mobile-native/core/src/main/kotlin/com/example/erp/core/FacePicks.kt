@@ -119,7 +119,8 @@ data class Capture(val person: String? = null, val failedAttempts: List<String> 
 
 object FacePicks {
     private const val DAY = 86_400_000L
-    private const val WATCH_DAYS = 7L
+    /** The default of the server's `face_count_window_days` (P310). */
+    const val WATCH_DAYS = 7
 
     /** One spelling of a name for every comparison, as the app's face rules (`Rules.key`) have it. */
     private fun key(name: String) = name.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }.joinToString(" ").lowercase(Locale.ROOT)
@@ -183,11 +184,11 @@ object FacePicks {
     @Suppress("UNUSED_PARAMETER") // [now] is kept so a caller cannot mistake the count for one that depends on it
     fun picksSince(pickTimes: List<Long>, registeredAt: Long, now: Long): Int = pickTimes.count { it >= registeredAt }
 
-    /** The times within a rolling 7 days of [now]; a time after [now] (the clock set back) counts as recent. */
-    private fun recent(times: List<Long>, now: Long): Int = times.count { now - it < WATCH_DAYS * DAY }
+    /** The times within a rolling [days] of [now]; a time after [now] (the clock set back) counts as recent. */
+    private fun recent(times: List<Long>, now: Long, days: Int): Int = times.count { now - it < days * DAY }
 
-    /** K15: one worker's [handMarks] in a rolling 7 days reached `hand_marks_before_reregistration`. */
-    fun reregistrationDue(handMarks: List<Long>, now: Long, limit: Int): Boolean = recent(handMarks, now) >= limit
+    /** K15: one worker's [handMarks] in a rolling [days] (`face_count_window_days`, P310) reached `hand_marks_before_reregistration`. */
+    fun reregistrationDue(handMarks: List<Long>, now: Long, limit: Int, days: Int = WATCH_DAYS): Boolean = recent(handMarks, now, days) >= limit
 
     /** T1-T3: the phone may mark, by its last complete sync (true times in milliseconds, as [now]; null: never). */
     fun synced(lastSync: Long?, now: Long, days: Int): Boolean = lastSync != null && lastSync <= now && now - lastSync < days * DAY

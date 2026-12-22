@@ -41,15 +41,24 @@ import kotlin.math.sqrt
 const val POINTS = 468 // MediaPipe's face points without the iris
 // AuraFace decides. 0.30 -> 0.40 on 29 Nov (synthetic strangers reached 0.32 against masked faces); 0.40 -> 0.45 on
 // 30 Nov (ravi reached 0.44 against asha's face; no two different people reached 0.45).
-const val MATCH_AURA = 0.45
+// P310: the stored face download's `match_line`, never below 0.45 (core FaceNumbers).
+val MATCH_AURA: Double get() = com.example.erp.core.FaceNumbers.matchLine
+
+// P310: "this face is someone else's" refusals use the stored `match_line` only when lower (stricter there), never above 0.45.
+val SAME_FACE_AURA: Double get() = com.example.erp.core.FaceNumbers.sameFaceLine
 // As the server (custom_hr/face.py `margin`): a match also needs this gap over the next person or stranger, so two
 // look-alikes are never decided by the phone. Without it: "Not sure", and a person decides (30 Nov).
-const val MARGIN = 0.05
+val MARGIN: Double get() = com.example.erp.core.FaceNumbers.matchMargin // P310: the stored `match_margin`, never below 0.05
 // The photos of one registration must all be one person: two straight-on photos of one face score well above this.
 const val SAME_SESSION = 0.6
 // A re-registration must still look like the person (30 Nov): different people scored at most 0.44 and mostly under
 // 0.30; below this it is another person and is refused; from here to the match line the PM checks in person.
 const val REREG_FLOOR = 0.30
+
+// P310: "not the same person" (a re-registration's face against the earlier one) refuses below the stored
+// `resembles_floor`, never below 0.30 (a higher floor refuses more). The look-alike flag keeps 0.30: there a higher
+// floor would flag fewer faces to the PM.
+val SAME_PERSON_FLOOR: Double get() = com.example.erp.core.FaceNumbers.resemblesFloor
 const val DIM = 90.0 // below this average brightness the face finder gets a brightened copy of the picture
 const val FLAT_MIN = 0.02 // below this the movement fits one flat picture (PC self-check: photo 0.009, head 0.039)
 const val SHARP_MIN = 25.0 // Laplacian variance of the face at 160 px; below it the picture is blurred

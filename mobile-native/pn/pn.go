@@ -10,12 +10,14 @@
 package pn
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -129,63 +131,85 @@ func Start(c *Config, s Store) (*Node, error) {
 	return n, nil
 }
 
-// serve: a slow or idle client cannot hold the proxy (a tunnel, once open, has no time limit of its own).
+// serve answers each connection on its own. Not net/http's server: that closes a connection after every refused CONNECT
+// ("Connection: close"), while Android's own HTTP code sends the password on the connection that asked for it.
 func (n *Node) serve(host, target string) {
-	(&http.Server{Handler: n.handler(host, target), ReadHeaderTimeout: headerWait, IdleTimeout: idleWait}).Serve(n.ln)
+	for {
+		c, err := n.ln.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // for example too many open files: the proxy goes on
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		go n.answer(c, host, target)
+	}
 }
 
-// handler: CONNECT only, to Host only, with the password only; the tunnel goes to Target on the private network.
-func (n *Node) handler(host, target string) http.Handler {
+const (
+	maxAsks  = 4         // requests on one connection: Android needs two (without the password, with it)
+	maxBytes = 16 * 1024 // of all their headers
+)
+
+// answer: CONNECT only, to Host only, with the password only; the tunnel goes to Target on the private network. A slow or
+// idle client cannot hold the proxy (a tunnel, once open, has no time limit of its own).
+func (n *Node) answer(c net.Conn, host, target string) {
+	defer c.Close()
 	want := []byte("Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+n.Secret)))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Proxy-Authorization")), want) != 1 {
-			w.Header().Set("Proxy-Authenticate", `Basic realm="pn"`)
-			w.WriteHeader(http.StatusProxyAuthRequired)
-			return
-		}
-		if r.Method != http.MethodConnect {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		if r.Host != host {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), dialWait)
-		up, err := n.dial(ctx, "tcp", target)
-		cancel()
+	r := bufio.NewReader(io.LimitReader(c, maxBytes))
+	c.SetDeadline(time.Now().Add(headerWait))
+	for range maxAsks {
+		q, err := http.ReadRequest(r)
 		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		hj, ok := w.(http.Hijacker)
-		if !ok {
-			up.Close()
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		down, buf, err := hj.Hijack()
-		if err != nil {
-			up.Close()
-			return
-		}
-		down.SetDeadline(time.Time{}) // the header's time limit no longer applies to the tunnel
-		if _, err := down.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n")); err != nil {
-			up.Close()
-			down.Close()
-			return
-		}
-		go func() {
-			if n := buf.Reader.Buffered(); n > 0 { // bytes the app sent right after the CONNECT
-				b, _ := buf.Reader.Peek(n)
-				up.Write(b)
+		if subtle.ConstantTimeCompare([]byte(q.Header.Get("Proxy-Authorization")), want) != 1 {
+			if refuse(c, http.StatusProxyAuthRequired, "Proxy-Authenticate: Basic realm=\"pn\"\r\n") != nil {
+				return
 			}
-			io.Copy(up, down)
-			up.Close()
-		}()
-		io.Copy(down, up)
-		down.Close()
-	})
+			c.SetDeadline(time.Now().Add(idleWait)) // the same connection asks again, now with the password
+			continue
+		}
+		if q.Method != http.MethodConnect {
+			refuse(c, http.StatusMethodNotAllowed, "Connection: close\r\n")
+			return
+		}
+		if q.Host != host {
+			refuse(c, http.StatusForbidden, "Connection: close\r\n")
+			return
+		}
+		n.tunnel(c, r, target)
+		return
+	}
+}
+
+func refuse(c net.Conn, status int, header string) error {
+	_, err := fmt.Fprintf(c, "HTTP/1.1 %d %s\r\n%sContent-Length: 0\r\n\r\n", status, http.StatusText(status), header)
+	return err
+}
+
+func (n *Node) tunnel(c net.Conn, r *bufio.Reader, target string) {
+	c.SetDeadline(time.Time{}) // the header's time limit does not apply to the tunnel
+	ctx, cancel := context.WithTimeout(context.Background(), dialWait)
+	up, err := n.dial(ctx, "tcp", target)
+	cancel()
+	if err != nil {
+		refuse(c, http.StatusBadGateway, "Connection: close\r\n")
+		return
+	}
+	defer up.Close()
+	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
+		return
+	}
+	go func() {
+		if b, _ := r.Peek(r.Buffered()); len(b) > 0 { // bytes the app sent right after the CONNECT
+			up.Write(b)
+		}
+		io.Copy(up, c) // past r and its limit: r read ahead no more than what Peek gave
+		up.Close()
+	}()
+	io.Copy(c, up)
 }
 
 // Close stops the proxy and the node; the kept state stays (the next unlock rejoins with it).

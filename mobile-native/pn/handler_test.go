@@ -112,6 +112,39 @@ func TestTheQuestionAndItsAnswerOnOneConnection(t *testing.T) {
 	if second := ask("Proxy-Authorization: Basic " + auth + "\r\n"); second.StatusCode != 200 {
 		t.Fatal("the answer on the same connection:", second.StatusCode)
 	}
+	io.WriteString(c, "GET / HTTP/1.1\r\nHost: erp.example.test\r\n\r\n")
+	if body, _ := io.ReadAll(r); !strings.HasSuffix(string(body), "pn-ok") {
+		t.Fatalf("through the tunnel: %q", body)
+	}
+}
+
+// A program on the phone without the password: a few tries on one connection, a bounded header, never the private network.
+func TestWithoutThePasswordAConnectionEnds(t *testing.T) {
+	var dialed []string
+	n := pretendNode(t, &dialed)
+	for what, sent := range map[string]string{
+		"many tries":   strings.Repeat("CONNECT erp.example.test:443 HTTP/1.1\r\nHost: erp.example.test:443\r\n\r\n", 50),
+		"a big header": "CONNECT erp.example.test:443 HTTP/1.1\r\nX-Big: " + strings.Repeat("a", 2*maxBytes),
+		"not HTTP":     "\x16\x03\x01\x00\r\n\r\n",
+	} {
+		c, err := net.Dial("tcp", n.ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, sent)
+		got, err := io.ReadAll(c)
+		if e, ok := err.(net.Error); ok && e.Timeout() {
+			t.Errorf("%s: the connection stays open", what)
+		}
+		if asked := strings.Count(string(got), " 407 "); asked > maxAsks || strings.Contains(string(got), " 200 ") {
+			t.Errorf("%s: %q", what, got)
+		}
+		c.Close()
+	}
+	if len(dialed) != 0 {
+		t.Fatal("dialed:", dialed)
+	}
 }
 
 func TestStartRefusesBeforeAnythingRuns(t *testing.T) {

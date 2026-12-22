@@ -88,6 +88,7 @@ class OwnFaceKeepTest {
         OwnFaceKeep.engineFor = { FaceKit.engineOnly(it) }
         FaceKit.build = { c -> if (!FaceKit.available(c)) null else Engine(c) }
         FaceKit.made = null
+        FaceKit.engine = null
         OwnFaceKeep.faceWork(app, true)
         Safe.wipe(app)
         Session.lock()
@@ -239,6 +240,29 @@ class OwnFaceKeepTest {
             assertTrue(began.await(5, java.util.concurrent.TimeUnit.SECONDS))
         }
         companion object { lateinit var standIn0: Engine }
+    }
+
+    @Test fun wipeThenHintThenFaceScreenHoldsOneEngineAtATime() {
+        // Before: the face-work engine is out (start's self-check passed) and cached for the hint.
+        val old = standIn()
+        FaceKit.engine = old
+        FaceKit.made = old
+        FaceKit.status.value = "Self-check passed"
+        var builds = 0
+        FaceKit.build = { builds++; standIn() }
+        FaceKit.forget(app)
+        assertNull("the face-work engine goes with the wipe", FaceKit.engine)
+        assertNull(FaceKit.made)
+        assertFalse("the next face screen runs start and its self-checks again", FaceKit.isStarted)
+        assertFalse(FaceKit.ready())
+        assertEquals("Loading the face models", FaceKit.status.value)
+        // Then a hint: one new engine. Then a face screen: start's worker asks engineOnly and gets that same one.
+        val hint = FaceKit.engineOnly(app)
+        val screen = FaceKit.engineOnly(app)
+        assertNotNull(hint)
+        assertTrue("one engine shared by the hint and the face screen", hint === screen)
+        assertTrue("never the wiped one", hint !== old)
+        assertEquals("built once", 1, builds)
     }
 
     @Test fun aBuildThatBeganBeforeTheWipeIsNeverKept() {

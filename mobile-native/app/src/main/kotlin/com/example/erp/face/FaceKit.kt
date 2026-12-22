@@ -24,8 +24,9 @@ object FaceKit {
 
     @Volatile
     var engine: Engine? = null
-        private set
-    val status = MutableStateFlow("Loading the face models")
+        internal set // the tests set it; otherwise only [start] and [forget]
+    private const val LOADING = "Loading the face models"
+    val status = MutableStateFlow(LOADING)
     lateinit var store: Store
         private set
     /** The Face trial page's own store (test builds): separate from [store], so the trial page never changes the app's faces. */
@@ -34,6 +35,8 @@ object FaceKit {
     lateinit var voice: Voice
         private set
     private var started = false
+    /** Whether [start] ran since the process began or since the last [forget] (the tests read it). */
+    internal val isStarted: Boolean get() = started
 
     /**
      * Each label's display name, set by the screens from the employee list: in the app a face is labelled with the
@@ -81,19 +84,28 @@ object FaceKit {
         voice = v
         started = true
         startedFull = true
+        val began = synchronized(engineLock) { generation }
         worker.execute {
-            status.value = try {
-                val e = engineOnly(app) ?: error("the face engine could not be made")
+            var e: Engine? = null
+            val said = try {
+                val made = engineOnly(app) ?: error("the face engine could not be made")
+                e = made
                 // Every identity rule, on this phone, before anything can be registered (lesson E20).
-                val rules = RulesCheck.summary(RulesCheck.run(e.strangers.aura))
+                val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
                 Log.i("Rules", "selftest $rules")
-                val maths = selfCheck(e.model)
-                engine = e
+                val maths = selfCheck(made.model)
                 (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
-                    (if (e.gpu) " · graphics chip" else " · main processor") + " · ${e.strangers.size} strangers loaded · $rules"
+                    (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
             } catch (t: Throwable) {
                 Log.e("Start", "could not start", t)
                 "Could not start: ${t.javaClass.simpleName}: ${t.message}"
+            }
+            // P349: a wipe while it started wins; nothing of this start is shown after it (the next screen starts again).
+            synchronized(engineLock) {
+                if (generation == began) {
+                    if (e != null) engine = e
+                    status.value = said
+                }
             }
         }
     }
@@ -171,8 +183,9 @@ object FaceKit {
             // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
             PhoneFaces.wipe(context, files = true)
         } finally {
-            // P349: after the files are gone (a build that began before is thrown away), and even if a wipe above threw.
-            synchronized(engineLock) { generation++; made = null }
+            // P349: after the files are gone (a build or start that began before is thrown away), even if a wipe above
+            // threw. The next face screen runs [start] and its self-checks again (owner's agent, #482, 22 Dec 2026).
+            synchronized(engineLock) { generation++; made = null; engine = null; status.value = LOADING }
         }
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
@@ -182,6 +195,8 @@ object FaceKit {
             store.forgetInMemory()
             trialStore.forgetInMemory()
             voice.sayAs = emptyMap()
+            voice.close() // the next start makes its own: one voice (and Kokoro) at a time
+            started = false
         }
     }
 

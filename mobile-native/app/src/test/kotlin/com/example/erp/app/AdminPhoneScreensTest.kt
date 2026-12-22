@@ -476,18 +476,33 @@ class AdminPhoneScreensTest {
         absent("Try again")
     }
 
-    /** SD6: a signed change whose answer was lost is kept and sends by itself: no Try again. */
+    /** SD6: a signed change whose answer was lost: no promise that it is sent by itself, and no Try again. */
     @Test
-    fun aKeptChange_saysItSendsByItself() {
+    fun aKeptChange_saysNoAnswerYet() {
         answers += Reply.NoConnection("lost", sent = true, kept = true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
         tap("Engineer One")
         tap("Give the role HR User")
         type("Reason", "New HR helper")
         tap("Give the role HR User with your fingerprint")
-        shown(AdminPhone.KEPT)
+        shown("No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again.")
+        absent("by itself")
         absent("Try again")
         shown("Back to the list")
+    }
+
+    /** The same for a block whose answer was lost. */
+    @Test
+    fun aKeptBlock_saysNoAnswerYet() {
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Block this person now")
+        type("Reason", "Phone lost on site")
+        tap("Block this person now with your fingerprint")
+        shown(AdminPhone.KEPT)
+        absent("by itself")
+        absent("Try again")
     }
 
     /** A setting kept to be sent later is never said to be saved or approved. */

@@ -13685,6 +13685,11 @@ check themselves in keep their existing workflows.
 - **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
   whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
   first, so nobody else learns whose payroll is done.
+- **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
+  day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
+  and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
+- **Later (Sunday list, not built):** the payroll rule for office staff in the tool, HR's own day in the tool, and "Mark
+  Attendance" on a Shift Type.
 - **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
   already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
   whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and

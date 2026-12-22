@@ -2387,8 +2387,23 @@ class OtherHalf(Base):
         self.assertIsNone(self.request('hr@x'), 'another person approves it')
         self.assertEqual(self.halves(), ['Present', 'Absent'])
 
+    def test_a_request_for_the_full_day_over_a_half_day_follows_them_too(self):
+        """Owner, 22 December 2026: HRMS then changes `status` and leaves the other half as it was."""
+        full = lambda user, employee, status: self.db_set(user, employee, status=status, attendance_request='HR-ARQ-1')
+        for status in ('Present', 'Work From Home'):
+            with self.subTest(status):
+                self.assertEqual(full('marker@x', 'EMP-1', status), ('own_record', self.m.domain.OWN_RECORD))
+                self.paid = {'EMP-2'}
+                self.assertEqual(full('hr@x', 'EMP-2', status)[0], 'payroll_done')
+                self.assertEqual([d['status'] for d in self.days.values()], ['Half Day', 'Half Day'], 'nothing stored')
+        self.assertIsNone(full('hr@x', 'EMP-1', 'Present'), 'another person approves it')
+        self.assertEqual(self.days['EMP-1']['status'], 'Present')
+
     def test_a_leave_approval_and_other_writes_keep_their_own_paths(self):
         self.paid = {'EMP-1'}
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', status='On Leave', half_day_status=None, leave_type='Casual Leave',
+                                      leave_application='HR-LAP-0'), 'a leave of the whole day')
+        self.days['EMP-1'] = self.half('EMP-1')
         self.assertIsNone(self.db_set('marker@x', 'EMP-1', shift='Day'), 'not the other half')
         self.assertIsNone(self.db_set('marker@x', 'EMP-1', half_day_status='Present', leave_type='Casual Leave',
                                       leave_application='HR-LAP-1'), "Frappe HR's leave approval")

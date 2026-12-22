@@ -261,13 +261,14 @@ def _refuse_other_half(employee, day):
 
 
 def before_change_attendance(doc, method=None):
-    """The other half set by an approved Attendance Request (P325). HRMS writes it with `db_set`, which runs no validate,
+    """A submitted Half Day changed by an approved Attendance Request: its other half, or the whole day (Half Day to
+    Present or Work From Home; owner, 22 December 2026) (P325). HRMS writes it with `db_set`, which runs no validate,
     only `before_change`, before the value is stored (HRMS v16.60.2, attendance_request.py
     `create_or_update_attendance`); a refusal here undoes the whole approval. A leave application writes the same way
     and keeps its own path: it names itself on the day."""
     old = doc.get_doc_before_save()
     if (not old or old.docstatus != 1 or old.status != 'Half Day'
-            or (old.get('half_day_status') or '') == (doc.get('half_day_status') or '')
+            or (old.status == doc.status and (old.get('half_day_status') or '') == (doc.get('half_day_status') or ''))
             or (old.get('leave_application') or '') != (doc.get('leave_application') or '')):
         return
     _refuse_other_half(old.employee, old.attendance_date)

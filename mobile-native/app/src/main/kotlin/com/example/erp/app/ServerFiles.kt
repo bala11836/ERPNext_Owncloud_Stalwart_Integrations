@@ -483,7 +483,7 @@ private fun FolderPage(server: ServerFiles, page: FilesPage.Folder, back: () -> 
     }
 }
 
-/** "2.4 MB · Changed 5 Dec, 16:20" (the design's R9 file row). */
+/** "2.4 MB · Changed 05-Dec, 16:20" (the design's R9 file row). */
 private fun fileLine(size: Long, modified: LocalDateTime?): String =
     DriveFiles.size(size) + (modified?.let { " · Changed " + Format.inSentence(it, LocalDateTime.now()) } ?: "")
 

@@ -13751,10 +13751,11 @@ check themselves in keep their existing workflows.
   22 December 2026: "ok" (the plan on #225).
 - **What:** `dd-MMM-yy` is a fifth choice of the setting `date_format` and its default, on the server and in the app,
   first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
-  "22-Dec". Month names are a fixed list of English three-letter names in the app, so neither the phone's language nor
-  its language data ("Sept") changes them. The first line of Cockpit keeps the date in one piece (hyphens that do not
-  break). The whole document of an approval shows its Date and Datetime fields the same way (before: as stored,
-  "2026-12-22"); a value that cannot be read is shown as sent.
+  "22-Dec". A year outside 2000 to 2099 is written whole ("22-Dec-2126"), so a wrong century is seen. Month names are
+  a fixed list of English three-letter names in the app, never taken from language data (British English says "Sept").
+  The first line of Cockpit keeps the date in one piece (hyphens that do not break). The whole document of an approval
+  shows its Date and Datetime fields the same way (before: as stored, "2026-12-22"); a value that cannot be read is
+  shown as sent.
 - **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
   like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
   version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and

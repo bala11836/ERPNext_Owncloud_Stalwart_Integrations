@@ -74,6 +74,12 @@ class ApprovalDocumentTest {
         fun one(type: String, value: Any?) = read("fields" to listOf(field("x", "X", type, value))).lines.singleOrNull()?.value
         assertEquals("22-Dec-26", one("Date", "2026-12-22"))
         assertEquals("01-Sep-26, 08:57", one("Datetime", "2026-09-01 08:57:03.123456"))
+        assertEquals("another century is never hidden", "22-Dec-2126", one("Date", "2126-12-22"))
+        assertEquals("22-Dec-1926", one("Date", "1926-12-22"))
+        assertEquals("22-Dec-1926, 08:57", one("Datetime", "1926-12-22 08:57:03"))
+        assertEquals("01-Jan-00", one("Date", "2000-01-01"))
+        assertEquals("31-Dec-99", one("Date", "2099-12-31"))
+        assertEquals("01-Jan-2100", one("Date", "2100-01-01"))
         assertEquals("next week", one("Date", "next week"))
         assertEquals("soon", one("Datetime", "soon"))
         assertEquals("a text field is never read as a date", "2026-12-22", one("Data", "2026-12-22"))

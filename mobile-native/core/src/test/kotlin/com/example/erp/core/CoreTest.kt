@@ -239,6 +239,19 @@ class ReadBackTest {
         }
     }
 
+    /** P363: the month names are the app's own list: British data says "Sept", German "Dez.". Fails without the list. */
+    @Test
+    fun p363_theMonthNamesNeverComeFromLanguageData() {
+        val sept = java.time.LocalDate.of(2026, 9, 1)
+        val dec = java.time.LocalDate.of(2026, 12, 22)
+        for (locale in listOf(java.util.Locale.UK, java.util.Locale.GERMANY)) {
+            assertEquals("$locale", "01-Sep-26", Format.pattern("dd-MMM-yy", locale).format(sept))
+            assertEquals("$locale", "22-Dec-26", Format.pattern("dd-MMM-yy", locale).format(dec))
+        }
+        // Another year is written whole in a time too ("30 Dec 2025" kind of line).
+        assertEquals("22-Dec-1926, 08:57", Format.dateTime(java.time.LocalDateTime.of(1926, 12, 22, 8, 57), java.time.LocalDateTime.of(2026, 12, 22, 9, 0)))
+    }
+
     /** S4 (NM-1): another person as "Name (Role)"; the name alone without a word; never a user ID. */
     @Test
     fun s4_aPersonWithTheRoleWord() {

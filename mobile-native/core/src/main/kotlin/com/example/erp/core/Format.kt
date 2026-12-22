@@ -14,22 +14,26 @@ import java.util.Locale
  */
 object Format {
     /** The ways in use: the server's `date_format` and `time_format` (S2 on #225), else the defaults. */
-    private class Ways(val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
+    private class Ways(val pattern: String, val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
 
     /** Each allowed `date_format` and its form without the year (AppSettings.DATE_FORMATS). */
     // The ISO date keeps its year: "12-03" alone reads as 12 March (second review of 19c7660).
     private val SHORT = mapOf("dd-MMM-yy" to "dd-MMM", "d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "yyyy-MM-dd")
 
-    /** P363: the month's three letters, fixed: a phone's own language data may give another language, or "Sept". */
+    /** P363: the month's three letters, fixed: language data may say "Sept" (British English) or "Dez.". */
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec").withIndex().associate { (i, name) -> i + 1L to name }
     private val DEFAULT = ways("dd-MMM-yy", "24h")!!
 
-    private fun pattern(text: String): DateTimeFormatter = DateTimeFormatterBuilder().apply {
+    /** P363: [TWO_DIGITS] is 2000 to 2099 only; another year is written whole, so 1926 or 2126 never reads as 2026. */
+    private const val TWO_DIGITS = "dd-MMM-yy"
+    private val WHOLE_YEAR = pattern("dd-MMM-yyyy")
+
+    internal fun pattern(text: String, locale: Locale = Locale.ENGLISH): DateTimeFormatter = DateTimeFormatterBuilder().apply {
         text.split("MMM").forEachIndexed { i, part ->
             if (i > 0) appendText(ChronoField.MONTH_OF_YEAR, MONTHS)
             appendPattern(part)
         }
-    }.toFormatter(Locale.ENGLISH)
+    }.toFormatter(locale)
 
     private fun ways(date: String, time: String): Ways? {
         val short = SHORT[date] ?: return null
@@ -39,7 +43,7 @@ object Format {
             else -> return null
         }
         return try {
-            Ways(pattern(date), pattern(short), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
+            Ways(date, pattern(date), pattern(short), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
         } catch (e: IllegalArgumentException) {
             null // a pattern the formatter does not take: the defaults (S2: a safe fallback)
         }
@@ -54,7 +58,7 @@ object Format {
     }
 
     /** 26-Nov-26 (or the server's `date_format`) */
-    fun date(day: LocalDate): String = ways.day.format(day)
+    fun date(day: LocalDate): String = ways.let { if (it.pattern == TWO_DIGITS && day.year !in 2000..2099) WHOLE_YEAR else it.day }.format(day)
 
     /** "03-Dec 18:04": the short date and the time, for lists (the face pages). */
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
@@ -72,7 +76,7 @@ object Format {
             day == now.toLocalDate() -> "Today"
             day == now.toLocalDate().minusDays(1) -> "Yesterday"
             day.year == now.year -> ways.dayShort.format(day)
-            else -> ways.day.format(day)
+            else -> date(day)
         }
         return "$prefix, ${time(moment)}"
     }

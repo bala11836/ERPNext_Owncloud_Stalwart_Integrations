@@ -3258,6 +3258,23 @@ class AttendanceScreensTest {
         assertTrue(script.sent.isEmpty())
     }
 
+    /** P349: "Remove my face from this phone" shows its sentence while the removal is not finished, and goes with it. */
+    @Test
+    fun p349_theRemovalRowSaysWhenItIsNotFinished() {
+        val keep = com.example.erp.face.OwnFaceKeep
+        try {
+            keep.notRemoved.value = com.example.erp.core.OwnFace.NOT_REMOVED_FULL
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { com.example.erp.face.OwnFaceRemove() } } }
+            compose.onNodeWithText("Not removed yet. This phone is full. Free some space; the app then removes it by itself.").assertIsDisplayed()
+            compose.onNodeWithText("Remove my face from this phone").assertIsDisplayed()
+            keep.notRemoved.value = null
+            compose.waitForIdle()
+            compose.onNodeWithText("Remove my face from this phone").assertDoesNotExist()
+        } finally {
+            keep.notRemoved.value = null
+        }
+    }
+
     /** b136 (O46, O47): the step ran out on the phone during the fingerprint: nothing is sent; a new step and photo, at most twice. */
     @Test
     fun o47_aStepRunOutOnThePhoneIsNeverSent() {

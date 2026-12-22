@@ -40,6 +40,9 @@ object OwnFace {
     const val CONSENT_NO = "No, thanks"
     /** The row that takes the yes back while a copy is kept. */
     const val REMOVE = "Remove my face from this phone"
+    /** Beside that row while the removal is not finished: the phone's storage is full, or anything else. */
+    const val NOT_REMOVED_FULL = "Not removed yet. This phone is full. Free some space; the app then removes it by itself."
+    const val NOT_REMOVED = "Not removed yet. The app tries again when it is next opened."
     /** Said instead of "not registered on this phone" while the person's own copy is kept. */
     const val SENT_FOR_CHECK = "The photo is sent and the company system checks it."
 

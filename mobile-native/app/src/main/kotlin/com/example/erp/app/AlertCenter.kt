@@ -723,6 +723,8 @@ open class ErpApp : Application() {
         // before this returns). From the fourth start on a wipe that hangs may still run when this returns: whatever can run
         // without a screen asks `wipeDue` first.
         Account.finishWipe(this)
+        // P349: the person's own face past its days goes also on a phone without signal, locked or signed out.
+        if (!Account.wipeDue(this)) com.example.erp.face.OwnFaceKeep.check(this)
     }
 }
 

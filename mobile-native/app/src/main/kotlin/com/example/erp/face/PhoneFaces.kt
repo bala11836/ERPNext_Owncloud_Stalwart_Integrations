@@ -523,10 +523,14 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
-            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        // P349 review: a part that stayed keeps the mark, so the next start's check or contact deletes it ([redoWipe]). As a
+        // wipe of the faces only: the team's marks and the files went above, and those made since are not this wipe's.
+        val whole = folder && gone && own
+        val end = prefs(app).edit().run { if (whole) remove(WIPE_PENDING) else putString(WIPE_PENDING, FACES_ONLY) }
+        val done = end.remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
-        return done && folder && gone && own // P323: false when the last step was not written, a folder stays (P349: the own face's too) or the key is still in the chip
+        return done && whole // P323: false when the last step was not written, a folder stays (P349: the own face's too) or the key is still in the chip
     }
 
     private const val ALL = "all"

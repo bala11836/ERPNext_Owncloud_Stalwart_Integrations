@@ -28,11 +28,13 @@ import androidx.core.content.edit
 import com.example.erp.app.Account
 import com.example.erp.app.Look
 import com.example.erp.app.MainButton
+import com.example.erp.app.Notice
 import com.example.erp.app.OutlineButton
 import com.example.erp.app.Panel
 import com.example.erp.app.R
 import com.example.erp.app.Safe
 import com.example.erp.app.Session
+import com.example.erp.app.StatusKind
 import com.example.erp.core.Door
 import com.example.erp.core.FacePhone
 import com.example.erp.core.OwnFace
@@ -54,8 +56,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * needs them, since without them no reading of the selfie exists (owner, 21 Dec: every phone that shows the hint
  * downloads the model once). Deleted at every [PhoneFaces.wipe] (sign-out, another person, a deactivation, a key erase or
  * a new fingerprint, all through FaceKit; with face work also the server's wipe order) and at every [com.example.erp.app.Safe]
- * wipe, when the server says `registered: false` or sends a new version, when the person says no, and when the proven
- * time since the last good answer passes `wipe_after_days`. A time that cannot be trusted only locks it (rule 7).
+ * wipe, when the server says `registered: false` or sends a new version, when the person says no, when the sign-in ends
+ * by itself (the yes stays, so the same person's next sign-in fetches it again), and when the proven time since the last
+ * good answer passes `wipe_after_days`: looked at when the app's process starts ([check], also with no signal, locked or
+ * signed out), when a start finds the offline limit passed, at every start answer and at every use. A time that cannot
+ * be trusted only locks it (rule 7).
+ *
+ * A withdrawal ("Remove my face", a no) that the phone could not finish is marked by an empty file ([removal]) and
+ * finished by the next [check] or start answer; until then the yes does not count: nothing is fetched and nobody asked.
  *
  * A copy or an answer of another face model than this app's (OF16; owner's agent, 22 Dec 2026) is never compared and
  * nothing is shown. The usual path when the server changes its model: it first says `registered: false` (nobody is
@@ -71,6 +79,10 @@ object OwnFaceKeep {
     private const val TAG = "OwnFace"
     private const val DIR = "own-face"
     private const val FILE = "own.sealed"
+    // An empty file: a full storage that refuses a write still takes a name (a plain file's write needs room).
+    private const val REMOVAL = "own-face-removal"
+    /** Under this much free storage a refused write is said to be the full phone. */
+    private const val FULL_BYTES = 1_000_000L
     private const val PREFS = "own-face"
     // Plain: one yes or no about the person's role, nothing about their face.
     private const val WORK_PREFS = "own-face-work"
@@ -98,8 +110,14 @@ object OwnFaceKeep {
     internal var photoFace: (Context, String) -> FloatArray? = ::readPhoto
     /** The face engine for the hint (a seam for the tests): the engine alone, never the voice, Kokoro or the stores. */
     internal var engineFor: (Context) -> Engine? = { FaceKit.engineOnly(it) }
+    /** The phone's free storage (a seam for the tests). */
+    internal var freeBytes: (Context) -> Long = { it.noBackupFilesDir.usableSpace }
     /** True while a copy is kept: the "Remove my face from this phone" row shows. */
     val hasCopy = MutableStateFlow(false)
+    /** Why the last "Remove my face" is not finished (the row stays with this sentence); null: nothing is left to do. */
+    val notRemoved = MutableStateFlow<String?>(null)
+    /** A withdrawal of this process is not finished, should even its mark ([removal]) not be on the storage. */
+    @Volatile internal var removing = false
     @Volatile internal var upAtAnswer: Long? = null
     @Volatile private var wipes = 0
     private val worker = Executors.newSingleThreadExecutor()
@@ -114,7 +132,10 @@ object OwnFaceKeep {
     val shown = MutableStateFlow(false)
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private fun file(c: Context) = AtomicFile(File(File(c.applicationContext.noBackupFilesDir, DIR), FILE))
+    private fun dir(c: Context) = File(c.applicationContext.noBackupFilesDir, DIR)
+    private fun file(c: Context) = AtomicFile(File(dir(c), FILE))
+    private fun removal(c: Context) = File(c.applicationContext.noBackupFilesDir, REMOVAL)
+    private fun unfinished(c: Context) = removing || removal(c).exists()
 
     /** At every start answer that let the person in (Account): what the server offers now, then a fetch off the main thread. */
     fun started(context: Context, account: Account) {
@@ -124,9 +145,31 @@ object OwnFaceKeep {
         worker.execute { startCheck(app) }
     }
 
-    /** At each start: a copy past its days goes now, not only at the next own check-in; then the fetch. */
+    /**
+     * When the app's process starts (ErpApp) and when a start finds the offline limit passed (Account): a removal not
+     * finished is finished, and a copy past its days goes, whatever the sign-in. Needs no key, no signal and no screen.
+     * Never called while a sign-out's wipe is due: that deletes it all.
+     */
+    fun check(context: Context) {
+        val app = context.applicationContext
+        if (unfinished(app) || dir(app).exists()) worker.execute { checkNow(app) }
+    }
+
+    /** [check]'s step on the calling thread, never throwing. */
+    internal fun checkNow(app: Context) {
+        try {
+            if (unfinished(app)) remove(app)
+            inTime(app)
+            hasCopy.value = held(app)
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "the own face's time check: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** At each start answer: as [checkNow], also for a copy that is damaged or of another model; then the fetch. */
     internal fun startCheck(context: Context) {
         val app = context.applicationContext
+        checkNow(app)
         usable(app)
         hasCopy.value = held(app)
         refreshNow(app)
@@ -152,18 +195,53 @@ object OwnFaceKeep {
 
     private fun work(c: Context) = c.applicationContext.getSharedPreferences(WORK_PREFS, Context.MODE_PRIVATE)
 
-    /** At the full wipe (FaceKit.forget): the role answer goes too, so the next person starts with the face check. False: it stays (P323). */
+    /**
+     * At the full wipe (FaceKit.forget): the role answer goes too, so the next person starts with the face check, and the
+     * mark of a removal not finished (the wipe empties the safe and deletes the copy itself). False: one stays (P323).
+     */
+    @Synchronized
     @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
-    fun forgetWork(context: Context): Boolean = work(context).edit().clear().commit()
+    fun forgetWork(context: Context): Boolean {
+        val mark = removal(context)
+        val gone = mark.delete() || !mark.exists()
+        removing = false
+        notRemoved.value = null
+        return work(context).edit().clear().commit() && gone
+    }
 
     /**
      * "Remove my face from this phone": the copy goes and the answer is forgotten, so the card asks again at the next
-     * own check-in (the way back to a yes).
+     * own check-in (the way back to a yes). Works while locked. False: not finished ([notRemoved] says why); done again
+     * by itself ([checkNow]).
      */
-    fun remove(context: Context) {
-        val app = context.applicationContext
-        Safe(app).remove(CONSENT)
-        wipe(app)
+    fun remove(context: Context): Boolean = takeBack(context.applicationContext, null)
+
+    /**
+     * The yes goes first, so nothing fetches the copy again, then the copy, then the yes once more when the storage
+     * refused it: the deletion may have made room. [no]: the refusal kept in its place, or null for no answer at all.
+     * Marked before, and the mark goes only when both are gone.
+     */
+    @Synchronized
+    private fun takeBack(app: Context, no: String?): Boolean {
+        // A no that could not be written matters only when it was to replace a yes; else the card just asks again.
+        val hadYes = no == null || Safe(app).get(CONSENT)?.startsWith("yes") == true
+        val mark = removal(app)
+        fun marked() = try { mark.createNewFile() || mark.exists() } catch (e: IOException) { false }
+        fun yesTaken() = if (no == null) Safe(app).put(emptyMap(), listOf(CONSENT)) else Safe(app).put(CONSENT, no)
+        removing = true
+        val noted = marked()
+        var taken = yesTaken()
+        wipe(app) // its times alone may stay (a full storage): they say nothing without the copy
+        if (!taken) taken = yesTaken()
+        val copyGone = !dir(app).exists()
+        if (copyGone && (taken || !hadYes) && (mark.delete() || !mark.exists())) {
+            removing = false
+            notRemoved.value = null
+            return true
+        }
+        if (!noted && !marked()) Log.e(TAG, "the removal's mark could not be written; only this run holds it")
+        notRemoved.value = if (copyGone && !taken && freeBytes(app) < FULL_BYTES) OwnFace.NOT_REMOVED_FULL else OwnFace.NOT_REMOVED
+        return false
     }
 
     /**
@@ -196,9 +274,10 @@ object OwnFaceKeep {
         this.line = line
     }
 
-    /** The person's answer to [offer]'s sentence; null when not asked yet (or the sentence changed). */
+    /** The person's answer to [offer]'s sentence; null when not asked yet (or the sentence changed); no while a removal is not finished. */
     fun consent(context: Context): Boolean? {
         val o = offer ?: return null
+        if (unfinished(context)) return false
         val kept = Safe(context.applicationContext).get(CONSENT) ?: return null
         val answer = kept.substringBefore('\n')
         if (kept.substringAfter('\n', "") != o.consentText) return null
@@ -214,11 +293,11 @@ object OwnFaceKeep {
     fun answer(context: Context, yes: Boolean) {
         val app = context.applicationContext
         val o = offer ?: return
-        Safe(app).put(CONSENT, (if (yes) "yes" else "no") + "\n" + o.consentText)
         if (!yes) {
-            wipe(app)
+            takeBack(app, "no\n" + o.consentText)
             return
         }
+        Safe(app).put(CONSENT, "yes\n" + o.consentText)
         val l = line
         worker.execute {
             refreshNow(app)
@@ -252,8 +331,8 @@ object OwnFaceKeep {
         val o = offer ?: return
         val me = user ?: return
         val l = line ?: return
+        val token = wipes // before the yes is read: a removal between the two must win
         if (!l.sameSignIn() || !Session.isOpen || consent(app) != true) return
-        val token = wipes
         val held = prefs(app).getString(VERSION, null)?.takeIf { file(app).baseFile.exists() }
         val reply = l.reader.call(OwnFace.CALL, OwnFace.args(held, o.consentVersion), UUID.randomUUID().toString())
         if (reply !is Reply.Answer || reply.status != 200) return
@@ -274,7 +353,10 @@ object OwnFaceKeep {
     @Synchronized
     private fun otherModel(app: Context, token: Int, l: FaceLine, o: OwnFace.Offer) {
         if (token != wipes || !l.sameSignIn()) return
-        if (held(app)) return remove(app)
+        if (held(app)) {
+            remove(app)
+            return
+        }
         Safe(app).put(CONSENT, OTHER_MODEL + OwnFace.MODEL_ID + "\n" + o.consentText)
     }
 
@@ -313,14 +395,17 @@ object OwnFaceKeep {
     }
 
     /**
-     * The copy to compare with now: null when none, locked (the time not trusted), another person's, damaged (then
-     * deleted), or of another model than this app's (then removed with the yes, OF16); deleted when the proven time passed the days. Off the main thread.
+     * Whether a copy is kept within its days by a time that can be trusted. Deletes it when the proven time passed them,
+     * and what a wipe or a write cut short left: a folder without its copy, a copy without its times. No key needed.
      */
     @Synchronized
-    internal fun usable(context: Context): OwnFace.Data? {
-        val app = context.applicationContext
+    private fun inTime(app: Context): Boolean {
+        if (!dir(app).exists()) return false
         val p = prefs(app)
-        if (!file(app).baseFile.exists() || !p.contains(ANSWERED_UP)) return null
+        if (!held(app) || !p.contains(ANSWERED_UP)) {
+            wipe(app)
+            return false
+        }
         val upNow = clock.up(app)
         val since = upAtAnswer?.takeIf { upNow >= it }?.let { FacePhone.Since(upNow - it, false, oneStart = true) } ?: run {
             val upThen = p.getLong(ANSWERED_UP, Long.MAX_VALUE)
@@ -337,11 +422,21 @@ object OwnFaceKeep {
             putLong(SEEN, since.ms); putInt(SEEN_BOOT, clock.boot(app)); putLong(SEEN_UP, upNow)
             if (!since.oneStart) putInt(ANSWERED_BOOT, -1)
         }
-        when (OwnFace.keep(since, p.getInt(WIPE_DAYS, 1))) {
-            OwnFace.Keep.DELETE -> { wipe(app); return null }
-            OwnFace.Keep.LOCK -> return null
-            OwnFace.Keep.USE -> Unit
+        return when (OwnFace.keep(since, p.getInt(WIPE_DAYS, 1))) {
+            OwnFace.Keep.DELETE -> { wipe(app); false }
+            OwnFace.Keep.LOCK -> false
+            OwnFace.Keep.USE -> true
         }
+    }
+
+    /**
+     * The copy to compare with now: null when none, not [inTime], another person's, damaged (then deleted), or of
+     * another model than this app's (then removed with the yes, OF16). Off the main thread.
+     */
+    @Synchronized
+    internal fun usable(context: Context): OwnFace.Data? {
+        val app = context.applicationContext
+        if (!inTime(app)) return null
         val bytes = try { file(app).readFully() } catch (e: IOException) { null }
         val data = bytes?.let { b -> Session.withKey { Seal.open(it, FILE, b) } }?.let(OwnFace::decode)
         if (data == null) {
@@ -360,7 +455,8 @@ object OwnFaceKeep {
 
     /**
      * The copy and its times go. Works while locked. The consent answer stays in the safe (it goes with the safe).
-     * False when the copy's folder or its times could not be deleted: the full wipe is then not finished (P323).
+     * False when the copy's folder or its times could not be deleted: the full wipe is then not finished (P323). A copy
+     * that stayed without its times is never used, and [check] deletes it at the next start.
      */
     @Synchronized
     @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
@@ -369,8 +465,8 @@ object OwnFaceKeep {
         wipes++
         upAtAnswer = null
         shown.value = false
-        hasCopy.value = false
-        val folder = File(app.noBackupFilesDir, DIR).deleteRecursively()
+        val folder = dir(app).deleteRecursively()
+        hasCopy.value = held(app)
         return prefs(app).edit().clear().commit() && folder
     }
 }
@@ -384,8 +480,9 @@ internal fun OwnFaceConsent() {
     val context = LocalContext.current
     val offer = OwnFaceKeep.offer ?: return
     val kept by OwnFaceKeep.hasCopy.collectAsState()
-    // Asked again after "Remove my face from this phone" (the copy and the answer went).
-    var open by remember(offer, kept) { mutableStateOf(OwnFaceKeep.consent(context) == null) }
+    val unfinished by OwnFaceKeep.notRemoved.collectAsState()
+    // Asked again after "Remove my face from this phone" (the copy and the answer went), not while that is unfinished.
+    var open by remember(offer, kept, unfinished) { mutableStateOf(OwnFaceKeep.consent(context) == null) }
     if (!open) return
     Panel {
         Text(OwnFace.CONSENT_TITLE, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -414,13 +511,16 @@ internal fun readPhoto(context: Context, photo: String): FloatArray? {
 
 /**
  * P349: the person takes back their yes: the copy and the answer go at once, and the card asks again at the next own
- * check-in. Shown only while a copy is kept; a 48 dp row with its icon and words.
+ * check-in. Shown while a copy is kept, a 48 dp row with its icon and words, and with a sentence while a removal is
+ * not finished (the app finishes it by itself; a tap tries at once).
  */
 @Composable
 internal fun OwnFaceRemove() {
     val context = LocalContext.current
     val kept by OwnFaceKeep.hasCopy.collectAsState()
-    if (!kept) return
+    val unfinished by OwnFaceKeep.notRemoved.collectAsState()
+    if (!kept && unfinished == null) return
+    unfinished?.let { Notice(StatusKind.WARN, it) }
     OutlinedButton(
         { OwnFaceKeep.remove(context) },
         Modifier.fillMaxWidth().heightIn(min = Look.Touch),

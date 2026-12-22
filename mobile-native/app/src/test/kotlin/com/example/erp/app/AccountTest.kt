@@ -52,6 +52,7 @@ class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
     private val eraserBefore = Account.eraser
+    private val ownFaceClock = OwnFaceKeep.clock
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
@@ -375,6 +376,10 @@ class AccountTest {
         oneAccount.set(null, oneBefore)
         Account.reportsContact = BuildConfig.REPORTS_CONTACT
         OwnFaceKeep.set(app, null, null, null)
+        OwnFaceKeep.removing = false
+        OwnFaceKeep.notRemoved.value = null
+        OwnFaceKeep.clock = ownFaceClock
+        OwnFaceKeep.upAtAnswer = null
     }
 
     /**
@@ -3555,6 +3560,105 @@ class AccountTest {
         assertFalse("$why: the own face is gone", ownFace.parentFile!!.exists())
         assertEquals("$why: its times are gone", nothing, plain("own-face"))
         assertEquals("$why: the role answer is gone", nothing, plain("own-face-work"))
+    }
+
+    /** P349: the time since the phone started, as the own face's days read it. */
+    private inner class OwnFaceDays(var up: Long = 1_000L) : com.example.erp.face.FaceClock {
+        override fun wall(context: Context) = wall
+        override fun up(context: Context) = up
+        override fun boot(context: Context) = 3
+        override fun networkNow(context: Context): Long? = null
+    }
+
+    /** P349 (review of 0e17bbebb): a sign-in that ended by itself takes the own face; the yes stays for the same person's next one. */
+    @Test
+    fun p349_theEndOfASignInTakesTheOwnFaceAndKeepsTheYes() = Pretend().use { server ->
+        val ends = mapOf<String, (Account) -> Unit>(
+            "a bare 401" to { a -> serverEndsIt(server, a) },
+            "too long unused" to { a -> wall += 40 * 86_400_000L; a.start() },
+        )
+        for ((why, end) in ends) {
+            val account = signedInAndOpen(server)
+            until("in") { account.door is Door.In }
+            keepOwnFace(server, account)
+            end(account)
+            assertTrue("$why: signed out", account.door is Door.Out)
+            assertFalse("$why: the own face is gone", ownFace.exists())
+            assertEquals("$why: the yes stays", "yes\n" + OwnFace.CONSENT, Safe(app).get(OwnFaceKeep.CONSENT))
+        }
+    }
+
+    /** P349: a phone without signal, opened every day: the offline limit's door comes first, and the own face goes all the same once its days passed. */
+    @Test
+    fun p349_theOwnFacePastItsDaysGoesBehindTheOfflineDoor() = Pretend().use { server ->
+        val days = OwnFaceDays()
+        OwnFaceKeep.clock = days
+        val account = offlineAfterAnAnswer(server)
+        assertTrue(open(account))
+        keepOwnFace(server, account)
+        running += 3 * 3_600_000L + 1
+        fun openedAfter(d: Int) {
+            days.up += d * 86_400_000L
+            account.start()
+            assertEquals(offlineStuck, account.door)
+        }
+        openedAfter(1)
+        Thread.sleep(300)
+        assertTrue("within its days", ownFace.exists())
+        openedAfter(2)
+        until("the own face goes") { !ownFace.exists() }
+    }
+
+    /** P349: and when the app's process starts (a push, an alarm, the icon), locked and before any answer. */
+    @Test
+    fun p349_theOwnFacePastItsDaysGoesWhenTheProcessStarts() = Pretend().use { server ->
+        val days = OwnFaceDays()
+        OwnFaceKeep.clock = days
+        keepOwnFace(server, signedInAndOpen(server))
+        OwnFaceKeep.upAtAnswer = null
+        days.up += 3 * 86_400_000L
+        startAgain()
+        until("the own face goes") { !ownFace.exists() }
+        assertFalse("and nothing else was wiped", Account.wipeDue(app))
+        assertTrue(storedRaw().isNotEmpty())
+    }
+
+    /** P349: a sign-out while a start answer is on its last lines: that answer leaves no role answer and no offer behind the wipe. */
+    @Test
+    fun p349_aStartAnswerDuringTheSignOutLeavesNothingOfTheOwnFace() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(503 to "{}"))
+        account.alertsAt("address-1") // refused once, so the next start tells it again
+        val told = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        val wiping = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        val before = server.asked.count { it == SignIn.REGISTER_PHONE }
+        lateinit var starting: Thread
+        account.onChange = {
+            // After the door was set, just before the own face's lines.
+            if (Thread.currentThread() === starting && server.asked.count { it == SignIn.REGISTER_PHONE } > before) {
+                told.countDown()
+                goOn.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        starting = Thread { account.start() }.apply { isDaemon = true; start() }
+        assertTrue("the answer is held", told.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // The wipe is held before its last step, still under the account's lock: the face step is done, the person still named.
+        var steps = 0
+        Account.afterWipeStep = { steps = it; if (it == 17) { wiping.countDown(); finish.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+        val out = Thread { account.signOut(null) }.apply { isDaemon = true; start() }
+        assertTrue("the wipe is held, after step $steps", wiping.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        goOn.countDown()
+        until("the start waits for the wipe, or ran past it") { starting.state == Thread.State.BLOCKED || !starting.isAlive }
+        finish.countDown()
+        out.join(5_000)
+        starting.join(5_000)
+        assertFalse(starting.isAlive || out.isAlive)
+        assertEquals("no role answer after the wipe", nothing, plain("own-face-work"))
+        assertNull("no offer either", OwnFaceKeep.offer)
+        assertTrue(account.door is Door.Out)
     }
 
     /** What a finished wipe leaves: nothing of the person, no note, and no sign-in that can be taken up again. */

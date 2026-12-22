@@ -309,9 +309,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Looks like you" to one's own check-in; a mismatch shows nothing, never refuses or waits, and nothing it decides is
   sent: the server's match stays final. Deleted at sign-out, another person, a deactivation, a key erase or new
   fingerprint (every `PhoneFaces.wipe`; for people with face work also the server's wipe order), every `Safe.wipe`, a new face version, `registered:
-  false`, a no on the card, and when the proven time passes `wipe_after_days` (1 to 30, checked at every app start);
-  a time that cannot be trusted only locks it. "Remove my face from this phone" on My attendance takes the yes back and
-  the card asks again later. A person without face work keeps the plain check-in camera (the last start's role answer,
+  false`, a no on the card, any ending of the sign-in (the yes stays then), and when the proven time passes
+  `wipe_after_days` (1 to 30): looked at when the app's process starts (`ErpApp`, also locked, signed out or without
+  signal), when an opening finds the offline limit passed, at every start answer and at every use. A time that cannot be
+  trusted only locks it. "Remove my face from this phone" on My attendance takes the yes back and the card asks again
+  later. A removal the storage refused is marked by an empty file, holds every fetch and finishes at the next start, with
+  a sentence beside the row until then. A person without face work keeps the plain check-in camera (the last start's role answer,
   kept in a small plain file); the face engine alone (`FaceKit.engineOnly`, no voice, Kokoro or stores) reads the photo
   for the hint only. Numbers from two face models are never compared: the app knows its own model (`OwnFace.MODEL_ID`,
   the server's `model_id`); an answer or a kept copy of another model is not used, silently. When the server changes its

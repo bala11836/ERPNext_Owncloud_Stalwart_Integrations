@@ -79,6 +79,7 @@ class OwnFaceKeepTest {
         OwnFaceKeep.filesHere = { true }
         FaceKit.startedFull = false
         OwnFaceKeep.wipe(app)
+        OwnFaceKeep.forgetWork(app)
         Safe(app).remove(OwnFaceKeep.CONSENT)
     }
 
@@ -86,6 +87,7 @@ class OwnFaceKeepTest {
     fun tearDown() {
         OwnFaceKeep.set(app, null, null, null)
         OwnFaceKeep.clock = PhoneClock
+        OwnFaceKeep.freeBytes = { it.noBackupFilesDir.usableSpace }
         OwnFaceKeep.filesHere = { FaceKit.available(it) }
         OwnFaceKeep.startFiles = { c, l -> FaceFiles.start(c, l) }
         OwnFaceKeep.photoFace = { _, _ -> null }
@@ -611,6 +613,220 @@ class OwnFaceKeepTest {
         answer = { Reply.NoConnection("none") }
         OwnFaceKeep.refreshNow(app)
         assertTrue(kept.exists())
+    }
+
+    // ---------- the check when the app starts, and a removal that is not finished (review of 0e17bbebb) ----------
+
+    /** The app's process starts again: nothing of the last one is in memory, and the app is locked with nobody's offer yet. */
+    private fun processStarts() {
+        OwnFaceKeep.removing = false
+        OwnFaceKeep.notRemoved.value = null
+        OwnFaceKeep.upAtAnswer = null
+        Session.lock()
+    }
+
+    @Test fun theProcessStartDeletesACopyPastItsDaysLockedAndWithoutSignal() {
+        keptCopy()
+        processStarts()
+        clock.up += 2 * day
+        OwnFaceKeep.checkNow(app)
+        assertTrue("within the days", kept.exists())
+        clock.up += day
+        OwnFaceKeep.check(app)
+        waitFor { !kept.exists() }
+    }
+
+    @Test fun theProcessStartLocksButKeepsACopyWhoseTimeCannotBeTrusted() {
+        keptCopy()
+        processStarts()
+        clock.boot += 1
+        clock.up = 60_000
+        OwnFaceKeep.checkNow(app)
+        assertTrue("locked, not deleted", kept.exists())
+        Session.open(ByteArray(32) { 7 })
+        assertNull("and not used", OwnFaceKeep.usable(app))
+    }
+
+    /** A wipe (or a write) cut short, or a folder that could not be deleted: a copy without its times never expires, so it goes. */
+    @Test fun aCopyWithoutItsTimesGoesAtTheProcessStart() {
+        keptCopy()
+        val end = noDeleting()
+        assertFalse(OwnFaceKeep.wipe(app))
+        end()
+        assertTrue(kept.exists())
+        processStarts()
+        OwnFaceKeep.checkNow(app)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.hasCopy.value)
+    }
+
+    /** The folder lets nothing in it be deleted (Linux, not as root: the build machines). Returns its end. */
+    private fun noDeleting(): () -> Unit {
+        val dir = kept.parentFile!!
+        assertTrue(dir.setWritable(false))
+        return { dir.setWritable(true) }
+    }
+
+    /** The safe's file refuses every write (a folder stands in its place), as a full storage does. Returns its end: the disk as it was. */
+    private fun safeRefuses(): () -> Unit {
+        val xml = File(app.dataDir, "shared_prefs/${Safe.FILE}.xml")
+        val backup = File(xml.path + ".bak")
+        val onDisk = Safe(app).get(OwnFaceKeep.CONSENT)
+        xml.delete()
+        File(xml, "left").mkdirs()
+        backup.mkdirs()
+        return {
+            backup.delete()
+            xml.deleteRecursively()
+            // What the next process reads: the disk kept what a refused write was to change.
+            onDisk?.let { Safe(app).put(OwnFaceKeep.CONSENT, it) }
+        }
+    }
+
+    @Test fun aRemovalAFullPhoneRefusedNeverFetchesAgainAndIsFinishedByItself() {
+        keptCopy()
+        OwnFaceKeep.freeBytes = { 0 }
+        val end = safeRefuses()
+        assertFalse("told as not finished", OwnFaceKeep.remove(app))
+        assertFalse("the copy went all the same", kept.exists())
+        assertEquals(OwnFace.NOT_REMOVED_FULL, OwnFaceKeep.notRemoved.value)
+        assertEquals("not asked again meanwhile", false, OwnFaceKeep.consent(app))
+        end()
+        assertEquals("the yes is still on the storage", "yes\n" + OwnFace.CONSENT, Safe(app).get(OwnFaceKeep.CONSENT))
+        calls.clear()
+        OwnFaceKeep.refreshNow(app)
+        assertTrue("nothing is fetched against the withdrawal", calls.isEmpty())
+        processStarts()
+        Session.open(ByteArray(32) { 7 })
+        OwnFaceKeep.refreshNow(app)
+        assertTrue("nor in the next process", calls.isEmpty())
+        OwnFaceKeep.startCheck(app)
+        assertTrue("the next start finishes it before any fetch", calls.isEmpty())
+        assertNull(Safe(app).get(OwnFaceKeep.CONSENT))
+        assertNull(OwnFaceKeep.notRemoved.value)
+        assertNull("finished: the card may ask again", OwnFaceKeep.consent(app))
+        assertFalse(kept.exists())
+        // And a new yes afterwards counts.
+        agree()
+        OwnFaceKeep.startCheck(app)
+        assertTrue(kept.exists())
+    }
+
+    @Test fun aRemovalIsFinishedAtTheProcessStartWhileLocked() {
+        keptCopy()
+        val end = safeRefuses()
+        OwnFaceKeep.freeBytes = { 5_000_000_000L }
+        OwnFaceKeep.remove(app)
+        assertEquals("not said to be full when it is not", OwnFace.NOT_REMOVED, OwnFaceKeep.notRemoved.value)
+        end()
+        processStarts()
+        OwnFaceKeep.check(app)
+        waitFor { OwnFaceKeep.CONSENT !in Safe(app).names() }
+    }
+
+    @Test fun aCopyThatCouldNotBeDeletedKeepsTheRowWithItsSentenceAndGoesLater() {
+        keptCopy()
+        OwnFaceKeep.freeBytes = { 0 } // a deletion that fails is not the full storage's doing
+        val end = noDeleting()
+        try {
+            assertFalse(OwnFaceKeep.remove(app))
+            assertEquals(OwnFace.NOT_REMOVED, OwnFaceKeep.notRemoved.value)
+            assertTrue("the row stays", OwnFaceKeep.hasCopy.value)
+            assertFalse("and the copy is never used", OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        } finally {
+            end()
+        }
+        OwnFaceKeep.startCheck(app)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.hasCopy.value)
+        assertNull(OwnFaceKeep.notRemoved.value)
+    }
+
+    @Test fun aNoWhoseCopyCouldNotBeDeletedIsFinishedLater() {
+        keptCopy()
+        val end = noDeleting()
+        OwnFaceKeep.answer(app, false)
+        end()
+        assertEquals(OwnFace.NOT_REMOVED, OwnFaceKeep.notRemoved.value)
+        OwnFaceKeep.checkNow(app)
+        assertFalse(kept.exists())
+        assertNull(OwnFaceKeep.notRemoved.value)
+    }
+
+    /** A first "No, thanks" on a full phone: there is no yes and no copy, so nothing is left to remove and no row shows. */
+    @Test fun aNoWithNothingToRemoveIsFinishedEvenWhenItCannotBeKept() {
+        offered()
+        val end = safeRefuses()
+        OwnFaceKeep.answer(app, false)
+        end()
+        assertNull(OwnFaceKeep.notRemoved.value)
+    }
+
+    /** The app's context with one plain file seen through [seen]. */
+    private fun seeing(name: String, seen: (android.content.SharedPreferences) -> android.content.SharedPreferences): Context =
+        object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(n: String, mode: Int) = super.getSharedPreferences(n, mode).let { if (n == name) seen(it) else it }
+        }
+
+    @Test fun theYesIsTakenOnceMoreWhenTheDeletionMadeRoom() {
+        keptCopy()
+        val end = safeRefuses()
+        // The copy's times are emptied after its folder went: from then on there is room.
+        assertTrue(OwnFaceKeep.remove(seeing("own-face") { p -> p.also { if (!kept.exists()) File(app.dataDir, "shared_prefs/${Safe.FILE}.xml").let { x -> File(x.path + ".bak").delete(); x.deleteRecursively() } } }))
+        assertNull(OwnFaceKeep.notRemoved.value)
+        assertNull(Safe(app).get(OwnFaceKeep.CONSENT))
+        end()
+    }
+
+    /** "Remove my face" in the instant after a fetch read the yes: the fetch keeps nothing. */
+    @Test fun aRemovalJustAfterTheYesWasReadWins() {
+        offered(); agree()
+        answer = { face() }
+        var once = true
+        val between = seeing(Safe.FILE) { p ->
+            object : android.content.SharedPreferences by p {
+                override fun getString(key: String, default: String?): String? = p.getString(key, default).also { if (once) { once = false; OwnFaceKeep.remove(app) } }
+            }
+        }
+        OwnFaceKeep.refreshNow(between)
+        assertFalse("removed while it was read", once)
+        assertFalse(kept.exists())
+    }
+
+    /** Sign-out, another person: the next person never finds the mark of an earlier person's removal. */
+    @Test fun theFullWipeTakesTheRemovalsMarkToo() {
+        keptCopy()
+        val end = noDeleting()
+        OwnFaceKeep.remove(app)
+        end()
+        FaceKit.forget(app)
+        processStarts()
+        Session.open(ByteArray(32) { 7 })
+        offered(); agree()
+        assertEquals("the next yes counts", true, OwnFaceKeep.consent(app))
+    }
+
+    /** An account switched off (FaceKit.withdraw) whose own face could not be deleted: the face wipe's mark stays, and its next look deletes it. */
+    @Test fun aWithdrawalWhoseOwnFaceStayedIsDoneAgain() {
+        val phone = app.getSharedPreferences("face-phone", Context.MODE_PRIVATE)
+        keptCopy()
+        val end = noDeleting()
+        FaceKit.withdraw(app)
+        end()
+        assertTrue(kept.exists())
+        assertEquals("the mark stays", "faces", phone.getString("wipe_pending", null))
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(kept.exists())
+        assertNull(phone.getString("wipe_pending", null))
+        // After a full wipe too only the faces are done again: never the team's marks or the files made since.
+        keptCopy()
+        val again = noDeleting()
+        PhoneFaces.wipe(app, files = true)
+        again()
+        assertEquals("faces", phone.getString("wipe_pending", null))
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(kept.exists())
     }
 
     private fun waitFor(done: () -> Boolean) {

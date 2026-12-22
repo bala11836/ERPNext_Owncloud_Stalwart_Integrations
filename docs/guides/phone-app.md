@@ -101,8 +101,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   anyone else's), kept in the app's no-backup folder. After the selfie it shows "✓ Looks like you" on a match and
   nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
   The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
-  "No, thanks", a tap on "Remove my face from this phone" (My attendance), and after `days_without_contact_wipe`
-  days without the server. It also goes, silently, when the server reads faces with another model than the app (numbers
+  "No, thanks", a tap on "Remove my face from this phone" (My attendance), when the sign-in ends by itself (the yes stays
+  for the same person's next sign-in), and after `days_without_contact_wipe` days without the server: the app looks at
+  each start, also locked or without signal. A removal the phone could not finish (a full phone) says so beside that
+  button and the next start finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
   from two models are never compared): first because nobody is registered with the new model yet, and after the person
   is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
   A person without face work keeps the plain check-in camera. The server sends the copy only

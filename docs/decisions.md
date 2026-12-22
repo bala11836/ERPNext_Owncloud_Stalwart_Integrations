@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
+
+- **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
+  starting / desk2 is starting / these screens took a long time / anyway to decrease the time? ... like instantly",
+  and 22 December 2026: "in this build. do it now". Not wanted: keeping a desk's memory on disk.
+- **Laptop microphones:** the system-on-chip sound drivers (`sound/soc`: Intel's SOF and AMD's ACP, with
+  `sound/hda/ext` and the SoundWire bus, which were never left out) stay in the image, and Debian's
+  `firmware-sof-signed` is in the default `firmware_packages`. **Replaces in part** the entry below of the same day
+  ("Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out"): now only the USB TV
+  tuners are. **Why:** most Intel laptops from about 2020, and some AMD ones, record from their built-in microphones
+  only through that DSP; without the drivers and the firmware such a microphone had no driver. **Size**, from
+  Debian's packages (kernel 6.12.117, `firmware-sof-signed` 2025.01-1), not a built image: the drivers 3.6 MB, the
+  firmware 35 MB as files (290 different), about 9 MB compressed; about 13 MB more in the image, estimated.
+  **Not checked:** on a real laptop, that the built-in microphone is what Chromium and desk 1's QEMU record from: they
+  use ALSA's "default", and such a microphone is often a separate device of the card or a card of its own.
+- **Desks on screen sooner** (measured on a laptop's desk before these changes: 32 s before the desk's own system ran,
+  10 s more to its screen, and at its first start 1 min 35 s from enrolment to node name):
+  - the 32 s was `live-media-timeout=30` on the desk's kernel line, removed on 21 December 2026 (P281's change of that
+    day); nothing else on the desk's own start waits by design (QEMU starts its kernel directly, `quiet`, no serial
+    port);
+  - the desks start as soon as the host screen they open on is up (QEMU's window cannot open earlier); the host now
+    looks every 0.25 s while it starts, not every 2 s;
+  - next to Windows, the desks' system is copied into memory from the host service's start, in the background, not
+    when desk 1 starts;
+  - a new settings file restarts the private network first, and the kiosk, the printers and the private network
+    without waiting for them. Before, the restarts ran one after another by name, so a desk's first node name waited
+    for the kiosk and for 45 s per printer that did not answer, and a join waiting for its approval held the later
+    parts (touchpad, USB block, Web).
+  - **Expected, not measured:** about 30 s less per desk start; up to 1.75 s less waiting for the host screen; the
+    printers' and the kiosk's time less at a first start (which part of the 1 min 35 s each was, was not checked).
+- **Alternative (not taken):** keeping each desk's memory on disk and resuming it (the owner did not want it).
+- **Where:** `integrations/thinclient`: `thinclient.py` (`DEFAULTS['firmware_packages']`,
+  `DEFAULTS['drop_module_dirs']`, `FIRMWARE_ALLOWED`), `thinclient-settings` (`RESTART`, `FIRST`, `restart_order`),
+  `thinclient-host` (`SCREEN_TICK`, `Host.round`, `Host.system_early`), the module README. Guide
+  `docs/guides/thin-clients.md` (sections 14.2 and 23). Tests `tests/test_thinclient_sound.py`,
+  `tests/test_thinclient_settings.py`, `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,

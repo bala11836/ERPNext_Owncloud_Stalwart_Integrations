@@ -62,11 +62,12 @@ def _reason(reason):
     return reason
 
 
-def record(actor, text, reason):
-    """The Activity Log row; never stops the change."""
+def record(actor, text, reason, note=''):
+    """The Activity Log row; never stops the change. `note` (P364: from which computer, on which phone) comes first, so
+    a long value never cuts it off."""
     try:
         frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {text}'[:140],
-                        'content': f'{text}. {reason}'[:2000], 'operation': '', 'status': 'Success',
+                        'content': f'{note}{text}. {reason}'[:2000], 'operation': '', 'status': 'Success',
                         'user': actor}).insert(ignore_permissions=True)
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} not recorded')
@@ -82,7 +83,11 @@ def allowed_roles():
 
 def users(search=None):
     """Every desk user (not Administrator or Guest), with their roles, capped; and the roles that may be changed."""
-    actor = require_admin()
+    return read_users(require_admin(), search)
+
+
+def read_users(actor, search=None):
+    """`users` without its check of who asks (P364: `computer_changes` reads it too, after its own check)."""
     filters = {'user_type': 'System User', 'name': ['not in', list(PROTECTED_USERS)]}
     or_filters = None
     text = str(search or '').strip()[:100].replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -307,8 +312,13 @@ def _plain(value):
 def settings(page=None):
     """Every documented key of each page (or one `page`): `key`, `label`, `value` (as stored; null or empty: the
     default applies), `default`, `range`, `owner_only`, `may_change`. Also `owner` (the caller is the owner)."""
-    from erpnext_drive_integrations.custom_hr import access
     require_admin()
+    return read_settings(page)
+
+
+def read_settings(page=None):
+    """`settings` without its check of who asks (P364, as `read_users`)."""
+    from erpnext_drive_integrations.custom_hr import access
     found = pages()
     if page is not None and page not in found:
         _refuse(_('There is no such settings page.'), 'page_unknown')
@@ -343,26 +353,40 @@ def as_text(value):
     return str(value).strip()
 
 
-def change_setting(page, key, value, reason, before=None):
-    """Change one key of one page, through the page's own checks. `before`: the value the phone read (as text); when
-    sent and the stored value differs, `stale_decision` (Opus review of #362, 3: a kept change resent later never
-    overwrites a newer one). Answers `code` `done`, `page`, `key`, `value` (as now stored)."""
-    from erpnext_drive_integrations.custom_hr import access
-    presence.guard('approve')
-    actor = require_admin()
-    reason = _reason(reason)
+def known_setting(page, key):
+    """(doctype, label, default, range, owner only) of one documented key; an unknown page or key is refused."""
     found = pages()
     if page not in found:
         _refuse(_('There is no such settings page.'), 'page_unknown')
     doctype, items, owner_only = found[page]
-    if key not in {k for k, _l, _d, _r in items}:
-        _refuse(_('This setting cannot be changed on the phone.'), 'setting_unknown')
-    if key in owner_only and not access.is_owner():
-        _refuse(_('This is a security setting: only the owner can change it.'), 'owner_only', frappe.PermissionError)
+    for name, label, default, span in items:
+        if name == key:
+            return doctype, label, default, span, key in owner_only
+    _refuse(_('This setting cannot be changed on the phone.'), 'setting_unknown')
+
+
+def sent_value(value):
+    """A value as sent, ready for the page: a list one item per line; anything but plain text or a number refused."""
     if isinstance(value, (list, tuple)):
-        value = '\n'.join(str(v) for v in value)
-    elif value is not None and not isinstance(value, (str, int, float)):
+        return '\n'.join(str(v) for v in value)
+    if value is not None and not isinstance(value, (str, int, float)):
         _refuse(_('This value cannot be read.'), 'setting_invalid')
+    return value
+
+
+def change_setting(page, key, value, reason, before=None, note=''):
+    """Change one key of one page, through the page's own checks. `before`: the value the phone read (as text); when
+    sent and the stored value differs, `stale_decision` (Opus review of #362, 3: a kept change resent later never
+    overwrites a newer one). `note`: for the Activity Log (P364). Answers `code` `done`, `page`, `key`, `value` (as now
+    stored)."""
+    from erpnext_drive_integrations.custom_hr import access
+    presence.guard('approve')
+    actor = require_admin()
+    reason = _reason(reason)
+    doctype, _label, _default, _span, owner_only = known_setting(page, key)
+    if owner_only and not access.is_owner():
+        _refuse(_('This is a security setting: only the owner can change it.'), 'owner_only', frappe.PermissionError)
+    value = sent_value(value)
     doc = frappe.get_single(doctype)
     if before is not None:
         # Recheck of #362, 2: read under a row lock, so the compare and the save below are one step against another
@@ -389,7 +413,7 @@ def change_setting(page, key, value, reason, before=None):
     except frappe.ValidationError as error:
         _refuse(str(error), 'setting_invalid')
     after = _plain(doc.get(key))
-    record(actor, f'setting {page}.{key}: {before} -> {after}', reason)
+    record(actor, f'setting {page}.{key}: {before} -> {after}', reason, note)
     return {'code': 'done', 'page': page, 'key': key, 'value': after}
 
 

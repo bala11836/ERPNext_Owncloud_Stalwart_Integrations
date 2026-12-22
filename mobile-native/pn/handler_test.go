@@ -3,9 +3,12 @@ package pn
 // Runs without a control server: the proxy's rules against a pretend private network (net.Pipe).
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +80,37 @@ func TestProxyRules(t *testing.T) {
 	}
 	if len(dialed) != 1 || dialed[0] != "tcp 100.100.0.5:443" {
 		t.Fatal("dialed:", dialed)
+	}
+}
+
+// Android's own HTTP code asks without the password first and answers the 407 on the same connection (RealConnection
+// createTunnel): the proxy must keep it open and send a body of a known length.
+func TestTheQuestionAndItsAnswerOnOneConnection(t *testing.T) {
+	var dialed []string
+	n := pretendNode(t, &dialed)
+	c, err := net.Dial("tcp", n.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	r := bufio.NewReader(c)
+	ask := func(header string) *http.Response {
+		t.Helper()
+		io.WriteString(c, "CONNECT erp.example.test:443 HTTP/1.1\r\nHost: erp.example.test:443\r\nProxy-Connection: Keep-Alive\r\n"+header+"\r\n")
+		resp, err := http.ReadResponse(r, &http.Request{Method: "GET"}) // as any answer: its length counts
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	first := ask("")
+	if first.StatusCode != 407 || first.ContentLength != 0 || first.Close || !strings.HasPrefix(first.Header.Get("Proxy-Authenticate"), "Basic ") {
+		t.Fatalf("the question: %d, length %d, close %v, %q", first.StatusCode, first.ContentLength, first.Close, first.Header.Get("Proxy-Authenticate"))
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + n.Secret))
+	if second := ask("Proxy-Authorization: Basic " + auth + "\r\n"); second.StatusCode != 200 {
+		t.Fatal("the answer on the same connection:", second.StatusCode)
 	}
 }
 

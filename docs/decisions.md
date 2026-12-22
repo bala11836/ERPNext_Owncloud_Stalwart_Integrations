@@ -14367,7 +14367,8 @@ check themselves in keep their existing workflows.
   twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
   so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
   P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
-  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew.
+  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew
+  (unless Android had lost the file in a refused write: the day then begins with that wipe, later and never sooner).
   The file of the note is not asked then: a finished wipe leaves it empty, with the day of that earlier sign-out.
 - **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
@@ -14433,8 +14434,8 @@ check themselves in keep their existing workflows.
   wipe's note, and says that the sign-out is done; before, it said nothing. Another person's wipe has no mark and stays
   silent. No alert or reminder shows or rings from the tap on "Sign out" on, not only from the wipe on
   (`AlertCenter.receive`, `remindDue`). The wipe and its sentence are one step, so a rerun that finishes in between is
-  never called unfinished. A storage that throws while the mark, the note or the count is written or the note removed
-  counts as one that refused: the wipe has failed, and the app still starts.
+  never called unfinished. A write that throws counts as refused. If the file cannot be loaded at all, the start stops
+  at the read before it, as before.
 - **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
   `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
   `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by

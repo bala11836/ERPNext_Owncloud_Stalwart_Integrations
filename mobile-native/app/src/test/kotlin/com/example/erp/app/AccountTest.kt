@@ -4219,9 +4219,26 @@ class AccountTest {
         }
     }
 
-    /** P323 (review of #486): a storage that throws instead of refusing is a failed wipe too, never a finished one, and the app starts. */
+    /** P323: a write Android refused leaves no account file until the next one: its time is then unknown, and the day begins now, never in 1970. */
     @Test
-    fun p323_aStorageThatThrowsIsAFailedWipeAndTheAppStarts() = Pretend().use { server ->
+    fun p323_aMarkWhoseFileWasGoneIsNotADayOld() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = {
+            prefsFile(Account.FILE).delete() // before every step, so also before the last
+            if (it == 3) throw Broken()
+        }
+        account.signOut(null)
+        assertTrue("the mark was written again", prefsFile(Account.FILE).exists())
+        startAgain()
+        assertTrue(Account.wipeDue(app))
+        assertFalse("minutes after the sign-out", Account.eraseOffered(app))
+    }
+
+    /** P323 (review of #486): a write that throws instead of being refused is a failed wipe too, never a finished one, and the app starts. */
+    @Test
+    fun p323_aWriteThatThrowsIsAFailedWipeAndTheAppStarts() = Pretend().use { server ->
         val unfinished = Door.Out(Account.SIGNOUT_UNFINISHED)
         for (writing in listOf(true, false)) {
             signOutStuck(server)

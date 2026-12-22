@@ -1327,11 +1327,12 @@ class Account(
             // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
             // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
             // The file keeps its time, from which [finishWipe] counts [ERASE_AFTER_MS]: else each failed start began the day anew.
+            // 0: a write Android refused before left no file; its time is unknown, so the day begins now (later, never sooner).
             {
                 val file = prefsFile(app, FILE)
                 val since = file.lastModified()
                 check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit())
-                if (failed && marked) file.setLastModified(since)
+                if (failed && marked && since > 0) file.setLastModified(since)
             },
         ).forEachIndexed { step, run ->
             // P323 (round-2 audit R2-2, proposal H): a step that throws never stops the others nor the app's start; the note
@@ -1496,8 +1497,8 @@ class Account(
         internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
 
         /**
-         * [noteWritten], where a storage that throws counts as one that refused: a failed wipe, and the app still starts.
-         * Android's `commit` answers false for a full or broken storage; it throws only when the file could not be loaded.
+         * [noteWritten], where a write that throws counts as refused: a failed wipe. Android's `commit` answers false for a
+         * full or broken storage. If the file cannot be loaded at all, the start stops at the read before it, as before.
          */
         private fun written(writing: Boolean, run: () -> Boolean): Boolean = try {
             noteWritten(writing, run)

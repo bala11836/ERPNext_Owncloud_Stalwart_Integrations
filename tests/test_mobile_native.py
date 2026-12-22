@@ -1808,7 +1808,7 @@ class MobileNativeTests(unittest.TestCase):
         # and not called done when that wipe failed; the account's file, which holds the mark, is cleared last.
         self.assertIn('internal fun signOutDue(context: Context) = signOutMarked(context) || wipeDue(context)', account)
         self.assertIn('if (signOutMarked(app)) show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) else wipeCleared()', account)
-        self.assertIn('putBoolean(SIGN_OUT_DUE, true) }.commit())\n                if (failed && marked) file.setLastModified(since)\n            },\n        ).forEachIndexed', account)
+        self.assertIn('putBoolean(SIGN_OUT_DUE, true) }.commit())\n                if (failed && marked && since > 0) file.setLastModified(since)\n            },\n        ).forEachIndexed', account)
         self.assertEqual(account.count('var noteWritten'), 1)
         self.assertIn('|| Account.signOutDue(context)) return false', (KOTLIN / 'WaitCheck.kt').read_text(encoding='utf-8'))
         # P331: the waiting check-in (who, where, when) leaves in no header once a sign-out is asked for.

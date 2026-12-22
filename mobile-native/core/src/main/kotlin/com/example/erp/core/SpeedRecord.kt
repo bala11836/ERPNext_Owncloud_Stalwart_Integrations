@@ -74,13 +74,13 @@ object SpeedRecord {
     }
 
     /**
-     * From the tap to [now]: on the time since boot while the phone has not restarted; else on the wall clocks, each put
-     * right by the server-time offset known then (one known offset stands for both). Never negative.
+     * From the tap to [now]: since its clocks were noted (a send copy's: later than the tap) on the time since boot, while
+     * the phone has not restarted ([BackgroundSend.ageNow]); else on the wall clocks, each put right by the server-time
+     * offset known then (one known offset stands for both). Never negative.
      */
     internal fun waitedMs(item: Pending, now: ClockMark, offsetNowS: Long?): Long {
-        val at = item.mark
-        val ms = if (at != null && at.boot >= 0 && at.boot == now.boot && now.sinceBootMs >= at.sinceBootMs) now.sinceBootMs - at.sinceBootMs
-        else now.wallMs - item.madeAt + ((offsetNowS ?: item.offsetS ?: 0) - (item.offsetS ?: offsetNowS ?: 0)) * 1000
+        val ms = BackgroundSend.ageNow(item, now)?.let { it - item.madeAt }
+            ?: (now.wallMs - item.madeAt + ((offsetNowS ?: item.offsetS ?: 0) - (item.offsetS ?: offsetNowS ?: 0)) * 1000)
         return ms.coerceIn(0, LONGEST_MS)
     }
 }

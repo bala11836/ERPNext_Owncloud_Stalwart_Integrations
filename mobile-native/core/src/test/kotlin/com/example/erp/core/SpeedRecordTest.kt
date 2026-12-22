@@ -73,6 +73,7 @@ class SpeedRecordTest {
         val made = ClockMark(1_000, 500, 7)
         fun waited(now: ClockMark, offset: Long?, mark: ClockMark? = made, offsetS: Long? = null) = SpeedRecord.waitedMs(item(id, mark = mark, offsetS = offsetS), now, offset)
         assertEquals("the wall clock was changed meanwhile: not used", 2_500L, waited(ClockMark(99_000_000, 3_000, 7), null))
+        assertEquals("a send copy made 40 s after the tap", 42_500L, waited(ClockMark(99_000_000, 3_000, 7), null, mark = made.copy(wallMs = 41_000)))
         assertEquals("restarted: the wall clocks", 60_000L, waited(ClockMark(61_000, 100, 8), null))
         assertEquals("restarted, the clock put 20 s back in between", 60_000L, waited(ClockMark(41_000, 100, 8), offset = 20, offsetS = 0))
         assertEquals("one known offset stands for both", 60_000L, waited(ClockMark(61_000, 100, 8), offset = 20))

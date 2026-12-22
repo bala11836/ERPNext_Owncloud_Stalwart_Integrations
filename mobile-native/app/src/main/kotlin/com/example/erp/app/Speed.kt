@@ -37,6 +37,7 @@ import java.util.zip.GZIPOutputStream
  * - No timer and no wake-up: rows are written at [BUFFER] of them, at the first one after [FLUSH_MS], when the app is left
  *   and at the end of a send job.
  */
+@android.annotation.SuppressLint("StaticFieldLeak") // the application's context only
 internal object Speed {
     private const val STATE = "state"
     private const val PAUSE = "pause"
@@ -59,7 +60,6 @@ internal object Speed {
     private var firstAt = 0L
     private val lost = AtomicLong()
 
-    @android.annotation.SuppressLint("StaticFieldLeak") // the application's context only
     @Volatile
     private var app: Context? = null
 

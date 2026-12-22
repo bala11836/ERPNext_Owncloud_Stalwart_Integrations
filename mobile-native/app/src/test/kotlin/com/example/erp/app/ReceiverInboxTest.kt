@@ -71,6 +71,12 @@ class ReceiverInboxTest {
     @Test
     fun onlyOurMessageIsKeptAndGoesWhenTheGrantGoes() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        // P323: a sign-out that is not finished: ours too is kept for nobody.
+        val note = app.getSharedPreferences(Account.WIPING, android.content.Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        ReceiverInbox.heard(app, "+919876543210", listOf("VERIFY ABCD", "2345"))
+        note.edit().clear().commit()
+        assertEquals(0, ReceiverInbox.count)
         ReceiverInbox.heard(app, "+919876543210", listOf("Your bank: verify ABCD2345"))
         ReceiverInbox.heard(app, "+919876543210", listOf("Lunch at one?"))
         assertEquals(0, ReceiverInbox.count)

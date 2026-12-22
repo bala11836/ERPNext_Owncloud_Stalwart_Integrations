@@ -55,8 +55,7 @@ class FenceWatchTest {
 
     @After
     fun tearDown() {
-        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes
-        // (Opus reviews of 798c37461 and dadb92dd3).
+        // The chip as it was before this test, also when the wipe throws: a played chip left behind changes later classes.
         try {
             SendSafe.wipe(app)
         } finally {
@@ -103,6 +102,27 @@ class FenceWatchTest {
         assertEquals(before + 1, stopped)
         SendSafe.chip = PlayedChip()
         assertTrue(SendSafe.ready(app))
+    }
+
+    /** P323: a sign-out that is not finished: the plan may still open, but nobody is watched and no crossing is kept. */
+    @Test
+    fun whileASignOutIsUnfinishedNobodyIsWatched() {
+        org.robolectric.Shadows.shadowOf(app as android.app.Application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        planned()
+        assertEquals("watched before", 1, watched?.size)
+        watched = null
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            val before = stopped
+            FenceWatch.rewatch(app)
+            assertNull(watched)
+            assertFalse(FenceWatch.heard(app, "SITE-A", true, ms("2026-12-16T08:45:00"), 10f))
+            assertEquals("the circles go", before + 2, stopped)
+            assertFalse(FenceWatch.waiting(app))
+        } finally {
+            note.edit().clear().commit()
+        }
     }
 
     @Test

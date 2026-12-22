@@ -306,6 +306,25 @@ class AlertCenterTest {
         assertEquals("after a cancel a wake is taken again", 1, posted.size)
     }
 
+    /** P323: a sign-out that is not finished: the lock's record may still be there, but nobody is, so nothing shows or rings again. */
+    @Test
+    fun whileASignOutIsUnfinishedNoAlertAndNoReminderComes() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        assertEquals(1, reminders())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            AlertCenter.remindDue(app)
+            assertEquals(0, reminders())
+            AlertCenter.receive(app, approval("b".repeat(STAND_IN_PAYMENT.length), "payment"))
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            note.edit().clear().commit()
+        }
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)

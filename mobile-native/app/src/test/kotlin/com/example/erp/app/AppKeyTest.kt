@@ -937,7 +937,7 @@ class AppKeyTest {
     }
 
     @Test
-    fun aWipeClearsTheRecordsBeforeDeletingTheKeys() {
+    fun theLocksEraseClearsTheRecordsBeforeDeletingTheKeys() {
         registered()
         make(byteArrayOf(2))
         val seen = mutableListOf<Int>()
@@ -1031,6 +1031,44 @@ class AppKeyTest {
         } finally {
             half.deleteRecursively()
         }
+    }
+
+    /**
+     * P323 (the owner's agent's re-review of 7bf1241f1): while a wipe is due, a key that was not deleted keeps its record, so
+     * the rerun deletes it by name though the chip lists nothing. Nobody can use the kept record, and the next person's key
+     * is made as on a new phone once the wipe finished.
+     */
+    @Test
+    fun p323_aKeyThatStayedKeepsItsRecordForTheRerunAndNobodyCanUseIt() {
+        val made = registered()
+        val blind = AppKey(app, object : KeyChip by chip { override fun aliases(): List<String> = emptyList() },
+            lockReady = { true }, owner = { owned }, scope = { scope }, now = { clock })
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            chip.onDelete = { throw ProviderException("the chip failed") }
+            repeat(2) { run ->
+                assertFalse("run $run", blind.forget())
+                assertEquals("the record stays", 1, records().size)
+            }
+            // The lock is there and the sign-up still names the key, the worst case: nothing is signed or asked.
+            val before = asked
+            assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, "{}".toByteArray()))
+            assertEquals(KeyOutcome.Gone, signIn(get(made.credentialId)))
+            assertEquals("no fingerprint asked", before, asked)
+            assertEquals("the start's clean-up leaves it to the wipe", 0, key.keepOnly(emptyList()))
+            assertEquals(1, records().size)
+            chip.onDelete = {}
+            assertTrue("then possible", blind.forget())
+            assertTrue(chip.keys.isEmpty())
+            assertTrue(records().isEmpty())
+        } finally {
+            chip.onDelete = {}
+            note.edit().clear().commit()
+        }
+        val next = registered(byteArrayOf(2))
+        assertTrue("the next person", signIn(get(next.credentialId)) is KeyOutcome.Done)
+        assertEquals(1, records().size)
     }
 
     @Test

@@ -67,6 +67,7 @@ import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
+import com.example.erp.core.BatteryStep
 import com.example.erp.core.FaceWork
 import com.example.erp.core.Part
 import com.example.erp.core.Lead
@@ -333,6 +334,8 @@ class FrameState(
     /** P317: the text size picked on Display; kept on this phone. */
     val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
+    /** P334: Android's battery question or the maker's card is due, for the signed-in person's first page; null: neither. */
+    val battery: BatteryStep? = null,
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
     /** What the server sent wrongly (each replaced by its default); shown in test builds. */
@@ -746,6 +749,8 @@ fun AppFrame(
             onWent()
         }
     }
+    // P334: only over the first page itself, never over a screen opened from it (My attendance) or while an alert leads elsewhere.
+    if (state.battery == BatteryStep.ASK && place == places.first() && tool == null && cardList == null && goTo == null) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
@@ -827,6 +832,8 @@ fun AppFrame(
                         faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
+                        // ponytail: the card lives in Cockpit's own scroll; with the cockpit module off it is not shown (the Alerts screen has the same steps).
+                        notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }

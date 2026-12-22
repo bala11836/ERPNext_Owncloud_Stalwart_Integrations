@@ -115,6 +115,8 @@ fun TodayScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
     auto: Boolean = false,
+    /** P334: a card of the phone's own (the battery card), above the day's cards; null: none. */
+    notice: (@Composable () -> Unit)? = null,
 ) = CockpitType {
     val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
@@ -159,6 +161,7 @@ fun TodayScreen(
                     val (tone, line) = Today.status(facts, now)
                     Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium, weight = FontWeight.Medium)
                 }
+                notice?.invoke()
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
@@ -395,7 +398,7 @@ fun ServerCockpitScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     clock: () -> LocalDateTime = LocalDateTime::now,
     /** R20: a figure's own list in the app; R22: [admin] sees why a card is not shown. */
-    onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false,
+    onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false, notice: (@Composable () -> Unit)? = null,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -465,7 +468,7 @@ fun ServerCockpitScreen(
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }, onList = onList, admin = admin) } }, figuresQuiet = quiet,
-            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
+            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote, notice = notice,
         )
     }
 }

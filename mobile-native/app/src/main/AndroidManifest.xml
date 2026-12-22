@@ -14,6 +14,9 @@
          Alerts screen leads there. Used for nothing else: the app draws no windows over other apps. Where a phone
          lacks the setting, or the person leaves it off, an approval comes as a banner. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- P334: Android's own question "let the app run in the background", asked once after sign-in, so alerts and unsent
+         check-ins are not held back. Google Play may refuse this permission: look at it again before publishing there. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- "Remind me in 2 hours" is kept by the phone's alarm service, which forgets it at a restart: the app is told
          that the phone restarted and sets the reminder again. Nothing else happens then. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

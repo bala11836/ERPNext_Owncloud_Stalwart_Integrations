@@ -431,3 +431,26 @@ enum class Maker(val steps: List<String>) {
         }
     }
 }
+
+/** P334: the app's one line before Android's own battery question. */
+const val BATTERY_ASK = "Allow the app to run in the background, so approval alerts and check-ins arrive."
+
+/** P334: the battery card on Cockpit ([BatteryStep.CARD]). */
+const val BATTERY_CARD_TITLE = "Battery setting for alerts"
+const val BATTERY_CARD_TEXT = "This phone may stop the app to save battery, and then you can miss alerts for approvals."
+const val BATTERY_CARD_LATER = "Not now"
+
+/** P334: what the first page after sign-in says about the battery, one at a time: Android's question, then the card. */
+enum class BatteryStep { ASK, CARD }
+
+/**
+ * P334 (the owner and the MD, 21 December 2026). [asked]: Android's own question was asked on this phone; it is asked
+ * once, on every maker's phone, and not where Android already leaves the app alone ([batteryFree]). [cardDone]: the card
+ * was answered. The card is only for the makers with a switch of their own (Autostart), which Android's question does not
+ * touch, so it comes after "Allow" too: it never looks at [batteryFree].
+ */
+fun batteryStep(maker: Maker, batteryFree: Boolean, asked: Boolean, cardDone: Boolean): BatteryStep? = when {
+    !asked && !batteryFree -> BatteryStep.ASK
+    !cardDone && maker in setOf(Maker.XIAOMI, Maker.OPPO, Maker.VIVO) -> BatteryStep.CARD
+    else -> null
+}

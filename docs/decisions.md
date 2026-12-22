@@ -14194,3 +14194,27 @@ check themselves in keep their existing workflows.
 - **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
 - **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
   `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
+
+- **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because
+  going into Settings is hard for people on site. The card for some makers' phones was agreed with the owner the same
+  day; the pop-up is a change to that agreement, which the owner and the MD both agreed.
+- **The pop-up:** on every phone, once, on the first open after sign-in, the app says "Allow the app to run in the
+  background, so approval alerts and check-ins arrive." and "OK" leads to Android's own question
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Where that does not open, the phone's settings page for the app opens instead.
+  A phone where Android already leaves the app alone is not asked.
+- **The card:** then, once, on Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO only, among Cockpit's cards:
+  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" and "Not now". It comes after
+  "Allow" too: Android's question does not switch on the maker's Autostart, and an app cannot ask for that.
+- **Once per install:** what was asked is kept with the phone's display settings and stays at sign-out. The app never asks
+  again by itself; Alerts and This phone, "Background running", keep their button. If no settings page opens, the card
+  stays and says so.
+- **Never in the way:** one at a time, only on the first page itself, never over the check-in, the lock or the sign-in.
+- **Replaces:** the choice of 2 December 2026 (b11) not to use Android's battery question. Its reason was Google Play's
+  rule, which allows it for few kinds of app; the app is installed from the company's own page. **Before the app is ever
+  published on Google Play, look at this again: Play may refuse the permission.**
+- **Known limit:** the card is part of Cockpit, so with the cockpit module switched off it is not shown; the pop-up still is.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `core/Alerts.kt` (`batteryStep`), `app/BatteryAsk.kt`,
+  `AlertsScreen.kt`, `AppFrame.kt`, `TodayScreen.kt`, `MainActivity.kt`, the manifest, their tests.
+  AI-assisted by Claude Code.

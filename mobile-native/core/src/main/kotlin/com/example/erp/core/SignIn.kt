@@ -427,6 +427,14 @@ object SignIn {
         "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
         // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
         "020a21ee72f5",
+        // 20 Dec 2026 (additive): 45c1662f4a50, P310: the task calls read the setting tasks_soon_days; nothing else changes.
+        "45c1662f4a50",
+        // 20 Dec 2026 (additive): 6fb98e0d2abf, P310 merged with the owner's main 2f9786dc; both sides kept.
+        "6fb98e0d2abf",
+        // 20 Dec 2026 (additive): 274a0b14753c, P310 merged with the owner's main 83b6feab (272004e00d84); both sides kept.
+        "274a0b14753c",
+        // 20 Dec 2026 (additive): 3318ed07602a, P310 merged with the owner's main 399fd2dd (020a21ee72f5); both sides kept.
+        "3318ed07602a",
         // 20 Dec 2026 (additive): cd5d3d2ab7ee, P316: `review` / `review_many` take an optional `cause` with Reject, and `attendance_exception_review` a tapped `action_choice` (it replaced the unreleased 431c959f3c90).
         "cd5d3d2ab7ee",
         // 20 Dec 2026 (additive): 8e95269e8bd6, P316 merged with the owner's main 08b55513; both sides kept.
@@ -437,6 +445,8 @@ object SignIn {
         "fe2180b24980",
         // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
         "1311a1388d16",
+        // 21 Dec 2026 (additive): 1c7fd88a7909, P310 merged with the owner's main e72aa193 (1311a1388d16); both sides kept.
+        "1c7fd88a7909",
         // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
         "6798e23f5201",
         // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
@@ -444,8 +454,12 @@ object SignIn {
         "490ec160f0ec", "b1d0ba18307e",
         // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
         "72a591ce189d",
+        // 21 Dec 2026 (additive): bfb2db5c9d8d, P310 merged with the owner's main 8bcfa2bb (72a591ce189d); both sides kept.
+        "bfb2db5c9d8d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
+        "dc89fc661a31",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

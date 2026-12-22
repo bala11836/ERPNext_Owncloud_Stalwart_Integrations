@@ -75,6 +75,8 @@ object FaceKit {
                 o.keys().asSequence().associateWith { o.getString(it) }
             }.getOrDefault(emptyMap())
         }
+        // P310: the face engine's numbers from the stored face download, also after a cold start without signal.
+        runCatching { PhoneFaces.held(app) }
         safe = s
         store = st
         trialStore = trial

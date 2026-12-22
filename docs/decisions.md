@@ -169,7 +169,7 @@ discussion that led to a decision is not repeated here.
 - **Only the reports are tried (the owner's agent's review, 22 December 2026):** once a sign-out is asked for, no
   sender of waiting work starts or goes on (`Account.signOutDue`): the person was told that it is erased. One guard on the
   signed connection, asked before every single call (`Account.heldBack`), not one in each sender: a sender can make two
-  calls for one item. The background job has its own token, so its own check; chat has its own connection, so it is closed.
+  calls for one item. Asked once more when the request leaves: a call can wait a minute for its turn (P333). The background job has its own token, so its own check; chat has its own connection, so it is closed.
 - **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
   storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
   process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no

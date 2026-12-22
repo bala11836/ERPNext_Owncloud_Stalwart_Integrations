@@ -48,7 +48,7 @@ class SendJobTest {
         phoneClock = SendJob.clock
         SendJob.clock = { steady }
         SendJob.lockKey = { true }
-        SendJob.connect = { sendToken -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
+        SendJob.connect = { sendToken, _ -> Transport { method, args, _ -> calls += Triple(sendToken, method, args); reply(method) } }
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { putString(PhoneLock.WRAPPED, "AAAA") }
         Session.lock()
         assertTrue(SendSafe.ready(app))
@@ -177,6 +177,26 @@ class SendJobTest {
         }
         SendJob.runOnce(app)
         assertEquals("exactly one call", listOf(com.example.erp.core.FenceTimes.EVENT), calls.map { it.second })
+    }
+
+    /** P331 with P333's lanes: the job's own call waited for its turn; the whole sign-out was done meanwhile: it must not leave. */
+    @Test
+    fun p331_theJobsCallAsksAgainWhenItsTurnComes() {
+        assertTrue(SendBox.keep(app, item()))
+        val said = mutableListOf<Boolean>()
+        SendJob.connect = { _, go ->
+            Transport { _, _, _ ->
+                said += go()
+                signOutAsked(true)
+                said += go()
+                SendSafe.wipe(app)
+                signOutAsked(false)
+                said += go()
+                Reply.NoConnection("not sent")
+            }
+        }
+        SendJob.runOnce(app)
+        assertEquals("before the tap, after it, after its wipe", listOf(true, false, false), said)
     }
 
     /** Google's wake-up, a crossing of a site's circle and a kept save all plan through [SendJob.plan]. */

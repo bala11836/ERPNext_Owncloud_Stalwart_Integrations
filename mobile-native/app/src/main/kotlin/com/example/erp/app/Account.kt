@@ -481,7 +481,7 @@ class Account(
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine, method) ?: return Reply.Answer(401)
-        val reply = http.callAs(first.access, method, args, trackingId, read, start)
+        val reply = http.callAs(first.access, method, args, trackingId, read, start, stillGoes(method, mine))
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -494,7 +494,7 @@ class Account(
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (heldBack(method) || generation != mine) return reply
-        val again = http.callAs(second.access, method, args, trackingId, read, start)
+        val again = http.callAs(second.access, method, args, trackingId, read, start, stillGoes(method, mine))
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
@@ -516,13 +516,13 @@ class Account(
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine, method) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen, stillGoes(method, mine))
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var instead: Reply? = null
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (heldBack(method) || generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen, stillGoes(method, mine))
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
     }
@@ -537,7 +537,7 @@ class Account(
         val http = http ?: return null
         val mine = generation
         val first = usable(mine, method) ?: return null
-        return http.picture(first.access, method, args, id(), refused)?.takeIf { generation == mine }
+        return http.picture(first.access, method, args, id(), refused, stillGoes(method, mine))?.takeIf { generation == mine }
     }
 
     /**
@@ -563,8 +563,14 @@ class Account(
      */
     private fun heldBack(method: String) = signOutDue && method != PhoneReports.METHOD && method != SignIn.BOOTSTRAP
 
-    /** The pair for one call of [method] now; null: nothing is sent. The mark first, then the sign-in: a wipe clears the mark last. */
-    private fun usable(mine: Int, method: String): Tokens? = usable(mine)?.takeUnless { heldBack(method) || generation != mine }
+    /** The pair for one call of [method] now; null: nothing is sent. */
+    private fun usable(mine: Int, method: String): Tokens? = usable(mine)?.takeIf { stillGoes(method, mine)() }
+
+    /**
+     * Asked again by the connection when the request leaves: a call may have waited a minute for its turn (P333). The mark
+     * first, then the sign-in: a wipe clears the mark last.
+     */
+    private fun stillGoes(method: String, mine: Int): () -> Boolean = { !heldBack(method) && generation == mine }
 
     private fun usable(mine: Int): Tokens? {
         // Read, then checked: a bound call never goes out with a later person's token.

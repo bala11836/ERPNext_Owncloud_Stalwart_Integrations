@@ -2764,7 +2764,7 @@ class MobileNativeTests(unittest.TestCase):
         job = (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8')
         for banned in ('putExtra', 'setExtras', 'setTransientExtras', 'Session.open', 'Notification', 'callAs(', 'bootstrap'):
             self.assertNotIn(banned, job)
-        self.assertIn('http.callWithSendToken(token, method, args, trackingId', job)
+        self.assertIn('http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS, go = go)', job)
         self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', job)
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertRegex(manifest, r'android:name="\.SendJob"\s+android:directBootAware="false"\s+android:exported="false"\s+android:permission="android.permission.BIND_JOB_SERVICE"')

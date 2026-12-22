@@ -76,11 +76,11 @@ class SendJob : JobService() {
             context.applicationContext.getSystemService(JobScheduler::class.java)?.cancel(ID)
         }
 
-        /** The token's connection: the header alone, never `Authorization`; `request_status` as a read. */
-        internal var connect: (String) -> Transport = { token ->
+        /** The token's connection: the header alone, never `Authorization`; `request_status` as a read. Its second: [HttpTransport.callAs]'s `go`. */
+        internal var connect: (String, () -> Boolean) -> Transport = { token, go ->
             if (BuildConfig.SERVER.isEmpty()) Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
             else HttpTransport(BuildConfig.SERVER).let { http ->
-                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS) }
+                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS, go = go) }
             }
         }
 
@@ -116,11 +116,9 @@ class SendJob : JobService() {
                 val box = SendBox.items(context) ?: return PassEnd.STOPPED
                 // P331: read before every call too, for a sign-out asked for while this pass runs. The mark first, then the token
                 // (the review of b33d59e38): the wipe takes the token and clears the mark last, so once it is done the token is gone.
-                val server = connect(token.token)
-                val line = Transport { method, args, id ->
-                    if (Account.signOutDue(context) || SendBox.token(context)?.token != token.token) Reply.NoConnection("this sign-in is over")
-                    else server.call(method, args, id)
-                }
+                val goes = { !Account.signOutDue(context) && SendBox.token(context)?.token == token.token }
+                val server = connect(token.token, goes) // asked again when a call that waited for its turn leaves (P333)
+                val line = Transport { method, args, id -> if (goes()) server.call(method, args, id) else Reply.NoConnection("this sign-in is over") }
                 var end = BackgroundSend.pass(
                     token.user, box.items, line, clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },

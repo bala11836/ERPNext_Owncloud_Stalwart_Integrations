@@ -263,6 +263,24 @@ class HttpTransportTest {
         }
     }
 
+    /** P331: a call that may no longer go when its turn comes sends no request at all, whatever its kind. */
+    @Test
+    fun p331_aCallThatMayNoLongerGoSendsNothing() {
+        val no = { false }
+        fun quiet(what: String, call: (HttpTransport) -> Any?): Any? = Pretend(200, "{}").use { server ->
+            call(HttpTransport(server.base)).also { Thread.sleep(50); assertTrue("$what: ${server.request}", server.request.isBlank()) }
+        }
+        fun held(reply: Any?) = assertTrue("$reply", (reply as Reply.NoConnection).let { !it.sent })
+        held(quiet("a read") { it.callAs("t", "frappe.ping", emptyMap(), id, read = true, go = no) })
+        held(quiet("a save") { it.callAs("t", "frappe.ping", emptyMap(), id, go = no) })
+        held(quiet("a decision") { it.callAs("t", com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1"), id, go = no) })
+        held(quiet("the send token") { it.callWithSendToken("send-token_123", "custom_hr.api.self_check_in", emptyMap(), id, go = no) })
+        val part = java.io.File.createTempFile("p331", ".part")
+        assertTrue(quiet("a file") { it.fetch("t", "custom_hr.api.file", emptyMap(), part, 10, id, go = no) } is Fetched.Lost)
+        assertNull(quiet("a picture") { it.picture("t", "custom_hr.api.photo", emptyMap(), id, go = no) })
+        part.delete()
+    }
+
     /** BG-1 (J15): the send-only token goes in its own header, alone: no `Authorization`, no waiting check-in's header. */
     @Test
     fun theSendTokenGoesAloneInItsOwnHeader() {

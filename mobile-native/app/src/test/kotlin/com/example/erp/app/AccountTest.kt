@@ -106,6 +106,9 @@ class AccountTest {
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
         @Volatile var renewGate: java.util.concurrent.CountDownLatch? = null
 
+        /** How long [renewGate] holds at most, in seconds; then the renewal gets a 503 and no pair. */
+        @Volatile var renewGateS = 5L
+
         /** Holds the answer to a ping until opened, to play a call that is still on its way. */
         @Volatile var pingGate: java.util.concurrent.CountDownLatch? = null
 
@@ -164,7 +167,7 @@ class AccountTest {
                         else -> 400 to refused
                     }
                     "refresh_token" -> when {
-                        renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
+                        renewGate?.await(renewGateS, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
                         beforeRenewal != null -> {
                             val first = beforeRenewal!!
                             beforeRenewal = null
@@ -298,14 +301,14 @@ class AccountTest {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer, streamed)
 
-                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean): Reply =
-                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start)
+                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean, go: () -> Boolean): Reply =
+                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start, go)
 
-                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: (((String) -> String?, Long) -> Unit)?): Fetched =
-                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
+                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: (((String) -> String?, Long) -> Unit)?, go: () -> Boolean): Fetched =
+                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen, go)
 
                 // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
-                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (com.example.erp.core.Reply.Answer) -> Unit): ByteArray? =
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (com.example.erp.core.Reply.Answer) -> Unit, go: () -> Boolean): ByteArray? =
                     duringPicture().let { "JPEG".toByteArray() }
             }
         })
@@ -1299,10 +1302,15 @@ class AccountTest {
         assertFalse(account.waiting)
     }
 
-    /** b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. */
+    /**
+     * b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. The renewal is
+     * held until the sign-out is over, however slow the computer (5 s was not always enough: then the server gave no pair and
+     * there was nothing to end); a sign-out that waited for the renewal would find no pair ended here either.
+     */
     @Test
     fun aSignOutDuringARenewalWithACallWaitingKeepsNothing() = Pretend().use { server ->
         val account = signedInAndOpen(server)
+        server.renewGateS = 60
         val replies = CopyOnWriteArrayList<Reply>()
         val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
         account.signOut(null)
@@ -3850,6 +3858,46 @@ class AccountTest {
         assertEquals("it was ready to go", 1, sent(checkIn))
         box.forget()
         Unit
+    }
+
+    /**
+     * P331 with P333's lanes: a call that passed the guard waits for its turn behind calls on their way; the sign-out is asked
+     * for (or even done, the mark cleared again) meanwhile. When its turn comes it does not leave: ordinary calls and decisions.
+     */
+    @Test
+    fun p331_aCallThatWaitedForItsTurnDoesNotLeaveAfterTheSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        server.gateS = 60
+        fun held(method: String, lane: java.util.concurrent.ThreadPoolExecutor, size: Int, signOut: () -> Unit) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            server.requests.clear()
+            server.gateWaits.set(0)
+            server.gate = method to latch
+            fun call(i: Int) = account.transport.call(method, mapOf("name" to "PE-$i", "request_id" to "req_00000000000000$i"), "req_00000000000000$i")
+            val ahead = (1..size).map { i -> thread { call(i) } }
+            var last: Reply? = null
+            try {
+                until("the lane is full") { server.gateWaits.get() == size }
+                val waiter = thread { last = call(9) }
+                until("the next one waits for its turn") { lane.queue.size == 1 }
+                signOut()
+                latch.countDown()
+                waiter.join(60_000)
+            } finally {
+                latch.countDown()
+                server.gate = null
+                ahead.forEach { it.join(60_000) }
+            }
+            assertTrue("no connection, nothing sent: $last", (last as? Reply.NoConnection)?.sent == false)
+            assertEquals("only those on their way", size, server.asked.count { it == method })
+        }
+        held(ping, calls, 4) { signOutAsked(true) }
+        signOutAsked(false)
+        held(com.example.erp.core.OtherApprovals.DECIDE, first, 2) { signOutAsked(true) }
+        signOutAsked(false)
+        held(ping, calls, 4) { account.signOut() }
+        assertFalse("the mark was cleared before its turn came", account.signOutDue)
     }
 
     /** P331 (the same review): an approval whose signature was used asks `request_status`, then is sent once more: not after the mark. */

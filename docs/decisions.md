@@ -76,6 +76,42 @@ discussion that led to a decision is not repeated here.
   `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
   `tests/test_thinclient_locale.py`.
 
+### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
+
+- **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
+  day):** every value that the phone and the server each held their own copy of is now one admin setting on the
+  server, with today's value as its default and a range checked on save; the phone reads it from the answer it
+  already gets and keeps today's value only as its fallback.
+- **New settings:** `tasks_soon_days` (Phone App Settings, 7, 1 to 30: "due soon", "this week" and the due date the
+  app suggests for a new task); `face_count_window_days` (Field Face Settings, 7, 7 to 30: the rolling days hand
+  marks are counted over, for re-registration and the supervisor review); `number_check_late_hours` (Phone Sign Up
+  Settings, 24, 1 to 72: how long a late message from the receiver phone still counts, sent to it as `keep_s`).
+  `face_count_window_days` and `number_check_late_hours` are security numbers and owner-only (the owner's rule of 30
+  November 2026; the owner's agent on #458, 20 December 2026); held-value check for the face setting; the sign-up
+  page's security numbers (`number_check_late_hours`, `number_check_tries_day`, `rekey_match_percent`) have none yet:
+  a follow-up, proposed to the owner (their range still applies when read). `tasks_soon_days` is an admin setting.
+- **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
+  `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
+  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from the stored face download's `limits`
+  (so a cold start without signal has them too). The phone follows a stricter server value but never a looser one
+  than before P310; loosening on the phone needs the MD and the owner. Offline team marking uses the same numbers. For
+  the "this face is someone else's" refusals a lower line is the stricter one, so there the phone uses at most 0.45.
+  The re-registration "not the same person" refusals use `resembles_floor` too (never below 0.30). The receiver phone
+  stores the last `keep_s` and, after a restart, once the app is opened, keeps messages for that value (at most 72
+  hours); while the app is still locked after a restart it uses 24 hours (the sealed value cannot be read yet).
+- **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
+  December 2026).
+- **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the
+  boundary's `point_accuracy_m`), the alert sounds per kind (a table, not one value), and every security limit (P311
+  or the MD's decision). These are phase 2.
+- **Where:** `custom_hr/app_settings.py`, `custom_hr/face_settings.py`, `phone_app/signup_rules.py`,
+  `team_tasks/rules.py`, `custom_hr/face_offline.py`, `phone_app/number_check.py`; the app's `AppSettings`, `Tasks`,
+  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables; guides
+  [field attendance](guides/field-attendance.md), [team tasks and the Inbox](guides/team-tasks-and-inbox.md) and
+  [checking a mobile number](guides/number-verification.md); SOPs
+  [field face enrolment and consent](sop/field-face-enrolment-and-consent.md) and [team capture](sop/team-capture.md).
+  AI-assisted by Claude Code.
+
 ### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the

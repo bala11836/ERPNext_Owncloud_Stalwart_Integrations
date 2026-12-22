@@ -285,12 +285,11 @@ class ServerInboxTest {
         absent("with your fingerprint")
     }
 
-    /** S20: the person decided the rejected worker on the own page: the sheet does not call it someone else's. */
-    @Test
-    fun s20_aRejectedWorkerDecidedOnTheOwnPageIsNotNamed() {
+    /** Worker Four rejected in the sheet, then approved on the own page, answered with [answer]; back on the sheet the entry is gone. */
+    private fun rejectThenDecideOnTheOwnPage(answer: Reply) {
         signedContract = "0d1b73eaf3e8"
         sheetRows = readyAndWarned(3)
-        answers += Reply.Answer(200, fields = mapOf("name" to "FAE-4", "state" to "Approved", "revision" to "2"))
+        answers += answer
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -308,8 +307,38 @@ class ServerInboxTest {
         sheetRows = readyAndWarned(3, without = "FAE-4")
         tap("Back to the list")
         waitFor("Ready to approve")
+    }
+
+    /** S20: the person decided the rejected worker on the own page: the sheet does not call it someone else's. */
+    @Test
+    fun s20_aRejectedWorkerDecidedOnTheOwnPageIsNotNamed() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(200, fields = mapOf("name" to "FAE-4", "state" to "Approved", "revision" to "2")))
         absent(Approvals.CHANGED)
         absent("Worker Four")
+    }
+
+    /** S20: kept on the phone, it goes by itself: gone from the list may be the person's own work. */
+    @Test
+    fun s20_aDecisionKeptOnThePhoneIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20 (the owner's agent, 22 December 2026): the decision on the own page was refused, so it settled nothing: gone, the worker is named. */
+    @Test
+    fun s20_aRefusedDecisionOnTheOwnPageStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "not_ready")))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
+    }
+
+    /** S20: refused as not safe, nothing left the phone: gone, the worker is named. */
+    @Test
+    fun s20_aDecisionThatNeverLeftThePhoneStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Unsafe("certificate"))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
     }
 
     /** P325: `team_tasks.inbox.items`' answer; null: 404. */

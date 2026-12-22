@@ -41,6 +41,7 @@ import com.example.erp.core.Lead
 import com.example.erp.core.Notices
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
+import com.example.erp.core.Outcome
 import com.example.erp.core.PhonePending
 import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
@@ -462,8 +463,8 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        // S20: a decision sent on the worker's own page is told there; the sheet never calls it someone else's.
-        else ItemView(server, item, sign, now(), sending, onSending = { sending = it; if (it) sheet?.waiting?.remove(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        // S20: a decision made on the worker's own page is told there; the sheet never calls it someone else's.
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onMine = { sheet?.waiting?.remove(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
@@ -572,6 +573,8 @@ private fun ItemView(
     rowAsOf: Long? = null,
     /** The row is still the copy's because HR's part of the live list could not be read (not for want of a connection). */
     hrNotRead: Boolean = false,
+    /** S20: this person's decision settled the entry, or may have: gone from the list, that is not someone else's work. */
+    onMine: () -> Unit = {},
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
@@ -657,6 +660,9 @@ private fun ItemView(
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                     val answer = Approvals.said(verdict, result, code, cause)
                     if (!answer.keepId) InboxIds.forget(key)
+                    // S20: done; or kept on the phone (it goes by itself); or no clear answer, so perhaps done. A refusal, an
+                    // unsafe connection (nothing was sent) and a sign-in that ended (nothing was saved) decided nothing.
+                    if (answer.done || (answer.keepId && !result.unsafe && result.outcome != Outcome.NOT_SIGNED_IN)) onMine()
                     // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                     if (answer.reason) {
                         whyStep = false

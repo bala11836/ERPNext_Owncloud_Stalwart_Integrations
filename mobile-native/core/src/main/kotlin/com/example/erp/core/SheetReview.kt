@@ -44,7 +44,9 @@ package com.example.erp.core
  * |     |                                                         | never "approve", and counts as not decided                   |
  * | S20 | a rejected entry is no longer in the list               | someone else decided it: the worker's name and               |
  * |     |                                                         | [Approvals.CHANGED]; not said when the person's own decision |
- * |     |                                                         | was sent, nor under a full answer (S15), where it may wait   |
+ * |     |                                                         | settled it or may have (kept, no clear answer; a refused one |
+ * |     |                                                         | settled nothing), nor under a full answer (S15), where it    |
+ * |     |                                                         | may wait                                                     |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"

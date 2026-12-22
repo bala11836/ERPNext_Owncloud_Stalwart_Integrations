@@ -432,7 +432,7 @@ class PrivateLinkTest {
         }
     }
 
-    /** PN25: a refused certificate or pin: Not joined with the reason, the calls stay in the tunnel, the normal route never opens by itself. */
+    /** PN25: a refused certificate or pin: Not joined with the reason, the calls stay in the tunnel until the lock, no normal route opens. */
     @Test
     fun aRefusedPinIsNotOnAndOpensNoNormalRoute() {
         settings(fallback = true)
@@ -452,6 +452,77 @@ class PrivateLinkTest {
         follow(check = { Reply.Unsafe("made-up") })
         assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
         assertNotNull(PrivateLink.proxyFor(server))
+    }
+
+    /** PN27: after a refusal the start answer, which brings corrected pins, comes first; the node only after it. */
+    @Test
+    fun afterARefusedPinTheNodeWaitsForTheNextStartAnswer() {
+        settings(fallback = true)
+        follow(check = { Reply.Unsafe("made-up") })
+        PrivateLink.locked()
+        follow() // the unlock, before its start answer
+        assertEquals("the node is not started with the refused pins", 1, starts.size)
+        assertNull("the start answer takes the normal route", PrivateLink.proxyFor(server))
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.FAILED} ${PrivateNetwork.FALLBACK_LINE}", PrivateLink.shown())
+        PrivateLink.load(app) // a restart of the app reads it again
+        PrivateLink.keep(app, false, fresh = false) // the start answer kept in the safe: the old pins
+        follow()
+        assertEquals(1, starts.size)
+        PrivateLink.keep(app, false, fresh = true) // from the server
+        follow(pins = listOf("B".repeat(43) + "="))
+        assertEquals(2, starts.size)
+        assertEquals("rejoined with the kept node, no second key", 1, joins.size)
+        assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        // On again: the next unlock waits for nothing.
+        PrivateLink.locked()
+        follow(pins = listOf("B".repeat(43) + "="))
+        assertEquals(3, starts.size)
+        // A pin found right while the node stayed up clears it as well; a wipe too.
+        follow(check = { Reply.Unsafe("made-up") })
+        follow()
+        PrivateLink.locked()
+        follow()
+        assertEquals(4, starts.size)
+        follow(check = { Reply.Unsafe("made-up") })
+        Safe.wipe(app)
+        PrivateLink.load(app)
+        follow()
+        assertEquals(5, starts.size)
+        // A wipe while the refused check ran: nothing of it is left for the next sign-in.
+        follow(check = { Safe.wipe(app); Reply.Unsafe("made-up") })
+        PrivateLink.load(app)
+        follow()
+        assertEquals(6, starts.size)
+    }
+
+    /** PN28: a node that says On is checked again at every follow (a resume, an unlock, a start answer). */
+    @Test
+    fun aNodeThatIsOnIsCheckedAtEveryFollow() {
+        settings(fallback = true)
+        var checks = 0
+        val counted: () -> Reply = { checks++; Reply.Answer(200) }
+        follow(check = counted)
+        follow(check = counted)
+        assertEquals(2, checks)
+        assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        for (own in listOf(401, 429)) {
+            follow(check = { Reply.Answer(own) })
+            assertEquals("$own may be the app's own, with nothing sent: it says nothing about the tunnel", PrivateNetwork.Status.ON, PrivateLink.status)
+        }
+        assertEquals(0, closed)
+        follow(check = { Reply.NoConnection("dead") })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
+        assertNull("a dead tunnel does not hold the app: the fallback yes", PrivateLink.proxyFor(server))
+        assertEquals(1, closed)
+        follow()
+        assertEquals("back by itself, with the kept node", listOf(PrivateNetwork.Status.ON, 2, 1), listOf(PrivateLink.status, starts.size, joins.size))
+        follow(check = { Reply.Unsafe("made-up") })
+        assertEquals("the server's certificate changed", PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
+        assertNotNull(PrivateLink.proxyFor(server))
+        follow()
+        // New pins need a real answer: the app's own 429 is not one.
+        follow(pins = listOf("B".repeat(43) + "="), check = { Reply.Answer(429) })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
     }
 
     /** PN25: no answer through the tunnel is a failed join: the fallback decides, as for every failed join. */
@@ -613,7 +684,7 @@ class PrivateLinkTest {
         PrivateLink.server = loopback
         ServerSocket(0, 1, InetAddress.getByName(loopback)).use { server ->
             val port = server.localPort
-            PrivateLink.keep(app, true)
+            PrivateLink.keep(app, true, fresh = true)
             // A new process (the background send): the settings are the defaults, the kept rule is read.
             SettingsInUse.now = AppSettings.DEFAULTS
             PrivateLink.load(app)
@@ -626,10 +697,10 @@ class PrivateLinkTest {
             assertEquals(true, during)
             assertFalse("joined: through the node", held(port))
             // The company system says the fallback is yes again: kept at the next start answer, not held.
-            PrivateLink.keep(app, false)
+            PrivateLink.keep(app, false, fresh = true)
             PrivateLink.locked()
             assertFalse(held(port))
-            PrivateLink.keep(app, true)
+            PrivateLink.keep(app, true, fresh = true)
             Safe.wipe(app)
             PrivateLink.load(app)
             assertFalse("every wipe forgets the rule", held(port))
@@ -689,7 +760,7 @@ class PrivateLinkTest {
     @Test
     fun aResumeBeforeTheStartAnswerKeepsTheRule() {
         PrivateLink.server = loopback
-        PrivateLink.keep(app, true)
+        PrivateLink.keep(app, true, fresh = true)
         SettingsInUse.now = AppSettings.DEFAULTS // a cold start: the defaults, private_network no
         follow(on = false, host = loopback) // what the resume and the unlock run
         PrivateLink.load(app)

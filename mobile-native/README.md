@@ -1395,8 +1395,9 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   certificate must also match one of the pins the company system sends (`private_network_pins`, B74, current and next,
   any key of the chain the phone's own trust rules verified for the server's name, never the certificates as sent;
   none from the default or a change on this phone; no pins: never joined; no match: "unsafe",
-  never a fallback); On only after one call was answered through the tunnel (PN25), and after a refused certificate or
-  pin Not joined with the calls kept in the tunnel; `X-App-Private-Network: 1` goes with every call while the library is
+  never a fallback); On only after one call was answered through the tunnel (PN25), checked again at every resume, unlock
+  and start answer (PN28), and after a refused certificate or pin Not joined with the calls kept in the tunnel until the
+  app locks or restarts; the node then starts only after the next start answer (PN27); `X-App-Private-Network: 1` goes with every call while the library is
   in the app and the phone can load it (PN26: a statement, no proof). While the node is not joined,
   the server's calls use the normal route only when
   `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" (sign-in, the

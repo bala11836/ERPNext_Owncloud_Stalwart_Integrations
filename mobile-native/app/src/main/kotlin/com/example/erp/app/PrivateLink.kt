@@ -43,8 +43,9 @@ import javax.net.ssl.X509TrustManager
  * ([status], [shown]). Never a silent switch: a pin refusal is "unsafe", never a fallback.
  *
  * On is said only after one checked call through the tunnel (PN25, [prove]). A refused certificate or pin leaves the
- * node up, so the server's calls stay in the tunnel and are refused there: This phone says Not joined, and the normal
- * route does not open by itself.
+ * node up, so the server's calls stay in the tunnel and are refused there and This phone says Not joined, until the app
+ * locks or restarts. Then no node is up, the fallback decides as always, and the node starts only after the next start
+ * answer (PN27): it brings corrected pins, and the tunnel that refused the old ones could not.
  */
 object PrivateLink {
     /** One running node: the proxy's port and password (memory only), and the one name it carries. */
@@ -130,15 +131,33 @@ object PrivateLink {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Only at the company system's start answer (Account), before anything is sent: the rule as it says it now. */
-    fun keep(context: Context, hold: Boolean) {
-        kept = hold
-        prefs(context).edit { putBoolean(HOLD, hold) }
+    /**
+     * PN27: the last check was refused (the certificate, a pin): no node starts before the next start answer. Kept as
+     * [kept] is, so a restart of the app waits too; gone with a passed check, that answer and every wipe.
+     */
+    @Volatile
+    private var waits = false
+
+    private fun waits(context: Context, now: Boolean) {
+        if (waits == now) return
+        waits = now
+        prefs(context).edit { putBoolean(WAITS, now) }
     }
 
-    /** At a process start (the open app, the background send): the kept rule. */
+    /**
+     * Only at the company system's start answer (Account), before anything is sent: the rule as it says it now. [fresh]:
+     * it came from the server just now, not from the safe, so its pins are the ones to try (PN27).
+     */
+    fun keep(context: Context, hold: Boolean, fresh: Boolean) {
+        kept = hold
+        prefs(context).edit { putBoolean(HOLD, hold) }
+        if (fresh) waits(context, false)
+    }
+
+    /** At a process start (the open app, the background send): the kept rule, and whether a start answer is waited for. */
     fun load(context: Context) {
         kept = prefs(context).getBoolean(HOLD, false)
+        waits = prefs(context).getBoolean(WAITS, false)
     }
 
     /** The settings in use now, or the kept rule: hold the server's calls while not joined. */
@@ -281,19 +300,23 @@ object PrivateLink {
             }
             PrivateNetwork.Want.NOT_IN_BUILD -> notJoined(PrivateNetwork.NOT_IN_BUILD_LINE)
             PrivateNetwork.Want.NO_PINS -> notJoined(PrivateNetwork.NO_PINS_LINE)
-            PrivateNetwork.Want.JOIN -> if (up == null) {
+            PrivateNetwork.Want.JOIN -> if (up == null && waits) {
+                line = PrivateNetwork.FAILED
+                set(PrivateNetwork.Status.NOT_JOINED)
+            } else if (up == null) {
                 asks = false
                 line = PrivateNetwork.CONNECTING
                 set(PrivateNetwork.Status.JOINING)
                 val refused = start(context, serverHost, join)
                 if (refused == null) {
-                    prove(check)
+                    prove(context, check, proven = false)
                 } else {
                     line = refused
                     set(PrivateNetwork.Status.NOT_JOINED)
                 }
-            } else if (newPins || status != PrivateNetwork.Status.ON) {
-                prove(check) // the node is up, but not proven (with these pins): by itself, no tap
+            } else {
+                // PN28: at every follow, by itself: a tunnel that died, or pins that changed, never stay On.
+                prove(context, check, proven = !newPins && status == PrivateNetwork.Status.ON)
             }
         }
     }
@@ -301,20 +324,26 @@ object PrivateLink {
     /**
      * PN25: On only after [check], one call through the tunnel, was answered. Refused (the certificate, a pin): Not joined
      * with the node kept up. No answer: a failed join, so the node stops where the fallback lets the app work the normal
-     * way; it stays up where the calls are held anyway, or where the server was refused before.
+     * way; it stays up where the calls are held anyway, or where the server was refused before. [proven]: On, with these
+     * pins: an answer the app may have given itself (a 401, a 429: nothing sent) then changes nothing.
      */
-    private fun prove(check: () -> Reply) {
-        val now = up ?: return // locked or wiped meanwhile
-        when (PrivateNetwork.proof(check())) {
+    private fun prove(context: Context, check: () -> Reply, proven: Boolean) {
+        val (now, made) = synchronized(gate) { up to generation }
+        if (now == null) return // locked or wiped meanwhile
+        val reply = check()
+        when (PrivateNetwork.proof(reply)) {
             PrivateNetwork.Proof.PASSED -> {
                 now.refused = false
+                waits(context, false)
                 said(now, PrivateNetwork.Status.ON, PrivateNetwork.CONNECTED)
             }
             PrivateNetwork.Proof.REFUSED -> {
                 now.refused = true
+                synchronized(gate) { if (generation == made) waits(context, true) } // also when locked meanwhile, never after a wipe
                 said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
             }
             PrivateNetwork.Proof.NO_ANSWER -> {
+                if (proven && reply is Reply.Answer) return
                 said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
                 if (!now.refused && !holdRule() && synchronized(gate) { (up === now).also { if (it) up = null } }) {
                     stop(now.node)
@@ -430,7 +459,8 @@ object PrivateLink {
         }
         line = null
         kept = false
-        prefs(context).edit { remove(HOLD) }
+        waits = false
+        prefs(context).edit { remove(HOLD).remove(WAITS) }
         asks = false
         set(PrivateNetwork.Status.OFF)
         forgetState(context)
@@ -472,6 +502,7 @@ object PrivateLink {
     private const val API = "/api/method/"
     private const val PREFS = "pn"
     private const val HOLD = "hold"
+    private const val WAITS = "waits"
 
     /** [made]: the wipe generation it was made in; after a wipe it writes nothing (a leaving node never writes its key back). */
     private class SealedStore(private val safe: Safe, private val made: Int) : Store {

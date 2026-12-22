@@ -974,12 +974,14 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108)
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: two yes/no, the hold rule (b108) and PN27's wait
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
-        # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.
+        # b108: the private network keeps only two yes/no unsealed, its hold rule and whether it waits for a start answer
+        # after a refused pin (PN27); the node's state stays in the safe.
         link = kotlin['PrivateLink.kt']
-        self.assertEqual(link.count('putBoolean('), 1)
+        self.assertEqual(re.findall(r'\bput\w+\((\w+), \w+\)', link), ['HOLD', 'WAITS'])
+        self.assertEqual(link.count('putBoolean('), 2)
         self.assertNotIn('putString(', link)
         # b108 (Opus recheck): the hold rule is kept only from the company system's start answer, never from a resume's
         # defaults; the pins are compared with the chain the phone verified, never with the certificates as sent.
@@ -1004,6 +1006,8 @@ class MobileNativeTests(unittest.TestCase):
         # PN26: the header goes with every call that names the app's version, from this client only.
         transport = kotlin['HttpTransport.kt']
         self.assertEqual((transport.count('appHeaders(connection)'), transport.count('CAN_JOIN_HEADER')), (3, 1))
+        # PN27: only a start answer from the server itself lets the node start again after a refused pin.
+        self.assertIn('!it.privateNetworkFallback }, fresh = firstHand)', kotlin['Account.kt'])
         signup = kotlin['SignUp.kt']
         self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
         self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')

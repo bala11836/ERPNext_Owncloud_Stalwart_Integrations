@@ -42,9 +42,12 @@ package com.example.erp.core
  * | PN24| the join is a signed decision: no fingerprint yet, or one   | nothing sent / not sent again: This phone offers    |
  * |     | used, expired or too old                                    | "Join", one fingerprint, a new request ID           |
  * | PN25| the node is up: one checked call through the tunnel         | an answer: On. The certificate or a pin refused: Not |
- * |     | ([CHECK_CALL], [proof])                                     | joined, the node stays up (no normal route). No     |
- * |     |                                                             | answer: a failed join (PN19, PN20)                  |
+ * |     | ([CHECK_CALL], [proof])                                     | joined, the node stays up (no normal route until    |
+ * |     |                                                             | the lock). No answer: a failed join (PN19, PN20)    |
  * | PN26| the app carries the library and this phone can load it      | [CAN_JOIN_HEADER] with every call; else never       |
+ * | PN27| refused at PN25, then a lock or a restart of the app        | no node before the server's next start answer (it   |
+ * |     |                                                             | brings corrected pins); till then PN19, PN20        |
+ * | PN28| the node is up at a resume, an unlock or a start answer     | checked again (PN25), also while it says On         |
  */
 object PrivateNetwork {
     enum class Want { OFF, NOT_IN_BUILD, NO_PINS, JOIN }

@@ -1066,7 +1066,7 @@ class Account(
                 SettingsInUse.now = start.settings.settings
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).
-                PrivateLink.keep(app, start.settings.settings.let { it.privateNetwork && !it.privateNetworkFallback })
+                PrivateLink.keep(app, start.settings.settings.let { it.privateNetwork && !it.privateNetworkFallback }, fresh = firstHand)
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(answer["decision_windows"]) // P311, SD14
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.

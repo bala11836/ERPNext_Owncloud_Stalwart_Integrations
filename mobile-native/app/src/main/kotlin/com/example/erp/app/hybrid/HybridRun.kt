@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.app.AppKey
 import com.example.erp.app.AskFingerprint
+import com.example.erp.app.BuildConfig
 import com.example.erp.app.COMPUTER_LATER
 import com.example.erp.app.KeyOutcome
 import com.example.erp.app.PhoneLock
@@ -53,11 +54,11 @@ typealias QrReader = @Composable (onRead: (String?) -> Unit) -> Unit
  */
 object HybridRoute {
     /**
-     * Off until the live sign-in against current Chrome on the Samsung (Android 13 and 15) passes; then back to true
-     * (CLEANUP-AND-TEMPORARY.md, b66). Only the tests switch it, to check the route as it will be offered.
+     * A per-build setting (owner's K11 review, 17 Dec 2026): off in every build unless it is made with
+     * `-PerpQrRoute=on` (a test build), until the owner decides for production. Only the tests switch it besides.
      */
     @Volatile
-    var ON = false
+    var ON = BuildConfig.QR_ROUTE
         @VisibleForTesting internal set
 
     /** The QR reader: ZXing core on the app's own CameraX (MD, 5 Dec 2026; [QrScanner]). */
@@ -123,6 +124,8 @@ internal class RunParts(
     /** Closes a fingerprint question still open when the sign-in ends (its answer could no longer be sent). */
     val closePrompt: () -> Unit = {},
     val now: () -> Long = SystemClock::elapsedRealtime,
+    /** Starts the connect thread ([HybridRun.begin]); the tests make it fail to check that the gate opens again. */
+    val startThread: (Runnable, String) -> Unit = { work, name -> Thread(work, name).apply { isDaemon = true }.start() },
 ) {
     /**
      * The app's own key on this route: one fingerprint question each, the sign-in signed for a computer, so with an
@@ -160,7 +163,7 @@ class HybridRun internal constructor(private val session: Session, private val s
     private var relay: RelaySocket? = null
 
     @Volatile
-    private var ended = false // written on the worker only
+    private var ended = false // written on the worker, and by abandon() on the caller's thread
 
     /** Why the socket was cut from outside (Back, the hard end): the words of a write that the cut ended. */
     @Volatile
@@ -204,11 +207,22 @@ class HybridRun internal constructor(private val session: Session, private val s
         }
     }
 
+    /**
+     * Only when [begin] itself failed: cancels the run's scheduled checks and cuts its socket, so that nothing of this
+     * run ends later and opens the gate of a newer sign-in. `shutdownNow` does not stop a check that is already
+     * running (it only interrupts it); such a check finishes its current step.
+     */
+    internal fun abandon() {
+        ended = true
+        worker.shutdownNow()
+        cut()
+    }
+
     internal fun begin() {
         worker.scheduleWithFixedDelay({ guarded { apply(session.check(now())) } }, 1, 1, TimeUnit.SECONDS)
         // The hard end: whatever the worker is doing then (a stalled write), the socket goes.
         main.postDelayed({ if (!ended) cut(HybridWords.TOO_SLOW) }, Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS)
-        Thread(::connect, "hybrid-connect").apply { isDaemon = true }.start()
+        parts.startThread(Runnable(::connect), "hybrid-connect")
     }
 
     /**
@@ -352,6 +366,11 @@ class HybridRun internal constructor(private val session: Session, private val s
          * and null comes back). Bluetooth and its permission are the screen's to check first.
          */
         fun start(activity: FragmentActivity, scope: KeyScope, text: String, onState: (RunState) -> Unit): HybridRun? {
+            // The route's own switch is checked here too, not only by the screen (owner's agent, review of P322).
+            if (!HybridRoute.ON) {
+                onState(RunState.Ended(COMPUTER_LATER, done = false))
+                return null
+            }
             val key = AppKey(activity)
             // AppKey's own strong-fingerprint question, with its canceller kept (main thread only); L5: its second line
             // says to answer only for the code just scanned on the computer in front of the person.
@@ -376,12 +395,44 @@ class HybridRun internal constructor(private val session: Session, private val s
                 onState(RunState.Ended(HybridWords.NOT_A_CODE, done = false))
                 return null
             }
+            return start(scope, qr, parts, onState)
+        }
+
+        /** [start] for a code already read; the tests use it to see the code's secret wiped. */
+        internal fun start(scope: KeyScope, qr: Hybrid.Qr, parts: RunParts, onState: (RunState) -> Unit): HybridRun? {
+            // H24: a code asking to make a key ends here, before the gate, the relay or the advert.
+            qr.refusal?.let { sentence ->
+                Log.i(TAG, "a code of another kind, refused")
+                qr.wipe()
+                onState(RunState.Ended(sentence, done = false))
+                return null
+            }
             Gate.enter(qr)?.let { sentence ->
                 onState(RunState.Ended(sentence, done = false))
                 return null
             }
-            onState(RunState.Connecting)
-            return HybridRun(Session(qr, scope, parts.now()), scope, parts, onState).also { it.begin() }
+            // Owner's K11 review: a fault while starting must not leave the gate shut until the app restarts.
+            var run: HybridRun? = null
+            try {
+                onState(RunState.Connecting)
+                run = HybridRun(Session(qr, scope, parts.now()), scope, parts, onState)
+                run.begin()
+                return run
+            } catch (e: Throwable) {
+                // Throwable: Thread.start() without resources throws OutOfMemoryError; the gate opens then too. The wipe
+                // and the gate come before the log line, so a throwing abandon() or a second OutOfMemoryError while
+                // logging can never skip them.
+                try {
+                    run?.abandon()
+                } finally {
+                    qr.wipe()
+                    Gate.leave()
+                }
+                Log.e(TAG, "a fault while starting: ${e.javaClass.simpleName}")
+                if (e is VirtualMachineError) throw e
+                onState(RunState.Ended(HybridWords.FAULT, done = false))
+                return null
+            }
         }
 
         /** Why this phone cannot announce itself now, or null when it can (the screen asks the permission itself). */

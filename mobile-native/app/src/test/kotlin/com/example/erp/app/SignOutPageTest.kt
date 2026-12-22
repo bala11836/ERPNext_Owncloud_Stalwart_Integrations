@@ -7,8 +7,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.KeyScope
+import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignupRecord
 import com.example.erp.core.SignupState
+import com.example.erp.core.Tracer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,9 +41,10 @@ class SignOutPageTest {
 
     @Before
     fun aPhoneThatCanSignUp() {
-        oneAccount.set(null, null)
-        account = Account.of(app)
+        // Made-up sign-in values, never the build's own: a build without any is a stand-in, whose page is "Make your key".
         val base = "https:" + "//erp.example.invalid" // in two parts: no address in the source
+        account = Account(app, SignInConfig(base, "client-1", "erp.example.invalid", "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
+        oneAccount.set(null, account)
         val desk = SignupDesk(app, account, HttpTransport(base, "0.1.0", base), KeyScope.of("example.invalid")!!, base to base, "erp.example.invalid", main = { it() }, worker = { it() })
         assertTrue(desk.ready)
         oneDesk.set(null, desk)
@@ -104,6 +107,8 @@ class SignOutPageTest {
         assertEquals("the record stayed", request, SignupStore(app).record)
         open()
         absent(REQUEST)
+        absent("Make your key")
+        drawn("Request closed") // the request's own page
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 

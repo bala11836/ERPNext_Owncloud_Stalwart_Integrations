@@ -1,6 +1,6 @@
 # Block a person now, from the admin's phone
 
-**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 14 December 2026
+**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 22 December 2026
 
 The rules are in the guide [device and presence](../guides/device-and-presence.md), section "Block a person now".
 
@@ -58,4 +58,8 @@ tell the owner yourself.
 
 - **A step failed because the sign-in service could not be reached:** retry later; sessions in this system already
   ended, those in other applications may live until they expire.
+- **The phone says the block is still being carried out, or that it is saved and will send by itself:** the block is not
+  finished yet. When the server gives this answer because the database undid the block, the phone key is usually suspended
+  already, but the face phones are not removed. The same request finishes everything: leave it to the phone, or press
+  "Try again" when it is shown, and wait for the answer with the three steps.
 - **Blocked the wrong person:** lift as above and tell the person; the record stays.

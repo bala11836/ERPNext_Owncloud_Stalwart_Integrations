@@ -3987,4 +3987,56 @@ class AccountTest {
         Account.eraseApp(app)
         assertTrue(android.isApplicationUserDataCleared)
     }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): each of the phone's keys the chip does not delete, or says it
+     * deleted and still lists: the sign-out is not called done, the note stays, the other keys go, and the start after
+     * the chip answers again finishes. A key that is not there is no failure (every other test here).
+     */
+    private fun leftInTheChip(key: String) = Pretend().use { server ->
+        val keys = setOf(PhoneLock.ALIAS, SendSafe.ALIAS, ReceiverChip.ALIAS, AppKey.PREFIX + "x", com.example.erp.face.ChipKey.ALIAS)
+        for (answers in listOf(false, true)) {
+            val why = "$key, ${if (answers) "still listed" else "no answer"}"
+            val account = signedInAndOpen(server)
+            PlayedKeys.names += keys
+            if (answers) PlayedKeys.stays = setOf(key) else PlayedKeys.silent = setOf(key)
+            account.signOut(null)
+            assertEquals("$why: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertTrue("$why: the note stays", Account.wipeDue(app))
+            assertEquals("$why: the other keys went", setOf(key), PlayedKeys.names.toSet())
+            assertNull("$why: nobody signs in", account.begin())
+            PlayedKeys.stays = emptySet()
+            PlayedKeys.silent = emptySet()
+            Session.lock()
+            assertWiped(account(server), "$why, then possible")
+            assertTrue("$why: every key went", PlayedKeys.names.isEmpty())
+        }
+    }
+
+    @Test
+    fun p323_theLocksKeyLeftInTheChipKeepsTheNote() = leftInTheChip(PhoneLock.ALIAS)
+
+    @Test
+    fun p323_theSendKeyLeftInTheChipKeepsTheNote() = leftInTheChip(SendSafe.ALIAS)
+
+    @Test
+    fun p323_theReceiversKeyLeftInTheChipKeepsTheNote() = leftInTheChip(ReceiverChip.ALIAS)
+
+    @Test
+    fun p323_aSignInKeyLeftInTheChipKeepsTheNote() = leftInTheChip(AppKey.PREFIX + "x")
+
+    @Test
+    fun p323_theFaceKeyLeftInTheChipKeepsTheNote() = leftInTheChip(com.example.erp.face.ChipKey.ALIAS)
+
+    /** P323: a chip that never lets the lock's key go is a wipe that keeps failing: the erase button is the way out. */
+    @Test
+    fun p323_aChipThatNeverLetsAKeyGoIsOfferedTheErase() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        PlayedKeys.silent = setOf(PhoneLock.ALIAS)
+        account.signOut(null)
+        repeat(2) { startAgain() }
+        assertFalse(Account.eraseOffered(app))
+        startAgain()
+        assertTrue(Account.eraseOffered(app))
+    }
 }

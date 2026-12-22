@@ -619,7 +619,7 @@ object AlertCenter {
 }
 
 /** Starts with the app's process, also when Google wakes the closed app for a signal. */
-class ErpApp : Application() {
+open class ErpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // First: a crash anywhere after this is written down for the next start (P150, `Crashes`).

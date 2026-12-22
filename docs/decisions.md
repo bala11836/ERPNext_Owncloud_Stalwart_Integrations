@@ -13805,24 +13805,35 @@ check themselves in keep their existing workflows.
 - **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
   re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
   again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
-  erased; when the rerun finishes at the invitation, the request open at that moment is kept again (`SignUp.kt`
-  `start`), so a lost last answer is still repaired by `status`. The background send job (`SendJob.runOnce`) and the
-  send wake (`AlertService`) send nothing while a wipe is unfinished.
-- **Unchanged:** what is wiped and when; no server change, no contract change.
+  erased. The background send job (`SendJob.runOnce`) and the send wake (`AlertService`) send nothing while a wipe is
+  unfinished.
+- **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
+  chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button of the entry of 22 December 2026 below, the app's storage cleared in the phone's settings, or the
+  app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
+- **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
 - **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
   blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is stopped before the later
   try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
   person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
-  user ID, lock numbers) can stay. Not reported, only logged or tried again by the next wipe: the key chip's deletes
-  (the fingerprint key, `AppKey.forget`, `ReceiverChip.forget`; a chip that does not answer would otherwise lock the
-  phone out for good), and inside `PhoneFaces.wipe` the face files, the face folder, the face key and the team's marks,
-  and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the safe's
-  file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything can
-  use the account (condition 2), to be measured on a phone.
+  user ID, lock numbers) can stay. Android gives an empty list of keys when its key store cannot list them, so a
+  sign-in key whose record is already gone is noticed only when the chip's deletions fail too; one with a record is
+  deleted by its name. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face
+  files, the face folder and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
+  network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
+  runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
-  `AlertCenter.kt`, `PhoneLock.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
-  tests in `AccountTest`, `KeptCopiesTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`;
+  `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
 
 ### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
@@ -13851,10 +13862,12 @@ check themselves in keep their existing workflows.
 - **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing; the sign-in's own
   time limits end it there, as after any sign-out without a network, and the phone's copies and key are gone.
 - **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
-  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. The person's choices for the
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's choices for the
   app's notification channels stay. An erase refused by Android (a phone whose administration protects the app) needs
   the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts. A wipe that ends the app's process at every start (out of memory, say) is never counted, so the button never
+  counts. A wipe that ends the app's process at every start (out of memory, or a key chip that never answers and has
+  Android end the app) is never counted, so the button never
   comes there; removing the app is the way out. After a refusal the button is gone while that screen lives; the next
   one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,

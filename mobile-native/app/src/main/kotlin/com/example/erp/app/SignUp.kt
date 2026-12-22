@@ -182,7 +182,7 @@ class SignupDesk internal constructor(
     /** The re-key's form is open (P172), with the reason the phone knows; null: closed. */
     var rekeyForm by mutableStateOf<Welcome.ReKey?>(null)
 
-    var record by mutableStateOf(store.record)
+    var record by mutableStateOf(ownRecord())
         private set
 
     /**
@@ -621,12 +621,11 @@ class SignupDesk internal constructor(
     private fun start(given: Invitation, keys: KeyAsk) {
         val asked = record
         if (wipeHolds()) return
-        // P323 (Opus review of dadb92dd3; decided in review): a wipe that finished on its rerun took the sign-up's
-        // record too; the request open at this moment is this sign-up's own, so it is kept again (as [makeAgain] keeps it
-        // after an erase), and a lost last answer is still repaired by the next `status`.
-        if (store.record == null) asked?.takeIf { !it.state.closed }?.let {
-            store.keep(it)
-            record = it
+        // P323 (the owner's agent's review, 22 December 2026): a wipe that finished on its rerun took the open request this
+        // invitation belongs to. It was the earlier person's, so it is never stored again and its invitation is not used.
+        if (asked?.state?.closed == false && store.record == null) {
+            trouble = NOT_ASKED
+            return
         }
         invitation = given
         making = false
@@ -975,9 +974,12 @@ class SignupDesk internal constructor(
         trouble = why
     }
 
+    /** P323: the stored request; none while a wipe is unfinished: what the wipe could not delete is the earlier person's. */
+    private fun ownRecord() = store.record.takeUnless { Account.wipeDue(app) }
+
     /**
      * [Account.wipe] ran (sign-out, another person): what this desk still held in memory of the sign-up goes too, the
-     * form's copy with the photo at once, the request as the wiped store now says.
+     * form's copy with the photo at once, the request as the wiped store now says ([ownRecord]).
      */
     private fun wiped() {
         wipes++
@@ -985,7 +987,7 @@ class SignupDesk internal constructor(
         rekeySent = null
         shot = null // RK24: the photos at once
         main {
-            record = store.record
+            record = ownRecord()
             offered = null // b102: a link the earlier person opened is not offered to the next
             newKey = false
             drop()

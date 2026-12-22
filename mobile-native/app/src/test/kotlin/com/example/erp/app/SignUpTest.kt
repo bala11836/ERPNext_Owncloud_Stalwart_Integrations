@@ -1931,17 +1931,24 @@ class SignUpTest {
         assertTrue(Account.wipeDue(app))
     }
 
-    /** P323 (Opus re-review of 798c37461, 2): a wipe that finishes on its rerun lets the same tap go on, with no wrong sentence. */
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): a wipe that finishes on its rerun at the invitation took the
+     * open request; it is not stored again and its invitation is not used: the next person asks for their own.
+     */
     @Test
-    fun p323_aWipeFinishedOnItsRerunLetsTheInvitationGoOn() {
+    fun p323_aWipeFinishedAtTheInvitationNeverGoesOnWithTheEarlierRequest() {
         desk.send(form, keys, size = 640 to 480)
         statusState = "approved"
         handLink = true
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
         desk.poll(keys)
         assertFalse("finished on the rerun", Account.wipeDue(app))
-        assertTrue("the key was made and taken", desk.hasKey)
-        assertFalse(desk.trouble == Account.SIGNOUT_UNFINISHED)
+        assertNull("not stored again", SignupStore(app).record)
+        assertNull("nor in memory", desk.record)
+        assertTrue("the invitation was never opened", sso.requests.none { it.path.endsWith("/${Signup.FLOW}/") })
+        assertTrue("no key made", keys.names.isEmpty())
+        assertFalse(desk.hasKey)
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
     }
 
     /** P323 (Opus re-review of 798c37461, 2): no request is sent while a wipe cannot finish; once it can, the same tap sends. */
@@ -1978,27 +1985,42 @@ class SignUpTest {
         assertFalse(desk.hasKey)
     }
 
+    /** P323: an invitation that belongs to no open request (test builds) still goes on once the wipe finished on its rerun. */
+    @Test
+    fun p323_aTestInvitationGoesOnOnceTheWipeIsFinished() {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
+        assertFalse(Account.wipeDue(app))
+        assertTrue(desk.hasKey)
+    }
+
     /**
-     * P323 (Opus review of dadb92dd3): a wipe that finishes on its rerun at the invitation keeps this sign-up's request,
-     * so when the app is closed before the last answer, the next `status` (enrolled) still repairs the key.
+     * P323 (the owner's agent's review, 22 December 2026): the wipe could not delete the earlier person's open request:
+     * neither this desk nor the one after a restart holds it, asks its `status` or gets its invitation, before the wipe
+     * is finished and after.
      */
     @Test
-    fun p323_aWipeFinishedAtTheInvitationKeepsTheRequestForTheRepair() {
+    fun p323_aRequestTheWipeCouldNotDeleteIsNeverTheNextPersons() {
         desk.send(form, keys, size = 640 to 480)
         statusState = "approved"
         handLink = true
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
-        promptFails = 1
+        Account.wipeStepFault = { if (it == 7) throw IllegalStateException("the sign-up's file") }
+        assertTrue(account.wipeHolds())
+        assertNotNull("still on the storage", SignupStore(app).record)
+        assertNull("not in memory", desk.record)
+        val asked = sent(Signup.STATUS).size
         desk.poll(keys)
-        assertFalse("finished on the rerun", Account.wipeDue(app))
-        assertNotNull("the request survives the rerun", SignupStore(app).record)
-        assertFalse(desk.hasKey)
-        // The app is closed before the last answer; the service had finished, and the next status says enrolled.
-        promptFails = -1
-        statusState = "enrolled"
         val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
+        assertNull("nor after a restart", fresh.record)
         fresh.poll(keys)
-        assertTrue("repaired by status", fresh.hasKey)
+        Account.wipeStepFault = {}
+        assertFalse("finished", account.wipeHolds())
+        fresh.poll(keys)
+        assertEquals("its status is never asked", asked, sent(Signup.STATUS).size)
+        assertNull(SignupStore(app).record)
+        assertTrue("no key made", keys.names.isEmpty())
+        assertNull(fresh.record)
     }
 
     /** P323 (Opus review of dadb92dd3, 2): no re-key request and no fingerprint question while a wipe cannot finish. */

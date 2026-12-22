@@ -97,18 +97,29 @@ class SignOutPageTest {
         absent(Account.SIGNOUT_UNFINISHED)
     }
 
-    /** The sign-up's own record could not be cleared: its page stays in front and says "not finished" too. */
+    /** The earlier person's request could not be cleared: it is not shown, "Request access" says "not finished". */
     @Test
-    fun anUnfinishedSignOutIsSaidAlsoOverARequestLeftBehind() {
+    fun aRequestLeftBehindIsNotShownAfterAnUnfinishedSignOut() {
         val request = SignupRecord("S".repeat(40) + "abcdefgh", "042517", SignupState.REFUSED, java.time.Instant.parse("2026-12-05T10:00:00Z"))
         SignupStore(app).keep(request)
         Account.wipeStepFault = { if (it == 7) error("still broken") }
         account.signOut(null)
         assertEquals("the record stayed", request, SignupStore(app).record)
         open()
+        absent("Request closed") // the request's own page
+        drawn(REQUEST)
+        drawn(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** The sign-up's word of a key could not be cleared: the sign-in page is in front and says "not finished" too. */
+    @Test
+    fun anUnfinishedSignOutIsSaidAlsoOverAKeyLeftBehind() {
+        SignupStore(app).run { making("a@example.com", byteArrayOf(1, 2, 3)); taken() }
+        Account.wipeStepFault = { if (it == 1 || it == 7) error("still broken") } // both steps that clear it
+        account.signOut(null)
+        assertTrue("the key's record stayed", SignupStore(app).enrolled)
+        open()
         absent(REQUEST)
-        absent("Make your key")
-        drawn("Request closed") // the request's own page
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 

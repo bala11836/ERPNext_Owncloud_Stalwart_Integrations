@@ -13824,15 +13824,17 @@ check themselves in keep their existing workflows.
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
   stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
   deleted stays until another person signs in. The old safe cannot be read then (its fingerprint key is deleted); the
-  plain account file (name, user ID, lock numbers) can stay. A sign-in key that was not deleted keeps its record while
-  the wipe is due, and every rerun deletes it by its name (in the change of the entry of 22 December 2026 below),
-  because Android gives an empty list when its key store cannot list (read in its source for 9, 11, 12 and 16). Only a
-  key that has no record is found in the chip's list alone; it signs nothing. A phone being registered for face work at
-  the very moment of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as
-  before this change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside
-  `PhoneFaces.wipe` the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the
-  private network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The
-  start-up wipe runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
+  plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
+  Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
+  the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
+  it by its name (in the change of the entry of 22 December 2026 below), because Android gives an empty list when its
+  key store cannot list (read in its source for 9, 11, 12 and 16). Only a key that has no record is found in the chip's
+  list alone; it signs nothing. A phone being registered for face work at the very moment of a wipe can make its new
+  face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this change); the next wipe takes
+  it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face files and the team's
+  marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the
+  safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything
+  can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
   `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
   `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
@@ -13849,9 +13851,10 @@ check themselves in keep their existing workflows.
 - **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
   still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
   `EraseActivity` comes in place of the app: one button, one question, then
-  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed. The
-  offer needs a due wipe, and while one is due nobody can be signed in; no link, alert or intent leads to the page. The
-  question is not kept over a restart, so an erase always takes two taps. Texts in one place (`EraseWords`).
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed,
+  except the order for the sign-in keys (below). The offer needs a due wipe, and while one is due nobody can be signed
+  in; no link, alert or intent leads to the page. The question is not kept over a restart, so an erase always takes two
+  taps. Texts in one place (`EraseWords`).
 - **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
   private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
   and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
@@ -13876,11 +13879,12 @@ check themselves in keep their existing workflows.
   gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
   came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
   lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
-- **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing, and the server hears
-  of a sign-out only after the wipe: with a wipe that hangs it was never told, even with a network. The old sign-in ends
-  there by its own time limits. The phone also stays registered there for the earlier person's alerts, until that person
-  registers another phone, somebody signs in on this phone at the same delivery address, Google reports the address gone,
-  or it was not seen for 90 days. The phone shows none of them, and after the erase its copies and key are gone.
+- **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
+  server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
+  with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
+  earlier person's alerts, until that person registers another phone, somebody signs in on this phone at the same
+  delivery address, Google reports the address gone, or it was not seen for 90 days. The phone shows none of them, and
+  after the erase its copies and key are gone.
 - **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
   deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
   delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's

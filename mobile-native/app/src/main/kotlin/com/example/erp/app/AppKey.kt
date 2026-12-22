@@ -623,8 +623,9 @@ class AppKey internal constructor(
         chip.delete(alias)
         true
     } catch (e: Exception) {
-        // Callers remove the record too, so no route can reach this key again, and forget() retries every `passkey-` key
-        // the chip still lists at the next wipe (P323: which stays unfinished until they are gone).
+        // No route can reach this key again: callers remove the record too, and while a wipe is due, when forget() keeps it,
+        // stored() gives none out. The next wipe tries every key again that has a record or that the chip lists (P323: it
+        // stays unfinished until they are gone).
         Log.e(TAG, "a sign-in key could not be deleted", e)
         false
     }

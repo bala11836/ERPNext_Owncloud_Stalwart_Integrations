@@ -364,6 +364,15 @@ class ApprovalsTest {
     }
 
     @Test
+    fun a2_aLostAnswerSaysTheAppChecksNeverToTap() {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED)) {
+            val lost = Approvals.said(Verdict.APPROVE, result(outcome, NO_ANSWER), null)
+            assertEquals("No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once.", lost.sentence)
+            assertTrue(lost.unknown && lost.keepId)
+        }
+    }
+
+    @Test
     fun a3_stillInProgressIsSentAgainWithTheSameId() {
         val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "in_progress")
         assertTrue(said.keepId)

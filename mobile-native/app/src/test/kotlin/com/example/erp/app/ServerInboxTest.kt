@@ -23,7 +23,6 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
-import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Slot
@@ -817,7 +816,8 @@ class ServerInboxTest {
         // A rejection of attendance asks no reason (P155).
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor(NO_ANSWER)
+        waitFor(Approvals.NO_ANSWER_CHECKED)
+        absent("Tap Try again")
         absent("Nothing was sent")
         // b137 (G5): checked by itself; the server says not received, so Try again is offered.
         waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)

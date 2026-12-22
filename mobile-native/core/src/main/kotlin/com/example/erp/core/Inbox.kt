@@ -738,8 +738,12 @@ object Approvals {
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.
         // b137 (G5): a lost answer or a server failure is checked by itself (signed out: the person signs in first).
-        else -> Said(result.sentence, false, keepId = true, unknown = result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
+        // Its words say so: never "Tap Try again" where no such button shows yet.
+        else -> Said(if (result.sentence == NO_ANSWER) NO_ANSWER_CHECKED else result.sentence, false, keepId = true, unknown = result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
     }
+
+    /** P319: [NO_ANSWER] on the pages that check by themselves (attendance entry, team request, whole sheet). */
+    const val NO_ANSWER_CHECKED = "No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once."
 
     /** b137 (G5): `request_status` says the decision arrived: the list is read again to show where it stands. */
     const val ARRIVED = "Your decision reached the company system. The list is read again to show where it stands."

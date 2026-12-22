@@ -507,7 +507,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
     count beside the note) puts `EraseScreen` before every other screen: one button, one question, then Android's own
     `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
-    storage refuses: the page comes once the note's file is 24 hours old. Refused by Android: the block stays.
+    storage refuses: the page comes 24 hours after the last successful write of the note's file. Refused by Android: the
+    block stays. A wipe that ends the process at every start is never counted. A note the storage refuses: the wipe runs
+    again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

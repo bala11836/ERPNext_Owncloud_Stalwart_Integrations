@@ -256,7 +256,7 @@ object EraseWords {
 /**
  * P323: in place of every other screen once the wipe after a sign-out failed at three starts ([Account.eraseOffered]).
  * It is given nothing of the earlier person. The question is not kept over a restart, so it always takes two taps.
- * [onErase] comes back only when the phone refused.
+ * [onErase] answers false when the phone refused: the button is then gone while this screen lives.
  */
 @Composable
 fun EraseScreen(onErase: () -> Boolean) {

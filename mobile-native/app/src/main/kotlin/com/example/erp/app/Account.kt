@@ -1341,7 +1341,7 @@ class Account(
         internal const val FAILED_STARTS = "wipe-failed-starts"
         internal const val ERASE_AFTER_STARTS = 3
 
-        /** Where the count could not be written: the erase is offered once the note's file is this old. */
+        /** Where the count could not be written: the erase is offered this long after the last successful write of the note's file. */
         internal const val ERASE_AFTER_MS = 24 * 3_600_000L
 
         /** This run's start failed and was the third (or [ERASE_AFTER_MS] spoke for it). */
@@ -1352,8 +1352,8 @@ class Account(
 
         /**
          * P323: erases everything the app keeps on this phone, by Android's own "clear data": files, databases, keys,
-         * jobs, alarms, notifications and granted permissions. Android ends the app inside this call; coming back with
-         * false means it refused, and the phone stays blocked.
+         * jobs, alarms, notifications and granted permissions. True: Android took the request (it then ends the app); false:
+         * it refused, and the phone stays blocked.
          */
         fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {
             eraser(context)

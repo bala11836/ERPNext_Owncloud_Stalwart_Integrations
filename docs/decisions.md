@@ -13841,15 +13841,22 @@ check themselves in keep their existing workflows.
   private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
   and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
 - **What counts, decided while building:** a start by an alert or a background job counts, as the wipe really ran; a
-  start that ended before the wipe did does not. If the storage refuses the count twice, the page comes once the
-  note's file is 24 hours old (either way, should the clock have been changed), so nobody waits for ever and nobody is
-  offered it on the first day.
+  start that ended before the wipe did does not. If the storage refuses the count twice, the page comes 24
+  hours after the last successful write of the note's file (either way, should the clock have been changed), so nobody
+  waits for ever and nobody is offered it sooner.
+- **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
+  running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
+  a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
+  reruns (the limit of 21 December).
 - **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing; the sign-in's own
   time limits end it there, as after any sign-out without a network, and the phone's copies and key are gone.
 - **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
   deleted all the same, so what was sealed stays unreadable, but a plain file could remain. The person's choices for the
   app's notification channels stay. An erase refused by Android (a phone whose administration protects the app) needs
-  the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never counts.
+  the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts. A wipe that ends the app's process at every start (out of memory, say) is never counted, so the button never
+  comes there; removing the app is the way out. After a refusal the button is gone while that screen lives; the next
+  one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
   `EraseScreen`), `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
-  `ScreensTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+  `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.

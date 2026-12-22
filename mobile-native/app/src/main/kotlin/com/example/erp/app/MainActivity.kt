@@ -697,6 +697,9 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
         if (!asking) readLock()
+        // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
+        // the app comes back to the front, off the main thread; [Account] says how it went.
+        if (Account.noteStuck) work { if (!account.wipeHolds()) runOnUiThread { if (!asking) readLock() } }
         readAlerts()
     }
 

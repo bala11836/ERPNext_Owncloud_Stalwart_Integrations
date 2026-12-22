@@ -577,7 +577,9 @@ class Review(unittest.TestCase):
         files = [package / 'drive_store' / 'api.py', package / 'drive_store' / 'drive.py',
                  package / 'mobile_push' / 'api.py', package / 'mobile_push' / 'rules.py']
         files += sorted((package / 'team_tasks').glob('*.py'))
-        files += [f for f in sorted(HR.glob('*.py'))]
+        # The real-database check is run through Bench on a marked test site, never in a request: it commits made-up
+        # rows, so that two connections meet at them, and deletes them.
+        files += [f for f in sorted(HR.glob('*.py')) if f.name != 'real_database_integration_tests.py']
         files += sorted((HR / 'doctype').rglob('*.py'))
         # P158 6(b) (joined on #218): the background re-check job commits per capture by design. It runs outside any
         # request, never inside a call the log keeps; only these three job functions of face_sync may commit.

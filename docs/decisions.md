@@ -14082,6 +14082,37 @@ check themselves in keep their existing workflows.
   `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
   `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
 
+### Thin clients: a desktop whose vault file is missing makes it again, so saved Wi-Fi is kept (P203 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026: "read and build in this"):** PCs with the thin client next to Windows get a vault
+  again when they have none, so a saved Wi-Fi network survives a restart; for the next thin-client update.
+- **Cause found:** a laptop next to Windows had no vault at any start (its `wifi-start.log`: "vault not open, 0 saved
+  network(s) put back"). Both installers write `vault.img` on TC_DATA, but its `vault.img` had been moved off TC_DATA
+  by hand on 20 December 2026, and nothing made it again: `thinclient-tailnet`'s `vault_target` found no file and
+  `open_vault` returned "none" at every start. With "none" the node state and the enrolment were kept on TC_DATA in the
+  clear (the place meant for sticks made before the vault). No installer condition skipped it (free space, TPM, weak
+  PC and installer version all play no part in writing the file).
+- **What:** the start writes the missing file (64 MB of zeros, the installers' size, under a temporary name, renamed
+  when complete) and makes the vault in it as at a first start, only on an office desktop (`tc_route=desktop`), only
+  on its own TC_DATA (the partition the start menu names by ID, checked against what is mounted), never over an
+  existing file of that name, never on a weak PC without a TPM 2.0 (P227, unchanged: such a PC keeps no vault), never
+  on a trial start (a vault sealed to a trial that falls back would not open at the good start), and only with 64 MB
+  left free on TC_DATA afterwards. A node state and an enrolment kept on TC_DATA without a vault then move into the
+  vault, all or nothing, before the enrolment is read, and the copies on TC_DATA are overwritten with zeros and
+  removed: the PC keeps its approval and its company. A vault that already holds either is never overwritten.
+- **No screen text changes.** The PC shows the pages every PC shows; saved Wi-Fi networks start empty in the new vault
+  and are chosen once more.
+- **Not chosen:** making the file only in the installers (they already do; the gap was a file lost afterwards); a
+  vault partition next to Windows (needs unallocated room outside TC_DATA, which the laptop does not have, and a
+  partition change);
+  leaving the node state on TC_DATA and starting the vault empty (one more approval and company enrolment per PC, for
+  nothing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`vault_file_wanted`,
+  `make_vault_file`, `own_data_partition`, `move_plain_state`, `open_vault`, `cmd_prepare`); guide
+  `docs/guides/thin-clients.md` (section on the vault and the Wi-Fi); SOP `docs/sop/thin-client-image.md` ("Office
+  desktop without a stick", risks); tests `tests/test_thinclient_tailnet.py` (`DesktopVaultFile`). AI-assisted by
+  Claude Code.
+
 ## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
 
 - **Decision (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again";

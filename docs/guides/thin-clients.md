@@ -259,6 +259,29 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   for saved networks, and the page showed although the network was saved. `thinclient-vault.service` now starts after
   `thinclient-settings.service` (which reads only the last good copy on the disk, no network), so saved networks are
   back before iwd starts.
+- **A desktop whose vault file is missing makes it again** (P203 follow-up; owner, 22 December 2026: "read and build in
+  this"). Found on a laptop with the thin client next to Windows: its `vault.img` had been moved off TC_DATA by hand
+  (20 December 2026), and nothing made it again, so every start ran without a vault: `wifi-start.log` said "vault not
+  open, 0 saved network(s) put back", no network was kept, and the node state and the enrolment lay on TC_DATA in the
+  clear. Both installers write the file; the start now writes it again when it is missing (`thinclient-tailnet`
+  `vault_file_wanted`, `make_vault_file`), and then makes the vault in it as at a first start (sealed to the TPM 2.0,
+  or bound to the hardware fingerprint without one). Only when all of these hold, else the start runs as before and
+  logs why:
+  - an office desktop (`tc_route=desktop`); a stick or a whole-disk PC keeps its vault partition (TC_VAULT);
+  - the data folder is mounted from the desktop's own TC_DATA, the partition its start menu names by ID (`tc_data=`);
+    never a plugged-in stick's TC_DATA, never any other partition of the PC (Windows' included);
+  - no file named `vault.img` is there, whatever its size: an existing file is never replaced;
+  - not a weak PC without a TPM 2.0 (P227): such a PC keeps no vault, unchanged;
+  - not a trial start (or a start that cannot tell): a vault sealed to a trial that falls back would not open at the
+    good start; it is made at the next start that is not a trial;
+  - TC_DATA keeps 64 MB free after the 64 MB file (the installers' size), so an update still has room.
+
+  The file is written under a temporary name and renamed when complete, so a stop part-way never leaves a short
+  `vault.img`. Once the vault is open, a node state and an enrolment the desktop kept on TC_DATA without a vault
+  (`tailscale`, `enrolment`, `enrolment-node.json`) move into it, before the enrolment is read, so the PC keeps its
+  approval and its company; the copies on TC_DATA are overwritten with zeros and removed. All or nothing: if the copy
+  fails, everything stays on TC_DATA as it was; a vault that already holds any of them is never overwritten. No
+  screen text changes: the Wi-Fi page and the approval page are the ones of every PC.
 - **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
   regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
   production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only

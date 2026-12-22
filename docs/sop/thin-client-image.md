@@ -518,6 +518,13 @@ holds **no key**: each desktop's first join is approved by an administrator.
 - **A Windows update can rewrite the boot order** so the PC starts Windows. The task `ThinClientBootOrder` puts the
   thin client first again at the next Windows start; the restart after that is the thin client.
 - **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
+- **The vault file (`vault.img` on `TC_DATA`) is not moved or deleted by hand** (P203 follow-up, 22 December 2026).
+  Without it the desktop keeps no Wi-Fi network and its node state lies on `TC_DATA` in the clear. If it was moved
+  anyway (as on a laptop on 20 December 2026), the next start that is not a trial makes it again by itself (an empty
+  vault: saved Wi-Fi networks are chosen once more) and moves the node state and the enrolment into it, so no new
+  approval is needed. The journal of that start says `the vault file was missing on TC_DATA: made it again`, or
+  `none is made at this start:` and why (a weak PC without a TPM 2.0, a trial start, too little room on `TC_DATA`).
+  A file moved aside is never put back or opened by the system; delete it only with the owner's word.
 
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and

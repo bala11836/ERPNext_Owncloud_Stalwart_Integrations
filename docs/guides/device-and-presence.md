@@ -262,7 +262,7 @@ reads, only inside the open, unlocked app (never in a notification, a log or on 
 "Not made" is said only when no send left the phone whole, or when the server still does not know the request 15 minutes
 after the last send that was possible (a request may run at most 10 minutes there). Every send, from the waiting list or
 from a page, is noted on the phone before it goes; one that cannot be noted is not sent. While the server is
-busy, the open app asks again by itself, at first after seconds and later every 5 minutes. When it gives no readable
+busy, the open app asks again by itself, at first after seconds and later every 5 minutes, or when the wait the server names (at most 30 minutes) is over. When it gives no readable
 answer for 90 days, the change ends as "could not be checked". The minutes run on the phone's time
 since it was started, so a changed clock moves nothing; after a restart they count as over. Signing out erases a waiting
 change, and the sign-out question names it.

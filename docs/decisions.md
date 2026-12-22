@@ -17,7 +17,11 @@ discussion that led to a decision is not repeated here.
   without a desk account is in no list of people). "Not
   made" is said only when it is certain: no send left the phone whole, or the server still does not know the request 15
   minutes after the last possible send. Every send, the outbox's and a page's own, is noted in the safe first, and is not
-  sent when that cannot be written; while a change waits, its page has no button. A change only partly done is said so. The name is shown only inside the open app, never in a notification or a log.
+  sent when that cannot be written; while a change waits, its page has no button. A busy server is asked again by itself,
+  not before the wait it names is over. A change only partly done is said so. The name is shown only inside the open app,
+  never in a notification or a log.
+- **A phone's clock that is ahead** is not "too late": every page that signs shows the server's own sentence about the
+  clock, "Allow a tablet again" and joining the company network included.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
 - **Still to be built (owner, 22 December 2026, decided after this work began):** a late setting change (up to 24 hours) is
@@ -25,7 +29,7 @@ discussion that led to a decision is not repeated here.
   of a person is allowed too. Roles, accounts and sites keep the limit. Until the server does this, it refuses all of them
   late and the app says so for all of them; then the setting change and the block leave the list.
 - **Why:** an admin who blocks a lost phone's owner without signal must know at once that it may not have happened.
-- **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `AppFrame.kt` and
+- **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `Sessions.kt`, `PrivateNetwork.kt`, `AppFrame.kt` and
   the admin screens; `custom_hr/API.md` ("Late resends of signed decisions"); guide
   [device and presence](guides/device-and-presence.md) ("The admin's phone: people, settings and site setup"); tests
   `tests/test_decision_windows.py`, `SignedDecisionTest.kt`, `LateChangesTest.kt`. AI-assisted by Claude Code.

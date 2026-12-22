@@ -556,7 +556,8 @@ class OutboxStore private constructor(private val app: Context) {
                 // Its `request_status` too, so the question before the resend is not held either. A past item is never
                 // sent again, so only its question is released: a later item of the same call still waits (Opus, b58).
                 if (!past) slowDown.release(item.method)
-                slowDown.release(Requests.STATUS)
+                // SD22: the question about a change whose time is over waits as long as the server asked; [lateOnes] set the next run.
+                if (!late) slowDown.release(Requests.STATUS) else if (slowDown.held(Requests.STATUS)) { held += item.doc; continue }
                 parked -= item.id
             }
             // BG-1: tried here or by the job (read once at the run's start).
@@ -648,7 +649,7 @@ class OutboxStore private constructor(private val app: Context) {
      * SD22, before each pass: a change the server refuses late whose time is over and that surely never left the phone is
      * told at once, also without a connection; for one still in its time a run is asked for right after it. One that may
      * have left waits for its question in [once], asked again by itself as long after as it waited already, within the
-     * recovery's shortest and longest wait (a busy server); [ResendLost] is asked again, so its passes end. N6: with no readable answer
+     * recovery's shortest and longest wait (a busy server), or when the wait the server named is over; [ResendLost] is asked again, so its passes end. N6: with no readable answer
      * until the server has forgotten its ID, it is closed as "could not be checked".
      */
     private fun lateOnes(me: String, spread: Spread) {
@@ -659,7 +660,8 @@ class OutboxStore private constructor(private val app: Context) {
                 changes++
                 val now = phoneClock()
                 val pastMs = item.mark?.takeIf { it.boot == now.boot }?.let { now.sinceBootMs - it.sinceBootMs - (item.limitMs ?: 0L) } ?: Long.MAX_VALUE
-                nextSend = minOf(nextSend, spread.wait(pastMs.coerceIn(Recovery.WAITS_MS.first(), Recovery.WAITS_MS.last())))
+                val askMs = slowDown.leftMs(Requests.STATUS).takeIf { it > 0 } ?: spread.wait(pastMs.coerceIn(Recovery.WAITS_MS.first(), Recovery.WAITS_MS.last()))
+                nextSend = minOf(nextSend, askMs)
             }
         }
     }

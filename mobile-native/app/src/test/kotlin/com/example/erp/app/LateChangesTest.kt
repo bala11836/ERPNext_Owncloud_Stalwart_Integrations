@@ -22,6 +22,7 @@ import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
 import com.example.erp.core.SignedDecision
+import com.example.erp.core.SlowDown
 import com.example.erp.core.Told
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
@@ -291,6 +292,29 @@ class LateChangesTest {
             assertTrue("after a restart: $asked", asked.single() >= 200_000)
             box().forget()
         }
+    }
+
+    /** S6, S10: a wait the busy server names (Retry-After) holds the question too; when it is over the app asks again by itself. */
+    @Test
+    fun afterTheMinutes_theWaitTheServerNamesIsKept() {
+        val holds = SlowDown { clock.sinceBootMs }
+        box().slowDown = holds
+        signed(left = true)
+        later(2 * MINUTE)
+        val busy = Server(Reply.Answer(503), asked = { holds.note(Requests.STATUS, 503, "600", clock.wallMs) })
+        flush(busy)
+        assertEquals(listOf(Requests.STATUS), busy.calls)
+        for ((more, left) in listOf(5_000L to 595_000L, 5 * MINUTE to 295_000L)) {
+            later(more)
+            asked.clear()
+            flush(busy)
+            assertEquals("not asked while the wait lasts", 1, busy.calls.size)
+            assertEquals("the next run comes when it is over", listOf(left), asked)
+            assertEquals(id, box().waiting.single().id)
+        }
+        later(295_000L)
+        flush(Server(status("done", """{"code": "done"}""")))
+        assertEquals(MADE, box().told.single().sentence)
     }
 
     /** S4: passes run only while it can still go through; one whose answer never settles keeps no screen's passes slow. */

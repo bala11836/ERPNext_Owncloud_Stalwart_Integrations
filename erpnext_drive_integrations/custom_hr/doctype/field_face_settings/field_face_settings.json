@@ -11,6 +11,7 @@
     "match_margin",
     "resembles_floor",
     "adaptive_templates",
+    "report_close_margin",
     "section_2",
     "reregistration_attempts",
     "reregistration_days",
@@ -69,6 +70,16 @@
       "reqd": 1,
       "default": "0.3",
       "description": "Default 0.3; allowed 0.2 to 0.4. A picked name whose photo scores from here up to the match line is accepted and counted as a failed attempt; below it the entry goes to the project manager.",
+      "precision": "2",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "report_close_margin",
+      "label": "Face check report: \"Close\" within this much under the match line",
+      "fieldtype": "Float",
+      "reqd": 1,
+      "default": "0.05",
+      "description": "Default 0.05; allowed 0.01 to 0.2. A failed check scoring from the match line minus this up is shown as \"Close\" in the face check report, below as \"Far\"; the score itself is never shown. Not sent to the phone (P355).",
       "precision": "2",
       "permlevel": 1
     },

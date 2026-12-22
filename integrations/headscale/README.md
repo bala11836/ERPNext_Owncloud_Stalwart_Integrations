@@ -149,9 +149,11 @@ this service only acts on a code the ERP sends.
   - `POST /phone-key-ack` with `{"id"}`: the ERP recorded the key's person. A key not acknowledged after 120 seconds
     is expired at the next check between requests (about 2 minutes).
   - `POST /phone-key-expire` with `{"id"}`: only a key this service made; never a thin client's or a hand-made one.
-  - `POST /phone-nodes-remove` with `{"keys": [{"id", "created"}, ...]}` (1 to 200): deletes the nodes tagged exactly
-    `tag:phone` that joined with one of these keys, matched on id **and** `createdAt`. Answers `{"ok", "removed",
-    "failed"}`.
+  - `POST /phone-nodes-remove` with `{"keys": [{"id", "created"}, ...]}` (1 to 200): expires those of these keys that
+    may still be used, then deletes the nodes tagged exactly `tag:phone` that joined with one of these keys, matched on
+    id **and** `createdAt`. Answers `{"ok", "removed", "failed"}` (`failed`: the keys not finished), or
+    `headscale_unreachable` at the first request the control server does not answer. The keys not finished stay in the
+    pending file, are never acknowledged again, and are tried at every check between requests until they are done.
   - More codes: `unknown_key` (404).
 - `GET /healthz`: `{"ok": true}`. Nothing else is served.
 - It answers only addresses in `APPROVAL_ALLOW_FROM` (its own check) and systemd's IP firewall allows only what the

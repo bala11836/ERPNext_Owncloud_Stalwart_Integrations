@@ -16,7 +16,11 @@ Since P316 (owner and MD, 20 December 2026) the project manager may answer **Why
 [attendance approval](attendance-approval.md), step 4). The exception then opens already answered, with that cause
 and the project manager as its reviewer:
 
-- **Supervisor** (the supervisor's mistake): it is **closed at once**. Nobody is told, and nothing is left to do.
+- **Supervisor** (the supervisor's mistake): it is **closed at once**. Nobody reviews it. The HR Heads and the
+  site's HR Execs get one silent notice (P325; owner and MD, 21 December 2026): "A rejected day was closed as the
+  supervisor's mistake. If the worker worked that day, record it before payroll." It is in their bell, in the Inbox
+  under **For my information** (web and app) and, unread after 4 hours, in the notice mail. No notice comes when
+  payroll for that day is already done.
 - **Process**, **Technical** or **Other**: it opens **Under review**, and is reviewed as below until the action taken
   is written.
 
@@ -42,7 +46,8 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
   person it is about. When that leaves nobody (the site's only project manager under review, the item set to
   "Project manager"), the **HR Head** reviews it; the same for a supervisor review.
 - **HR Exec** of the project, or the **HR Head:** record the corrected day's attendance by hand when the worker did
-  work (step 6); a project manager never records it, they link it. They see the exceptions of their projects.
+  work (step 6), never one who marked or verified that worker on that day, at any site: then the HR Head, or another
+  HR Exec of the project, does; a project manager never records it, they link it. They see the exceptions of their projects.
 - **Admin:** sees every exception, reviews none.
 - **Supervisor or engineer** who marked the entry, or the supervisor under review: answers questions; cannot review
   it.
@@ -120,10 +125,13 @@ change is in its version history. The admin alert is resolved and the Inbox item
 - **The rejection itself was a mistake:** record it (cause "Process" or "Other", and what happened), have HR record
   the day in the Attendance screen and link it as in step 6, before closing the exception.
 - **The Attendance screen refuses the day:** the exception is closed, or it is for another employee or date, or the
-  person recording it is no HR Exec of the project nor the HR Head, or marked it, or is a project manager. The HR
+  person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
+  that worker on that day at any site ("You cannot approve your own attendance or your own submission."). The HR
   Exec or the HR Head records it while the exception is open.
 - **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
   and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.
+  HR learns of such a day from the notice above (P325): tap **Open the problem**, check with the site whether the
+  worker worked, and if so tap **Record the worked day** before payroll.
 - **An exception was closed with the wrong cause** (also one closed at the rejection): it cannot be reopened. Write to the admin; they note the
   correction in the private records.
 - **Nobody receives the notices:** check that the site has an enabled project manager (a rejection) and, for a

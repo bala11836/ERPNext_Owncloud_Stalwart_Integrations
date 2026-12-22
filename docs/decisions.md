@@ -30,13 +30,25 @@ discussion that led to a decision is not repeated here.
   - **Owner, 21 December 2026 (#225, "go" to his agent's recommendations):** if UDP 3478 cannot be opened on the test
     VM, test uses the public relay list (test only); P201 blocks production only; the app's status line in its own log
     (B6.3) comes with the app's part.
+  - **After the review of #487 (22 December 2026):** `bootstrap` says `private_network` yes only to a phone that can join
+    (pins set, the key phone's app, a role that may join), and the fallback cannot be no without pins; the removal
+    expires the person's open join keys before it deletes the nodes, and a `pn_join` running meanwhile checks the
+    sign-in again after its record is committed; `pn_join` needs its signature also while `decision_signature` is no;
+    reports from phones lose any `hskey-…` key; a pin must be the exact base64 of 32 bytes; the own relay serves this
+    server's own nodes only, written in the config and not left to Headscale's default.
+  - **After its second review (22 December 2026):** a removal that fails is tried again until it succeeds, by the
+    key service (its pending file) and by the ERP (marks on the key's record, every 5 minutes, an alert after an hour),
+    because nobody would see one log line; a person with an Employee record joins only while one is Active, people
+    without a record stay allowed. **Open:** the ERP cannot tell whether an app carries the node library, so
+    `private_network_fallback` stays yes until the app says so (guide, switch-on item 9).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
   `integrations/headscale/thinclient_approval.py`, `.service.d/phones.conf`, `render.py`, `compose.relay.yml`;
   `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`), doctype
   `cloud_integrations/doctype/phone_network_key`, `custom_hr/app_settings.py`; tests `tests/test_thinclient_approval.py`,
-  `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`.
+  `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`,
+  `tests/test_presence_gates.py`, `tests/test_phone_test_reports.py`.
   AI-assisted by Claude Code.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
@@ -13634,6 +13646,44 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
+  the owner's agent's text change (the sentence carries the next step), recipients the HR Heads and that site's HR
+  Execs, nothing after that day's payroll, and option B (an information list in the app's Inbox).
+- **What:** when a `Supervisor` cause given with Reject closes the exception at once, the people who may still record
+  that worked day (the HR Heads and the site's HR Execs whom `allows_hr_attendance` lets record it) get one silent notice: bell,
+  Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
+  closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
+  admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the
+  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing.
+  The app's Inbox shows "For my information" under "Waiting for me" (`team_tasks.inbox.items`): such notices of one
+  day fold into one row ("3 rejected days were closed as the supervisor's mistake. Record the days the workers
+  worked, before payroll."), one opens its attendance problem ("Open the problem"); opening or "Mark all as read"
+  marks them read (`team_tasks.inbox.read`).
+- **Small fix outside P325, in the same change:** reading a notification in the Inbox (`team_tasks.inbox.read`) also
+  reads the person's `inform` records about that thing, so no 4-hour notice mail follows a notice already read. This
+  also fixes the project manager change notice, which had the same gap.
+- **Two sites, one day (owner, 22 December 2026, #225):** "fix it now, in #484, as your PR body proposes. Pass the
+  exception from record_day, and accept any matching exception in the Desk guard. Add a test with two sites'
+  exceptions on one day." `allows_hr_attendance` no longer takes the worker's first open exception of the day: the Desk
+  guard accepts any matching one, and `record_day` (and the notice) ask about their own exception only, so one site's
+  open problem never keeps another site's HR Exec from being told and from recording.
+- **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
+  any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
+  `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
+  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
+  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  attendance), a face capture that was rejected before it became an entry, and who submits a draft Attendance that
+  someone else saved.
+- **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
+- **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
+  `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
+  `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
+  `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
+  AI-assisted by Claude Code.
+
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
@@ -13784,3 +13834,27 @@ check themselves in keep their existing workflows.
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.
+
+### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
+
+- **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"
+  (`docs/p-list/mobile.md`, P141). The owner's agent, 22 December 2026, on #225: a defect against that rule, to be fixed
+  now, as its own pull request.
+- **The defect:** the app's copies for reading without a connection (encrypted, b34) held every Cockpit figure, so an
+  amount such as "Paid this month" was stored on the phone and shown again without a connection.
+- **What:** a figure is kept only when it is certainly a count: the `function` in the `doc` the app sends, which is the
+  one ERPNext's `get_result` runs, is exactly "Count". Any other function, and one that is missing or cannot be read, is
+  never written. The card's `money` and `currency` are not used for this: the Desk sets a currency on counts too, and an
+  amount card may have none.
+- **Without a connection:** the amount's row says "Not read" with the app's existing sentence "No connection. This is
+  read live from the company system and is not kept on this phone." No new text.
+- **Already kept figures** go once, at the first reading after the updated app is opened and unlocked, before anything
+  kept is shown. An old copy does not say which card it was, so the counts go with the amounts and are kept again at
+  their next reading; the other kept copies stay (My team without signal needs them), and unsent work is in another
+  file. It is one write, all or none; if it fails it is tried again. The copies' list has a new name, which marks a
+  file as done, so there is no extra flag.
+- **Not chosen:** removing every kept copy once (simpler, but a supervisor who updates and goes straight to a site without
+  signal would have no team list).
+- **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
+- **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
+  `docs/guides/phone-app.md`. AI-assisted by Claude Code.

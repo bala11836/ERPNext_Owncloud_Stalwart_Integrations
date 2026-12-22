@@ -399,9 +399,9 @@ each key by its type and never falls back to its own default for a value it mere
 | `boundary_corner_offset_max_m` | whole number | 5 to 100 (P302: the longest typed distance to a corner nobody can reach; longer: `offset_too_far`) | `50` |
 | `boundary_corner_offset_manual_max_m` | whole number | 5 to 30 (P302: the longest typed distance with a direction picked by hand; longer needs the compass: `offset_too_far`) | `15` |
 | `boundary_corner_min_stood` | whole number | 3 to 20 (P302, #430: the fewest corners stood on, not typed, in a corner walk; fewer: `close` is refused `too_few_stood`) | `3` |
-| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
+| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only to a phone that can join: the site is ready, the pins are set, the request comes from the key phone's app and the person has a role that may join; then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `private_network_fallback` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B73, owner only: yes, the app works the normal way until the phone has joined; no, it waits for the company network and unsent work goes by itself once joined) | `"yes"` |
-| `private_network_pins` | list of texts | up to 4 pins, each 44 characters of base64 (a certificate key's SHA-256) (P241, B74, owner only; empty: phones never join) | `[]` |
+| `private_network_pins` | list of texts | up to 4 pins, each 44 characters of base64 (a certificate key's SHA-256) (P241, B74, owner only; empty: phones never join, `private_network` is answered no and `private_network_fallback` cannot be no) | `[]` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -930,9 +930,11 @@ now, also on a repeat, which keeps the first answer: #460 review).
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
-- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
-  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
-  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`.
+  With `Supervisor` the HR Heads and the site's HR Execs get one silent notice (P325, no change to this call's
+  answer; see custom_hr/README.md). The rejection's exception is opened already answered by the one who rejected
+  (`cause`, `reviewed_by`, `reviewed_at`): `Closed` at once for a cause that needs no follow-up (`Supervisor`; no
+  reviewer is told), else `Under review` until
   someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
   is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
   decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.
@@ -1313,7 +1315,8 @@ records the day in its own Attendance screen as before). A rejected **face captu
 characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
-only to the site's HR Exec or the HR Head while the rejection's exception is open, or was closed at the Reject itself
+only to the site's HR Exec or the HR Head, never to a person who captured or verified any of that worker's entries of
+that day at any site (`own_record`, on the Desk too), while the rejection's exception is open, or was closed at the Reject itself
 with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
 confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
@@ -1330,6 +1333,7 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 |---|---|
 | `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
 | `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
+| `own_record` (403) | the person captured or verified an entry of that worker on that day, at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `version_needed` | no `revision` sent |
@@ -3435,7 +3439,8 @@ every live one of the person. **Answers** `ended` (how many).
 ### `pn_join` (POST): the key phone joins the private network (P241; built ahead, off)
 
 The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
-(B71) yes in `bootstrap`'s `settings` (yes only where phones can join: the switch on, the phones' values and the narrow key service set), it
+(B71) yes in `bootstrap`'s `settings` (yes only to a phone that can join: the switch on, the phones' values, the narrow key service and the pins set, the key
+phone's app, a role that may join), it
 asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It asks again only
 when the kept node was removed (the control server deletes a silent phone node after 30 minutes; the server removes a
 person's phone nodes at a suspension, a deactivation or a new phone key) or after a wipe.
@@ -3444,7 +3449,8 @@ person's phone nodes at a suspension, a deactivation or a new phone key) or afte
 the method `erpnext_drive_integrations.custom_hr.api.pn_join`, the `request_id` and the SHA-256 of the exact body,
 which is the JSON `{"request_id":"<id>"}` (the app's signed-decision body, keys sorted). Only from the key phone's own
 app sign-in (as `send_token_issue`). A signature counts once: a resend after a lost answer is refused `signature_used`
-(the key is never kept for a repeat answer), so the app signs a new request. **Answers:**
+(the key is never kept for a repeat answer), so the app signs a new request. The signature is needed also while the
+owner's `decision_signature` is no. **Answers:**
 
 | Field | Meaning |
 |---|---|
@@ -3462,8 +3468,8 @@ app sign-in (as `send_token_issue`). A signature counts once: a resend after a l
 | `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `decision_too_old` | 417 | the phone key's signature over this request is missing or does not hold (as for a decision) |
 | `key_check_unavailable` | 417 | the sign-in service could not say which phone key is enrolled |
 | `key_suspended` | 401 | the person's key is suspended |
-| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them |
-| `sign_in_ending` | 401 | the phone sign-in ends within a minute: sign in again |
+| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them, or the person has an Employee record and none is Active |
+| `sign_in_ending` | 401 | the phone sign-in ends within a minute, or it ended while the key was made (the key is expired): sign in again |
 | `too_many_joins` | 417 | `private_network_joins_per_day` keys today already (admin, default 6, 1 to 48) |
 | `control_unavailable` | 417 | the control server could not make a key |
 | `send_only` | 403 | asked with the send-only token |

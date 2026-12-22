@@ -57,6 +57,7 @@ SERVICE_REFUSALS = {
                          'Nothing was approved.',
     'daily_limit': 'The approval service has approved as many thin clients as it may today. Use the typed-code '
                    'command on the control server.',
+    'unknown_key': 'The key service no longer holds this join key: it was expired already.',
 }
 
 
@@ -212,8 +213,8 @@ class Service:
         self._post('/phone-key-expire', {'id': key_id}, phone=True)
 
     def remove_phone_nodes(self, keys):
-        """P241, 3d: delete the `tag:phone` nodes that joined with these keys, [(id, createdAt), ...] (1 to 200).
-        Answers (the removed node ids, how many failed)."""
+        """P241, 3d: expire these keys, [(id, createdAt), ...] (1 to 200), then delete the `tag:phone` nodes that joined
+        with them. Answers (the removed node ids, how many keys are not finished; the service goes on with them)."""
         data = self._post('/phone-nodes-remove', {'keys': [{'id': i, 'created': c} for i, c in keys]}, phone=True)
         removed = [str(n) for n in data.get('removed') or [] if KEY_ID.fullmatch(str(n))]
         failed = data.get('failed')

@@ -189,7 +189,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
   and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
-  (`attendance_exception.allows_hr_attendance`).
+  (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
+  exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -211,8 +213,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
   exception is final. The first review of an open one puts it Under review.
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
-  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
-  written (`Process`, `Technical`, `Other`).
+  `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
+  (`Process`, `Technical`, `Other`).
+- **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
+  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  Heads and the site's HR Execs, checked on this exception and only those `allows_hr_attendance` lets record that day,
+  never the one who rejected): bell plus an `inform` record (reason
+  `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
+  that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
+  failing the rejection.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
@@ -945,7 +954,7 @@ list.
 | `phone_request_keep_hours` | 24 | 1 to 72 | P183: hours an approval started on a computer waits on the phone before its request is closed (the item still waits in the Inbox). Not in `settings`. |
 | `apple_pay_limit` | 25000 | 0 to 1000000 | P172 AP1 (owner, 2 December 2026): the largest payment (rupees, the company's currency) an Apple sign-in may approve or pay; above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed. Not in `settings`. |
 | `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
-| `decision_signature` (owner) | yes | yes or no | P217 (S10; MDD-2): every verify, approve and pay from the app carries the phone key's signature over that very request (`X-Signed-Decision`, `presence.require_signed_decision`). `no` is the owner's exception (owner, 14 December 2026, until the app that signs ships; it replaced "only on a test site"): allowed on any site, by the owner only, and while it is `no` the admin alert inbox shows a standing notice (`decision-signature-off`). A `no` written around the page is not obeyed. Not in `settings`. |
+| `decision_signature` (owner) | yes | yes or no | P217 (S10; MDD-2): every verify, approve and pay from the app carries the phone key's signature over that very request (`X-Signed-Decision`, `presence.require_signed_decision`). `no` is the owner's exception (owner, 14 December 2026, until the app that signs ships; it replaced "only on a test site"): allowed on any site, by the owner only, and while it is `no` the admin alert inbox shows a standing notice (`decision-signature-off`). `pn_join` (P241) needs its signature whatever this says. A `no` written around the page is not obeyed. Not in `settings`. |
 | `decision_signature_seconds` (owner) | 120 | 30 to 600 | P217: seconds from the fingerprint to the request's arrival, after the phone's measured clock difference; older is refused `signature_expired`, unless it is a resend within `decision_resend_hours`. In `settings` (b95). |
 | `decision_resend_hours` (owner) | 24 | 1 to 72 | MD, 11 December 2026: the app resends a signed decision by itself after a lost answer or no signal, with no second fingerprint; the same request ID with the same signed body is accepted this long after the fingerprint, once (a carried-out one gets its first answer; another request ID is `signature_mismatch`). Older than `decision_signature_seconds`, it must name the revision of what it decides, still current (`stale_decision`). In `settings` (b95): the app reads its resend window from here. |
 | `decision_resend_hours_attendance` (owner) | 24 | 0 to 24 | P311 (owner and MD, 20 December 2026; the upper limit fixed in code): how long after the fingerprint a signed decision on attendance may still arrive, sent again by the app by itself after a lost answer or no signal (as `decision_resend_hours`, which stays for a call of no kind). 0: only with signal (within `decision_signature_seconds`). The kind comes from the call and the document type (`presence_rules.decision_kind`); every pay is a payment; a document of no kind takes the fewest hours of any kind. In `settings` and in `bootstrap`'s `decision_windows`. |
@@ -965,12 +974,12 @@ list.
 | `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager only if the owner adds it; Administrator, Guest, All and Desk User never, whatever the list says. Not sent to the phone (`admin_users` answers `assignable`). |
 | `face_report_roles` (owner) | System Manager, HR Manager | System Manager, HR Manager | P355: the roles that may open the face check report (Desk report **Face Check Results**); the owner may narrow it to one, never add another role; the server refuses everyone else (`not_allowed`). Not sent to the phone. |
 | `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
-| `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
+| `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs `private_network_pins`, the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
 | `private_network_roles` | empty | roles that exist | P241: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |
 | `private_network_key_minutes` (owner) | 10 | 1 to 60 | P241: minutes a phone's single-use join key stays valid. Not in `settings`. |
 | `private_network_joins_per_day` | 6 | 1 to 48 | P241: join keys a person may get in a day; more is refused `too_many_joins`. Not in `settings`. |
-| `private_network_fallback` | yes | yes, no | P241 B73 (owner only): yes, the app works the normal way until the phone has joined; no, it waits for the company network. Sent in `settings`. |
-| `private_network_pins` | empty | up to 4 pins of 44 characters | P241 B74 (owner only): the certificate pins of the company network (current and next); empty, phones never join. Sent in `settings`. |
+| `private_network_fallback` | yes | yes, no | P241 B73 (owner only): yes, the app works the normal way until the phone has joined; no, it waits for the company network; refused `pins_missing` while `private_network_pins` is empty. Sent in `settings`. |
+| `private_network_pins` | empty | up to 4 pins of 44 characters, each the base64 of 32 bytes | P241 B74 (owner only): the certificate pins of the company network (current and next); empty, phones never join. Sent in `settings`. |
 | `thinclient_waiting_minutes` | 30 | 5 to 120 | P234 (owner, 13 December 2026): how long a waiting thin client stays on the admin's page "Thin clients waiting", from its first message; after it the entry has expired (`entry_expired`), and the person restarts the thin client for a new code. The admin. Not in `settings`. |
 | `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |

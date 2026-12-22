@@ -283,10 +283,12 @@ class FakePhoneHeadscale:
         self.answer = answer if answer is not None else {
             'id': '41', 'key': JOIN_KEY, 'reusable': False, 'ephemeral': True, 'used': False,
             'createdAt': CREATED, 'aclTags': ['tag:phone'], 'user': {'id': '7', 'name': 'phone-keys'}}
-        self.nodes, self.fail, self.calls = nodes or [], set(fail), []
+        self.nodes, self.fail, self.calls, self.down = nodes or [], set(fail), [], False
 
     def call(self, method, path, body=None, query=None):
         self.calls.append((method, path, body, query))
+        if self.down:
+            raise svc.Refused(502, 'headscale_unreachable', 'Headscale could not be reached')
         if path in self.fail:
             raise svc.Refused(500, 'headscale_refused', 'Headscale answered 500')
         if path == 'user':
@@ -433,14 +435,80 @@ class ServicePhoneKeys(unittest.TestCase):
                  phone_node('5', '43')]                                      # another key
         hs = FakePhoneHeadscale(nodes=nodes)
         keys = svc.remove_fields(json.dumps({'keys': [{'id': '41', 'created': '2026-12-13T06:00:00Z'}]}).encode())
-        self.assertEqual(svc.remove_phone_nodes(hs, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
         self.assertEqual([c[:2] for c in hs.calls if c[0] == 'DELETE'], [('DELETE', 'node/1')])
         hs = FakePhoneHeadscale(nodes=nodes[:1], fail={'node/1'})
-        self.assertEqual(svc.remove_phone_nodes(hs, keys)['failed'], 1)
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys)['failed'], 1)
         for body in ({'keys': []}, {'keys': [{'id': '41'}]}, {'keys': [{'id': '41', 'created': 'x'}]},
                      {'keys': [{'id': '41', 'created': CREATED}] * 201}, {'keys': 'x'}):
             with self.assertRaises(svc.Refused):
                 svc.remove_fields(json.dumps(body).encode())
+
+    def test_removal_expires_the_persons_open_keys_before_it_reads_the_nodes(self):
+        # Review of #487, 2: a key given a moment ago stays valid up to 60 minutes, so the phone could join again.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+        svc.phone_key_ack(self.pending, '41')
+        hs.answer = dict(hs.answer, id='42')
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)   # another person's
+        hs.calls.clear()
+        keys = {('41', '2026-12-13T06:00:00Z'), ('42', '2026-01-01T00:00:00Z')}   # 42: the same id, another time
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, keys, NOW),
+                         {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual([c[:3] for c in hs.calls], [('POST', 'preauthkey/expire', {'id': 41}), ('GET', 'node', None),
+                                                     ('DELETE', 'node/1', None)])
+        self.assertEqual([(e['id'], e.get('end')) for e in self.pending.load()], [('42', None)])
+
+    def test_a_key_that_removal_could_not_expire_is_never_acknowledged_and_tried_again(self):
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+        svc.phone_key_ack(self.pending, '41')
+        hs.fail.add('preauthkey/expire')
+        out = svc.remove_phone_nodes(hs, self.pending, {('41', '2026-12-13T06:00:00Z')}, NOW)
+        self.assertEqual((out['removed'], out['failed']), (['1'], 1), 'the nodes still go')
+        with self.assertRaises(svc.Refused) as refused:
+            svc.phone_key_ack(self.pending, '41')
+        self.assertEqual(refused.exception.code, 'unknown_key')
+        hs.fail.clear()
+        hs.nodes = [phone_node('7', '41')]   # joined with the key that was still open
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=10))
+        self.assertIn(('DELETE', 'node/7'), [c[:2] for c in hs.calls])
+        self.assertEqual(self.pending.load(), [])
+
+    def test_a_removal_that_failed_goes_on_at_every_sweep_until_it_succeeds(self):
+        # Second review of #487, 1: the key was tried again, its node never.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41'), phone_node('2', '9')], fail={'node/1'})
+        pair = ('41', '2026-12-13T06:00:00Z')   # a key long past its own expiry: only its node is left
+        self.assertEqual(svc.remove_phone_nodes(hs, self.pending, {pair}, NOW),
+                         {'ok': True, 'removed': [], 'failed': 1})
+        self.assertEqual(self.pending.load(), [{'id': pair[0], 'created': pair[1], 'end': True}])
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(days=2))
+        self.assertEqual(len(self.pending.load()), 1, 'still refused: kept, however long it takes')
+        hs.fail.clear()
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(days=2, seconds=10))
+        self.assertEqual(self.pending.load(), [])
+        self.assertEqual([c[1] for c in hs.calls if c[0] == 'DELETE'], ['node/1'] * 3, 'never another person\'s node')
+
+    def test_a_control_server_that_is_down_is_asked_once_and_everything_is_kept(self):
+        # Second review of #487, 5: not one time-out for each key.
+        hs = FakePhoneHeadscale(nodes=[phone_node('1', '41'), phone_node('2', '42')])
+        for ident in ('41', '42'):
+            hs.answer = dict(hs.answer, id=ident)
+            svc.phone_key(self.config, hs, Counter(), self.pending, 3600, NOW)
+            svc.phone_key_ack(self.pending, ident)
+        keys = {('41', '2026-12-13T06:00:00Z'), ('42', '2026-12-13T06:00:00Z')}
+        hs.calls.clear()
+        hs.down = True
+        with self.assertRaises(svc.Refused) as refused:
+            svc.remove_phone_nodes(hs, self.pending, keys, NOW)
+        self.assertEqual((refused.exception.code, len(hs.calls)), ('headscale_unreachable', 1))
+        self.assertEqual([e.get('end') for e in self.pending.load()], [True, True])
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=10))
+        self.assertEqual(len(hs.calls), 2, 'one try in a sweep')
+        hs.down = False
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=20))
+        self.assertEqual(self.pending.load(), [])
+        self.assertEqual([c[1] for c in hs.calls if c[0] == 'DELETE'], ['node/1', 'node/2'])
 
     def test_a_key_that_cannot_be_held_is_expired_and_refused(self):
         hs = FakePhoneHeadscale()

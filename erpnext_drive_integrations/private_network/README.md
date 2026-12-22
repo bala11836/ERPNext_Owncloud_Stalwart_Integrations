@@ -32,7 +32,7 @@ Development is assisted by AI agents (Claude Code).
 - `phone.py` (P241, built ahead and merged off; the owner decides the switch-on date): the key phone's single-use join key, made
   only by the narrow key service (`thinclient_approval.Service.phone_key`, never with the API key below), the call `custom_hr.api.pn_join`
   (signed by the phone key, as a decision); `people`, which names the person each phone node in the list was made for
-  (`person` in `devices`); and the removal of a person's phone nodes at a suspension, a deactivation or a new phone key
+  (`person` in `devices`); and the removal of a person's open join keys and phone nodes at a suspension, a deactivation or a new phone key
   (from `send_token.end`). Off unless the Phone App Settings switch `private_network` is yes, `phones` is set below
   and the key service (`cloud_thinclient_approval`) is set (checked only there, so a wrong value never hides this page). Guide:
   `docs/guides/private-network.md`, section 8.

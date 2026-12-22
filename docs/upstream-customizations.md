@@ -1189,11 +1189,18 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
   a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).
 - **Cancelling a day by hand (P325, v16.60.2):** `Attendance` `before_cancel` asks our two rules, except for the cancels
-  HRMS makes itself. Relies on a leave approved over a holiday cancelling with `ignore_permissions`, on
-  `AttendanceRequest.on_cancel` running after the request is stored as cancelled, and on Frappe (v16.63.1)
-  `linked_with.cancel_all_linked_docs` cancelling the root last in the same transaction. **Loud** if one of these
-  changes: that cancel is then refused. Re-check: cancel an attendance request and a leave in the Desk, and approve a leave over a
-  holiday that has attendance.
+  HRMS makes itself. Relies on a leave approved over a holiday cancelling with `ignore_permissions`; on
+  `AttendanceRequest.on_cancel` running after the request is stored as cancelled and before Frappe (v16.63.1,
+  `document.py`) takes it out of `frappe.flags.currently_saving` (a discard stores docstatus 2 too, with `db_set`); and on
+  `linked_with.cancel_all_linked_docs` cancelling a submitted root last in the same transaction and skipping any other
+  root. **Loud** if one of these changes: that cancel is then refused.
+  Our Cancel All wrapper is loaded with the notifications feature only: while that is off, Cancel All treats the days of
+  a request or leave as cancelled by hand, so it is stricter (an own mark or a paid day refuses it).
+- **The links of a day (P325):** `Attendance` `before_validate` refuses `attendance_request` and `leave_application` set by
+  hand. Relies on HRMS inserting its own days with `ignore_permissions`, on `check_leave_record` setting the leave in the
+  controller's `validate`, after `before_validate`, and on the Desk's Amend and `frappe.copy_doc` copying both `no_copy` fields.
+  **Loud**: "Not permitted" where HRMS or an amendment sets one another way. Re-check: approve a request, cancel it and a leave in the Desk
+  (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.

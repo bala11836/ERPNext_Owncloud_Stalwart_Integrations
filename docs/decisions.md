@@ -13858,17 +13858,23 @@ check themselves in keep their existing workflows.
 ### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
 
 - **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
-  and payroll checks apply to cancelling too. A new refusal text comes to the owner first.
+  and payroll checks apply to cancelling too. The sentence for the own mark, agreed the same day: "You marked or checked
+  this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it."
 - **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
   the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
   stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
   the others are cancelled, and Frappe names the refused ones as failed.
 - **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
   `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
-  (`attendance_request.py`, `on_cancel`, after the request is stored as cancelled); the Desk's Cancel All of the
+  (`attendance_request.py`, `on_cancel`), only while that request is being cancelled; the Desk's Cancel All of the
   request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
-  `notifications/entry_points.py` names it to the guard); and the cancel of a leave, which HRMS writes with
-  `frappe.db.set_value`.
+  `notifications/entry_points.py` names it to the guard), only when it is submitted: Frappe skips any other root; and
+  the cancel of a leave, which HRMS writes with `frappe.db.set_value`. The request or leave must be the same worker's and
+  cover the day.
+- **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
+  above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+- **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
+  rule holds there too.
 - **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
   cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
 - **Where:** `custom_hr/guards.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP

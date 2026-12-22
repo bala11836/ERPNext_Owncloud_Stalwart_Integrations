@@ -2449,17 +2449,33 @@ class HandCancel(Base):
     def setUp(self):
         super().setUp()
         from erpnext_drive_integrations.custom_hr import hooks, hr_writes
-        self.guards, self.paid, self.requests = self.real_guards(), set(), {}
-        self.handler = getattr(self.guards, hooks.doc_events['Attendance']['before_cancel'].rsplit('.', 1)[1])
+        self.guards, self.paid, self.sources = self.real_guards(), set(), {}
+        self.handler, self.link_handler = (getattr(self.guards, hooks.doc_events['Attendance'][event].rsplit('.', 1)[1])
+                                           for event in ('before_cancel', 'before_validate'))
         self.entry()
         self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
         self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
         self.frappe.flags = Row()
         self.addCleanup(delattr, self.frappe, 'flags')
-        base = self.frappe.db.get_value
-        self.patch(self.frappe.db, 'get_value', lambda doctype, name=None, *a, **k:
-                   self.requests.get(name) if doctype == 'Attendance Request' else base(doctype, name, *a, **k))
+        base = self.frappe.db.exists
+        ask = {'in': lambda have, want: have in want, '<=': lambda have, want: have <= want, '>=': lambda have, want: have >= want}
+
+        def exists(doctype, filters=None, *a, **k):
+            if doctype not in ('Attendance Request', 'Leave Application'):
+                return base(doctype, filters, *a, **k)
+            row = self.sources.get((doctype, filters['name']))
+            return bool(row) and all(ask[v[0]](row[f], v[1]) if isinstance(v, list) else row[f] == v
+                                     for f, v in filters.items())
+        self.patch(self.frappe.db, 'exists', exists)
+        value = self.frappe.db.get_value  # so that a guard which reads the docstatus alone fails here
+        self.patch(self.frappe.db, 'get_value', lambda doctype, name=None, *a, **k: (
+            self.sources[(doctype, name)]['docstatus'] if (doctype, name) in self.sources else value(doctype, name, *a, **k)))
         self.day = self.stored()
+
+    def source(self, doctype='Attendance Request', name='HR-ARQ-1', **more):
+        self.sources[(doctype, name)] = row = Row(dict(
+            name=name, employee='EMP-1', from_date=self.DAY, to_date=self.DAY, docstatus=1), **more)
+        return row
 
     def stored(self, employee='EMP-1', **more):
         return Row(dict(doctype='Attendance', employee=employee, attendance_date=self.DAY, status='Present', docstatus=1), **more)
@@ -2493,7 +2509,8 @@ class HandCancel(Base):
         self.assertIsNone(self.cancel('hr@x'))
 
     def test_the_stored_day_decides_not_what_the_caller_sends(self):
-        self.requests['HR-ARQ-9'] = 2  # someone else's cancelled request
+        self.source(name='HR-ARQ-9', docstatus=2)  # a request in the middle of its own cancel
+        self.frappe.flags.currently_saving = [('Attendance Request', 'HR-ARQ-9')]
         for sent in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 1, 1)}, {'attendance_request': 'HR-ARQ-9'}):
             with self.subTest(sent):
                 self.assertEqual(self.cancel('marker@x', sent=sent), 'own_record')
@@ -2501,14 +2518,39 @@ class HandCancel(Base):
         for sent in ({}, {'custom_field_entry': None}):
             self.assertEqual(self.cancel('hr@x', approved, sent), 'uncoded', 'an approved field entry, as before')
 
+    def test_the_words_of_the_own_mark_refusal_are_the_agreed_ones(self):
+        self.cancel('marker@x')
+        with self.assertRaises(PermissionError) as refused:
+            self.frappe.session.user = 'marker@x'
+            self.handler(Row(self.day, flags=Row(), get_doc_before_save=lambda: self.day), 'before_cancel')
+        self.assertEqual(str(refused.exception), 'You marked or checked this worker on that day, so you cannot cancel the day '
+                                                 'yourself. Ask another HR person to cancel it.')
+
     def test_the_cancel_of_an_attendance_request_goes_on(self):
-        self.paid, day = {'EMP-1'}, self.stored(attendance_request='HR-ARQ-1')
-        self.requests['HR-ARQ-1'] = 1
+        self.paid, day, request = {'EMP-1'}, self.stored(attendance_request='HR-ARQ-1'), self.source()
         self.assertEqual(self.cancel('marker@x', day), 'own_record', 'the day alone, by hand')
-        self.requests['HR-ARQ-1'] = 2  # HRMS's on_cancel: the request is stored as cancelled first
+        # HRMS's on_cancel: the request is stored as cancelled first, and Frappe is still saving it
+        self.frappe.flags.currently_saving, request['docstatus'] = [('Attendance Request', 'HR-ARQ-1')], 2
         self.assertIsNone(self.cancel('marker@x', day))
-        self.requests['HR-ARQ-1'], day['docstatus'] = 1, 1
+        request['docstatus'], day['docstatus'] = 1, 1
         self.assertIsNone(self.cancel('marker@x', day, ignore_permissions=True), 'approver_role.cancel_own_attendance')
+
+    def test_a_request_not_being_cancelled_now_or_not_of_that_day_frees_nothing(self):
+        """Second review: a discarded draft is stored with docstatus 2 as well, and a link says nothing by itself."""
+        day, now = self.stored(attendance_request='HR-ARQ-1'), [('Attendance Request', 'HR-ARQ-1')]
+        for why, saving, more in (
+                ('discarded, or cancelled, some time ago', [], {'docstatus': 2}),
+                ('another one is being cancelled', [('Attendance Request', 'HR-ARQ-2')], {'docstatus': 2}),
+                ('its save is not a cancel', now, {}),
+                ("another employee's", now, {'docstatus': 2, 'employee': 'EMP-2'}),
+                ('it ends the day before', now, {'docstatus': 2, 'from_date': date(2026, 11, 1), 'to_date': date(2026, 11, 29)}),
+                ('it starts the day after', now, {'docstatus': 2, 'from_date': date(2026, 12, 1), 'to_date': date(2026, 12, 9)})):
+            with self.subTest(why):
+                self.source(**more)
+                self.frappe.flags.currently_saving, self.paid = saving, set()
+                self.assertEqual(self.cancel('marker@x', day), 'own_record')
+                self.paid = {'EMP-1'}
+                self.assertEqual(self.cancel('hr@x', day), 'payroll_done')
 
     def test_a_leave_approved_over_a_holiday_goes_on(self):
         self.paid = {'EMP-1'}  # leave_application.py, lines 308 to 311: ignore_permissions, then cancel
@@ -2518,13 +2560,44 @@ class HandCancel(Base):
         for field, doctype in (('attendance_request', 'Attendance Request'), ('leave_application', 'Leave Application')):
             with self.subTest(doctype):
                 day = self.stored(**{field: 'SOURCE-1'})
-                self.requests['SOURCE-1'] = 1
+                self.source(doctype, 'SOURCE-1')
                 for root in ((doctype, 'SOURCE-2'), ('Task', 'SOURCE-1'), None):
                     self.frappe.flags.cancel_all_root = root
                     self.assertEqual(self.cancel('marker@x', day), 'own_record', root)
                 self.frappe.flags.cancel_all_root = (doctype, 'SOURCE-1')
+                # Frappe skips a root that is not submitted, so only the day would be cancelled
+                for why, more in (('draft', {'docstatus': 0}), ('discarded or cancelled', {'docstatus': 2}),
+                                  ("another employee's", {'employee': 'EMP-2'}), ('another day', {'to_date': date(2026, 11, 29)})):
+                    self.source(doctype, 'SOURCE-1', **more)
+                    self.assertEqual(self.cancel('marker@x', day), 'own_record', why)
+                self.source(doctype, 'SOURCE-1')
                 self.assertIsNone(self.cancel('marker@x', day))
                 self.assertEqual(self.cancel('marker@x', self.stored()), 'own_record', 'a day of no request')
+
+    def test_nobody_sets_the_request_or_leave_of_a_day_by_hand(self):
+        cancelled = self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2)
+        self.patch(self.frappe.db, 'get_value', lambda doctype, filters, fields, as_dict=False: (
+            {f: cancelled.get(f) for f in fields} if all(cancelled.get(f) == v for f, v in filters.items()) else None))
+
+        def save(before=None, flags=None, **values):
+            """Frappe's before_validate, before HRMS's own validate: True when the save is refused."""
+            doc = Row(self.stored(docstatus=0), get_doc_before_save=lambda: before, flags=Row(flags or {}), **values)
+            return self.refused(lambda: self.link_handler(doc, 'before_validate'))
+        draft = self.stored(docstatus=0)
+        for field in ('attendance_request', 'leave_application'):
+            with self.subTest(field):
+                self.assertTrue(save(**{field: 'X-1'}), 'a new day')
+                self.assertTrue(save(draft, **{field: 'X-1'}), 'planted on a draft')
+                self.assertTrue(save(Row(draft, **{field: 'X-2'}), **{field: 'X-1'}), 'changed on a draft')
+                self.assertTrue(save(amended_from='ATT-1', **{field: 'X-1'}), 'planted on an amended copy')
+                self.assertFalse(save(Row(draft, **{field: 'X-1'}), **{field: 'X-1'}), 'as stored')
+                self.assertFalse(save(Row(draft, **{field: 'X-1'})), 'taken off')
+                self.assertFalse(save(flags={'ignore_permissions': True}, **{field: 'X-1'}), "HRMS's own insert")
+        self.assertFalse(save(), 'a day of its own')
+        own = {'amended_from': 'ATT-1', 'attendance_request': 'HR-ARQ-1'}
+        self.assertFalse(save(**own), "the Desk's Amend and the phone's correction copy what the cancelled day had")
+        self.assertTrue(save(**own, employee='EMP-2'), "an amended copy for another worker")
+        self.assertTrue(save(**own, attendance_date=date(2026, 12, 1)), 'or another day')
 
     def test_the_lists_bulk_cancel_cancels_the_others_and_names_the_refused(self):
         """Frappe's `_bulk_action`: each day on its own; one refused is rolled back and answered as failed."""

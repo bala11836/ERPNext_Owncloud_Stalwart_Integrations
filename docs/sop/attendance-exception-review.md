@@ -103,7 +103,7 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      attendance is linked to approved field evidence."), by nobody. Until it can, write to the admin with the worker, the date and
      what was wrong, before payroll. A project manager never cancels or edits attendance.
    - **If a day HR recorded by hand was wrong:** HR cancels it in the **Attendance** screen. Not the person who marked
-     or verified that worker that day: another HR person does it. After payroll for that day nobody cancels it; the pay is
+     or verified that worker that day ("You marked or checked this worker on that day ..."): another HR person does it. After payroll for that day nobody cancels it; the pay is
      put right in the next payroll. A leave day is cancelled by cancelling the leave.
    - **What was done, tapped** (P316): for **Technical** and **Process** the app offers a few choices (for example
      "App updated", "Supervisor told"); tap one, and add a note when it helps. **Other** has none: write it.

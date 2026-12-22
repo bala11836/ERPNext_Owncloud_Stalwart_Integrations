@@ -200,6 +200,29 @@ LEAVE_FIRST=('No approved leave covers this day. Apply for the leave and have it
              'made by itself.')
 
 
+# Agreed by the owner, 22 December 2026 (P325): who marked or verified the worker cancels the day by hand.
+CANCEL_BY_ANOTHER=('You marked or checked this worker on that day, so you cannot cancel the day yourself. Ask another HR '
+                   'person to cancel it.')
+# What an Attendance says it was made by.
+SOURCES=(('attendance_request','Attendance Request'),('leave_application','Leave Application'))
+
+
+def before_validate_attendance(doc,method=None):
+    """The request or leave a day names decides who may cancel it (`_cancelled_with_its_source`), so nobody sets it by
+    hand (P325). Free: Frappe HR's request and leave approval, which insert with `ignore_permissions`; the leave
+    Frappe HR's own validate finds, after this hook (HRMS v16.60.2, attendance.py `check_leave_record`); and an amended
+    copy with what the cancelled day of the same worker and date had (the Desk's Amend and `frappe.copy_doc` copy both
+    fields). The Desk shows both read-only, so only a call made by hand meets this refusal, in Frappe's own words."""
+    if doc.flags.ignore_permissions:
+        return
+    before=doc.get_doc_before_save()
+    if not before and doc.get('amended_from'):
+        before=frappe.db.get_value('Attendance',{'name':doc.amended_from,'employee':doc.employee,
+                                                 'attendance_date':doc.attendance_date},[f for f,_ in SOURCES],as_dict=True)
+    if any(doc.get(f) and doc.get(f)!=(before or {}).get(f) for f,_ in SOURCES):
+        frappe.throw('Not permitted',frappe.PermissionError)
+
+
 def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
     # Asked of whoever creates it, submits a draft (Frappe runs validate at the submit too), or changes whose day,
@@ -258,10 +281,13 @@ def _day_refusal(employee, day):
     return None
 
 
-def _refuse_day(employee, day):
-    from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes
+def _refuse_day(employee, day, own_text=None):
+    """`own_text`: the sentence for who marked the worker that day; without it the one for recording a day."""
+    from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes, service
     refusal = _day_refusal(employee, day)
     if refusal == 'own_record':
+        if own_text:
+            service.stop(own_text, 'own_record', frappe.PermissionError)
         attendance_exception.refuse_own_mark()
     if refusal:
         hr_writes.stop(hr_writes.PAYROLL_DONE)
@@ -278,7 +304,8 @@ def before_change_attendance(doc, method=None):
             or (old.status == doc.status and (old.get('half_day_status') or '') == (doc.get('half_day_status') or ''))
             or (old.get('leave_application') or '') != (doc.get('leave_application') or '')):
         return
-    _refuse_day(old.employee, old.attendance_date)
+    from erpnext_drive_integrations.custom_hr import domain
+    _refuse_day(old.employee, old.attendance_date, domain.OWN_RECORD)  # they approve a request
 
 
 # Shown after the refusal's own sentence (docs/decisions.md, P325): the tool marks many people in one go.
@@ -322,21 +349,27 @@ def before_cancel_attendance(doc,method=None):
     if old.get('custom_field_entry'):
         frappe.throw('This attendance is linked to approved field evidence. Ask the field approver to review it; direct cancellation is blocked.')
     if not doc.flags.ignore_permissions and not _cancelled_with_its_source(old):
-        _refuse_day(old.employee,old.attendance_date)
+        _refuse_day(old.employee,old.attendance_date,CANCEL_BY_ANOTHER)
 
 
 def _cancelled_with_its_source(old):
-    """Not cancelled by hand (P325, owner, 22 December 2026): the attendance request or leave that made this day is
-    cancelled with it. HRMS cancels a request's days once the request is stored as cancelled (v16.60.2,
-    attendance_request.py `on_cancel`); the Desk's Cancel All cancels them first and the request or leave last, in one
-    transaction (`frappe.flags.cancel_all_root`, set by notifications/entry_points.py). The other way HRMS cancels a day,
-    a leave approved over a holiday, carries `ignore_permissions`, as our own does for a request's decider; no caller can
-    send either flag."""
-    request = old.get('attendance_request')
+    """Not cancelled by hand (P325, owner, 22 December 2026): the attendance request or leave this day names, of the same
+    worker and covering the day, is itself being cancelled now. Either it is the root of the Desk's Cancel All, still
+    submitted (Frappe v16.63.1 cancels it last, in the same transaction; it skips a root that is a draft, discarded or
+    cancelled already), or it is a request in the middle of its own cancel: stored as cancelled and in Frappe's
+    `currently_saving` (HRMS v16.60.2, attendance_request.py `on_cancel`). Stored as cancelled alone proves nothing: a
+    discarded draft is too. The other way HRMS cancels a day, a leave approved over a holiday, carries
+    `ignore_permissions`, as our own does for a request's decider; no caller can send these flags."""
     root = getattr(frappe.flags, 'cancel_all_root', None)
-    if root and root in (('Attendance Request', request), ('Leave Application', old.get('leave_application'))):
-        return True
-    return bool(request) and frappe.db.get_value('Attendance Request', request, 'docstatus') == 2
+    saving = getattr(frappe.flags, 'currently_saving', None) or ()
+    for field, doctype in SOURCES:
+        source = (doctype, old.get(field))
+        states = [state for state, now in ((1, source == root), (2, source in saving)) if now]
+        if source[1] and states and frappe.db.exists(doctype, {
+                'name': source[1], 'docstatus': ['in', states], 'employee': old.employee,
+                'from_date': ['<=', old.attendance_date], 'to_date': ['>=', old.attendance_date]}):
+            return True
+    return False
 
 
 def protect_file(doc,method=None):

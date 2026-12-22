@@ -710,6 +710,38 @@ class ScreensTest {
         shown("Prove it's you with your face")
     }
 
+    /** P323: the erase page in one look: two taps, "Not now" changes nothing, and a refusal shows its own words and no button. */
+    private fun erasePage(palette: Palette) {
+        var asked = 0
+        compose.setContent { ErpTheme(palette) { EraseScreen { asked++; false } } }
+        val button = compose.onNode(hasText("Erase this app's data") and hasClickAction())
+        shown("This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay.")
+        button.performScrollTo().assertIsDisplayed()
+        val tall = button.fetchSemanticsNode().let { it.size.height to with(it.layoutInfo.density) { 48.dp.toPx() } }
+        assertTrue("the button is ${tall.first} px tall", tall.first >= tall.second - 1)
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1) // one button, nothing else to tap
+        button.performClick()
+        compose.onNodeWithText("Erase everything this app keeps on this phone? This cannot be undone.").assertIsDisplayed()
+        checkTargets("the erase question")
+        assertEquals("one tap erases nothing", 0, asked)
+        inDialog("Not now").performClick()
+        absent("This cannot be undone")
+        assertEquals(0, asked)
+        button.performScrollTo().performClick()
+        inDialog("Erase").performClick()
+        assertEquals(1, asked)
+        shown("This phone could not erase the app's data. Remove the app and install it again.")
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test fun p323_erasePageLight() = erasePage(Palettes.LIGHT)
+
+    @Test fun p323_erasePageDark() = erasePage(Palettes.DARK)
+
+    @Test fun p323_erasePageOutdoor() = erasePage(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun p323_erasePageAtDoubleFontSize() = erasePage(Palettes.OUTDOOR)
+
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)
 
     @Test fun everyLinkDark() = walk(Palettes.DARK, wide = false)

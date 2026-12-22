@@ -811,7 +811,10 @@ class MainActivity : FragmentActivity() {
                 val inviteFront = com.example.erp.core.inviteInstead(signedOutFront, TestParts.invitations, desk.ready, desk.offered != null, desk.enrolling, desk.hasKey)
                 // Back leaves the invitation page for the Welcome screens: the link is dropped (never used).
                 androidx.activity.compose.BackHandler(enabled = inviteFront) { desk.dropOffered() }
-                if (!Session.isOpen) {
+                if (Account.eraseOffered(this)) {
+                    // P323: the wipe after a sign-out failed at three starts: this page only, before any other.
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { EraseScreen { Account.eraseApp(this@MainActivity) } }
+                } else if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
                     }

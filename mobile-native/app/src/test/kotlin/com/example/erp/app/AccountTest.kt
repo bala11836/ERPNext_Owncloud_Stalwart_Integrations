@@ -48,6 +48,9 @@ import org.robolectric.annotation.Config
 class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
+    private val eraserBefore = Account.eraser
+    private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+    private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
     private var running = 50_000L
     private val ping = "frappe.ping"
@@ -345,6 +348,9 @@ class AccountTest {
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         Account.noteWritten = { _, run -> run() }
         Account.noteStuck = false
+        Account.eraseReady = false
+        Account.eraser = eraserBefore
+        oneAccount.set(null, oneBefore)
     }
 
     /**
@@ -3822,5 +3828,163 @@ class AccountTest {
         assertFalse("the lock's key is gone", PhoneLock.hasKey(app))
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("the note stays", Account.wipeDue(app))
+    }
+
+    /** P323: the app's process starts again: nothing of the last one is in memory. */
+    private fun startAgain() {
+        Session.lock()
+        Account.noteStuck = false
+        Account.eraseReady = false
+        oneAccount.set(null, null)
+        (app as ErpApp).onCreate()
+    }
+
+    /** P323: a sign-out whose wipe cannot finish: the lock's and the send safe's steps fail, so the safe keeps its file. */
+    private fun signOutStuck(server: Pretend): Account {
+        val account = signedInAndOpen(server)
+        assertTrue(Safe(app).put(OutboxStore.NAME, "[]"))
+        Account.wipeStepFault = { if (it == 1 || it == 3) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        return account
+    }
+
+    private fun failedStarts() = plain(Account.WIPING)[Account.FAILED_STARTS]
+
+    /** P323, the erase button: not after the sign-out nor 1 or 2 failed starts, after 3 and every one after it; a wipe that finishes ends it and the count. */
+    @Test
+    fun p323_theEraseIsOfferedAfterThreeFailedStartsAndACleanWipeEndsTheCount() = Pretend().use { server ->
+        signOutStuck(server)
+        assertFalse("not at the sign-out", Account.eraseOffered(app))
+        for (start in 1..2) {
+            startAgain()
+            assertFalse("not after start $start", Account.eraseOffered(app))
+            assertEquals(start, failedStarts())
+        }
+        for (start in 3..5) {
+            startAgain()
+            assertTrue("after start $start", Account.eraseOffered(app))
+        }
+        // The wipe is still tried at each start: once it can, the phone is as after any sign-out and nothing is offered.
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse("finished", Account.wipeDue(app))
+        assertFalse(Account.eraseOffered(app))
+        assertEquals("note and count are gone", nothing, plain(Account.WIPING))
+        // The next failed sign-out counts from nothing.
+        signOutStuck(server)
+        for (start in 1..2) {
+            startAgain()
+            assertFalse("the next sign-out, start $start", Account.eraseOffered(app))
+        }
+    }
+
+    /** P323: finished inside the same run (a sign-in's own try): the offer ends at once, and a later failed sign-out of that run is not offered it. */
+    @Test
+    fun p323_aWipeFinishedLaterInTheSameRunEndsTheOffer() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        assertTrue(Account.eraseOffered(app))
+        Account.wipeStepFault = {}
+        assertNotNull(account(server).begin())
+        assertFalse(Account.eraseOffered(app))
+        signOutStuck(server)
+        assertFalse("a new sign-out has no failed start yet", Account.eraseOffered(app))
+    }
+
+    /** P323: one start counts once, whatever runs the wipe again in it; a start that ends before its wipe did does not count. */
+    @Test
+    fun p323_oneStartCountsOnceAndAStoppedOneNot() = Pretend().use { server ->
+        signOutStuck(server)
+        startAgain()
+        assertEquals(1, failedStarts())
+        repeat(3) {
+            Account.of(app) // a screen made again (rotation), a second activity
+            assertNull(account(server).begin()) // each runs the wipe again, which fails again
+            Account.finishWipe(app)
+        }
+        assertEquals("the same process", 1, failedStarts())
+        assertFalse(Account.eraseOffered(app))
+        Account.afterWipeStep = { if (it == 5) throw Stopped() }
+        repeat(3) { assertTrue(runCatching { startAgain() }.exceptionOrNull() is Stopped) }
+        assertEquals("the process ended half-way", 1, failedStarts())
+        assertFalse(Account.eraseOffered(app))
+    }
+
+    /** P323: a storage that takes no count: never offered on a fresh note, and offered once the note is a day old, so nobody waits for ever. */
+    @Test
+    fun p323_aCountThatCannotBeWrittenFallsBackOnTheNotesAge() = Pretend().use { server ->
+        signOutStuck(server)
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        val note = prefsFile(Account.WIPING)
+        assertTrue(note.exists())
+        repeat(4) {
+            startAgain()
+            assertFalse("a fresh note", Account.eraseOffered(app))
+        }
+        assertNull("nothing was counted", failedStarts())
+        assertTrue(note.setLastModified(System.currentTimeMillis() - Account.ERASE_AFTER_MS + 600_000L))
+        startAgain()
+        assertFalse("almost a day", Account.eraseOffered(app))
+        for (off in listOf(-Account.ERASE_AFTER_MS - 60_000L, Account.ERASE_AFTER_MS + 600_000L)) { // a day old; a clock since set back
+            assertTrue(note.setLastModified(System.currentTimeMillis() + off))
+            startAgain()
+            assertTrue("$off", Account.eraseOffered(app))
+        }
+    }
+
+    /** P323: everything went but the note, whose refused removal has already taken note and count from memory: still counted. */
+    @Test
+    fun p323_aNoteThatCannotBeTakenAwayIsCountedToo() = Pretend().use { server ->
+        signOutStuck(server)
+        Account.wipeStepFault = {}
+        Account.noteWritten = { writing, run -> run() && writing }
+        for (start in 1..3) {
+            startAgain()
+            assertEquals("start $start", start == 3, Account.eraseOffered(app))
+        }
+    }
+
+    /** P323: with someone signed in, or no wipe due, nothing is offered and nothing is erased, whatever the flag says. */
+    @Test
+    fun p323_nothingIsErasedWhileNoWipeIsDue() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var asked = 0
+        Account.eraser = { asked++; true }
+        Account.eraseReady = true
+        assertTrue(account.door is Door.In)
+        assertFalse(Account.eraseOffered(app))
+        assertFalse(Account.eraseApp(app))
+        Account.eraseReady = false
+        signOutStuck(server)
+        assertFalse("due, but before the third start", Account.eraseApp(app))
+        assertEquals("Android was never asked", 0, asked)
+    }
+
+    /** P323: the phone refuses the erase (an answer of false, or an error): the block stays, and the work with it. */
+    @Test
+    fun p323_aRefusedEraseKeepsTheBlock() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        for (refusal in listOf<(Context) -> Boolean>({ false }, { throw SecurityException("protected") })) {
+            Account.eraser = refusal
+            assertFalse(Account.eraseApp(app))
+            assertTrue("still blocked", Account.wipeDue(app))
+            assertTrue(Account.eraseOffered(app))
+            assertNull("no sign-in", account(server).begin())
+        }
+        assertTrue("nothing else was erased", storedRaw().containsKey(OutboxStore.NAME))
+    }
+
+    /** P323: the unsent work is there until the erase, which is Android's own "clear data" (played here by Robolectric, which only notes the call). */
+    @Test
+    fun p323_theEraseIsAndroidsOwnAndNothingGoesBeforeIt() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        val android = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.ActivityManager::class.java))
+        assertTrue("the unsent work is still there", storedRaw().containsKey(OutboxStore.NAME))
+        assertFalse(android.isApplicationUserDataCleared)
+        Account.eraseApp(app)
+        assertTrue(android.isApplicationUserDataCleared)
     }
 }

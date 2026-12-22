@@ -504,6 +504,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
     retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
     plain account file (name, user ID, lock numbers) as it was.
+  - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
+    count beside the note) puts `EraseScreen` before every other screen: one button, one question, then Android's own
+    `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
+    storage refuses: the page comes once the note's file is 24 hours old. Refused by Android: the block stays.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

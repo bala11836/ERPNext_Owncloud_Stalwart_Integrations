@@ -13625,3 +13625,32 @@ check themselves in keep their existing workflows.
   `AlertCenter.kt`, `PhoneLock.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
   tests in `AccountTest`, `KeptCopiesTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
+
+### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
+
+- **Decided (owner and MD, 22 December 2026, on #225):** the owner's "go" to item 5: "after 3 failed starts of the
+  sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
+  a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
+  stuck sign-out".
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe ran and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on,
+  `EraseScreen` stands before every other screen: one button, one question, then
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed. The
+  offer needs a due wipe, and while one is due nobody can be signed in; no link, alert or intent leads to the page. The
+  question is not kept over a restart, so an erase always takes two taps. Texts in one place (`EraseWords`).
+- **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
+  private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
+  and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
+- **What counts, decided while building:** a start by an alert or a background job counts, as the wipe really ran; a
+  start that ended before the wipe did does not. If the storage refuses the count twice, the page comes once the
+  note's file is 24 hours old (either way, should the clock have been changed), so nobody waits for ever and nobody is
+  offered it on the first day.
+- **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing; the sign-in's own
+  time limits end it there, as after any sign-out without a network, and the phone's copies and key are gone.
+- **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. The person's choices for the
+  app's notification channels stay. An erase refused by Android (a phone whose administration protects the app) needs
+  the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never counts.
+- **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
+  `EraseScreen`), `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
+  `ScreensTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.

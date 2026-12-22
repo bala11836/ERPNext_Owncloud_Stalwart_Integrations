@@ -906,11 +906,11 @@ class MobileNativeTests(unittest.TestCase):
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
         # And (P323) a yes that a wipe is under way, in a file of its own, so a stop half-way is finished at the next start.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED'])
+                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
         self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
-        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).commit() }', account)
+        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
         self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
         for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
             self.assertIn(step, account)
@@ -927,6 +927,14 @@ class MobileNativeTests(unittest.TestCase):
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
                      '    fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {', '    fun rekey(given: RekeyForm, keys: KeyAsk) {'):
             self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
+        # P323, the erase button: one place asks Android to clear the app's data, behind one check, and only its page calls it.
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'clearApplicationUserData' in text], ['Account.kt'])
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'eraseApp(' in text], ['Account.kt', 'MainActivity.kt'])
+        self.assertIn('fun eraseOffered(context: Context): Boolean = eraseReady && wipeDue(context)', account)
+        self.assertIn('fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {', account)
+        self.assertIn('if (Account.eraseOffered(this)) {', kotlin['MainActivity.kt'])
+        self.assertIn('} else if (!Session.isOpen) {', kotlin['MainActivity.kt'])
+        self.assertEqual(kotlin['MainActivity.kt'].count('EraseScreen'), 1)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
         self.assertIn('if (removed() || removed()) {\n                noteStuck = false', account)

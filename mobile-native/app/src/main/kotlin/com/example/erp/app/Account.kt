@@ -1,8 +1,12 @@
 package com.example.erp.app
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
@@ -1218,9 +1222,10 @@ class Account(
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
             // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).
-            fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).commit() }
+            fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }
             if (removed() || removed()) {
                 noteStuck = false
+                eraseReady = false
             } else {
                 noteStuck = true
                 failed = true
@@ -1312,9 +1317,51 @@ class Account(
          * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe
          * stopped half-way is finished (making the account does it). Nothing is made when none is due.
          */
+        @SuppressLint("UseKtx") // the suggested form hides whether the count was written
         fun finishWipe(context: Context) {
-            if (wipeDue(context)) of(context)
+            if (one != null || !wipeDue(context)) return // an account made before: its wipe ran then, nothing runs here
+            // Both read before the wipe: a removal of the note that the storage refused has already taken them from memory.
+            val failed = wiping(context).getInt(FAILED_STARTS, 0) + 1
+            val since = java.io.File(context.applicationContext.dataDir, "shared_prefs/$WIPING.xml").lastModified()
+            of(context)
+            if (!wipeDue(context)) return
+            fun kept() = noteWritten(true) { wiping(context).edit().putBoolean(WIPE_STARTED, true).putInt(FAILED_STARTS, failed).commit() }
+            // A clock set far back or forward counts as old, so nobody waits for ever.
+            eraseReady = failed >= ERASE_AFTER_STARTS ||
+                (!(kept() || kept()) && kotlin.math.abs(System.currentTimeMillis() - since) >= ERASE_AFTER_MS)
         }
+
+        /**
+         * P323, the erase button (agreed 22 Dec 2026): how many starts of the app's process ran the wipe and could not
+         * finish it. Beside the note and taken away with it. Only [finishWipe] counts, so a screen made again, a second
+         * account or a sign-in's own try never does, nor a start that ended before the wipe did.
+         */
+        internal const val FAILED_STARTS = "wipe-failed-starts"
+        internal const val ERASE_AFTER_STARTS = 3
+
+        /** Where the count could not be written: the erase is offered once the note's file is this old. */
+        internal const val ERASE_AFTER_MS = 24 * 3_600_000L
+
+        /** This run's start failed and was the third (or [ERASE_AFTER_MS] spoke for it). */
+        internal var eraseReady by mutableStateOf(false)
+
+        /** P323: the erase button may be shown: only while a wipe is due, when nobody can be signed in ([tokens]). */
+        fun eraseOffered(context: Context): Boolean = eraseReady && wipeDue(context)
+
+        /**
+         * P323: erases everything the app keeps on this phone, by Android's own "clear data": files, databases, keys,
+         * jobs, alarms, notifications and granted permissions. Android ends the app inside this call; coming back with
+         * false means it refused, and the phone stays blocked.
+         */
+        fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {
+            eraser(context)
+        } catch (e: RuntimeException) { // a phone's own administration may protect the app's data (SecurityException)
+            android.util.Log.w("Account", "erase refused")
+            false
+        }
+
+        /** Replaced in tests only, to play a phone that refuses. */
+        internal var eraser: (Context) -> Boolean = { it.getSystemService(ActivityManager::class.java).clearApplicationUserData() }
 
         /** Runs after each step of a wipe, by its number. Replaced in tests, to play the app stopped after a step. */
         internal var afterWipeStep: (Int) -> Unit = {}

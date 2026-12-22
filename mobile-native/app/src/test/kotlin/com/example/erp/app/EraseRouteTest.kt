@@ -8,6 +8,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import com.example.erp.core.SignInConfig
+import com.example.erp.core.Tracer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -30,10 +32,13 @@ class EraseRouteTest {
 
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneBefore = oneAccount.get(null)
+    private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
+    private val deskBefore = oneDesk.get(null)
 
     @After
     fun restore() {
         oneAccount.set(null, oneBefore)
+        oneDesk.set(null, deskBefore)
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         Account.wipeStepFault = {}
         Account.eraseReady = false
@@ -50,7 +55,11 @@ class EraseRouteTest {
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").putString("name", NAME).commit()
         Account.wipeStepFault = { if (it == 3 || it == 6) error("still broken") }
         note(true)
-        oneAccount.set(null, null)
+        // Made-up sign-in values, never the build's own (a build without any shows "Make your key"), and a desk that cannot
+        // sign up, so the sign-in page is in front: the one that names the person.
+        val account = Account(app, SignInConfig("https:" + "//erp.example.invalid", "client-1", "erp.example.invalid", "/signed-in"), "0.1.0", PhoneLock(app), Tracer())
+        oneAccount.set(null, account)
+        oneDesk.set(null, SignupDesk(app, account, null, null, null, "erp.example.invalid", main = { it() }, worker = { it() }))
         val screen = Robolectric.buildActivity(MainActivity::class.java).setup()
         compose.waitForIdle()
         assertEquals("due, but before the third failed start", 0, pages())

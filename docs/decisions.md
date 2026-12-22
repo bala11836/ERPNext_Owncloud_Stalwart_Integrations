@@ -14277,3 +14277,40 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Thin clients: Windows jobs, a restart into Windows for what only Windows can do, and back (owner, 21-22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "if you ever have to do install or something in booted os, can you automate
+  the process like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to the
+  proposal (a job note on TC_DATA, one restart into Windows, the existing task `ThinClientBootOrder` does the job and
+  restarts back; not for desks); 22 December 2026, "in this build. do it now".
+- **What:** on a PC with the thin client installed next to Windows (set up with `install.cmd`), the thin client looks
+  every 3 minutes whether the PC needs a job of a kind on a fixed list and whether Windows' task said it can do that
+  kind (`windows-jobs-ready.json` on TC_DATA). At a safe moment (nobody signed in, no input for
+  `update.windows_job_idle_minutes`, default 10, 0 to 240, 0 = off, signed settings; nothing being written; not a
+  version on trial; never a host for desk VMs) it writes `windows-job.json` on TC_DATA, sets BootNext to Windows Boot
+  Manager and restarts. The task does that kind only, writes the result into the note, and, when nobody is signed in to
+  Windows, sets Windows' one-time start to the thin client and restarts. The next start logs the result to
+  `windows-job.log`, which the support report carries. No screen text of ours.
+- **The kinds built** (what our code needs Windows for today): `entry-name` (rename the firmware entry Windows manages
+  to "Thin Client"; the thin client leaves such entries alone, so an old name stayed until `install.cmd` ran again) and
+  `boot-order` (the thin client's entry not first; the task's own P305 step puts it first). No Secure Boot key,
+  firmware or driver job exists in our code, so none was built.
+- **No loop:** one job at a time; at most 2 restarts into Windows per job (no result, "failed", or still needed after
+  "done" each count as a try); then given up, logged and the support report sent at once; no job while it is given up
+  and still needed; a new job only 7 days after the last began; a note that cannot be read stops every job. Windows
+  refuses a kind not on its list and runs nothing from the note (the boot entry comes from its own record).
+- **Changes an earlier rule for these jobs only:** P258 (15 December 2026) says "the PC never restarts by itself" for
+  updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
+- **Why:** these jobs otherwise waited for someone to start Windows or run `install.cmd`; the restart happens only when
+  nobody uses the PC, and only kinds both sides know.
+- **Alternatives:** the thin client changing Windows-managed firmware entries itself (`efibootmgr`; set aside since
+  15 December 2026, tcfwentry: Windows keeps its own copy of them); a command line in the note (refused: anything that
+  can write TC_DATA could then run code as SYSTEM in Windows); a new Windows task for jobs (the existing one already
+  runs as SYSTEM at every start and reads TC_DATA).
+- **Known limit:** a PC set up before this version keeps its older task until `install.cmd` runs again; such a PC gets
+  no job (no ready note), so it is never left in Windows.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob`,
+  `thinclient-winjob.service` and `.timer`, `windows/boot-guard.ps1`, `thinclient-support-report`, `tcsettings.py`,
+  `customize.sh`; guide `docs/guides/thin-clients.md`, section 26; SOP `docs/sop/thin-client-image.md`; tests
+  `tests/test_thinclient_winjob.py`, `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.

@@ -177,6 +177,10 @@ DEFAULTS = {
     # file.
     'update': {
         'remind_hours': 4,
+        # Windows jobs (owner, 21 December 2026; tcwinjob, thinclient-winjob): on a PC next to Windows, a restart into
+        # Windows for a job it needs happens only with nobody signed in and no input for this long; 0 = never. Read at
+        # every look (nothing restarts). Left out of the signed file at its default, as remind_hours.
+        'windows_job_idle_minutes': 10,
     },
     # The PC's clock (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
     # 22 December 2026): at every start the usual internet time is waited for this long; when it has not arrived, the
@@ -331,7 +335,7 @@ LIMITS = {
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
-    'update.remind_hours': (1, 24),
+    'update.remind_hours': (1, 24), 'update.windows_job_idle_minutes': (0, 240),
     'clock.server_wait_seconds': (5, 600),
     'media.hosts': (0, 10),
     'lock.idle_minutes': (1, 120), 'lock.unlock_seconds': (30, 600),
@@ -658,6 +662,7 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
+    _int(errors, 'update.windows_job_idle_minutes', s['update']['windows_job_idle_minutes'])     # Windows jobs
     _int(errors, 'clock.server_wait_seconds', s['clock']['server_wait_seconds'])     # the clock
     _int(errors, 'lock.idle_minutes', s['lock']['idle_minutes'])     # the session lock
     _int(errors, 'lock.unlock_seconds', s['lock']['unlock_seconds'])

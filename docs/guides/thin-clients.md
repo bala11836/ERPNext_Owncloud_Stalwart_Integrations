@@ -1043,6 +1043,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/sbin/thinclient-menu`, `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`, `thinclient-stick` (`staged`) | The start menu (P296, section 15.2): the one line on the loader's screen, our menu's lines, the tools in the same start, the update from a stick; tests `tests/test_thinclient_menu.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob` (+ timer), `windows/boot-guard.ps1` (`Run-Job`) | Windows jobs (owner, 21 December 2026, section 26): a job only Windows can do, by a restart into Windows and back; tests `tests/test_thinclient_winjob.py` |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
 | `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4, no list or key on a release stick 5, a system layer the list does not name 6); unsafe start options stop the start; written to `/run/thinclient-verify` (with `release=1` on a release stick) and the console. Release marks: `build_stick.sh --signed-list`, `thinclient-stick` (update, install drive), both installers |
@@ -4664,3 +4665,112 @@ Tests: `tests/test_thinclient_lock.py`; `tests/test_thinclient_sway.py` (the one
    minutes without input; on a PC with two desks, lock one desk and use the other.
 
 Written with AI assistance (Claude).
+
+## 26. Windows jobs: a restart into Windows for what only Windows can do, and back (owner, 21 December 2026)
+
+The owner, 21 December 2026: "if you ever have to do install or something in booted os, can you automate the process
+like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to adding it; 22 December
+2026: "in this build. do it now". Only on a PC where the thin client is installed next to Windows (the office desktop
+option, set up from Windows with `install.cmd`); not for desks, sticks, or a PC set up from Linux. No text of ours on
+the screen: a person sees the PC restart, Windows' own start screen, Windows' own restart and the thin client again.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do. A PC set up with `install.cmd` from this bundle (or brought
+  up to date by running `install.cmd` again, which renews Windows' task) can take jobs. The default waits for nobody
+  signed in and 10 minutes without input; another time goes into the company's settings profile
+  (`"update": {"windows_job_idle_minutes": 30}`, 0 to 240; 0 turns the restarts off) and is signed with
+  `sign_settings.py` as any other setting.
+- **When a job is needed (nobody does anything):** every 3 minutes the thin client looks whether the PC needs a job of
+  a kind on its list (below) and whether Windows' task said it can do that kind. At a safe moment it writes the job
+  note on TC_DATA (`windows-job.json`), sets the firmware's one-time start (BootNext) to Windows Boot Manager, and
+  restarts. Windows starts; its task `ThinClientBootOrder` (SYSTEM, at every Windows start) does the job, writes the
+  result into the note, sets Windows' one-time start to the thin client and restarts. The thin client starts again and
+  writes the result to `windows-job.log` on TC_DATA, which the support report carries.
+- **The jobs (the fixed list, `tcwinjob.KINDS`; what our code needs Windows for today):**
+  - `entry-name`: the firmware boot entry made by Windows (`bcdedit`) still has an old name (the brand name of before
+    15 December 2026). The thin client leaves entries that Windows manages alone, so until now it kept that name until
+    `install.cmd` ran again. Windows renames it "Thin Client".
+  - `boot-order`: the thin client's entry is not first in the firmware's start order. Windows' task puts it first (it
+    does so at every Windows start anyway, P305); the job is a Windows start so that it runs.
+  No other kind exists yet (no Secure Boot key, firmware or driver job is in our code); a new kind needs a new image and
+  a new Windows task, both with it on their list.
+- **Exceptions:**
+  - **Someone signs in to Windows in the meantime** (or Windows signs someone in by itself): the job is done, the PC is
+    not restarted, and the result says so. The thin client stays first in the start order, so the next restart reaches
+    it.
+  - **Windows' task does not answer** (an older task, a Windows that did not start, an update screen): the next thin
+    client start counts it as a failed try and tries once more; after the second, the job is given up.
+  - **A job given up:** its line goes to `windows-job.log` and the support report is sent at once. No job starts while it
+    is given up and still needed; it is cleared by itself once it is no longer needed (for example after someone started
+    Windows and its task did the job then). The admin reads the report and follows the SOP.
+  - **A note that cannot be read:** no job starts; reported once each start; the admin removes the note (SOP).
+
+### Logic
+
+- **Windows does only kinds from its own list** (a rule of this build, 22 December 2026: no command ever comes from
+  the note or the network). The note names a kind, never a command; the boot entry is the
+  one in Windows' own record (`install.json`), never one from the note. A note with an unknown kind, a field too many or
+  missing, or out of range is refused ("failed", "refused by Windows: ...") and nothing is run.
+- **The thin client starts only kinds Windows says it can do** (`windows-jobs-ready.json`, written by the task at every
+  run while TC_DATA is well). A PC whose task is older than this never gets a job, so it is never left in Windows.
+- **No loop, ever:** one job at a time; at most 2 tries (2 restarts into Windows) per job; a try fails when Windows
+  wrote no result, wrote "failed", or did the job and the need is still there; after the second the job is given up and
+  reported; a new job starts only 7 days after the last one began. These numbers are rules, not settings.
+- **A safe moment only:** nobody signed in (the profile service's presence, as for the power-off, P251), no key, mouse
+  or touchpad input for `update.windows_job_idle_minutes`, nothing being written (an update, boot files, an install, a
+  new stick, the build VM: `tcpower.busy`), not a version on trial (its two tries are its own), and the PC runs one desk
+  (never a host for desk VMs: a restart would end every desk's session). Windows restarts only when nobody is signed in
+  to Windows. Anything in doubt: no restart.
+- **The setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `update.windows_job_idle_minutes` | 10 | 0 to 240 (0 = no job restarts) | the company's administrator, in the signed settings |
+
+  10 minutes: long enough that a person who just walked away or is about to sign in is not caught by the restart.
+- **This changes the restart notice's rule of 15 December 2026 (P258) for these jobs only:** "The PC never restarts by
+  itself" stays true for updates; a Windows job restarts the PC by itself, at the sign-in page with nobody signed in
+  and no input for the set time (owner's yes to the proposal, 21 December 2026).
+- **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
+- **What it replaced:** a job only Windows could do waited until someone started Windows (the boot order) or ran
+  `install.cmd` again (the entry's name).
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py` | The note (`new`, `parse`, `dump`, `FIELDS`, `KINDS`, `Refused`), the Windows side's list (`ready_kinds`), the rules (`step`, `MAX_TRIES`, `WINDOW_SECONDS`), what the PC needs (`needed`), Windows Boot Manager's entry (`windows_entry`), the safe moment (`safe`) |
+| `rootfs/usr/local/sbin/thinclient-winjob` (`round`, `status`) | One look: the result logged, a job started (note, `efibootmgr -n`, `systemctl reboot`), a give-up sends the support report (`thinclient-support-report.service`) |
+| `rootfs/etc/systemd/system/thinclient-winjob.service`, `.timer` | Five minutes after the start, then every 3 minutes; only with `tc_route=desktop`, never in a desk VM, a tool's start or the start menu, never on a host |
+| `windows/boot-guard.ps1` (`Run-Job`, `Job-Refusal`, `Signed-In`, `$jobKinds`) | Windows' side, in the task `ThinClientBootOrder`: the ready note, the job, the result, `bcdedit /set {fwbootmgr} bootsequence` and `shutdown /r /t 0` when nobody is signed in |
+| `rootfs/usr/local/sbin/thinclient-support-report` | The section "Windows jobs (windows-job.log and the job note)" and the unit's journal lines |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['update']`, `LIMITS['update.windows_job_idle_minutes']`, `check`) | The setting (in `/etc/thinclient/update-notice.json`, group `update`: nothing restarts) |
+| `customize.sh` | Enables the timer |
+
+Files on TC_DATA: `windows-job.json` (the note: `format`, `id`, `kind`, `created`, `tries`, `state` waiting, done, failed
+or gave-up, `result`, `finished`, `reported`), `windows-jobs-ready.json` (written by Windows: `format`, `kinds`),
+`windows-job.log` (the thin client's lines). Log lines: "job ID (kind), try N of 2: restarting into Windows (firmware
+entry NNNN) for it", "...: done: ...", "...: failed: ...", "...: given up: no more restarts into Windows for it", "the job
+note cannot be read (...)"; Windows' side writes "boot-guard: Windows job ID (kind): done, ..." to
+`C:\ProgramData\ThinClient\install-errors.log`. Tests: `tests/test_thinclient_winjob.py` (the note, the refusals, no
+loop, the round), `tests/test_thinclient_desktop.py` (`WindowsFlows`: the task with its fakes).
+
+### What only a real PC shows (not checked)
+
+The tests fake the firmware, Windows' commands and the restarts. Not checked on a real PC: that the firmware honours
+BootNext into Windows Boot Manager and Windows' `bootsequence` back; that the task's start trigger runs before anyone
+signs in; that Windows' FAT driver writes the note on TC_DATA through its partition device from the task (the installer
+does so today); that BitLocker on C: does not ask for its recovery key on such a start (the start menu's "Windows" line
+uses the same BootNext); and how long the round trip takes.
+
+### Setup checklist
+
+1. Nothing for the defaults. PCs set up before this version: run `install.cmd` again (Upgrade, or "nothing to do" at the
+   same version), so Windows' task can take jobs; until then no job starts on them.
+2. **On a real PC next to Windows** (a test PC): put Windows Boot Manager first (`efibootmgr -o` over the admins' SSH)
+   or leave an entry with an old name; sign out, leave it 10 minutes; check the PC goes to Windows and back, and that
+   `thinclient-winjob status` and the support report show the job done.
+3. With someone signed in to Windows by itself (auto sign-in): the result says "not restarted", the PC stays in Windows.
+
+Written with AI assistance (Claude Code).

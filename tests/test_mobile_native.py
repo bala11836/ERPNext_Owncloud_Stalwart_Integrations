@@ -443,12 +443,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (door is Door.In) PhoneReports.afterStart(app)', main['Account.kt'])
         # The review of 75484458d: one sign-in per pass (its number read with the person, sent through transportFor),
         # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
-        self.assertIn('account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who), made, { account.signInNumber }, account.transportFor(made)) }', reports)
+        self.assertIn('account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
         self.assertRegex(main['Account.kt'], r'@Synchronized\n    fun signedInAs\(\): Pair<Int, String>\? \{\n        if \(door !is Door\.In\) return null')
-        self.assertIn('if (me.now() != me.made) break', reports)
-        self.assertIn('if (me.now() != me.made || moved(e)) break', reports)
+        # Before the call and after it: the same sign-in, and nothing forgotten meanwhile.
+        self.assertEqual(reports.count('if (me.now() != me.made || moved(e)) break'), 2)
         # The owner's review of 1b50ab54a: forget moves the epoch first; the writes check it.
         self.assertIn('        epoch.incrementAndGet()\n        val dir = context.noBackupFilesDir', reports)
+        # The Opus recheck of 20b86538e: the epoch is read before the person; reading a report never makes a key.
+        self.assertIn('internal fun signedIn(context: Context, account: Account, e: Int = epoch.get()): SignedIn? =', reports)
+        self.assertEqual(reports.count('.generateKey()'), 1)
+        self.assertEqual(reports.count('made())'), 1)
+        # The owner and the MD, 22 Dec 2026: a sign-out tries once to send (at most 5 s), then the wipe takes what is left.
+        self.assertIn('internal var lastSendMs = 5_000L', reports)
+        self.assertIn('runCatching { sending.join(lastSendMs) }', reports)
+        out = main['Account.kt'].split('fun signOut(')[1].split('\n    }\n')[0]
+        self.assertLess(out.index('PhoneReports.sendLast(app, this)'), out.index('val last = tokens() ?: fresh ?: held'))
+        self.assertLess(out.index('PhoneReports.sendLast(app, this)'), out.index('wipe()'))
+        self.assertEqual(main['PhoneLock.kt'].count('PhoneReports.forget(app)'), 2)  # a sign-out's forget and the erase
+        ended = main['Account.kt'].split('    private fun ended(')[1].split('\n    }\n')[0]
+        self.assertIn('\n        PhoneReports.forget(app)\n', ended)
+        # Off the main thread; meanwhile nothing of the app can be tapped.
+        self.assertIn('        work {\n            val tellServer = account.signOut()\n', main['MainActivity.kt'])
+        self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)
         self.assertIn('const val REST_SHORT_MS = 15L * 60 * 1000', reports)

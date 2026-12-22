@@ -163,13 +163,19 @@ For the first 3 months the release app sends the app team a report of its own st
 - **Cleaned in the log before keeping:** tokens, cookies, `Authorization` values, key:secret pairs, push tokens,
   sign-in codes, invitation links, message texts, mail addresses and phone numbers become `[removed]`.
 - **Sizes:** at most 2 MB a report (log at most 1.5 MB, newest lines kept; picture at most 0.5 MB as base64); at most
-  5 reports kept, sealed with the app's own key, deleted unsent after 14 days.
+  5 reports kept, sealed with the app's own key, deleted unsent after 14 days
+  (looked at before each sending and whenever the app's process starts, also with nobody signed in).
 - **When it sends:** after a crash or freeze, at the next start; and when the server sends a data message whose only
   field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
-- **Sign-out keeps them** (the MD, 21 December 2026, 18:22 IST, on deleting unsent test reports at sign-out: "i said
-  no for this"): unsent reports, their mark and the name key stay until sent; when a different person signs in, the
-  earlier person's reports are deleted unsent at the first send.
+- **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
+  unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
+  The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);
+  without waiting reports there is no wait. No signal, a busy server or a failed send only means the reports are
+  deleted unsent; the person is told nothing about it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for
+  this") a sign-out kept them.
+- **Deleted without a try**, because no session of that person is left to send with: another person signing in on the
+  phone, and a sign-in the server or the phone ended (signed out elsewhere, unused too long).
 - **Wiped** (with the mark and the name key) at a key erase (5 wrong tries, a new fingerprint), a deactivation
   (`account_disabled`, `no_access`, the server's ending codes) and the server's order to remove face work.
   A face withdrawal by role (a role without face work at a start, the attendance part's withdrawal) is not a wipe

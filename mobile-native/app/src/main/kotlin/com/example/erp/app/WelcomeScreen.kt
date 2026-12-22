@@ -258,6 +258,17 @@ private fun Working(checking: Boolean, gateLine: String?) {
     )
 }
 
+/** P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap. */
+@Composable
+internal fun SigningOut() = Page(
+    content = {
+        TopBar()
+        KeyMark(Modifier.align(Alignment.CenterHorizontally))
+        Title("Signing you out…", centre = true)
+    },
+    buttons = {},
+)
+
 @Composable
 private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {
     var confirm by rememberSaveable { mutableStateOf(false) }

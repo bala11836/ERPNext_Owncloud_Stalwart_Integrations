@@ -660,8 +660,9 @@ class Account(
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
         if (faces) com.example.erp.face.FaceKit.withdraw(app)
-        // P331 (owner's review of PR #485): a deactivation or the server's ending code takes the unsent phone reports too.
-        if (faces) PhoneReports.forget(app)
+        // P331 (the owner and the MD, 22 Dec 2026): signed out by any ending, so the unsent phone reports go; there is no
+        // session left to send them with.
+        PhoneReports.forget(app)
         // The server's word (not the phone's clock: too long unused, a renewal entered by the clock alone) ends the chat
         // on this phone: the chat store, its key and the chat session (chat plan, row 7; C19).
         if (serverSaid) ChatStore.forget(app)
@@ -1039,7 +1040,8 @@ class Account(
 
     /**
      * S16, S17: sign-out, after the person confirmed it once. The phone is wiped before this returns and the person
-     * reads only [SIGNED_OUT]. What it returns tells the server, best effort, and must run off the main thread: the
+     * reads only [SIGNED_OUT]. Off the main thread: with phone reports waiting it first tries, for at most 5 s, to send
+     * them (P331, [PhoneReports.sendLast]). What it returns tells the server, best effort, and must run off the main thread: the
      * alert address removed (`unregister_device`), then the token revoked. Whether it was reached is not shown (MD,
      * 1 Dec). Alerts that still come are dropped: a phone without its key shows none, and the server moves the
      * address to whoever signs in on this phone next.
@@ -1049,7 +1051,12 @@ class Account(
      */
     fun signOut(alertAddress: String? = null): () -> Unit {
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
-        val last = tokens() ?: fresh
+        val held = tokens() ?: fresh
+        // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
+        // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left.
+        PhoneReports.sendLast(app, this)
+        // Read again: that sending may have renewed the pair; the app may have locked meanwhile.
+        val last = tokens() ?: fresh ?: held
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
         val tell = tellServer(last, alertAddress, registered)
@@ -1124,7 +1131,10 @@ class Account(
  * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
- *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
+ *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too);
+ * 15. the phone reports (P331; the owner and the MD, 22 Dec 2026): the unsent reports, their mark file, the name key, the
+ *     push and pause times and the reports' own key (`PhoneReports.forget`, through `PhoneLock.forget`). A sign-out tries
+ *     once to send the reports first ([signOut]); another person's sign-in never sends them.
      * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */

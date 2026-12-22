@@ -487,10 +487,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
     renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
-    data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
+    data on this phone will be erased." with "Sign out" and "Cancel") first tries once, for at most 5 seconds, to send
+    the test reports that wait (P331; none waiting: no try). Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person

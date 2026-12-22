@@ -439,13 +439,27 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
+    /** P331: true from "Sign out" until the phone is wiped: only [SigningOut] is shown, so no new work is begun and lost. */
+    private var signingOut by mutableStateOf(false)
+
+    /**
+     * The phone is wiped, off the main thread (P331: phone reports that wait are tried once first, at most 5 s); the
+     * server is told afterwards, when it can be reached.
+     */
     private fun signOut() {
+        if (signingOut) return
+        signingOut = true
         val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
-        val tellServer = account.signOut()
-        traces = tracer.all()
-        readLock()
-        work { tellServer(); tellMail() }
+        work {
+            val tellServer = account.signOut()
+            runOnUiThread {
+                traces = tracer.all()
+                readLock()
+                signingOut = false
+            }
+            tellServer()
+            tellMail()
+        }
     }
 
     /**
@@ -811,7 +825,9 @@ class MainActivity : FragmentActivity() {
                 val inviteFront = com.example.erp.core.inviteInstead(signedOutFront, TestParts.invitations, desk.ready, desk.offered != null, desk.enrolling, desk.hasKey)
                 // Back leaves the invitation page for the Welcome screens: the link is dropped (never used).
                 androidx.activity.compose.BackHandler(enabled = inviteFront) { desk.dropOffered() }
-                if (!Session.isOpen) {
+                if (signingOut) {
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { SigningOut() }
+                } else if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                         if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
                     }

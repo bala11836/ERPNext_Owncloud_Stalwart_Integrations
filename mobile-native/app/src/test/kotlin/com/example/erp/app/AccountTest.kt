@@ -3409,17 +3409,183 @@ class AccountTest {
         assertTrue(account.signedInAs()?.second in setOf(null, "b@example.com"))
     }
 
-    /** P331: a plain sign-out keeps the unsent phone reports (the MD, 21 Dec 2026, 18:22 IST: "i said no for this"). */
-    @Test
-    fun p331_aSignOutKeepsTheUnsentPhoneReports() = Pretend().use { server ->
-        val account = signedInAndOpen(server)
-        until("A is in") { account.door is Door.In }
-        PhoneReportsTest.seed(app)
+    /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: Long = 5_000, run: (PlayedReportLock) -> Unit) {
+        val lockBefore = PhoneReports.lock
+        val limitBefore = PhoneReports.lastSendMs
+        val lock = PlayedReportLock()
+        PhoneReports.forget(app)
+        PhoneReports.lock = lock
+        PhoneReports.lastSendMs = limitMs
         try {
-            account.signOut()
-            assertTrue(PhoneReportsTest.allHeld(app))
+            val now = System.currentTimeMillis()
+            repeat(n) {
+                val text = org.json.JSONObject().put("report_id", "report-$it").put("kind", "crash").toString()
+                PhoneReports.keep(app, PhoneReports.hashOf(app, person), text, now - n + it)
+            }
+            java.io.File(app.noBackupFilesDir, "phone-report-exits-seen.txt").writeText("1\nowner\n1")
+            assertEquals(n, PhoneReports.kept(app).size)
+            run(lock)
         } finally {
             PhoneReports.forget(app)
+            PhoneReports.lock = lockBefore
+            PhoneReports.lastSendMs = limitBefore
+        }
+    }
+
+    private fun noReportLeft(lock: PlayedReportLock) {
+        assertEquals("the reports, the mark file and the name key are gone", emptyList<String>(), PhoneReportsTest.left(app))
+        assertFalse("the reports' own key is gone", lock.made)
+    }
+
+    private fun sentReports(server: Pretend) = server.requests.filter { it.path.endsWith(PhoneReports.METHOD) }
+
+    private fun tookMs(block: () -> Unit): Long = System.nanoTime().let { began -> block(); (System.nanoTime() - began) / 1_000_000 }
+
+    /**
+     * P331, a sign-out (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports, then deletes
+     * whatever is left, along with their mark file and name key"; the MD the same day: "ok"). With signal: each is sent
+     * once under the session that ends, before the server is told of the sign-out, also within the pause after a failure.
+     */
+    @Test
+    fun p331_aSignOutSendsTheUnsentReportsThenDeletesThem() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            java.io.File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
+            val tellServer = account.signOut(null)
+            val sent = sentReports(server)
+            assertEquals(listOf("report-0", "report-1"), sent.map { org.json.JSONObject(it.body).getString("report_id") })
+            assertEquals("under the session that ends", setOf<String?>("access-1"), sent.map { it.bearer }.toSet())
+            noReportLeft(lock)
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+            assertEquals("nothing else of the person stays", nothing, storedRaw())
+            tellServer()
+            assertTrue("the session ends after the reports went", server.asked.indexOf(SignIn.REVOKE) > server.asked.lastIndexOf(PhoneReports.METHOD))
+        }
+    }
+
+    /** P331: without signal the reports are deleted unsent, and nothing about them is shown. */
+    @Test
+    fun p331_aSignOutWithoutSignalDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.close()
+            val took = tookMs { account.signOut(null) }
+            assertTrue("within the limit: $took ms", took < PhoneReports.lastSendMs + 2_000)
+            noReportLeft(lock)
+            assertEquals("no word of it", Door.Out(Account.SIGNED_OUT), account.door)
+            assertEquals(nothing, storedRaw())
+        }
+    }
+
+    /** P331: a busy server: one attempt, then the reports are deleted. */
+    @Test
+    fun p331_aSignOutWithABusyServerDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
+            account.signOut(null)
+            assertEquals("one attempt, stopped at the first failure", 1, sentReports(server).size)
+            noReportLeft(lock)
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+        }
+    }
+
+    /** P331: a slow server holds the sign-out no longer than the limit; its late answer brings nothing back. */
+    @Test
+    fun p331_aSlowServerHoldsTheSignOutNoLongerThanTheLimit() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports(limitMs = 300) { lock ->
+            val held = java.util.concurrent.CountDownLatch(1)
+            server.gate = PhoneReports.METHOD to held
+            server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
+            try {
+                val took = tookMs { account.signOut(null) }
+                assertEquals("the sending was on its way", 1, server.gateWaits.get())
+                assertTrue("it waited for the sending: $took ms", took >= 300)
+                assertTrue("not for the server's answer: $took ms", took < 3_000)
+                assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+                assertFalse(PhoneLock.hasKey(app))
+                noReportLeft(lock)
+            } finally {
+                held.countDown()
+            }
+            until("the late sending ends") { Thread.getAllStackTraces().keys.none { it.name == "phone-report-last" } }
+            assertEquals("the second report is never sent", 1, sentReports(server).size)
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331: nothing kept: a sign-out makes no call for the reports and waits for nothing. */
+    @Test
+    fun p331_aSignOutWithNoReportsDoesNotWait() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports(n = 0) { lock ->
+            account.signOut(null)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331: the pair the sending renewed is the one ended at the server, never the one before it. */
+    @Test
+    fun p331_aPairRenewedByTheSendingIsTheOneEnded() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { _ ->
+            server.valid.clear() // the first report's call is refused once and renews the pair
+            account.signOut(null)()
+            assertEquals("both went after the renewal", setOf("report-0", "report-1"), sentReports(server).filter { it.bearer == "access-2" }.map { org.json.JSONObject(it.body).getString("report_id") }.toSet())
+            assertEquals("one renewal, by the sending", 2, server.issued)
+            assertEquals("access-2", server.requests.last { it.path.endsWith(SignIn.REVOKE) }.form["token"])
+        }
+    }
+
+    /** P331: another person signs in: the earlier person's reports go, never sent under the new sign-in. */
+    @Test
+    fun p331_anotherPersonsSignInDeletesTheEarlierPersonsReportsUnsent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.user = "b@example.com"
+            signIn(account, server)
+            assertEquals("b@example.com", account.user)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331: the sign-in ended elsewhere (a refused renewal, no code): no session is left to send with; the reports go. */
+    @Test
+    fun p331_aSignInEndedByTheServerDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            serverEndsIt(server, account)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331 (the Opus recheck of 20b86538e): a wipe while the person is being read: no name key is written after it. */
+    @Test
+    fun p331_noNameKeyIsWrittenAfterAForget() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            val reading = synchronized(account) {
+                thread { PhoneReports.signedIn(app, account) }.also { waiting ->
+                    until("it waits for the account") { waiting.state == Thread.State.BLOCKED }
+                    PhoneReports.forget(app)
+                }
+            }
+            reading.join(5_000)
+            noReportLeft(lock)
         }
     }
 }

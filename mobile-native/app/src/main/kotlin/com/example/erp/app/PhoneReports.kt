@@ -30,7 +30,8 @@ import kotlin.concurrent.thread
  * - after a crash, a freeze or a native crash: at the next start of a signed-in person, with the log of the run that ended.
  *
  * Kept in the app's private no-backup folder, at most [KEEP] reports of at most [MAX_BYTES] each (the oldest go first);
- * sent with the phone's normal sign-in only, and only under the person who was signed in when it was taken.
+ * sent with the phone's normal sign-in only, and only under the person who was signed in when it was taken. A sign-out
+ * tries once more to send them ([sendLast]), then deletes what is left ([forget]).
  */
 object PhoneReports {
     /** The server's receiving call (the server plan of 21 Dec 2026, section 2: this name, a thin wrapper in phone_app/api.py). */
@@ -89,12 +90,13 @@ object PhoneReports {
      * Who is signed in: the sign-in's number and its person in one read ([Account.signedInAs]), the connection bound to
      * that number ([Account.transportFor]): after a sign-out or another person's sign-in every call of it answers 401 and
      * nothing goes under the next one's token. Null when nobody is signed in: then nothing is taken, sent or deleted.
+     * [e] is read before the person, so a [forget] that comes in between leaves no name key behind.
      */
-    internal fun signedIn(context: Context, account: Account): SignedIn? =
-        account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who), made, { account.signInNumber }, account.transportFor(made)) }
+    internal fun signedIn(context: Context, account: Account, e: Int = epoch.get()): SignedIn? =
+        account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }
 
-    /** [signedIn] of the app's account; a test sets its own. */
-    internal var signIn: (Context) -> SignedIn? = { signedIn(it, Account.of(it)) }
+    /** [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. */
+    internal var signIn: (Context, Int) -> SignedIn? = { context, e -> signedIn(context, Account.of(context), e) }
 
     /** The phone's own log of process [pid] since [since] (ms); a test sets its own (the computer has no `logcat`). */
     internal var logOf: (pid: Int, since: Long) -> String = ::log
@@ -102,12 +104,21 @@ object PhoneReports {
     /** Seals each kept report ([KeyStoreLock]); a test sets its own (the computer has no key store). */
     internal var lock: Lock = KeyStoreLock
 
+    /** Writes one file of P331; a test sets its own (a full storage, a [forget] in the middle of it). */
+    internal var writeFile: (File, ByteArray) -> Unit = { file, bytes -> file.writeBytes(bytes) }
+
+    /** How long a sign-out waits for its one sending ([sendLast]), in all; a test sets its own. */
+    internal var lastSendMs = 5_000L
+
     /** The screen part, its only two uses (P331: removed after the first 3 months, with ScreenCapture.kt). */
     private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part
     internal var screenNow: () -> Shot = ScreenCapture::capture // screen part
 
-    /** Once per process (`ErpApp`). */
-    fun install(app: Application) = installScreens(app)
+    /** Once per process (`ErpApp`): the screen part, and a report past its 14 days goes, also with nobody signed in. */
+    fun install(app: Application) {
+        installScreens(app)
+        runCatching { kept(app) }
+    }
 
     /**
      * A push: true when it asked for a report (and is done with here). Only its kind is read; whatever else it carries
@@ -120,7 +131,7 @@ object PhoneReports {
         thread(name = "phone-report") {
             try {
                 val e = epoch.get()
-                val me = signIn(app) ?: return@thread
+                val me = signIn(app, e) ?: return@thread
                 if (!pushAllowed(app, System.currentTimeMillis(), e)) return@thread
                 val mark = claim(app, me.who, e = e)
                 take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start, e) { epoch.get() == e && me.now() == me.made }
@@ -141,7 +152,7 @@ object PhoneReports {
         thread(name = "phone-report-start") {
             val e = epoch.get()
             val me = try {
-                signIn(app)
+                signIn(app, e)
             } catch (x: Exception) {
                 null
             } ?: return@thread
@@ -159,10 +170,33 @@ object PhoneReports {
     }
 
     /**
+     * A sign-out's one attempt (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports,
+     * then deletes whatever is left"; the MD the same day: "ok"): what is kept is sent under [account]'s sign-in, which
+     * is still good, on its own thread. Returns when that is done or given up, after [lastSendMs] at the latest, and at
+     * once when nothing is kept; the caller then wipes ([forget]). A pause after a failed send is not waited for: there
+     * is no later try. A call still on its way then writes nothing back ([send], [forget]'s epoch). Nothing is shown and
+     * nothing is thrown. Never on the main thread, nor under the account's lock (the sending takes it).
+     */
+    internal fun sendLast(context: Context, account: Account) {
+        if (dir(context).list().isNullOrEmpty()) return
+        val e = epoch.get()
+        val sending = thread(name = "phone-report-last") {
+            try {
+                signedIn(context, account, e)?.let { send(context, it, e, last = true) }
+            } catch (x: Exception) {
+                // What did not go is deleted with the rest.
+            }
+        }
+        runCatching { sending.join(lastSendMs) }
+    }
+
+    /**
      * Everything P331 keeps on the phone goes: the unsent reports, the mark, the name key, the push and pause times and
-     * the reports' own key. Called at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`,
-     * `no_access`, the server's ending codes) and the server's order to remove face work; never at a plain sign-out (the
-     * MD, 21 Dec 2026, 18:22 IST: "i said no for this"; a different person's reports go unsent at their first send).
+     * the reports' own key. Called at every sign-out, after its one attempt to send ([sendLast]), and when another person
+     * signs in (`PhoneLock.forget`), when the server ended the sign-in (`Account.ended`: no session is left to send
+     * with), at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`, `no_access`) and the
+     * server's order to remove face work. The sign-out is the owner's and the MD's decision of 22 Dec 2026; until then a
+     * plain sign-out kept them (the MD, 21 Dec 2026, 18:22 IST: "i said no for this").
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
      * meanwhile, so a report, mark, time or key being made while this runs never survives it.
@@ -172,7 +206,7 @@ object PhoneReports {
         val dir = context.noBackupFilesDir
         File(dir, DIR).deleteRecursively()
         for (name in listOf(SEEN, NAME_KEY, LAST_PUSH, REST)) File(dir, name).delete()
-        KeyStoreLock.forget()
+        lock.forget()
     }
 
     /** Moved by every [forget]; a write begun before it keeps nothing. */
@@ -183,7 +217,7 @@ object PhoneReports {
     /** [file] written unless a [forget] came since [e]; one that came meanwhile has it deleted again. */
     private fun write(file: File, e: Int, bytes: ByteArray) {
         if (moved(e)) return
-        runCatching { file.writeBytes(bytes) }
+        runCatching { writeFile(file, bytes) }
         if (moved(e)) file.delete()
     }
 
@@ -338,26 +372,29 @@ object PhoneReports {
         }
 
     /**
-     * [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed, when [still] says its sign-in
-     * changed, or when a [forget] came since [e] (then the file just written and the key a seal may have made go again).
-     * Then at most [KEEP].
+     * [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed or written whole, when [still]
+     * says its sign-in changed, or when a [forget] came since [e] (then the file just written and the key a seal may have
+     * made go again, however this ends). Then at most [KEEP].
      */
     @Synchronized
     internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), still: () -> Boolean = { true }) {
         if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return
-        val sealed = lock.seal((owner + "\n" + report).toByteArray()) ?: return
-        val dir = dir(context).apply { mkdirs() }
+        val dir = dir(context)
         val file = File(dir, "$now-${UUID.randomUUID()}.bin")
+        var whole = false
         try {
-            file.writeBytes(sealed)
+            val sealed = lock.seal((owner + "\n" + report).toByteArray()) ?: return
+            dir.mkdirs()
+            writeFile(file, sealed)
+            whole = true
         } catch (x: IOException) {
             return // no space: nothing kept
-        }
-        if (moved(e)) {
-            file.delete()
-            dir.deleteRecursively()
-            KeyStoreLock.forget()
-            return
+        } finally {
+            if (!whole) file.delete() // a part of a report
+            if (moved(e)) {
+                dir.deleteRecursively()
+                lock.forget()
+            }
         }
         kept(context, now).dropLast(KEEP).forEach { it.delete() }
     }
@@ -372,13 +409,13 @@ object PhoneReports {
     /**
      * Each kept report, oldest first, under [me]'s own sign-in: gone once the server took it (2xx) or refused it for
      * good (400, 413, 417); on anything else (429, 401, 403, 5xx, no answer) it is kept and the rest wait for the next
-     * start. A report of another person, or one that does not open, is deleted, never sent.
+     * start. A report of another person, or one that does not open, is deleted, never sent. [last]: a sign-out's attempt,
+     * which no pause holds back.
      */
     @Synchronized
-    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get()) {
-        if (rests(context, System.currentTimeMillis())) return
+    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false) {
+        if (!last && rests(context, System.currentTimeMillis())) return
         for (file in kept(context)) {
-            if (moved(e)) break
             val opened = open(file)
             val report = opened?.let { runCatching { JSONObject(it.second) }.getOrNull() }
             if (opened == null || opened.first != me.who || report == null) {
@@ -386,7 +423,8 @@ object PhoneReports {
                 continue
             }
             val args = report.keys().asSequence().associateWith { key -> report.opt(key)?.takeIf { it != JSONObject.NULL }?.toString() }
-            if (me.now() != me.made) break
+            // The sign-in changed, or everything was forgotten, while it was read: it is not sent.
+            if (me.now() != me.made || moved(e)) break
             val reply = me.transport.call(METHOD, args, report.optString("report_id"))
             // The sign-in changed, or everything was forgotten, while the call was on its way: its answer decides nothing.
             if (me.now() != me.made || moved(e)) break
@@ -408,17 +446,18 @@ object PhoneReports {
     /** Refusals that would come again for the same report (invalid, too large, a rule of the server). */
     private val FINAL = setOf(400, 413, 417)
 
-    /** Seals and opens a kept report. */
+    /** Seals and opens a kept report. Only [seal] makes the key; [open] without one is null; [forget] takes it away. */
     internal interface Lock {
         fun seal(plain: ByteArray): ByteArray?
         fun open(sealed: ByteArray): ByteArray?
+        fun forget()
     }
 
     /**
      * P331's own key in Android's key store (AES-256-GCM): no fingerprint and usable while the screen is locked (a push
      * may ask then), as the second safe's (SendSafe); never in StrongBox (too slow for 2 MB). Made at its first use.
      */
-    private object KeyStoreLock : Lock {
+    internal object KeyStoreLock : Lock {
         private const val ALIAS = "phone-report-key"
         private const val STORE = "AndroidKeyStore"
         private const val AES_GCM = "AES/GCM/NoPadding"
@@ -426,14 +465,17 @@ object PhoneReports {
 
         /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it. */
         @Synchronized
-        fun forget() {
+        override fun forget() {
             runCatching { java.security.KeyStore.getInstance(STORE).apply { load(null) }.deleteEntry(ALIAS) }
         }
 
+        /** The key kept, or null when there is none: a report being read while [forget] runs never makes a new one. */
+        private fun key(): javax.crypto.SecretKey? =
+            java.security.KeyStore.getInstance(STORE).apply { load(null) }.getKey(ALIAS, null) as? javax.crypto.SecretKey
+
         @Synchronized
-        private fun key(): javax.crypto.SecretKey {
-            val store = java.security.KeyStore.getInstance(STORE).apply { load(null) }
-            (store.getKey(ALIAS, null) as? javax.crypto.SecretKey)?.let { return it }
+        private fun made(): javax.crypto.SecretKey {
+            key()?.let { return it }
             val spec = android.security.keystore.KeyGenParameterSpec.Builder(
                 ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
             ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
@@ -446,15 +488,16 @@ object PhoneReports {
         }
 
         override fun seal(plain: ByteArray): ByteArray? = try {
-            val cipher = javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.ENCRYPT_MODE, key()) }
+            val cipher = javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.ENCRYPT_MODE, made()) }
             cipher.iv + cipher.doFinal(plain)
         } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
             null
         }
 
         override fun open(sealed: ByteArray): ByteArray? = try {
-            if (sealed.size <= IV_BYTES) null
-            else javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, sealed, 0, IV_BYTES)) }
+            val key = if (sealed.size <= IV_BYTES) null else key()
+            if (key == null) null
+            else javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, sealed, 0, IV_BYTES)) }
                 .doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
         } catch (e: Exception) {
             null

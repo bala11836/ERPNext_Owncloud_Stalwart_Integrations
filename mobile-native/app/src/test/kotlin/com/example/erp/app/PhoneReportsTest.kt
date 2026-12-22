@@ -26,6 +26,34 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
+ * Plays the key store: the bytes reversed and changed, so nothing readable is on the disk. The key ([made]) comes with the
+ * first sealing and goes with [forget], as the phone's own; without it nothing opens.
+ */
+internal class PlayedReportLock : PhoneReports.Lock {
+    var made = false
+
+    /** Runs inside a sealing, once the key is there, and inside an opening, once the text is out (a forget meanwhile). */
+    var during: () -> Unit = {}
+
+    /** The key store makes the key and then does not seal. */
+    var refuses = false
+
+    override fun seal(plain: ByteArray): ByteArray? {
+        made = true
+        during()
+        return if (refuses) null else byteArrayOf(7) + plain.reversedArray().map { (it.toInt() xor 0x5a).toByte() }
+    }
+
+    override fun open(sealed: ByteArray): ByteArray? =
+        if (!made || sealed.firstOrNull() != 7.toByte()) null
+        else sealed.drop(1).map { (it.toInt() xor 0x5a).toByte() }.reversed().toByteArray().also { during() }
+
+    override fun forget() {
+        made = false
+    }
+}
+
+/**
  * P331 (#225, 21 Dec 2026; the review of 75484458d): phone reports: the scrub, the size caps, sealed keeping with an
  * age limit, sending under one sign-in and stopping at the first answer that is not final, the push's gap and kind,
  * nobody signed in, and the phone's exit record read only after each person's own cut.
@@ -41,11 +69,7 @@ class PhoneReportsTest {
     private fun me(who: String = "a") = PhoneReports.SignedIn(who, 1, { number }, transport)
     private val logs = mutableListOf<Pair<Int, Long>>()
 
-    /** Plays the key store: the bytes reversed and changed, so nothing readable is on the disk. */
-    private val fakeLock = object : PhoneReports.Lock {
-        override fun seal(plain: ByteArray) = byteArrayOf(7) + plain.reversedArray().map { (it.toInt() xor 0x5a).toByte() }
-        override fun open(sealed: ByteArray) = if (sealed.firstOrNull() != 7.toByte()) null else sealed.drop(1).map { (it.toInt() xor 0x5a).toByte() }.reversed().toByteArray()
-    }
+    private val fakeLock = PlayedReportLock()
 
     @Before
     fun clean() {
@@ -54,8 +78,11 @@ class PhoneReportsTest {
         File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
         File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
         number = 1
+        fakeLock.during = {}
+        fakeLock.refuses = false
         PhoneReports.lock = fakeLock
-        PhoneReports.signIn = { me() }
+        PhoneReports.writeFile = { file, bytes -> file.writeBytes(bytes) }
+        PhoneReports.signIn = { _, _ -> me() }
         PhoneReports.logOf = { pid, since -> synchronized(logs) { logs += pid to since }; "12-21 10:08:23.123  4321  4350 E App: failed" }
     }
 
@@ -172,6 +199,7 @@ class PhoneReportsTest {
         PhoneReports.lock = object : PhoneReports.Lock {
             override fun seal(plain: ByteArray): ByteArray? = null
             override fun open(sealed: ByteArray): ByteArray? = null
+            override fun forget() = Unit
         }
         keepReport("plain")
         assertTrue(PhoneReports.kept(app).isEmpty())
@@ -266,7 +294,7 @@ class PhoneReportsTest {
     @Test
     fun aPushWhileSignedOutTakesNothingAndKeepsWhatIsKept() {
         keepReport("kept")
-        PhoneReports.signIn = { null }
+        PhoneReports.signIn = { _, _ -> null }
         assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND)))
         Thread.sleep(500)
         assertEquals(1, PhoneReports.kept(app).size)
@@ -314,7 +342,7 @@ class PhoneReportsTest {
     @Test
     fun theStartIsNeverHeld() {
         val gate = CountDownLatch(1)
-        PhoneReports.signIn = { gate.await(5, TimeUnit.SECONDS); null }
+        PhoneReports.signIn = { _, _ -> gate.await(5, TimeUnit.SECONDS); null }
         val began = System.nanoTime()
         PhoneReports.afterStart(app)
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < 1_000)
@@ -387,7 +415,7 @@ class PhoneReportsTest {
         // A push whose sign-in changes while the report is made keeps nothing.
         clean()
         reply = Reply.NoConnection("no signal")
-        PhoneReports.signIn = { PhoneReports.SignedIn("a", 1, { number }, transport) }
+        PhoneReports.signIn = { _, _ -> PhoneReports.SignedIn("a", 1, { number }, transport) }
         PhoneReports.logOf = { _, _ -> number = 2; "12-21 10:08:23.123  4321  4350 E App: failed" }
         assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND)))
         waitFor { File(app.noBackupFilesDir, "phone-report-exits-seen.txt").exists() && number == 2 }
@@ -451,14 +479,15 @@ class PhoneReportsTest {
     }
 
     @Test
-    fun aKeyEraseTakesThemAndASignOutsLockForgetKeepsThem() {
+    fun aKeyEraseAndASignOutsLockForgetTakeThem() {
         val settings = SettingsInUse.now
         val lockPrefs = app.getSharedPreferences("lock", Context.MODE_PRIVATE)
         try {
-            // The sign-out's PhoneLock.forget (the MD, 21 Dec 2026, 18:22 IST): the reports stay.
+            // The sign-out's PhoneLock.forget (the owner and the MD, 22 Dec 2026): what is left of the reports goes.
             seed(app)
             PhoneLock(app).forget()
-            assertTrue(allHeld(app))
+            assertFalse(anyHeld(app))
+            seed(app)
             // The set number of misses erases the key: the reports go with it.
             SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.LOCK_MISSES, 3)!!
             lockPrefs.edit().clear().commit()
@@ -496,7 +525,114 @@ class PhoneReportsTest {
         assertFalse(File(app.noBackupFilesDir, "phone-report-rest.txt").exists())
     }
 
+    /** The Opus recheck of 20b86538e: a forget while a report is being sealed: no file, no folder and no key is left. */
+    @Test
+    fun aForgetInsideASealingLeavesNothing() {
+        fakeLock.during = { PhoneReports.forget(app); fakeLock.made = true } // the key store made its key just after
+        keepReport("x")
+        assertNothingLeft("sealed")
+        // The key store made its key and then sealed nothing.
+        fakeLock.refuses = true
+        keepReport("x")
+        assertNothingLeft("not sealed")
+        // The storage is full as well.
+        fakeLock.refuses = false
+        PhoneReports.writeFile = { _, _ -> throw java.io.IOException("no space") }
+        keepReport("x")
+        assertNothingLeft("not written")
+    }
+
+    /** A write that stops half-way leaves no part of a report, and the reports kept before stay. */
+    @Test
+    fun aFailedWriteLeavesNoPartOfAReport() {
+        keepReport("before", now = System.currentTimeMillis() - 1)
+        PhoneReports.writeFile = { file, bytes -> file.writeBytes(bytes.copyOf(3)); throw java.io.IOException("no space") }
+        keepReport("x")
+        assertEquals(1, File(app.noBackupFilesDir, "phone-reports").list()!!.size)
+        assertEquals("a", PhoneReports.open(PhoneReports.kept(app).single())?.first)
+        assertTrue("the key of the kept report stays", fakeLock.made)
+    }
+
+    /** A forget while a report is being opened: it is not sent any more, and no key comes back. */
+    @Test
+    fun aForgetInsideAnOpeningSendsNothing() {
+        keepReport("x")
+        fakeLock.during = { PhoneReports.forget(app) }
+        PhoneReports.send(app, me())
+        assertTrue(calls.isEmpty())
+        assertNothingLeft("opened")
+    }
+
+    /** A forget between the check and the write of a mark, a time or a name key: the file just written goes again. */
+    @Test
+    fun aForgetInsideASmallWriteLeavesNoFile() {
+        PhoneReports.writeFile = { file, bytes -> PhoneReports.forget(app); file.writeBytes(bytes) }
+        PhoneReports.claim(app, "a", now = 1_000)
+        PhoneReports.pushAllowed(app, 1_000)
+        PhoneReports.hashOf(app, "a.person@example.test")
+        assertNothingLeft("small files")
+    }
+
+    /** A sign-out's attempt is not held by the pause after an earlier failure; every other sending is. */
+    @Test
+    fun onlyASignOutsAttemptPassesThePause() {
+        keepReport("x")
+        reply = Reply.NoConnection("no signal")
+        PhoneReports.send(app, me())
+        reply = Reply.Answer(200)
+        PhoneReports.send(app, me())
+        assertEquals(1, calls.size)
+        PhoneReports.send(app, me(), last = true)
+        assertEquals(2, calls.size)
+        assertTrue(PhoneReports.kept(app).isEmpty())
+    }
+
+    /** At most 14 days, also with nobody signed in: the start of the app's process deletes an older report. */
+    @Test
+    fun theProcessStartDeletesAReportPastItsAge() {
+        PhoneReports.signIn = { _, _ -> null }
+        val now = System.currentTimeMillis()
+        keepReport("old", now = now)
+        val dir = File(app.noBackupFilesDir, "phone-reports")
+        val old = File(dir, "${now - PhoneReports.MAX_AGE_MS - 1_000}-old.bin")
+        assertTrue(dir.listFiles()!!.single().renameTo(old))
+        keepReport("new")
+        PhoneReports.install(RuntimeEnvironment.getApplication())
+        assertFalse(old.exists())
+        assertEquals("the newer one stays", 1, dir.list()!!.size)
+    }
+
+    /**
+     * The phone's own key store, played by [PlayedKeyStore] (the computer has none): reading a report without its key
+     * gives nothing and never makes a key; only sealing does.
+     */
+    @Test
+    fun theKeyStoreLockMakesAKeyOnlyToSeal() {
+        val lock = PhoneReports.KeyStoreLock
+        java.security.Security.addProvider(PlayedKeyStore())
+        try {
+            val sealed = lock.seal("a report".toByteArray())!!
+            assertEquals("a report", lock.open(sealed)?.toString(Charsets.UTF_8))
+            assertEquals(setOf("phone-report-key"), PlayedKeyStore.keys.keys.toSet())
+            lock.forget()
+            assertTrue(PlayedKeyStore.keys.isEmpty())
+            assertEquals(null, lock.open(sealed))
+            assertTrue("reading made no key", PlayedKeyStore.keys.isEmpty())
+        } finally {
+            java.security.Security.removeProvider("AndroidKeyStore")
+            PlayedKeyStore.keys.clear()
+        }
+    }
+
+    private fun assertNothingLeft(what: String) {
+        assertEquals(what, emptyList<String>(), left(app))
+        assertFalse("$what: no key", fakeLock.made)
+    }
+
     companion object {
+        /** Every file and folder of P331 on the phone now, by name. */
+        fun left(app: Context): List<String> = app.noBackupFilesDir.list().orEmpty().filter { it.startsWith("phone-report") }
+
         /** The P331 files as a phone keeps them: a report, the mark and the name key (for the wipe-path tests). */
         fun seed(app: Context) {
             File(app.noBackupFilesDir, "phone-reports").apply { mkdirs() }.resolve("1-seed.bin").writeText("sealed")
@@ -511,6 +647,47 @@ class PhoneReportsTest {
         )
 
         fun anyHeld(app: Context) = files(app).any { it.exists() }
-        fun allHeld(app: Context) = files(app).all { it.exists() }
+    }
+}
+
+/** An "AndroidKeyStore" in memory for one test: AES keys only, by their alias. */
+internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", "1.0", "a test's own") {
+    init {
+        put("KeyStore.AndroidKeyStore", Store::class.java.name)
+        put("KeyGenerator.AES", Maker::class.java.name)
+    }
+
+    class Store : java.security.KeyStoreSpi() {
+        override fun engineLoad(stream: java.io.InputStream?, password: CharArray?) = Unit
+        override fun engineGetKey(alias: String, password: CharArray?): java.security.Key? = keys[alias]
+        override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
+        override fun engineContainsAlias(alias: String) = alias in keys
+        override fun engineAliases(): java.util.Enumeration<String> = java.util.Collections.enumeration(keys.keys)
+        override fun engineSize() = keys.size
+        override fun engineIsKeyEntry(alias: String) = alias in keys
+        override fun engineIsCertificateEntry(alias: String) = false
+        override fun engineGetCertificateChain(alias: String): Array<java.security.cert.Certificate>? = null
+        override fun engineGetCertificate(alias: String): java.security.cert.Certificate? = null
+        override fun engineGetCertificateAlias(cert: java.security.cert.Certificate?): String? = null
+        override fun engineGetCreationDate(alias: String): java.util.Date? = null
+        override fun engineSetKeyEntry(alias: String, key: java.security.Key, password: CharArray?, chain: Array<out java.security.cert.Certificate>?) = throw UnsupportedOperationException()
+        override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out java.security.cert.Certificate>?) = throw UnsupportedOperationException()
+        override fun engineSetCertificateEntry(alias: String, cert: java.security.cert.Certificate?) = throw UnsupportedOperationException()
+        override fun engineStore(stream: java.io.OutputStream?, password: CharArray?) = Unit
+    }
+
+    class Maker : javax.crypto.KeyGeneratorSpi() {
+        private var alias = ""
+        override fun engineInit(random: java.security.SecureRandom?) = Unit
+        override fun engineInit(keysize: Int, random: java.security.SecureRandom?) = Unit
+        override fun engineInit(params: java.security.spec.AlgorithmParameterSpec?, random: java.security.SecureRandom?) {
+            alias = (params as android.security.keystore.KeyGenParameterSpec).keystoreAlias
+        }
+        override fun engineGenerateKey(): javax.crypto.SecretKey =
+            javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES").also { keys[alias] = it }
+    }
+
+    companion object {
+        val keys = java.util.concurrent.ConcurrentHashMap<String, javax.crypto.SecretKey>()
     }
 }

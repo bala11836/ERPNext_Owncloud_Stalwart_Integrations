@@ -8,9 +8,13 @@ discussion that led to a decision is not repeated here.
 
 - **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
   reports in the production app for the first 3 months, as a log part and a screen part; the screen part is removed on
-  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports stay at a plain sign-out
-  (the MD, 21 December 2026, 18:22 IST: "i said no for this"); they go at a key erase, a deactivation and the server's
-  wipe order (owner's review of PR #485).
+  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports go at a key erase, a
+  deactivation and the server's wipe order (owner's review of PR #485).
+- **Changed, sign-out (both, 22 December 2026):** the owner: "at sign-out the phone first tries to send the unsent
+  reports, then deletes whatever is left, along with their mark file and name key."; the MD, asked the same with "I
+  suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
+  nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
+  for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
 - **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
   screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
   of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the

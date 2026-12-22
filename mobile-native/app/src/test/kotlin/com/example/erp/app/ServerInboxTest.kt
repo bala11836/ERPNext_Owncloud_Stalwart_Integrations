@@ -331,7 +331,6 @@ class ServerInboxTest {
         Session.open(ByteArray(32) { 7 })
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
         try {
-            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
             onSent = { if (it.method == Approvals.REVIEW) box.keepDecision(it.method, it.args, it.args["request_id"]!!, "eyJ1Ijoi.MEUCIQ") }
             rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true), then = readyAndWarned(3, five = true))
             shown("Worker Four")

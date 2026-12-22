@@ -2,7 +2,7 @@
 the request log, the guard with its signature check and the sign-in registry, on the fake site of
 `test_presence_gates`. The database is a few small tables that are put back when a request is refused.
 
-One class per part; the test names say the threat. These checks fail if anything a computer calls changes a setting; if
+The numbers T1 to T15 are the threats of the design (#225, 22 December 2026). These checks fail if anything a computer calls changes a setting; if
 a change is saved without the same person's key phone, its signature, a check-in or the computer sign-in still live; if
 it can be saved twice, late, after the setting changed, or with anything but what the phone was shown; if the QR code
 holds more than the one-time ID; or if "Not me" is not told to the owner.
@@ -263,6 +263,8 @@ class TheWholeWay(Computer):
         self.assertEqual((shown['page'], shown['key'], shown['before'], shown['value'], shown['reason']),
                          (PAGE, KEY, '3', '5', REASON))
         self.assertEqual(shown['label'], app_settings.BY_KEY[KEY].label)
+        self.assertEqual(shown['started_at'], str(gates.NOW[0]))  # T2: when and from which sign-in, for "Not me"
+        self.assertRegex(shown['computer_signed_in_at'], r'\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\Z')
         self.assertEqual(self.confirm(started['change']),
                          {'code': 'done', 'page': PAGE, 'key': KEY, 'value': 5, 'request_id': RID(1)})
         self.assertEqual((self.values[KEY], self.saves), (5, 1))
@@ -288,7 +290,7 @@ class TheWholeWay(Computer):
 
 
 class TheComputerChangesNothing(Computer):
-    """T1: what a stolen or left-open computer session can do."""
+    """The main promise: what a stolen or left-open computer session can do."""
 
     def test_every_computer_call_leaves_every_setting_as_it_was(self):
         before = dict(self.values)
@@ -397,7 +399,7 @@ class WhatIsAsked(Computer):
         self.assertEqual(self.tables[CHANGE], {})
 
     def test_the_code_holds_only_a_random_id(self):
-        """T4: a photo of the code shows no setting, value or name, and opens nothing by itself."""
+        """T7: a photo of the code shows no setting, value or name, and opens nothing by itself."""
         ids = [self.start(value)['change'] for value in ('5', '6', '7')]
         self.assertEqual(len(set(ids)), 3)
         for (text, title), change in zip(self.drawn, ids):
@@ -406,7 +408,7 @@ class WhatIsAsked(Computer):
             self.assertNotIn('http', text + title)
 
     def test_one_waiting_change_a_person(self):
-        """T5: two computers, or two tabs: the newest counts, the older code is dead."""
+        """T8: two computers, or two tabs: the newest counts, the older code is dead."""
         first = self.start()['change']
         self.computer(ADMIN, sid='second-computer')
         second = self.start('6')['change']
@@ -433,7 +435,7 @@ class WhatIsAsked(Computer):
         self.confirm_refused('change_gone', change)
 
     def test_a_second_computer_of_the_same_person(self):
-        """T5: signing in on a second computer ends the first (P172), so its waiting change is dead too."""
+        """T8: signing in on a second computer ends the first (P172), so its waiting change is dead too."""
         change = self.start()['change']
         self.computer(ADMIN, sid='second-computer')
         for call in (api.computer_change_status, api.computer_change_cancel):
@@ -442,8 +444,17 @@ class WhatIsAsked(Computer):
         self.confirm_refused('computer_signed_out', change)
 
 
+    def test_a_reason_with_markup_stays_text(self):
+        """T6: kept and answered as typed; the page and the phone show it as text (their pull requests)."""
+        reason = '<b>approved by the owner</b>'
+        change = self.start(reason=reason)['change']
+        self.phone()
+        self.assertEqual(self.request(api.computer_change, change)['reason'], reason)
+        self.assertEqual(self.confirm(change, reason=reason)['code'], 'done')
+
+
 class AnotherPerson(Computer):
-    """T2: someone sends the admin the code of THEIR change."""
+    """T1: someone sends the admin the code of THEIR change."""
 
     def test_another_admins_phone_sees_and_changes_nothing(self):
         change = self.start()['change']
@@ -477,7 +488,7 @@ class AnotherPerson(Computer):
 
 
 class WhatIsSigned(Computer):
-    """T3 and T14: what was shown is what is signed is what is saved."""
+    """T4 and T5: what was shown is what is signed is what is saved."""
 
     def test_any_other_value_than_the_one_started_is_refused(self):
         change = self.start()['change']
@@ -536,7 +547,7 @@ class WhatIsSigned(Computer):
 
 
 class OnlyOnce(Computer):
-    """T6 and T7."""
+    """T3 and T9: a replay, a lost answer, two at once."""
 
     def test_a_lost_answer_sent_again_gets_the_first_answer(self):
         change = self.start()['change']
@@ -607,7 +618,7 @@ class OnlyOnce(Computer):
 
 
 class InTime(Computer):
-    """T8, T9."""
+    """T7, T9, T14 and "changed meanwhile"."""
 
     def test_the_last_second_and_the_first_too_late(self):
         change = self.start()['change']
@@ -662,7 +673,7 @@ class InTime(Computer):
 
 
 class GuessedIds(Computer):
-    """T11."""
+    """T11 and T15."""
 
     def test_unknown_used_and_late_look_the_same(self):
         change = self.start()['change']

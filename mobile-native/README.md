@@ -225,10 +225,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   back, never followed, and reads as "signed out"), encrypted only (the device's own loopback address is the single
   exception, for the tests' pretend server; the manifest forbids cleartext as well), sends the tracking number with
   every call (`X-Request-ID`), the app's version on every call (`X-App-Version`, P158: from this client only, never
-  from a web page) and the sign-in token only as a header. Every call but a face file has a total time limit (b59,
+  from a web page) and the sign-in token only as a header. Every call but the pages of the workers' face numbers (`FacePhone.DOWNLOAD`) has a total time limit (b59,
   `core` `CallLimits`: 20 s for a read or a sign-in step, 60 s for a save or the token endpoint; b83: a file streamed to the phone
   30 s plus 1 s for every 32 KiB of its expected size (8 KiB for a Drive file or a mail attachment, which start again), at most 30 minutes; its part file kept for the next try's resume and never written after the limit), name lookup and request body included;
-  past it the connection is ended and the call answers as "no answer", as a lost connection does. A token renewal holds
+  past it the connection is ended and the call answers as "no answer", as a lost connection does. P333: at most 6 calls
+  run at once, 4 ordinary ones and 2 kept for decisions and sign-in steps (so those never wait behind photo saves or file
+  downloads; the start call counts as one after a sign-in, an unlock or a refused write, not when a screen reads it). The
+  face-number pages, one at a time, run outside both pools, so there can be a 7th call; the rest wait their turn (never refused), and a call's limit starts at its turn, the wait having its own
+  allowance (its limit, at least 60 s), so a call can take its limit plus that wait (a save up to 2 minutes); one that
+  gets no turn ends as "no answer", nothing sent, and never runs later. A token renewal holds
   no lock during its network call: a call that needs the same renewal waits for it at most 25 s. Every write the app makes carries its request ID under
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
@@ -1560,8 +1565,8 @@ when the signal returns are sent one at a time. Verify my number and a sign-up's
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
 **The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
-lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) goes at
-once, one try; background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
+lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
+in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
 busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
 sent again unless the person tapped, a save went through or something arrived in between; one recovery pass runs at the hold's end (core `Recovery` R15: "It is read again by itself shortly."); big transfers (lane 4: the face files, through

@@ -58,12 +58,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * a new fingerprint, all through FaceKit; with face work also the server's wipe order) and at every [com.example.erp.app.Safe]
  * wipe, when the server says `registered: false` or sends a new version, when the person says no, when the sign-in ends
  * by itself (the yes stays, so the same person's next sign-in fetches it again), and when the proven time since the last
- * good answer passes `wipe_after_days`: looked at when the app's process starts ([check], also with no signal, locked or
- * signed out), when a start finds the offline limit passed, at every start answer and at every use. A time that cannot
- * be trusted only locks it (rule 7).
+ * good answer passes `wipe_after_days`: looked at when the app's process starts and whenever its screen comes to the front
+ * ([check], also with no signal, locked, signed out or at "update needed"), when a start finds the offline limit passed,
+ * at every start answer that lets the person in and at every use. A time that cannot be trusted only locks it (rule 7).
  *
  * A withdrawal ("Remove my face", a no) that the phone could not finish is marked by an empty file ([removal]) and
- * finished by the next [check] or start answer; until then the yes does not count: nothing is fetched and nobody asked.
+ * finished by the next [check]; until then the yes does not count: nothing is fetched and nobody asked.
  *
  * A copy or an answer of another face model than this app's (OF16; owner's agent, 22 Dec 2026) is never compared and
  * nothing is shown. The usual path when the server changes its model: it first says `registered: false` (nobody is
@@ -121,6 +121,7 @@ object OwnFaceKeep {
     @Volatile internal var upAtAnswer: Long? = null
     @Volatile private var wipes = 0
     private val worker = Executors.newSingleThreadExecutor()
+    private val checkWaits = java.util.concurrent.atomic.AtomicBoolean()
 
     /** What the last start answer offered (null: nothing), for whom, and the line bound to that sign-in. */
     @Volatile var offer: OwnFace.Offer? = null
@@ -146,13 +147,17 @@ object OwnFaceKeep {
     }
 
     /**
-     * When the app's process starts (ErpApp) and when a start finds the offline limit passed (Account): a removal not
-     * finished is finished, and a copy past its days goes, whatever the sign-in. Needs no key, no signal and no screen.
-     * Never called while a sign-out's wipe is due: that deletes it all.
+     * When the app's process starts (ErpApp), whenever its screen comes to the front (MainActivity) and when a start finds
+     * the offline limit passed (Account): a removal not finished is finished, and a copy past its days goes, whatever the
+     * sign-in. Needs no key and no signal. Never called while a sign-out's wipe is due: that deletes it all.
+     * Cheap to repeat: nothing without a copy, and never more than one waiting behind a slow fetch.
      */
     fun check(context: Context) {
         val app = context.applicationContext
-        if (unfinished(app) || dir(app).exists()) worker.execute { checkNow(app) }
+        if ((unfinished(app) || dir(app).exists()) && checkWaits.compareAndSet(false, true)) worker.execute {
+            checkWaits.set(false) // before the look: a call from here on gets its own
+            checkNow(app)
+        }
     }
 
     /** [check]'s step on the calling thread, never throwing. */

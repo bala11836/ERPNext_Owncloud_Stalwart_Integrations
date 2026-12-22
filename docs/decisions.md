@@ -14426,14 +14426,15 @@ check themselves in keep their existing workflows.
     face work also the server's wipe order), on a new
     version, on `registered: false`, on a "no", when the sign-in ends by itself (refused, or too long unused; the yes
     stays, so the same person's next sign-in fetches it again), and after `days_without_contact_wipe` of proven time; an
-    untrusted clock only locks it. The days are looked at when the app's process starts (also locked, signed out or
-    without signal), when an opening finds the offline limit passed, at every start answer and at every use. An app that
-    is never started looks at nothing; its copy goes at its next start. At a sign-out the copy, its times, the yes and the role answer are parts of the wipe that
+    untrusted clock only locks it. The days are looked at when the app's process starts and whenever its screen
+    comes to the front (also locked, signed out, without signal or at "update needed"), when a start finds the offline
+    limit passed, at every start answer that lets the person in and at every use. An app that is never started looks at
+    nothing; its copy goes at its next start. At a sign-out the copy, its times, the yes and the role answer are parts of the wipe that
     say whether they went: one that stays leaves the sign-out unfinished, and the next start runs the wipe again (P323).
     "Remove my face from this phone" on My attendance takes the yes back: the yes first, then the copy, then the yes
     once more if the storage refused it. Not finished (a full phone, a folder that cannot be deleted): an empty mark file
     beside the copy holds it, nothing is fetched or asked while it stands, the row stays with one sentence, and the next
-    start of the app finishes it. A face wipe with a part that stayed is done again the same way (an account switched off).
+    time the app starts or comes to the front finishes it. A face wipe with a part that stayed is done again the same way (an account switched off).
     Known limit: a storage that refuses even an empty file holds the removal in the running app only. The hint never
     refuses, delays or changes a check-in; nothing it decides is sent: a person without face work keeps the plain
     camera and the model reads the given photo for the hint only.

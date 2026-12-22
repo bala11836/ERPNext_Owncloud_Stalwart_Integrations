@@ -738,6 +738,8 @@ class MainActivity : FragmentActivity() {
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
         com.example.erp.face.PhoneFaces.checkAge(this)
+        // P349: the person's own face is deleted past its days; the same look, on every door. A wipe still due deletes it all.
+        if (!Account.wipeDue(this)) com.example.erp.face.OwnFaceKeep.check(this)
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         Recover.arrived()

@@ -636,6 +636,27 @@ class OwnFaceKeepTest {
         waitFor { !kept.exists() }
     }
 
+    /** The screen's every return to the front asks: while the worker is held by a slow fetch only one look waits, and it still comes. */
+    @Test fun manyChecksBehindASlowFetchAreOneLook() {
+        keptCopy()
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        OwnFaceKeep.photoFace = { _, _ -> held.countDown(); release.await(5, java.util.concurrent.TimeUnit.SECONDS); null }
+        OwnFaceKeep.hintFromPhoto(app, employee, "data:image/jpeg;base64,AAAA")
+        assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val looks = java.util.concurrent.atomic.AtomicInteger()
+        OwnFaceKeep.clock = object : FaceClock by clock {
+            override fun up(context: Context): Long { looks.incrementAndGet(); return clock.up(context) }
+        }
+        repeat(50) { OwnFaceKeep.check(app) }
+        release.countDown()
+        waitFor { looks.get() >= 2 }
+        Thread.sleep(300)
+        assertEquals("the photo's look and one check", 2, looks.get())
+        OwnFaceKeep.check(app)
+        waitFor { looks.get() == 3 } // and the next one is not lost
+    }
+
     @Test fun theProcessStartLocksButKeepsACopyWhoseTimeCannotBeTrusted() {
         keptCopy()
         processStarts()

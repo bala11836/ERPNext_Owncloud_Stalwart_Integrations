@@ -46,6 +46,9 @@ SAVED, BY_COMPUTER, REPLACED, NOT_ME = 'saved', 'cancelled', 'replaced', 'not_me
 CODE = 'ERP-CHANGE:1:'   # what the QR code starts with; not a web address, so only the app's own scanner opens it
 VALUE_MAX = 4000
 TRIED_EVERY_S = 3600     # a refused try is written down once per person and change in this time
+JOINERS = '\u200c\u200d'   # zero width non-joiner and joiner
+VIRAMA = 9               # the combining class of the sign that joins two consonants in Indian scripts
+FILLERS = '\u115f\u1160\u3164\uffa0\u2800'  # Hangul fillers, the empty Braille pattern: letters that show nothing
 KEEP_DAYS = 30           # a change nobody confirmed; saved and stopped ones stay as the record
 
 # The lists the computer may read. The owner's answer to question 2 of the design changes this one line: `face_phones`
@@ -174,22 +177,27 @@ def _same(default, one, other):
     return one == other
 
 
-def _visible(text, lines=False):
+def _visible(text, value=False):
     """Refuse what a person cannot see on the phone: control and format characters (marks that turn the writing
-    direction, for one). `lines`: a list setting has one item per line."""
-    for char in str(text or ''):
-        if unicodedata.category(char) in ('Cc', 'Cf', 'Cs', 'Co', 'Zl', 'Zp') and not (lines and char == '\n'):
+    direction, for one) and letters drawn as nothing (`FILLERS`). A `value` may have lines (a list setting has one item
+    per line); a reason may have a joiner directly after a virama, where Indian scripts need it to write a word."""
+    text = str(text or '')
+    for before, char in zip(' ' + text, text):
+        if (char == '\n') if value else (char in JOINERS and unicodedata.combining(before) == VIRAMA):
+            continue
+        if char in FILLERS or unicodedata.category(char) in ('Cc', 'Cf', 'Cs', 'Co', 'Zl', 'Zp'):
             _refuse(_('This text has hidden characters or a line break. Type it again.'), 'text_not_allowed')
 
 
-def _checked(doctype, key, value):
+def _checked(page, doctype, key, value):
     """The value as the settings page's own checks leave it (an empty one is its default), tried on a copy that is
     never saved. Every page writes what it checked back, so this is what a save stores; `confirm` looks again."""
     value = admin_phone.sent_value(value)
     if len(str(value or '')) > VALUE_MAX:
         _refuse(_('This value is too long.'), 'setting_invalid')
-    _visible(value, lines=True)
+    _visible(value, value=True)
     doc = frappe.get_single(doctype)
+    admin_phone.nothing_held(page, key, doc)
     doc.set(key, value)
     try:
         doc.validate()
@@ -210,7 +218,7 @@ def start(page, key, value, reason):
     doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
     if owner_only:
         _refuse(_('Only the owner can change this security setting.'), 'owner_only', frappe.PermissionError)
-    before, after = _stored(doctype, key), _checked(doctype, key, value)
+    before, after = _stored(doctype, key), _checked(page, doctype, key, value)
     if _same(default, before, after):
         _refuse(_('This is the value now. Change it first.'), 'nothing_to_change')
     change = secrets.token_urlsafe(16)  # 128 random bits
@@ -306,8 +314,7 @@ def confirm(change, page, key, value, reason, before):
             f'confirmed on the key phone signed in at {_text(phone_at)} (sign-in {phone}). ')
     answer = admin_phone.change_setting(page, key, row.new_value or '', row.reason, row.before_value or '', note)
     # The last look, after the save and its Activity Log row: what is stored is what the phone showed. A page that
-    # stored something else is undone; so is an answer "done" when a database lock error at the log row (which never
-    # stops a change) had undone the save.
+    # stored something else is undone, and nothing is called done that was undone before this line.
     if not _same(default, _stored(doctype, key), row.new_value or ''):
         _refuse(_('The setting was not saved the way you saw it, so nothing was changed. Scan the code again.'),
                 'not_saved')

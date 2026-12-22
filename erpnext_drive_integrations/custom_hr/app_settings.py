@@ -381,7 +381,7 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
         try:
             number = float(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
         if not math.isfinite(number) or number != int(number):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
@@ -812,6 +812,28 @@ def version_values(part):
     from erpnext_drive_integrations.custom_hr import face_settings
     keys = OWNER_ONLY if part == 'app' else face_settings.OWNER_ONLY
     return {k: record[k] for k in keys if k in record}
+
+
+def written_around(part, stored):
+    """The security keys of one page (`app` or `face`) whose `stored` value (a function of the key; empty: the
+    default) is not the newest version's. A value that cannot be read or is out of range is not the version's either:
+    it must be named here, never stop the save that puts it right."""
+    from erpnext_drive_integrations.custom_hr import face_settings
+
+    def now(key):
+        if part == 'app':
+            return effective(BY_KEY[key], stored(key))
+        number = face_settings.cast(face_settings.BY_KEY[key], stored(key))
+        return face_settings.DEFAULTS[key] if number is None else number
+    found = []
+    for key, official in version_values(part).items():
+        try:
+            same = now(key) == official
+        except ValueError:
+            same = False
+        if not same:
+            found.append(key)
+    return found
 
 
 def value(key):

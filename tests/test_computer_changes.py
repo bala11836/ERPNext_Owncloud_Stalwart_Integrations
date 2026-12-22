@@ -478,8 +478,24 @@ class WhatIsAsked(Computer):
                 self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, '5', f'more{bad}time for all')
                 if bad != '\n':  # a list setting has one item per line
                     self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, f'5{bad}5', REASON)
+        for filler in ('\u3164', '\u2800', '\u1160'):
+            self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, '5', f'more{filler}time for all')
+            self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, f'5{filler}', REASON)
         self.assertEqual(self.tables[CHANGE], {})
         self.start(reason='more time for all, Café à côté: 5 %')
+
+    def test_a_reason_in_an_indian_script_keeps_its_joiners(self):
+        """A joiner right after a virama is part of how a word is written; anywhere else, and in a value, it is hidden."""
+        virama = {'Telugu': '\u0c15\u0c4d', 'Hindi': '\u0915\u094d', 'Kannada': '\u0c95\u0ccd', 'Malayalam': '\u0d28\u0d4d'}
+        for script, letters in virama.items():
+            for joiner in ('\u200c', '\u200d'):
+                with self.subTest(script=script, joiner=ascii(joiner)):
+                    reason = f'more time {letters}{joiner}{letters[0]} for all'
+                    self.assertEqual(self.start(reason=reason)['reason'], reason)
+                    for bad in (f'more time {letters}{joiner}{joiner} for all', f'more time {letters[0]}{joiner} for all',
+                                f'more time{joiner} for all', f'{joiner}more time for all'):
+                        self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, '5', bad)
+                    self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, f'{letters}{joiner}', REASON)
 
 
 class TheLastLook(Computer):
@@ -858,21 +874,22 @@ PAGES = {  # DocType: (module under the app, class)
 }
 APP = 'erpnext_drive_integrations'
 VERSION = app_settings.VERSION_DOCTYPE
-ODD = ('', None, '  ', '1e2', '1_2_0', '7:5:', '07:05:00 tonight', '07:05 ', 'abc', '0', 0, True)
+ODD = ('', None, '  ', '1e2', '1_2_0', '7:5:', '07:05:00 tonight', '07:05 ', 'abc', '0', 0, True,
+       '9' * 400, 10 ** 400, '1e400', 1e400)  # too large for a float, or read as endless
 
 
 def cint(value):
     """Frappe's: anything that is no number is 0."""
     try:
         return int(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
 def flt(value):
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
 
 
@@ -990,8 +1007,8 @@ class EveryPage(RealPages):
                     with self.subTest(page=page, key=key, value=odd):
                         try:
                             doc.validate()
-                        except (fake.ValidationError, fake.PermissionError, ValueError):
-                            continue  # refused, nothing stored
+                        except (fake.ValidationError, fake.PermissionError):
+                            continue  # refused with a sentence, nothing stored
                         shown = admin_phone.as_text(doc.get(key))
                         doc.save()
                         self.assertTrue(self.same(doctype, key, shown), (shown, self.singles[doctype].get(key)))
@@ -1000,6 +1017,61 @@ class EveryPage(RealPages):
                         taken += 1
                     self.singles[doctype] = before
         self.assertGreater(taken, 300)
+
+    def test_a_number_too_large_or_not_readable_is_refused_with_a_sentence(self):
+        for page, key in (('app', 'remind_hours'), ('face', 'capture_per_hour'), ('notifications', 'reminder_hours'),
+                          ('notifications', 'mail_max_age_seconds')):
+            for number in ('9' * 400, 10 ** 400, '1e400', 1e400):
+                with self.subTest(page=page, key=key, number=str(number)[:6]):
+                    self.assertTrue(self.turned_away('setting_invalid', api.computer_change_start, page, key, number, REASON))
+        self.owner = True  # a security number: the owner's phone gets the sentence too, not a server error
+        self.phone()
+        key = next(iter(self.found['signup'][2]))
+        for number, bad in enumerate(('abc', '1e400', '-5')):
+            body = dict(page='signup', key=key, value=bad, reason=REASON)
+            self.sign(body, RID(70 + number))
+            self.assertIn('a whole number from', self.turned_away('setting_invalid', api.admin_setting_set, **body))
+
+    def test_a_security_setting_written_around_the_page_never_becomes_official_unseen(self):
+        """The second security review: the owner confirms one shown setting, and the save would record another one, written
+        straight into the database, as the owner's newest value."""
+        self.owner = True
+        for number, (page, key, held, good, bad) in enumerate((
+                ('app', 'remind_hours', 'lock_misses', '4', '10'), ('app', 'remind_hours', 'lock_misses', '4', '999'),
+                ('face', 'capture_per_hour', 'match_line', '0.55', '0.5'),
+                ('face', 'capture_per_hour', 'match_line', '0.55', 'abc'))):
+            with self.subTest(page=page, held=held, bad=bad):
+                doctype = self.found[page][0]
+                self.back_to(ADMIN)
+                self.singles[doctype][held] = good
+                app_settings.forget_newest()
+                fake.get_single(doctype).save()  # the owner's own save on the page
+                before, new = self.singles[doctype][key], str(100 + number) if page == 'face' else str(5 + number)
+                started = self.start(new, key, page)
+                self.singles[doctype][held] = bad  # around the page, after the change was started
+                self.keep()
+                kept = copy.deepcopy((self.singles, self.versions))
+                label = next(item[1] for item in self.found[page][1] if item[0] == held)
+                # the computer's way: at the confirmation, and already at the start of another one
+                self.phone()
+                body = self.body(started['change'], page=page, key=key, value=new, before=before)
+                self.sign(body, RID(10 * number + 11))
+                self.assertIn(label, self.turned_away('setting_invalid', api.admin_setting_set, **body))
+                self.back_to(ADMIN)
+                self.assertIn(label, self.turned_away('setting_invalid', api.computer_change_start, page, key, new, REASON))
+                # the phone alone
+                self.phone()
+                alone = dict(page=page, key=key, value=new, reason=REASON, before=before)
+                self.sign(alone, RID(10 * number + 12))
+                self.assertIn(label, self.turned_away('setting_invalid', api.admin_setting_set, **alone))
+                self.assertEqual((self.singles, self.versions), kept)
+                # the setting itself is shown when it is changed, so the owner may put it right; then all goes on
+                right = dict(page=page, key=held, value=good, reason=REASON, before=bad)
+                self.sign(right, RID(10 * number + 13))
+                self.request(api.admin_setting_set, **right)
+                self.sign(body, RID(10 * number + 14))
+                self.assertEqual(self.request(api.admin_setting_set, **body)['code'], 'done')
+                self.assertEqual(json.loads(self.versions[-1].settings)[page][held], float(good))
 
     def test_a_time_with_more_text_is_refused(self):
         for value in ('7:5:', '07:05:00 tonight', '07:05 07:06', '07:05:00:00', '24:00', '7', '07:0x'):

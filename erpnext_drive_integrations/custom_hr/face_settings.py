@@ -117,7 +117,7 @@ def cast(setting, raw):
         raise SettingError(f'{setting.label}: a number is needed.')
     try:
         number = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise SettingError(f'{setting.label}: a number is needed.')
     if not math.isfinite(number):
         raise SettingError(f'{setting.label}: a number is needed.')

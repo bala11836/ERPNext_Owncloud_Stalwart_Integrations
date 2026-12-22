@@ -17,7 +17,7 @@ class FieldFaceSettings(Document):
         # The security numbers are compared with the newest settings version (P141 review), not with the database.
         from erpnext_drive_integrations.custom_hr import app_settings
         version = app_settings.version_values('face')
-        held = [k for k, v in version.items() if face_settings.cast(face_settings.BY_KEY[k], previous.get(k)) != v]
+        held = app_settings.written_around('face', previous.get)
         previous.update(version)
         try:
             values = face_settings.validate(stored, previous, is_owner(), held)

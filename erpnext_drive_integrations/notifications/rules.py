@@ -102,7 +102,7 @@ def timing(values=None):
         if name in values:
             try:
                 number = int(values[name])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise RuleError(f'{name.replace("_", " ").capitalize()} must be a whole number.') from None
             if not low <= number <= high:
                 raise RuleError(f'{name.replace("_", " ").capitalize()} must be between {low} and {high}.')

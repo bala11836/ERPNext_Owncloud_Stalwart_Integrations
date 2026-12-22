@@ -63,12 +63,16 @@ def _reason(reason):
 
 
 def record(actor, text, reason, note=''):
-    """The Activity Log row; never stops the change. `note` (P364: from which computer, on which phone) comes first, so
-    a long value never cuts it off."""
+    """The Activity Log row; a row that cannot be written never stops the change. A database lock error does
+    (`in_progress`, the app sends the call again): a deadlock has undone the change itself, so "done" would be untrue.
+    `note` (P364: from which computer, on which phone) comes first, so a long value never cuts it off."""
+    from erpnext_drive_integrations.custom_hr import request_log
     try:
         frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {text}'[:140],
                         'content': f'{note}{text}. {reason}'[:2000], 'operation': '', 'status': 'Success',
                         'user': actor}).insert(ignore_permissions=True)
+    except request_log._busy():
+        request_log.in_progress()
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} not recorded')
 
@@ -374,6 +378,21 @@ def sent_value(value):
     return value
 
 
+def nothing_held(page, key, doc):
+    """Refuse the change of `key` while another security setting of the same page (`doc`, as stored) differs from the
+    newest settings version, that is, was written around the page. A save records the whole page as the new version, so
+    the owner's confirmation of one shown setting would make the other official unseen. The Desk page, which shows
+    every setting, is where the owner confirms or restores it. Only `app` and `face` have a version."""
+    from erpnext_drive_integrations.custom_hr import app_settings, face_settings
+    if page not in ('app', 'face'):
+        return
+    others = [other for other in app_settings.written_around(page, doc.get) if other != key]
+    if others:
+        label = (app_settings if page == 'app' else face_settings).BY_KEY[others[0]].label
+        _refuse(_('{0}: this security setting was changed outside its page, so nothing was saved. The owner must confirm '
+                  'or restore it on the settings page of the ERP first.').format(label), 'setting_invalid')
+
+
 def change_setting(page, key, value, reason, before=None, note=''):
     """Change one key of one page, through the page's own checks. `before`: the value the phone read (as text); when
     sent and the stored value differs, `stale_decision` (Opus review of #362, 3: a kept change resent later never
@@ -401,6 +420,7 @@ def change_setting(page, key, value, reason, before=None, note=''):
         if as_text(stored) != str(before).strip():
             _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
                     'stale_decision')
+    nothing_held(page, key, doc)
     before = _plain(doc.get(key))
     doc.set(key, value)
     try:

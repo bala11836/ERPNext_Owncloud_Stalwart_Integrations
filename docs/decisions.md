@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Built with defaults, waiting for the owner's answers:** the computer reads settings and people only
+  (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; the same person on both
+  devices, the owner too. Each is one line.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three

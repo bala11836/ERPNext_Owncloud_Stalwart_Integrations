@@ -324,6 +324,11 @@ SUPERVISOR_TITLE = 'Many workers marked by hand: a supervisor review to do'
 SUPERVISOR_ALERT_TITLE = 'Supervisor review: an exception to review'
 NO_LOCATION_TITLE = 'Many check-ins or check-outs without a location: a review to do'
 NO_LOCATION_ALERT_TITLE = 'No-location review: an exception to review'
+# P325 (owner and MD, 21 December 2026): HR's notice when a rejection closes its exception at once as the supervisor's
+# mistake; the sentence carries the next step and names nobody. The reason is the one word the phone app knows it by.
+HR_CLOSED_TEXT = ("A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it "
+                  'before payroll.')
+HR_CLOSED_REASON = 'supervisor_mistake'
 
 
 def opened_title(kind):

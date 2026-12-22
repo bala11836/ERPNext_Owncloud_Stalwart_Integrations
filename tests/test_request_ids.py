@@ -588,6 +588,9 @@ class Review(unittest.TestCase):
         jobs |= {('presence.py', name) for name in ('end_sessions_job', 'record_incident_job')}
         # P217 (S10): the live check of commit and rollback callbacks, `bench execute` on a test site, never a request.
         jobs |= {('signed_decision_integration_tests.py', 'run')}
+        # P332 follow-up (agreed by the owner's agent, 22 December 2026): the minute scheduler's automatic check-out
+        # commits per entry so it holds one employee's locks at a time; never whitelisted, never a request.
+        jobs |= {('checkout.py', 'close_due_entries')}
         import ast
         for path in files:
             if path.exists():

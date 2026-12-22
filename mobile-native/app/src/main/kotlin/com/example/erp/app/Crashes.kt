@@ -73,6 +73,9 @@ object Crashes {
         }
     }
 
+    /** The screen on show now, by its code name (null: none, such as the sign-in or the lock). Read by phone reports (P331). */
+    val screenNow: String? get() = screen
+
     /** For a test of [handler]: the next crash is written again. */
     internal fun armAgain() = caught.set(false)
 

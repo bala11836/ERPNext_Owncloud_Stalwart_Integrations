@@ -2,7 +2,12 @@ package com.example.erp.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
@@ -86,7 +91,8 @@ class Account(
     /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
-        http?.pendingCheckIn = store::pendingCheckIn
+        // P331 (the review of ca72f927c): not once a sign-out is asked for: the header holds the waiting check-in itself (who, where, when).
+        http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }
         // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.
         http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id)) }
         // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
@@ -196,9 +202,61 @@ class Account(
     @Volatile
     var onChange: () -> Unit = {}
 
+    /**
+     * P353: the server took this phone and says alerts of this person wait for a retry (`waiting`, a count): the open
+     * app reads its Inbox again, so what waits shows even before the alert arrives. From whichever thread registered.
+     */
+    @Volatile
+    var onSendsWaiting: () -> Unit = {}
+
     /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
     @Volatile
     var onWipe: (() -> Unit)? = null
+
+    /**
+     * P331: true from the tap on "Sign out" ([beginSignOut]) until the phone is wiped. The process's, not one screen's
+     * (the owner's review of 259da64e4): on Android 9 to 11 Back ends the screen, and the next one must not show the work
+     * screens, nor read or ask for the lock, in the middle of the wipe.
+     */
+    var signingOut by mutableStateOf(false)
+        private set
+
+    /** The tap, on the main thread: false when a sign-out runs already. [signOutEnded] follows, however it ends. */
+    fun beginSignOut(): Boolean {
+        if (signingOut) return false
+        signingOut = true
+        return true
+    }
+
+    /** On the main thread, in one step with the reading of the screen then in use ([onChange]): no sign-out runs any more. */
+    fun signOutEnded() {
+        Handler(Looper.getMainLooper()).post {
+            signingOut = false
+            onChange()
+        }
+    }
+
+    /**
+     * P331 (the owner, 22 Dec 2026): the reports' notice is due: someone is signed in in a build that sends reports (it
+     * has a [contact]) and has not tapped OK yet. Kept with the person's data: the wipe takes it, as everything of theirs.
+     */
+    fun reportsNoticeDue(contact: String = reportsContact): Boolean =
+        contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(REPORTS_NOTICE, false)
+
+    /**
+     * P331: phone reports may be taken and sent: the build names whom to ask ([reportsContact]) and this person has read
+     * the notice. Not asked of [door]: a sign-in changing meanwhile must never let one report through before the OK.
+     */
+    fun reportsAllowed(): Boolean = reportsContact.isNotEmpty() && prefs.getBoolean(REPORTS_NOTICE, false)
+
+    /** The person tapped OK on the reports' notice: only from here on is anything taken or sent; what is kept goes now. */
+    fun reportsNoticeRead() {
+        prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
+        PhoneReports.afterStart(app)
+    }
+
+    /** P331: a sign-out is asked for and its wipe is not done (it runs now, or failed at this start). */
+    val signOutDue: Boolean get() = signOutDue(app)
 
     private fun show(next: Door) {
         door = next
@@ -207,6 +265,20 @@ class Account(
 
     /** The ID of the person whose data this phone holds; null when it holds nobody's. Not a secret. */
     val user: String? get() = prefs.getString(USER, null)
+
+    /**
+     * P331 (Opus review of ff313ac48): the sign-in's number and its person in one read, under the lock every change of
+     * them takes (a new sign-in, [use], [wipe], [ended]). Null unless the door is In and the pair in use is that
+     * person's: a new sign-in's pair waiting for its start answer is nobody's yet (the number is already the new one,
+     * [user] still the earlier person).
+     */
+    @Synchronized
+    fun signedInAs(): Pair<Int, String>? {
+        if (door !is Door.In) return null
+        val who = user ?: return null
+        if (fresh != null && freshOwner != who) return null
+        return generation to who
+    }
 
     /**
      * Whose key this phone holds, as the lock screen says it before unlocking (MD hand test, 1 Dec): the person's name
@@ -413,13 +485,13 @@ class Account(
         }
     }
 
-    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null, start: Boolean = false): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
-        val first = usable(mine) ?: return Reply.Answer(401)
-        val reply = http.callAs(first.access, method, args, trackingId, read)
+        val first = usable(mine, method) ?: return Reply.Answer(401)
+        val reply = http.callAs(first.access, method, args, trackingId, read, start, stillGoes(method, mine))
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -431,8 +503,8 @@ class Account(
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) reply else instead ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
-        if (generation != mine) return reply
-        val again = http.callAs(second.access, method, args, trackingId, read)
+        if (heldBack(method) || generation != mine) return reply
+        val again = http.callAs(second.access, method, args, trackingId, read, start, stillGoes(method, mine))
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
@@ -453,14 +525,14 @@ class Account(
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
-        val first = usable(mine) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
+        val first = usable(mine, method) ?: return Fetched.Refused(401, null)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, stillGoes(method, mine), seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var instead: Reply? = null
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
-        if (generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
+        if (heldBack(method) || generation != mine) return got
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, stillGoes(method, mine), seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, again.code)
         return again
     }
@@ -474,8 +546,8 @@ class Account(
     fun picture(method: String, args: Map<String, String?>, refused: (Reply.Answer) -> Unit = {}): ByteArray? {
         val http = http ?: return null
         val mine = generation
-        val first = usable(mine) ?: return null
-        return http.picture(first.access, method, args, id(), refused)?.takeIf { generation == mine }
+        val first = usable(mine, method) ?: return null
+        return http.picture(first.access, method, args, id(), stillGoes(method, mine), refused)?.takeIf { generation == mine }
     }
 
     /**
@@ -487,9 +559,29 @@ class Account(
     private fun refusalCode(http: HttpTransport, with: Tokens, code: String?, read: Boolean): String? {
         // Opus M-1: a write's 401 with any other code (a header's `invalid_token`) is read once as well.
         if (read || code == ACCOUNT_DISABLED) return code
-        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
+        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true, start = true)
         return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
+
+    /**
+     * P331 (the owner's agent's review of a697b1608; the review of b33d59e38): from the tap on "Sign out" to the end of its
+     * wipe nothing goes under this sign-in but the phone reports' last try; the person was told that what waits is erased.
+     * Asked just before every single call ([usable], and again after a renewal), so a sender that makes two calls for one
+     * item stops between them too. A call held back here answers 401, as for nobody; one held back only when its turn comes
+     * ([stillGoes], at the connection's gate) says "no connection". Either way what waits stays for the wipe. The start
+     * call still goes: it carries no work, and after a wipe that failed a new sign-in needs it to be wiped for ([use]).
+     * The sign-out's own calls to the server ([tellServer]) do not pass here.
+     */
+    private fun heldBack(method: String) = signOutDue && method != PhoneReports.METHOD && method != SignIn.BOOTSTRAP
+
+    /** The pair for one call of [method] now; null: nothing is sent. */
+    private fun usable(mine: Int, method: String): Tokens? = usable(mine)?.takeIf { stillGoes(method, mine)() }
+
+    /**
+     * Asked again by the connection when the request leaves: a call may have waited a minute for its turn (P333). The mark
+     * first, then the sign-in: a wipe clears the mark last.
+     */
+    private fun stillGoes(method: String, mine: Int): () -> Boolean = { !heldBack(method) && generation == mine }
 
     private fun usable(mine: Int): Tokens? {
         // Read, then checked: a bound call never goes out with a later person's token.
@@ -655,6 +747,9 @@ class Account(
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
         if (faces) com.example.erp.face.FaceKit.withdraw(app)
+        // P331 (the owner and the MD, 22 Dec 2026): signed out by any ending, so the unsent phone reports go; there is no
+        // session left to send them with.
+        PhoneReports.forget(app)
         // The server's word (not the phone's clock: too long unused, a renewal entered by the clock alone) ends the chat
         // on this phone: the chat store, its key and the chat session (chat plan, row 7; C19).
         if (serverSaid) ChatStore.forget(app)
@@ -715,6 +810,9 @@ class Account(
         return if (server != null && SignIn.sameStart(answer, now)) server + (now.sinceBootMs - answer.sinceBootMs) else now.wallMs
     }
 
+    /** P321: the site's time zone as the last start answer named it; null when it named none this phone knows. */
+    fun siteZone(): java.time.ZoneId? = prefs.getString(SITE_ZONE, null)?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+
     /** S34: keep [use] as the last use. */
     private fun keepUse(use: UseMark) {
         prefs.edit(commit = true) {
@@ -754,7 +852,8 @@ class Account(
         val mine = generation
         if (tokens() == null) return
         val callId = id()
-        val codes = RefusalCodes(reader)
+        // P333 review: a step of the sign-in, so never behind four transfers (HttpTransport's lane of decisions).
+        val codes = RefusalCodes(Transport { method, args, trackingId -> signedOnce(method, args, trackingId, read = true, start = true) })
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
@@ -773,6 +872,8 @@ class Account(
                 // P288: the site circles of the key phone (its token), from this start answer; none: nothing is watched.
                 user?.let { me -> (door as? Door.In)?.let { d -> com.example.erp.app.fence.FenceWatch.update(app, me, d.contract, keptStart(), SettingsInUse.now, outbox.clockOffsetS) } }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
+                // P331: phone reports, on their own thread: an end of the app since this person's cut, then the kept reports.
+                if (door is Door.In) PhoneReports.afterStart(app)
             }
             Outcome.NOT_ALLOWED -> {
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
@@ -788,6 +889,7 @@ class Account(
                     val erased = eraseOutbox()
                     // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
+                    PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too (after the number moved)
                     granted = emptyList()
                     grantedBy++
                     freshStart = null
@@ -850,6 +952,7 @@ class Account(
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
                 prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true); putString(ALERTS_FOR, told(address)) }
+                if ((result.fields["waiting"]?.toIntOrNull() ?: 0) > 0) onSendsWaiting()
             }
         }
         onChange() // the Alerts screen says whether this phone is registered
@@ -918,7 +1021,11 @@ class Account(
         val answer = startMap(text)
         val who = SignIn.who(answer)
         if (firstHand && who != null) {
-            if (SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
+            // P331 (the review of b33d59e38): a new sign-in (its pair is nobody's yet) beside a sign-out whose wipe failed at
+            // the start: that wipe now, for the same person too, or the mark would hold back and later erase their new work.
+            // Not for a start answer that comes while a sign-out runs: that sign-out sends its reports first, then wipes.
+            val unfinished = fresh != null && freshOwner == null && signOutDue
+            if (unfinished || SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
                 // S24: the earlier person's data goes, the key too, before anything of this one is written.
                 val mine = tokens()
                 if (!wipe()) {
@@ -946,11 +1053,14 @@ class Account(
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
         // API.md "A time": an offline check-in sends the server's clock minus the phone's at the last connection.
         if (firstHand && who != null) Attendance.clockOffset(answer, LocalDateTime.now())?.let(outbox::keepClock)
+        // P321: times kept with the last list are the site's own clock; another zone makes them unknown.
+        if (firstHand && who != null && answer["time_zone"] as? String != prefs.getString(SITE_ZONE, null)) AlertCenter.forgetTimes(app)
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
             now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
             putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
             putInt(ANSWER_BOOT, now.boot)
+            (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
@@ -1003,6 +1113,8 @@ class Account(
      */
     @Synchronized
     fun opened(): Boolean {
+        // P331: the wipe of a sign-out failed at this start ([SIGN_OUT_DUE] or P323's note, [signOutDue]): no unlock takes that sign-in up again.
+        if (signOutDue(app)) return false
         settle()
         // S-b: an erase decided while locked runs now, and the person is told how much went.
         if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
@@ -1036,7 +1148,8 @@ class Account(
 
     /**
      * S16, S17: sign-out, after the person confirmed it once. The phone is wiped before this returns and the person
-     * reads only [SIGNED_OUT]. What it returns tells the server, best effort, and must run off the main thread: the
+     * reads only [SIGNED_OUT]. Off the main thread: with phone reports waiting it first tries, for at most 5 s, to send
+     * them (P331, [PhoneReports.sendLast]). What it returns tells the server, best effort, and must run off the main thread: the
      * alert address removed (`unregister_device`), then the token revoked. Whether it was reached is not shown (MD,
      * 1 Dec). Alerts that still come are dropped: a phone without its key shows none, and the server moves the
      * address to whoever signs in on this phone next.
@@ -1044,9 +1157,20 @@ class Account(
      *   read after any registration on its way has ended, else the one Google gave; unknown while a registration was
      *   made (in this process or an earlier one): Google is asked again, briefly.
      */
+    @SuppressLint("UseKtx") // the suggested form hides whether the mark was written
     fun signOut(alertAddress: String? = null): () -> Unit {
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
-        val last = tokens() ?: fresh
+        val held = tokens() ?: fresh
+        // P331 (the owner's review of 259da64e4): marked on the phone's storage first, so a sign-out whose app is closed
+        // before the wipe is done at the next start ([finishWipe]). The wipe clears the mark with this file.
+        val marked = noteWritten(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
+        ChatStore.close() // chat sends what waits by itself, on its own connection: closed as at the lock; the wipe deletes its store
+        // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
+        // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left. No mark (the storage
+        // refused it, such as a full phone): no attempt, the wipe comes at once.
+        if (marked) PhoneReports.sendLast(app, this)
+        // Read again: that sending may have renewed the pair; the app may have locked meanwhile.
+        val last = tokens() ?: fresh ?: held
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
         val tell = tellServer(last, alertAddress, registered)
@@ -1121,7 +1245,10 @@ class Account(
  * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
- *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
+ *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too);
+ * 15. the phone reports (P331; the owner and the MD, 22 Dec 2026): the unsent reports, their mark file, the name key, the
+ *     push and pause times and the reports' own key (`PhoneReports.forget`, through `PhoneLock.forget`). A sign-out tries
+ *     once to send the reports first ([signOut]); another person's sign-in never sends them.
      * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
@@ -1177,7 +1304,6 @@ class Account(
             // P323 (owner's review of 3086bd617, 4): each of these reports whether it was done; the note stays until all are.
             { check(com.example.erp.face.FaceKit.forget(app)) },
             { check(ChatStore.forget(app)) }, // item 12; PhoneLock.forget does it too
-            { check(prefs.edit().clear().commit()) },
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
             { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
@@ -1193,6 +1319,8 @@ class Account(
                 SettingsInUse.now = AppSettings.parse(base).settings
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
             },
+            // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file, so it stays until everything above was tried.
+            { check(prefs.edit().clear().commit()) },
         ).forEachIndexed { step, run ->
             // P323 (round-2 audit R2-2, proposal H): a step that throws never stops the others nor the app's start; the note
             // stays, so the whole wipe runs again at the next start. Only the step's number is logged (nothing of the person).
@@ -1231,8 +1359,10 @@ class Account(
 
     // P323 (owner's condition 2): a wipe stopped half-way is finished here, before this account is handed to anyone: no
     // stored sign-in, QR or key sign-in, alert or call can use what is left. Last in the class, after every field it uses.
+    // P331: also a sign-out the app was closed in before its wipe began (the mark alone): the wipe, nothing is sent, and the
+    // person reads that the sign-out is done, or that it is not finished.
     init {
-        wipeCleared()
+        if (signOutMarked(app)) show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) else wipeCleared()
     }
 
     /**
@@ -1275,6 +1405,25 @@ class Account(
 
         const val FILE = "account"
 
+        /** P331: a sign-out was asked for and the phone is not wiped yet; in [FILE], which the wipe clears. */
+        internal const val SIGN_OUT_DUE = "sign-out-due"
+
+        /** P331: the person in [FILE] tapped OK on the reports' notice. */
+        internal const val REPORTS_NOTICE = "reports-notice"
+
+        /** P331: whom the reports' notice names (the build's private `erpReportsContact`); a test sets its own. */
+        internal var reportsContact: String = BuildConfig.REPORTS_CONTACT
+
+        private fun signOutMarked(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
+
+        /**
+         * The person was told that what waits here is erased: from the mark on nothing of it goes, nor while a wipe is due.
+         * Both are asked here, so no caller can forget one: the mark ([SIGN_OUT_DUE], P331) stands from the tap, through the
+         * reports' last seconds; the wipe's own note ([wipeDue], P323) from the wipe's first step to its end. [heldBack]
+         * asks this for every signed call; the send job and the waiting check, with their own token, ask it themselves.
+         */
+        internal fun signOutDue(context: Context) = signOutMarked(context) || wipeDue(context)
+
         /** `bootstrap`'s refusal when the account may not use the app (P134). */
         private const val NO_ACCESS = "no_access"
 
@@ -1307,15 +1456,16 @@ class Account(
         @Volatile
         internal var noteStuck = false
 
-        /** Runs the note's write ([writing]) or removal; replaced in tests only, to play a storage that refuses it. */
+        /** Runs the write ([writing]) or removal of the note, and the write of [SIGN_OUT_DUE]; replaced in tests only, to play a storage that refuses it. */
         internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
 
         /**
          * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe
-         * stopped half-way is finished (making the account does it). Nothing is made when none is due.
+         * stopped half-way, or a sign-out the app was closed in before its wipe (P331), is finished (making the account
+         * does it). Nothing is made when none is due.
          */
         fun finishWipe(context: Context) {
-            if (wipeDue(context)) of(context)
+            if (signOutDue(context)) of(context)
         }
 
         /** Runs after each step of a wipe, by its number. Replaced in tests, to play the app stopped after a step. */
@@ -1343,7 +1493,8 @@ class Account(
         internal const val ANSWER_SERVER = "last-answer-server"
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
-        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
+        internal const val SITE_ZONE = "last-answer-time-zone"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT, SITE_ZONE)
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

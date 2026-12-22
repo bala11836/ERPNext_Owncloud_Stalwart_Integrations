@@ -122,6 +122,17 @@ fun qrRouteProblem(value: (String) -> String): String? {
 
 qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
 
+/**
+ * Why this build must not be made, or null (P331; the owner, 22 Dec 2026): a build with a server ([server]) sends phone
+ * reports, and its notice names whom to ask: a name and a phone number (erpReportsContact, private). A build without a
+ * server signs in nowhere and sends none, so it needs none. The message names the setting, never its value.
+ */
+fun reportsContactProblem(server: String, contact: String): String? = when {
+    server.isBlank() -> null
+    contact.any { it.isLetter() } && contact.count { it.isDigit() } >= 10 -> null
+    else -> "This build sends phone reports, but its notice has nobody to ask. Set erpReportsContact=<name, phone number> (at least 10 digits) in your own gradle.properties (never in this repository, nor on the command line), then build again."
+}
+
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
     group = "verification"
@@ -177,6 +188,14 @@ tasks.register("checkProductionGuard") {
             val got = qrRouteProblem { case.first[it].orEmpty().trim() }
             check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
         }
+        // The reports' contact: needed by every build with a server, by no other; its value is never repeated.
+        val server = web("erp.example.com")
+        check(reportsContactProblem("", "") == null) { "Reports contact: a build without a server needs none" }
+        check(reportsContactProblem(server, "A Person, +00 00000 00000") == null) { "Reports contact: a name and a number are enough" }
+        for (contact in listOf("", "  ", "A Person", "+00 00000 00000", "A Person, 12345")) {
+            val got = reportsContactProblem(server, contact)
+            check(got != null && "erpReportsContact" in got && (contact.isBlank() || contact !in got)) { "Reports contact: an incomplete one must be refused, without repeating it" }
+        }
     }
 }
 
@@ -231,6 +250,11 @@ android {
         require(Regex("[\\p{L}\\p{N} .-]{0,40}").matches(appName)) { "erpAppName may hold letters, digits, spaces, dots and dashes only, at most 40" }
         resValue("string", "app_name", appName.ifEmpty { "ERP" })
         buildConfigField("String", "APP_NAME", "\"$appName\"")
+        // P331: whom the reports' notice names (a name and a phone number). Set privately (erpReportsContact=... in the
+        // user's own gradle.properties), never in this repository. Empty: a build without a server, which shows no notice.
+        val reportsContact = providers.gradleProperty("erpReportsContact").getOrElse("").trim()
+        require(Regex("[\\p{L}\\p{N} .,()+-]{0,80}").matches(reportsContact)) { "erpReportsContact may hold letters, digits, spaces and . , ( ) + - only, at most 80" }
+        buildConfigField("String", "REPORTS_CONTACT", "\"$reportsContact\"")
         // Sign-in: the server's public client ID for this app, and the https App Link through which the browser
         // hands the person back (its host and path, as registered on the server for that client). Set privately like
         // the server address (erpClientId, erpAppLinkHost, erpAppLinkPath), never in this repository. Without a
@@ -454,6 +478,10 @@ gradle.taskGraph.whenReady {
     val production = release && providers.gradleProperty("erpServer").getOrElse("").isNotEmpty()
     if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {
         throw GradleException("This production build has no app name. Set erpAppName=<the app's name> in your own gradle.properties (never in this repository), then build again.")
+    }
+    // P331: an app that is really made (test builds too), not the unit tests alone.
+    if (allTasks.any { it.project == project && Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name) }) {
+        reportsContactProblem(providers.gradleProperty("erpServer").getOrElse(""), providers.gradleProperty("erpReportsContact").getOrElse(""))?.let { throw GradleException(it) }
     }
 }
 

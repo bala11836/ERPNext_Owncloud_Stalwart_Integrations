@@ -1031,6 +1031,10 @@ class MobileNativeTests(unittest.TestCase):
         for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
             self.assertIn(step, account)
         self.assertIn('if (!wipeDue(app)) return true\n        val done = wipe()\n', account)
+        # P298: the drawn fences' lock is the one the sign-out's wipe holds, and a sending pass stays with its sign-in.
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },', main)
+        self.assertIn('drawnLock = account,', main)
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))

@@ -84,7 +84,7 @@ class ServerWalk(
     // fence never goes under the next one; null: nobody is signed in, nothing is sent.
     private val drawnWriter: () -> Transport? = { writer },
     // The same review: held over every read and change of the kept fences. The app gives the lock the sign-out's wipe
-    // takes ([Account]), so no wipe fits between a read and its write.
+    // takes ([Account]), so no sign-out's wipe fits between a read and its write.
     private val drawnLock: Any = Any(),
 ) {
     /** One step, traced; the server's own reply, for the rules. */

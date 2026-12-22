@@ -333,6 +333,26 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
                     callback()
                 self.assertEqual(given, back)
 
+    def test_an_undone_call_gives_its_one_use_value_back_before_it_is_answered(self):
+        # The order inside `once`: the rollback, which runs the callbacks, comes before `in_progress` sets its code.
+        site, value, callbacks = Site(), ['cue'], []
+        frappe.db.after_rollback = types.SimpleNamespace(add=callbacks.append)
+
+        def rollback():
+            site.rollback()
+            while callbacks:
+                callbacks.pop(0)()
+        frappe.db.rollback = rollback
+
+        def action():
+            taken = value.pop()
+            request_log.give_back(lambda: value.append(taken))
+            site.log.clear()  # the database undid the call
+            return {'code': 'done'}
+        with self.assertRaises(InProgress):
+            request_log.once('self_check_in', RID, action)
+        self.assertEqual((value, frappe.local.response.get('code')), (['cue'], 'in_progress'))
+
     def test_a_resend_that_got_in_between_does_not_vouch_for_the_undone_call(self):
         # The database undid this call; its resend, which waited for the ID, wrote its own row. Not this call's row.
         site, resend = Site(), Row(name='R9', request_id=RID, user='pm@x', method='person_block', outcome=None)

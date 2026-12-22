@@ -66,7 +66,7 @@ class Settings(unittest.TestCase):
     def test_off_by_default_and_left_out_of_the_signed_file(self):
         s = tcsettings.check({'desk_url': DESK})
         self.assertEqual(s['web']['sites'], [])
-        self.assertEqual(s['web']['idle_minutes'], 15)
+        self.assertEqual(s['web']['idle_minutes'], 60)   # 60 since the session lock (owner, 21 December 2026)
         signed = tc.settings_file(tc.check_profile({}), 7)
         self.assertNotIn('web', signed)          # images built before P219 still take the file
         signed = tc.settings_file(tc.check_profile({'web': {'sites': SITES}}), 7)
@@ -379,7 +379,8 @@ class CtlCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         base = Path(self.tmp.name)
         self.settings_path = base / 'web.json'
-        self.settings_path.write_text(json.dumps(tcsettings.web_settings(settings())))
+        # The idle tests count with 15 minutes (the default until the session lock made it 60): the logic is the same.
+        self.settings_path.write_text(json.dumps(tcsettings.web_settings(settings(idle_minutes=15))))
         owner, group = os.stat(self.tmp.name).st_uid, os.stat(self.tmp.name).st_gid
         self.system, self.window, self.clock = FakeSystem(owner), FakeWindow(), Clock()
         self.ctl = ctl_mod.Ctl(self.system, self.window, session=str(base / 'session'),

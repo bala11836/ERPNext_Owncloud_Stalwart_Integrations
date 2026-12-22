@@ -1478,8 +1478,9 @@ def cue_issued_at(cue_id):
 
 
 def take_cue(cue_id):
-    """The cue as the server gave it, once: a second use finds nothing. A call the database undid gives it back for the
-    rest of its own time (`request_log.give_back`), so the app's resend of the same check-in is not refused."""
+    """The cue as the server gave it, once: a second use finds nothing. Any failure without a code (the database undid
+    the call, or it broke) gives it back for the rest of its own time (`request_log.give_back`), so the app's resend of
+    the same check-in is not refused."""
     if not isinstance(cue_id, str) or not 16 <= len(cue_id) <= 64:
         return None
     key = _cue_key(cue_id)

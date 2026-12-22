@@ -27,7 +27,8 @@ app is in front.
 2. **The Desk side** comes with this application (`bench migrate` creates the **Desk Web Settings** screen).
 3. **Who sees it** (optional): in **Desk App Access**, application **Web**, add the roles that may use it. With no row
    for Web, everyone on a thin client sees it; System Manager always does.
-4. **The settings** (optional; the defaults suit most offices): **Desk Web Settings**, see section 5.
+4. **The settings** (optional; the defaults suit most offices): **Desk Web Settings**, see section 5. The same screen also holds the site's **Locale** (default India), described in the
+   [office editor guide](office-editor.md), section 4.
 5. **Drive**: the person must be able to open Drive in the Desk (Desk App Access, Drive). Without Drive the web window
    still works, but downloads cannot be saved and files cannot be added.
 6. **Check** on a thin client: the Web button shows; pressing it shows the web window below the Desk bar and marks

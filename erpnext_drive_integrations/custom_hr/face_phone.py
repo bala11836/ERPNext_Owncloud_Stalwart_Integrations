@@ -19,6 +19,7 @@
 import hashlib
 import json
 import os
+import pickle
 import re
 import secrets
 import time
@@ -221,11 +222,11 @@ def _take_challenge(user, device_id):
     taken = time.monotonic()
 
     def restore():
-        """Only when the database undid the call (`request_log.give_back`): for the rest of its own time, and never over
-        a newer challenge."""
+        """After any failure without a code (`request_log.give_back`): for the rest of its own time, and never over a
+        newer challenge (`nx`: one step; pickled as `set_value` does, which has no `nx`)."""
         rest = int(left - (time.monotonic() - taken))
-        if rest > 0 and not frappe.cache.get_value(key):
-            frappe.cache.set_value(key, value, expires_in_sec=rest)
+        if rest > 0:
+            frappe.cache.set(frappe.cache.make_key(key), pickle.dumps(value), ex=rest, nx=True)
     from erpnext_drive_integrations.custom_hr import request_log
     request_log.give_back(restore)
     return face_crypto.unb64(value)

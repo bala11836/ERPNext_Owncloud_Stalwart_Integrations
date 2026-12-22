@@ -507,7 +507,7 @@ def _receive_speed(user, fields):
         crash.refuse('Speed records are switched off.', 'speed_off')
     now = datetime.now(timezone.utc)
     if _bump(f'phone_app:speed:day:{_person(user)}:{now:%Y-%m-%d}', DAY) > speed_rules.PER_DAY:
-        crash.refuse('This phone has sent its speed records for today. The rest wait.', 'report_rate_limited',
+        crash.refuse('This account has sent its speed records for today. The rest wait.', 'report_rate_limited',
                      frappe.RateLimitExceededError)
     fields = {k: v for k, v in fields.items() if k != 'cmd'}
     try:

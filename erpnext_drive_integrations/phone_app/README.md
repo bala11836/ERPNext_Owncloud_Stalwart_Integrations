@@ -485,7 +485,7 @@ else is dropped whole and counted.
 
 | Field | Rule |
 |:--|:--|
-| `report_id`, `occurred_at` (the first row), `taken_at`, `app_version`, `app_build`, `android_sdk`, `device` | as a report's |
+| `report_id`, `occurred_at` (the first row), `taken_at`, `app_version`, `app_build`, `android_sdk`, `device` | as a report's; the two times by the server's clock (the phone adds `clock_offset_s` when it knows it), as a time more than 10 minutes ahead is refused |
 | `clock_offset_s` | server clock minus phone clock, whole seconds as text, or null |
 | `rows_dropped` | rows the phone dropped (its own caps, a write that failed), digits |
 | `speed` | base64 of gzip (one or more members) of the rows, one JSON object a line: at most 1 MB zipped, 20 MB and 30,000 rows unpacked (never unpacked further), 1,000 characters a row; more than 1 % bad rows refuse the batch |
@@ -494,7 +494,7 @@ A server call (`k` = `call`):
 
 | Field | What |
 |:--|:--|
-| `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:token`, `signin:revoke` (the mail sign-in's own), `other`. The steps of the app's sign-in are never recorded: nobody is signed in yet |
+| `call` | the method's name (`erpnext_drive_integrations.`, `frappe.` or `hrms.`), or `mail`, `mail_file`, `signin:token`, `signin:revoke` (the mail sign-in's own), `other`. Checked by its form only, not against the calls that exist: data from the phone, never an instruction. The steps of the app's sign-in are never recorded: nobody is signed in yet |
 | `id` | the call's `X-Request-ID` (a UUID); left out for mail and its sign-in |
 | `at` | when it began, the phone's clock, epoch ms |
 | `turn`, `connect`, `out`, `first`, `ms` | from the beginning, in ms: its turn among the app's own calls came (at most 4 at once, decisions and sign-in steps 2 more), connected (name lookup and TLS included), the body written, the answer's first byte, the end; the first four left out when not reached. A connection that was still open connects in a few ms |
@@ -511,7 +511,7 @@ On arrival each row is matched with that person's own App Request Trace rows by 
 in time when a resend used the ID again. A matched row gets `server_ms`; the batch keeps the counts `matched`,
 `answer_lost`, `not_arrived` and `slow_outside` (on Wi-Fi, more than 3 seconds outside the server, `turn` aside).
 
-At most 4 uploads a day per phone, not counted with the reports; at most 512 MB on the site, apart from the reports'
+At most 4 uploads a day per account (all its phones together), not counted with the reports; at most 512 MB on the site, apart from the reports'
 cap. Kept as the reports are (`private/test-phone-report/speed/sp-<32 hex>`, rows encrypted, 14 days). Refusals: the
 reports' codes, and `speed_off` (417) while the owner has `speed_record` off for all or for this person.
 

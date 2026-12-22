@@ -3,8 +3,9 @@
 Once a day the phone app sends how fast it worked, through the reports' upload (`upload_test_report`, kind `speed`):
 one row per server call and one per wait of its offline send queue. **Times, sizes, counts and fixed code words only.**
 Every field of a row is on a list here with its own check (a whitelist): a row with anything else is dropped whole, so
-no value, record name, person, amount, place or address can be stored, whatever a phone sends. The phone builds its rows
-from the same lists (`core/SpeedRecord.kt`; `tests/test_phone_speed.py` compares the two).
+no value, record name, person, amount, place or address from our app can be stored. The phone builds its rows from the
+same lists (`core/SpeedRecord.kt`; `tests/test_phone_speed.py` compares the two). A call's name is checked by its form
+only (`METHOD`), not against the calls that exist: a changed app could put words of its own there, so it is data.
 
 This module checks a batch, unpacks it within fixed limits and joins it with the server's own request trace by request
 ID. The site part (who, counting, storing, reading) is in `test_reports.py`.
@@ -26,7 +27,7 @@ PACKED_MAX = 1_048_576  # the gzip's bytes
 UNPACKED_MAX = 20_971_520  # what it may unpack to; no more than this is ever unpacked
 ROWS_MOST = 30_000
 LINE_MAX = 1_000  # characters of one row
-PER_DAY = 4  # batches one phone may send in a day, refused ones counted too; apart from the reports' own limits
+PER_DAY = 4  # batches one account may send in a day, refused ones counted too; apart from the reports' own limits
 STORE_MB = 512  # all batches on the site; apart from the reports' store
 BAD_PERCENT = 1  # more bad rows than this: the whole batch is refused
 

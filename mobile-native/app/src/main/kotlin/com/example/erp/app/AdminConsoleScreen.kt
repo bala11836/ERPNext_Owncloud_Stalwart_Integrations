@@ -86,7 +86,8 @@ private fun <T> Part<List<T>>.queued(by: (List<T>) -> Queued): Part<Queued> = wh
 
 /**
  * The queues of "Needs you" this person has, each with the call its own screen already makes: the access requests, the
- * attendance problems still open that this person may answer (the server's `can_review`), the site zones waiting in Inbox, the phones with the face part removed.
+ * attendance problems not done yet that this person may answer (the server's `can_review`), the site zones waiting in
+ * Inbox, the phones with the face part removed.
  */
 internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildMap {
     state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().queued { all -> AdminQueue.ACCESS.of(all, { it.requestedAt }) } } }

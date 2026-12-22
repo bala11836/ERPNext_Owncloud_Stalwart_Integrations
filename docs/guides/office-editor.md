@@ -63,7 +63,8 @@ saves and recovers stuck files.
   or sort waits until the own view exists and is applied there.
 - **Another person has View manager open,** so a private view can't be made: the editor tries again every 4 s (at
   most 10 times per sheet and visit). A filter or sort waits at most 20 s; then it is not applied and the notice
-  says "Your filter or sort was not applied: your own view could not be made just now. Try again in a moment.", with
+  says "Your filter did not work just now. Try again." (owner, 22 December 2026; it replaced "Your filter or sort was not applied: your own view
+  could not be made just now. Try again in a moment."), with
   "Back to my view" to try again. After a person filtered or sorted on a sheet, the notice also shows when they stay
   in a view that isn't their own.
 - **A sheet already has 20 views:** no view is added, and the person works in the normal view (their filter or sort

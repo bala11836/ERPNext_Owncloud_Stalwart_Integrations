@@ -199,8 +199,7 @@ class RefusedViewChangeTests(unittest.TestCase):
     def test_a_filter_is_never_applied_outside_ones_own_view_and_the_notice_says_so(self):
         self.assertEqual(self.result["never_views"], [])
         self.assertEqual(self.result["never_applied"], [])
-        self.assertEqual(self.result["never_bar"], "Your filter or sort was not applied: your own view could not be made "
-                                                   "just now. Try again in a moment.")
+        self.assertEqual(self.result["never_bar"], "Your filter did not work just now. Try again.")
 
     def test_the_page_starts_the_notice(self):
         self.assertIn("var notice = makeViewNotice(api, keeper, doc);", EJS)

@@ -845,7 +845,7 @@ div {
                     var check = function () {
                         try {
                             if (api.asc_isProtectedSheet && api.asc_isProtectedSheet()) return hide();
-                            if (keeper.failed()) return show('Your filter or sort was not applied: your own view could not be made just now. Try again in a moment.');
+                            if (keeper.failed()) return show('Your filter did not work just now. Try again.');
                             if (!keeper.touched()) return hide();   /* only after the person filters or sorts here */
                             var active = (api.asc_getNamedSheetViews() || []).filter(function (v) { return v.asc_getIsActive(); })[0];
                             if (active && keeper.isMine(active)) return hide();

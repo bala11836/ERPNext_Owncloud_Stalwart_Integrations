@@ -13709,8 +13709,8 @@ check themselves in keep their existing workflows.
   the sheet is moved into it. The first filter or sort a person asks for outside their own view is held: their view
   is made (or named), and the filter or sort is applied in it. Their filters and sorting still never reach other
   people. When the view cannot be made within 20 seconds (another person has View manager open), the filter or sort
-  is not applied and the notice says "Your filter or sort was not applied: your own view could not be made just now.
-  Try again in a moment." At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
+  is not applied and the notice says "Your filter did not work just now. Try again." (owner, 22 December 2026, "as recommended";
+  ~~"Your filter or sort was not applied: your own view could not be made just now. Try again in a moment."~~). At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
   person works in the normal view. The notice about working outside one's own view shows only after the person
   filtered or sorted on that sheet.
 - **Why:** a view for every sheet anyone opened filled workbooks with views nobody used, showed ONLYOFFICE's Sheet

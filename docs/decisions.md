@@ -13867,20 +13867,32 @@ check themselves in keep their existing workflows.
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
   a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
   reruns (the limit of 21 December).
-- **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing; the sign-in's own
-  time limits end it there, as after any sign-out without a network, and the phone's copies and key are gone.
+- **While the wipe is unfinished nothing is taken for the earlier person (security review of 22 December 2026):** a wipe
+  that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
+  reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
+  nothing; the send job did already.
+- **Unchanged:** the server, the contract, what the wipe does. The erase tells the server nothing, and the server hears
+  of a sign-out only after the wipe: with a wipe that hangs it was never told, even with a network. The old sign-in ends
+  there by its own time limits. The phone also stays registered there for the earlier person's alerts, until that person
+  registers another phone, somebody signs in on this phone at the same delivery address, Google reports the address gone,
+  or it was not seen for 90 days. The phone shows none of them, and after the erase its copies and key are gone.
 - **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
   deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
-  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's choices for the
-  app's notification channels stay. An erase refused by Android (a phone whose administration protects the app) needs
-  the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts. A wipe that ends the app's process by itself within those five seconds at every start (out of memory, say)
-  leaves no time for the page; removing the app is the way out. With a wipe that hangs, the first three starts show
-  nothing until Android ends the app. After a refusal the button is gone while that screen lives; the next
-  one offers it again.
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
+  choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
+  the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
+  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
+  app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page takes no tap while
+  another app's window lies over it, a screen filter's too. After a refusal the button is gone while that screen lives;
+  the next one offers it again.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
-  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
-  `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AlertCenterTest`, `FenceWatchTest`,
+  `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted
+  by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

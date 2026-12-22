@@ -25,6 +25,7 @@ class EraseActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        window.decorView.filterTouchesWhenObscured = true // no tap through another app's window over the button
         setContent {
             ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = keptOutdoor(this)), keptTextSize(this)) {
                 if (Account.eraseOffered(this)) {

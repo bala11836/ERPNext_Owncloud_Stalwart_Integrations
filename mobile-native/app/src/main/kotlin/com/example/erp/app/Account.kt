@@ -1330,10 +1330,18 @@ class Account(
             if (!kept()) kept()
             if (failed <= ERASE_AFTER_STARTS) of(context) else {
                 // Three starts did not finish it. It is tried all the same, but the page no longer waits for one that hangs.
-                val wipe = kotlin.concurrent.thread(name = "wipe") { of(context) }
+                // An error of the machine itself (out of memory) no longer ends the app either, or the page would never come.
+                val wipe = kotlin.concurrent.thread(name = "wipe") {
+                    try {
+                        of(context)
+                    } catch (e: Throwable) {
+                        android.util.Log.w("Account", "wipe at the start failed")
+                    }
+                }
                 wipe.join(WIPE_WAIT_MS)
                 if (wipe.isAlive) {
                     eraseReady = true
+                    if (!wipeDue(context)) eraseReady = false // finished just now: the flag must not wait for the next sign-out
                     return
                 }
             }

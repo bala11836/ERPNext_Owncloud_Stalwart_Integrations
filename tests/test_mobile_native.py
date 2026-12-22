@@ -923,6 +923,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.wipeDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
         self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # What runs without a screen does nothing while a wipe is due: a hanging one runs beside the app from its fourth start on.
+        alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        self.assertIn('if (Account.wipeDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
+        self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
+        self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
         # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
         signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
@@ -1548,7 +1553,7 @@ class MobileNativeTests(unittest.TestCase):
         # A real build's banner offers only "Open", which leads to the item's detail; the shortcuts are the stand-in's.
         self.assertIn('alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve"', center)
         self.assertIn('BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(', center)
-        self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
+        self.assertIn('if (!Account.wipeDue(this)) Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
         self.assertIn('val tellServer = account.signOut()', main)
         # The address is never written down or logged.

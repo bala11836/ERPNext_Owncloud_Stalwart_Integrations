@@ -3919,18 +3919,30 @@ class AccountTest {
         assertTrue("three starts did not finish it", Account.eraseOffered(app))
     }
 
-    /** P323 (the same review): a wipe that never comes back: after three such starts the fourth no longer waits for it. */
+    /**
+     * P323 (the same review): a wipe that never comes back: after three such starts the fourth no longer waits for it. The
+     * signed-out person's lock is still there then, and an approval's signal shows nothing.
+     */
     @Test
     fun p323_aWipeThatHangsIsOfferedTheEraseAtTheFourthStart() = Pretend().use { server ->
         signOutStuck(server)
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit() // the phone ended them
+        val alerts = app.getSystemService(android.app.NotificationManager::class.java)
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        alerts.cancelAll()
         val answer = java.util.concurrent.CountDownLatch(1)
-        Account.wipeStepFault = { if (it == 1) answer.await() } // the chip does not answer
+        Account.wipeStepFault = { if (it == 1) answer.await(30, java.util.concurrent.TimeUnit.SECONDS) } // the chip does not answer; at most so long, so a broken check fails and never blocks the run
         try {
             startAgain()
             assertTrue(Account.eraseOffered(app))
             assertEquals(4, failedStarts())
             assertNull("the wipe still holds the account", oneAccount.get(null))
+            assertTrue(PhoneLock.hasKey(app))
+            val alert = com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "approval")
+                .addData("needs", "decide").addData("mark", STAND_IN_PAYMENT).addData("about", "payment").build()
+            org.robolectric.Robolectric.setupService(AlertService::class.java).apply { onMessageReceived(alert); onNewToken("another-address") }
+            assertEquals("no alert for a person who signed out", 0, alerts.activeNotifications.size)
+            assertNull("nothing waited for the account", oneAccount.get(null))
         } finally {
             answer.countDown()
         }
@@ -3939,6 +3951,24 @@ class AccountTest {
         while (oneAccount.get(null) == null && System.currentTimeMillis() < until) Thread.sleep(20)
         assertFalse("finished", Account.wipeDue(app))
         assertFalse(Account.eraseOffered(app))
+    }
+
+    /** P323 (the same review): from the fourth start on an error of the machine itself (out of memory) leaves the app standing, with the page. */
+    @Test
+    fun p323_aWipeOutOfMemoryAtTheFourthStartLeavesTheErasePage() = Pretend().use { server ->
+        signOutStuck(server)
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit()
+        Account.wipeStepFault = { if (it == 1) throw OutOfMemoryError() }
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = CopyOnWriteArrayList<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> ended += e } // on a phone this ends the app
+        try {
+            startAgain()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), ended)
+        assertTrue(Account.eraseOffered(app))
     }
 
     /** P323: a storage that takes no count: never offered on a fresh note, and offered once the note is a day old, so nobody waits for ever. */

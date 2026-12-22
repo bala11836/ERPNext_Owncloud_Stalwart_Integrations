@@ -509,7 +509,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
     question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
     storage refuses: the page comes 24 hours after the last successful write of the note's file. Refused by Android: the
-    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. A note the storage refuses: the wipe runs
+    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page; whatever
+    runs without a screen (alerts, reminders, site circles, text messages, the send job) asks `Account.wipeDue` first. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.

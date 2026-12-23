@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
+
+- **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
+  starting / desk2 is starting / these screens took a long time / anyway to decrease the time? ... like instantly",
+  and 22 December 2026: "in this build. do it now". Not wanted: keeping a desk's memory on disk.
+- **Laptop microphones:** the system-on-chip sound drivers (`sound/soc`: Intel's SOF and AMD's ACP, with
+  `sound/hda/ext` and the SoundWire bus, which were never left out) stay in the image, and Debian's
+  `firmware-sof-signed` is in the default `firmware_packages`. **Replaces in part** the entry below of the same day
+  ("Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out"): now only the USB TV
+  tuners are. **Why:** most Intel laptops from about 2020, and some AMD ones, record from their built-in microphones
+  only through that DSP; without the drivers and the firmware such a microphone had no driver. **Size**, from
+  Debian's packages (kernel 6.12.117, `firmware-sof-signed` 2025.01-1), not a built image: the drivers 3.6 MB, the
+  firmware 35 MB as files (290 different), about 9 MB compressed; about 13 MB more in the image, estimated.
+  **Not checked:** on a real laptop, that the built-in microphone is what Chromium and desk 1's QEMU record from: they
+  use ALSA's "default", and such a microphone is often a separate device of the card or a card of its own.
+- **Desks on screen sooner** (measured on a laptop's desk before these changes: 32 s before the desk's own system ran,
+  10 s more to its screen, and at its first start 1 min 35 s from enrolment to node name):
+  - the 32 s was `live-media-timeout=30` on the desk's kernel line, removed on 21 December 2026 (P281's change of that
+    day); nothing else on the desk's own start waits by design (QEMU starts its kernel directly, `quiet`, no serial
+    port);
+  - the desks start as soon as the host screen they open on is up (QEMU's window cannot open earlier); the host now
+    looks every 0.25 s while it starts, not every 2 s;
+  - next to Windows, the desks' system is copied into memory from the host service's start, in the background, not
+    when desk 1 starts;
+  - a new settings file restarts the private network first, and the kiosk, the printers and the private network
+    without waiting for them. Before, the restarts ran one after another by name, so a desk's first node name waited
+    for the kiosk and for 45 s per printer that did not answer, and a join waiting for its approval held the later
+    parts (touchpad, USB block, Web).
+  - **Expected, not measured:** about 30 s less per desk start; up to 1.75 s less waiting for the host screen; the
+    printers' and the kiosk's time less at a first start (which part of the 1 min 35 s each was, was not checked).
+- **Alternative (not taken):** keeping each desk's memory on disk and resuming it (the owner did not want it).
+- **Where:** `integrations/thinclient`: `thinclient.py` (`DEFAULTS['firmware_packages']`,
+  `DEFAULTS['drop_module_dirs']`, `FIRMWARE_ALLOWED`), `thinclient-settings` (`RESTART`, `FIRST`, `restart_order`),
+  `thinclient-host` (`SCREEN_TICK`, `Host.round`, `Host.system_early`), the module README. Guide
+  `docs/guides/thin-clients.md` (sections 14.2 and 23). Tests `tests/test_thinclient_sound.py`,
+  `tests/test_thinclient_settings.py`, `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
 ### A call the database undid is no longer answered as done (22 December 2026)
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
@@ -41,6 +78,21 @@ discussion that led to a decision is not repeated here.
   `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
   `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).
+
+### Phone app: a download deletes its own file when the app is locked (22 December 2026)
+
+- **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download
+  ends; otherwise the download deletes its own folder. A download in parts asks for no further part once the app is
+  locked. Nothing changes while the app is open.
+- **Why:** opened files are deleted at the lock, but that clean-up runs once. A download that made its folder or a part
+  at that same moment could be missed, and its file stayed in the app's private storage until a later clean-up. Mail
+  attachments already had this check.
+- **What remains:** a download or part already on its way that the clean-up missed keeps its bytes, in private storage
+  only, until that transfer ends, reaches its limit (at most 30 minutes of running time, plus waiting), or the app next
+  starts. The same holds for mail attachments.
+- **Where:** no manual step: the app does it by itself. `mobile-native`: `FileOpen.kt` (`DriveOpen.keptOnlyOpen`),
+  `ServerFiles.kt`, `ApprovalDocumentPage.kt`, `MailLink.kt`; tests in `ServerFilesTest`, `ServerApprovalsTest` and
+  `MailLinkTest`.
 
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
@@ -14467,6 +14519,37 @@ check themselves in keep their existing workflows.
   `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
   `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
 
+### Thin clients: a desktop whose vault file is missing makes it again, so saved Wi-Fi is kept (P203 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026: "read and build in this"):** PCs with the thin client next to Windows get a vault
+  again when they have none, so a saved Wi-Fi network survives a restart; for the next thin-client update.
+- **Cause found:** a laptop next to Windows had no vault at any start (its `wifi-start.log`: "vault not open, 0 saved
+  network(s) put back"). Both installers write `vault.img` on TC_DATA, but its `vault.img` had been moved off TC_DATA
+  by hand on 20 December 2026, and nothing made it again: `thinclient-tailnet`'s `vault_target` found no file and
+  `open_vault` returned "none" at every start. With "none" the node state and the enrolment were kept on TC_DATA in the
+  clear (the place meant for sticks made before the vault). No installer condition skipped it (free space, TPM, weak
+  PC and installer version all play no part in writing the file).
+- **What:** the start writes the missing file (64 MB of zeros, the installers' size, under a temporary name, renamed
+  when complete) and makes the vault in it as at a first start, only on an office desktop (`tc_route=desktop`), only
+  on its own TC_DATA (the partition the start menu names by ID, checked against what is mounted), never over an
+  existing file of that name, never on a weak PC without a TPM 2.0 (P227, unchanged: such a PC keeps no vault), never
+  on a trial start (a vault sealed to a trial that falls back would not open at the good start), and only with 64 MB
+  left free on TC_DATA afterwards. A node state and an enrolment kept on TC_DATA without a vault then move into the
+  vault, all or nothing, before the enrolment is read, and the copies on TC_DATA are overwritten with zeros and
+  removed: the PC keeps its approval and its company. A vault that already holds either is never overwritten.
+- **No screen text changes.** The PC shows the pages every PC shows; saved Wi-Fi networks start empty in the new vault
+  and are chosen once more.
+- **Not chosen:** making the file only in the installers (they already do; the gap was a file lost afterwards); a
+  vault partition next to Windows (needs unallocated room outside TC_DATA, which the laptop does not have, and a
+  partition change);
+  leaving the node state on TC_DATA and starting the vault empty (one more approval and company enrolment per PC, for
+  nothing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`vault_file_wanted`,
+  `make_vault_file`, `own_data_partition`, `move_plain_state`, `open_vault`, `cmd_prepare`); guide
+  `docs/guides/thin-clients.md` (section on the vault and the Wi-Fi); SOP `docs/sop/thin-client-image.md` ("Office
+  desktop without a stick", risks); tests `tests/test_thinclient_tailnet.py` (`DesktopVaultFile`). AI-assisted by
+  Claude Code.
+
 ## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
 
 - **Decision (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again";
@@ -14757,6 +14840,63 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Thin clients: Windows jobs, a restart into Windows for what only Windows can do, and back (owner, 21-22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "if you ever have to do install or something in booted os, can you automate
+  the process like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to the
+  proposal (a job note on TC_DATA, one restart into Windows, the existing task `ThinClientBootOrder` does the job and
+  restarts back; not for desks); 22 December 2026, "in this build. do it now".
+- **What:** on a PC with the thin client installed next to Windows (set up with `install.cmd`), the thin client looks
+  every 3 minutes whether the PC needs a job of a kind on a fixed list and whether Windows' task said it can do that
+  kind (`windows-jobs-ready.json` on TC_DATA). At a safe moment (nobody signed in, no input for
+  `update.windows_job_idle_minutes`, default 0 = off, 0 to 240, signed settings; nothing being written; not a
+  version on trial; never a host for desk VMs) it writes `windows-job.json` on TC_DATA, sets BootNext to Windows Boot
+  Manager and restarts. The task does that kind only, writes the result into the note, and, when nobody is signed in to
+  Windows, sets Windows' one-time start to the thin client and restarts. The next start logs the result to
+  `windows-job.log`, which the support report carries. No screen text of ours.
+- **The kinds built** (what our code needs Windows for today): `entry-name` (rename the firmware entry Windows manages
+  to "Thin Client"; the thin client leaves such entries alone, so an old name stayed until `install.cmd` ran again) and
+  `boot-order` (the thin client's entry not first; the task's own P305 step puts it first). No Secure Boot key,
+  firmware or driver job exists in our code, so none was built.
+- **No loop:** one job at a time; at most 2 restarts into Windows per job (no result, "failed", or still needed after
+  "done" each count as a try); then given up, logged and the support report sent at once; no job while it is given up
+  and still needed; a new job only 7 days after the last began; a note that cannot be read stops every job. Windows
+  refuses a kind not on its list and runs nothing from the note (the boot entry comes from its own record).
+- **Shipped off by default** (owner, 22 December 2026: "go, ship windows jobs off by default"): `update.windows_job_idle_minutes`
+  defaults to 0. The administrator switches it on in the signed settings (10 suggested) after one check on a real PC
+  with Windows: the firmware's one-time start (BootNext) into Windows and back, and BitLocker not asking for its
+  recovery key on that restart. While it is off, P258's "The PC never restarts by itself" holds unchanged.
+- **Changes an earlier rule for these jobs only, once switched on:** P258 (15 December 2026) says "the PC never restarts
+  by itself" for updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
+- **Why:** these jobs otherwise waited for someone to start Windows or run `install.cmd`; the restart happens only when
+  nobody uses the PC, and only kinds both sides know.
+- **Alternatives:** the thin client changing Windows-managed firmware entries itself (`efibootmgr`; set aside since
+  15 December 2026, tcfwentry: Windows keeps its own copy of them); a command line in the note (refused: anything that
+  can write TC_DATA could then run code as SYSTEM in Windows); a new Windows task for jobs (the existing one already
+  runs as SYSTEM at every start and reads TC_DATA).
+- **Known limit:** a PC set up before this version keeps its older task until `install.cmd` runs again; such a PC gets
+  no job (no ready note), so it is never left in Windows.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob`,
+  `thinclient-winjob.service` and `.timer`, `windows/boot-guard.ps1`, `thinclient-support-report`, `tcsettings.py`,
+  `customize.sh`; guide `docs/guides/thin-clients.md`, section 26; SOP `docs/sop/thin-client-image.md`; tests
+  `tests/test_thinclient_winjob.py`, `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: the 20261222 update built on the Debian snapshot of 21 December, for Chromium's security fix (owner, 22 December 2026)
+
+- **What:** the image of the next thin-client update and the test harness's virtual-PC tools image are built from the
+  Debian snapshot `20261221T000000Z` (was `20261216T000000Z`). The image's own snapshot is the private build profile's
+  `debian.snapshot` (moved there, SOP `docs/sop/thin-client-image.md` step 1); the harness's is `TC_SNAPSHOT`
+  (`testing/tclib.py`, `testing/thinclient-testing.env.example`, `testing/qemu-image.Dockerfile`).
+- **Why:** Debian's DSA-6723-1 (20 December 2026) ships `chromium` 156.0.8078.159-1~deb13u1 in trixie-security, with
+  26 CVEs fixed, three of them critical; the first build of this update had 156.0.8078.149-1~deb13u1 from the
+  16 December snapshot. The first snapshot.debian.org time with .159 in `debian-security` is `20261220T084516Z`; the
+  build takes `debian-security/<snapshot>` (`thinclient.py`, `sources`), so moving the snapshot is how the fix comes in.
+  Owner, 22 December 2026: "go, rebuild with the chromium fix".
+- **Where:** the files above; SOP `docs/sop/thin-client-image.md` (step 1: moving `debian.snapshot` for a security
+  fix); guide `docs/guides/thin-clients.md` sections 16 (the base made from the pinned Debian snapshot) and 17 (build
+  once: the round tests the one image that is released); the test round of the rebuilt version is recorded in the pull
+  request. AI-assisted by Claude Code.
 
 ### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
 

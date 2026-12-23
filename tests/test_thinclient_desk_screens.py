@@ -380,7 +380,7 @@ class Tailnet(unittest.TestCase):
 
     def test_the_cause_a_settings_change_restarts_the_join(self):
         settings = (SBIN / 'thinclient-settings').read_text(encoding='utf-8')
-        self.assertIn("'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],", settings)
+        self.assertIn("'tailnet': [['systemctl', '--no-block', 'restart', 'thinclient-tailnet.service'],", settings)
         files = tcsettings.files(tcsettings.check({}))
         self.assertEqual(files['etc/thinclient/tailnet.json'][1], 'tailnet')
 

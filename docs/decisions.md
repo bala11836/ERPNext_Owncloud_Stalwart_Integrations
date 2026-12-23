@@ -52,11 +52,13 @@ discussion that led to a decision is not repeated here.
 - **Decided:** the owner, #225, 23 December 2026 ("go as recommended", to each point; for this one): "yes to the sentence
   'Once a day it also sends how fast the app worked: times, sizes and counts only.', and to showing the notice once more to
   people who already tapped OK." The MD, the same day, to the sentence: "ok".
-- **The sentence, made more accurate the same day (the MD: yes, 23 December 2026; the owner: asked on #511, his yes is
-  needed before this is merged):** "Once a day it also sends how fast the app worked: which parts of the app you used,
-  when, and how long they took. No names of people and no amounts are in it." It replaces the one above, which was never
-  released. Why: a record also holds the name of the function called and the start time of each call, which "times,
-  sizes and counts only" does not say.
+- **The sentence as built (the MD: yes, 23 December 2026, "I recommend yes, ok"; the owner has not said yes yet, and his
+  yes is needed before this is merged):** "Once a day it also sends how fast the app worked: which parts of the app you
+  used, when, how long they took, how much data they used and if they failed. Your phone's model and the kind and strength
+  of its network go with it. It is kept under your account. No names of other people, no places and no amounts of money are
+  in it." It replaces the one above and one between them ("which parts of the app you used, when, and how long they took.
+  No names of people and no amounts are in it."), neither ever released. Why: they did not name every field that is sent
+  (#225, comments 7988660185 and 7988716404).
 - **What:** the sentence is the second one of the notice of P331; nothing else in it changed. The phone keeps a second
   yes beside the one of P331 (`speed-notice` beside `reports-notice`); the notice is due until that second one is there,
   and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until

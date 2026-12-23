@@ -663,8 +663,16 @@ automatic check-out is due, fixed at check-in; AT-1, 10 December 2026), `check_o
 `attendance` (the HR Attendance, once approved), and `half_day`.
 
 `half_day` (P24; owner, 23 December 2026) is on each row here, on each worker of `team` and in `entry`. It is `null` unless the entry
-is `Cancelled`; then it says whether the worker has a submitted HR Attendance `Half Day` of that date and shift now: `true`, the day
-became a Half Day; `false`, it is not counted. Without it (an older server) an app says only that HR changed the day.
+is `Cancelled`; then it says what the submitted HR Attendance of that worker and date makes of the day now:
+
+| Value | When |
+|---|---|
+| `true` | a `Half Day` of the same shift: the day became a Half Day |
+| `false` | no Attendance of the same shift or without a shift, or only `Absent`: the day is not counted |
+| `null` | any other one of the same shift or without a shift: HR marked the day by hand (that has no shift), corrected the Half Day, or a leave was approved |
+
+An Attendance of the worker's other shift of that date changes nothing. On `null`, or without the field (an older server), an app says only
+that HR changed the day, never "not counted".
 
 ## The person's own leave
 

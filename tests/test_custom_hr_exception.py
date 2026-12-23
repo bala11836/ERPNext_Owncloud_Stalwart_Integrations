@@ -3442,7 +3442,7 @@ class HalfDayTold(Base):
             return [Row(total=len(self.team_rows), missing=0)] if 'COUNT(*)' in query else [Row(r) for r in self.team_rows]
         self.asked.append(values['names'])
         found = self.db.execute(query.replace('%(names)s', f"({','.join('?' * len(values['names']))})"), values['names']).fetchall()
-        return [r[0] for r in found]
+        return found
 
     def add(self, name, shift='Day', state='Cancelled', **attendance):
         self.db.execute('INSERT INTO `tabField Attendance Entry` VALUES (?, ?, ?, ?)', (name, 'EMP-1', '2026-11-30', shift))
@@ -3453,15 +3453,26 @@ class HalfDayTold(Base):
     def told(self, *rows):
         return {r['name']: r['half_day'] for r in self.m.exc.tell_half_day(list(rows))}
 
-    def test_only_a_submitted_half_day_of_that_worker_date_and_shift(self):
-        self.assertEqual(self.told(
-            self.add('HALF'), self.add('NO-SHIFT', shift=None),
-            self.add('NIGHT', shift='Night', status='Present')), {'HALF': True, 'NO-SHIFT': True, 'NIGHT': False})
-        for n, more in enumerate(({'docstatus': 2}, {'docstatus': 0}, {'status': 'Present'}, {'status': 'On Leave'},
-                                  {'on_shift': 'Other'}, {'on_shift': None}, {'employee': 'EMP-2'}, {'attendance_date': '2026-11-29'})):
-            with self.subTest(more):
-                self.db.execute('DELETE FROM `tabAttendance`')
-                self.assertEqual(self.told(self.add(f'E{n}', **more)), {f'E{n}': False}, 'not counted')
+    def test_a_half_day_not_counted_or_something_else_decides(self):
+        # The worker's other shift of the date changes nothing for this one.
+        self.assertEqual(self.told(self.add('HALF'), self.add('NIGHT', shift='Night', docstatus=2)), {'HALF': True, 'NIGHT': False})
+        by_hand = {'on_shift': None}  # hr_writes.attendance_mark, a leave and the Desk record a day without a shift
+        for want, cases in (
+                (False, ({'docstatus': 2}, {'docstatus': 0}, {'status': 'Absent'}, {'status': 'Absent', **by_hand}, {'on_shift': 'Other'},
+                         {'on_shift': 'Other', 'status': 'Present'}, {'employee': 'EMP-2'}, {'attendance_date': '2026-11-29'})),
+                (None, ({'status': 'Present', **by_hand}, by_hand, {'on_shift': ''}, {'status': 'On Leave', **by_hand}, {'status': 'Present'},
+                        {'status': 'On Leave'}, {'status': 'Work From Home', **by_hand}))):
+            for more in cases:
+                with self.subTest(more):
+                    self.db.executescript('DELETE FROM `tabAttendance`; DELETE FROM `tabField Attendance Entry`;')
+                    self.assertEqual(self.told(self.add('FAE-1', **more)), {'FAE-1': want})
+
+    def test_a_half_day_hr_corrected_to_present_is_not_called_uncounted(self):
+        row = self.add('FAE-1')
+        self.assertEqual(self.told(row), {'FAE-1': True})
+        self.db.execute("UPDATE `tabAttendance` SET docstatus=2")
+        self.db.execute("INSERT INTO `tabAttendance` VALUES ('EMP-1', '2026-11-30', 'Day', 'Present', 1)")
+        self.assertEqual(self.told(row), {'FAE-1': None})
 
     def test_any_other_state_has_no_value_and_nothing_is_read(self):
         for state in ('Draft', 'Submitted', 'Verified', 'Approved', 'Rejected', 'Returned', None):
@@ -3513,6 +3524,8 @@ class HalfDayTold(Base):
         self.assertIs(api.entry('FAE-1')['half_day'], True)
         self.db.execute("UPDATE `tabAttendance` SET docstatus=2")
         self.assertIs(api.entry('FAE-1')['half_day'], False)
+        self.db.execute("UPDATE `tabAttendance` SET docstatus=1, status='Present', shift=NULL")
+        self.assertIsNone(api.entry('FAE-1')['half_day'])
         self.asked.clear()
         self.patch(api, 'seen_by', lambda doc: False)
         self.assertTrue(self.refused(lambda: api.entry('FAE-1')))

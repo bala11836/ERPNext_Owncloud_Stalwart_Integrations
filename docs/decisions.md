@@ -14498,7 +14498,9 @@ check themselves in keep their existing workflows.
   Built so: `shift` is the Shift Type's own name (its ID), because no two shifts share it; the site's words "Day" and "Night" would name two
   shifts alike after a site changed its shifts. It also shows when that Shift Type is gone. The cancel is still judged by the entry's name and
   revision, never by the shift. `half_day` is on the rows of `my_attendance` and `team` and in `entry`: `null` unless Cancelled, then
-  whether a submitted Half Day of that date and shift exists now; `null` in `team` where the person may not open the entry. The worker's
+  `true` for a submitted Half Day of that date and shift, `false` when no Attendance of that shift or without a shift counts the day, and `null` for
+  anything else (from the review: HR's marking by hand has no shift, a Half Day may be corrected, a leave approved later; "It is not counted" would be
+  untrue); `null` in `team` where the person may not open the entry. The worker's
   `attendance_day_cancelled` has neither: his answer names HR's list, the day HR opens and the fingerprint question, and the notice's
   own sentence already says which of the two it is.
 - **From the security review (23 December 2026):** a worker has no right to read an attendance entry, so the Inbox dropped this notice while

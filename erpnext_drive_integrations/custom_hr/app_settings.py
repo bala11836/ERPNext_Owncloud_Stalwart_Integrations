@@ -299,6 +299,11 @@ SETTINGS = (
     Setting('boundary_corner_min_stood', 3, 'number', 'Fewest corners stood on in a corner walk',
             'corners tapped while standing on them; typed corners do not count; fewer are refused at finish '
             '(too_few_stood)', 3, 20),
+    # P298 (owner and MD, 22 December 2026): a line drawn on the 10 m picture can be 20-40 m off, so a drawn zone has its
+    # own largest area; the phone gets it in `drawn_zones` (site_zones.drawn_values).
+    Setting('drawn_max_area_m2', 200_000, 'number', 'Largest zone drawn on the map (m²)',
+            '200,000 m² is 20 hectares; a larger drawing is refused (area_too_large); never above the site config\'s '
+            'max_area_m2, which walked zones and circles keep', 10_000, 500_000_000, phone=False),
     # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
     # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
     # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.

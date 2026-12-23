@@ -3340,7 +3340,14 @@ built again from scratch, which nobody had started before it was signed. Now the
 - **One build, one set of bytes** (decision 1): what the round tested is what is signed. The squashfs is not
   byte-identical across rebuilds, so a second build could never be "the tested image".
 - **Test parts only in the add-on** (decision 2): a second start-up image, `tc-test-addon.img`, that only a test
-  stick's boot lines load after the release start-up image. Linux unpacks both into one start-up file system. It
+  stick's boot lines load next to the release start-up image: on systemd-boot's lines as the **first** initrd line,
+  before `initrd.img` (23 December 2026), on GRUB's after it. Linux unpacks both into one start-up file system. First
+  on systemd-boot's lines because systemd-boot pads every initrd but the last to 4 bytes when it joins them, while the
+  vault seal's prediction of PCR 9 (`thinclient-stick` `seal_starts()`) joins them without padding; the add-on is
+  padded to 512 bytes, so with it first the prediction holds whatever the size of `initrd.img` (20261222-b91c841's is
+  2 bytes over a multiple of 4, and its TPM delta check failed with the add-on last). The add-on brings no file the
+  release start-up image has (only the folders `etc`, `etc/thinclient` and `scripts`, with the same mode), so the
+  order loses nothing. A release boot line has one initrd line and is not affected either way. It
   brings the test key's **public** part (`/etc/thinclient/update-keyring-test.gpg`, read by the start-time image
   check next to the production key) and a step that runs once the system is mounted (initramfs-tools' live-bottom
   folder, which the release start-up image does not have) and writes into the running system's **memory** only: the

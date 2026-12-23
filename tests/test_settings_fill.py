@@ -26,16 +26,17 @@ class Row(dict):
 
 
 def record_types():
-    """Every settings page (Single) of the app: {name: [its fields]}."""
+    """Every settings page (Single) of the app: {name: its record type}."""
     found = {}
     for path in (ROOT / APP).glob('**/doctype/*/*.json'):
         data = json.loads(path.read_text(encoding='utf-8'))
         if data.get('issingle'):
-            found[data['name']] = [Row(f) for f in data['fields']]
+            found[data['name']] = data
     return found
 
 
-PAGES = record_types()
+TYPES = record_types()
+PAGES = {name: [Row(f) for f in data['fields']] for name, data in TYPES.items()}  # {name: its fields}
 
 
 def number(value):
@@ -45,7 +46,7 @@ def number(value):
 class Fill(unittest.TestCase):
     def setUp(self):
         self.singles, self.writes, self.logged, self.versions = {}, [], [], []
-        self.missing_types, self.locked = set(), []
+        self.missing_types, self.locked, self.rows = set(), [], []
         frappe = mock.MagicMock(name='frappe')
         frappe.whitelist = lambda *a, **k: (lambda fn: fn)
         frappe.conf = {}
@@ -53,10 +54,11 @@ class Fill(unittest.TestCase):
                       'DoesNotExistError', 'QueryDeadlockError', 'QueryTimeoutError'):
             setattr(frappe, error, type(error, (Exception,), {}))
         frappe.local = type('Local', (), {})()
-        frappe.log_error = lambda message=None, title=None, **k: self.logged.append((title or message, message))
+        frappe.log_error = lambda message=None, title=None, **k: self.logged.append(title or message)
         frappe.get_meta = lambda doctype: Row(fields=PAGES[doctype])
         frappe.get_cached_doc = self.document
         frappe.get_all = self.get_all
+        frappe.get_doc = lambda values: mock.Mock(insert=lambda **k: self.insert(values))
         frappe.db.exists = lambda doctype, name=None: name in PAGES and name not in self.missing_types
         frappe.db.get_singles_dict = self.singles_dict
         frappe.db.savepoint = self.savepoint
@@ -88,12 +90,15 @@ class Fill(unittest.TestCase):
             self.locked.append(doctype)
         return Row(self.singles.get(doctype, {}))
 
+    def insert(self, values):
+        self.rows.append(values)
+
     def savepoint(self, name):
-        self.saved = (name, {doctype: dict(rows) for doctype, rows in self.singles.items()})
+        self.saved = (name, {doctype: dict(rows) for doctype, rows in self.singles.items()}, list(self.rows))
 
     def rollback(self, *, save_point):
         self.assertEqual(save_point, self.saved[0])
-        self.singles = self.saved[1]
+        _, self.singles, self.rows = self.saved
 
     def single_value(self, doctype, field, **k):
         [kind] = [f.fieldtype for f in PAGES[doctype] if f.fieldname == field]
@@ -121,17 +126,11 @@ class Fill(unittest.TestCase):
             return [Row(version=n, settings=text) for n, text in self.versions[-1:]]
         return []
 
-    def failures(self):
-        return [title for title, _ in self.logged if 'not filled' in title]
-
     def trace(self, doctype):
-        """The names in the page's one Error Log entry: (all that were filled, those not filled with their default)."""
-        [message] = [message for title, message in self.logged
-                     if title == f'{doctype}: empty boxes filled after an update (no fault)']
-        filled, _, other = message.partition(' Not their default, because something else applied: ')
-        self.assertTrue(filled.startswith('Filled with what applied: '), message)
-        return ({name.strip() for name in filled[len('Filled with what applied: '):].rstrip('.').split(',')},
-                {name.strip() for name in other.rstrip('.').split(',')} - {''})
+        """The data of the page's one row in Frappe's version history."""
+        [row] = [row for row in self.rows if row['ref_doctype'] == doctype]
+        self.assertEqual((row['doctype'], row['docname']), ('Version', doctype))
+        return json.loads(row['data'])
 
     def in_force(self):
         return {doctype: reader() for doctype, reader in self.fill.PAGES.items()}
@@ -158,13 +157,13 @@ class Fill(unittest.TestCase):
             self.singles[name] = {'modified': '2026-12-01 09:00:00'}  # a page made before any of today's settings
         before = self.in_force()
         self.fill.fill()
-        self.assertEqual(self.failures(), [])
+        self.assertEqual(self.logged, [], 'nothing in the Error Log when nothing is wrong')
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
         self.assertEqual(self.in_force(), before)
-        done = len(self.writes), len(self.logged)
+        done = len(self.writes), len(self.rows)
         self.fill.fill()  # the next update: nothing to do, the page's "modified" stays
-        self.assertEqual((len(self.writes), len(self.logged)), done)
+        self.assertEqual((len(self.writes), len(self.rows)), done)
 
     def test_the_box_that_stopped_the_phone_app_page(self):
         self.singles[PHONE] = {'remind_hours': '4', 'hr_link_stamp_since': '2026-12-18 09:00:00', 'lock_misses': ''}
@@ -216,7 +215,7 @@ class Fill(unittest.TestCase):
             return read(doctype, **k)
         self.frappe.db.get_singles_dict = broken
         self.fill.fill()
-        self.assertEqual(self.failures(), [f'{PHONE}: empty boxes not filled'])
+        self.assertEqual(self.logged, [f'{PHONE}: empty boxes not filled'])
         self.assertEqual(self.singles[PHONE], {'remind_hours': '4'}, 'a page that cannot be read is not written')
         self.assertEqual(self.singles['Mail Check Settings'], {'bell_repeat_hours': '3', 'stuck_after_minutes': '60'})
 
@@ -230,7 +229,7 @@ class Fill(unittest.TestCase):
             return self.write(doctype, values)
         self.frappe.db.set_single_value = write
         self.fill.fill()
-        self.assertEqual(self.failures(), [f'{PHONE}: empty boxes not filled'])
+        self.assertEqual(self.logged, [f'{PHONE}: empty boxes not filled'])
         self.assertEqual(self.singles[PHONE], {'remind_hours': '4'})
         self.assertEqual(self.singles['Mail Check Settings']['stuck_after_minutes'], '60')
 
@@ -249,24 +248,48 @@ class Fill(unittest.TestCase):
         self.fill.fill()
         self.assertEqual(self.locked, list(self.fill.PAGES))
 
-    def test_a_trace_names_what_was_filled_and_never_a_value(self):
+    def test_the_pages_version_history_says_what_was_filled(self):
+        """In Frappe's own form (get_diff in its Version): the Desk shows the labels and "by an update" by itself."""
         for name in self.fill.PAGES:
             self.singles[name] = {'modified': '2026-12-01 09:00:00'}
-        wanted = {name: set(self.empty(name)) for name in self.fill.PAGES}
+        wanted = {name: self.empty(name) for name in self.fill.PAGES}
         self.fill.fill()
-        other = {}
+        self.assertEqual(len(self.rows), len(self.fill.PAGES), 'one row a page')
+        said = {}
         for name in self.fill.PAGES:
-            filled, not_default = self.trace(name)
-            self.assertEqual(filled, wanted[name], name)
-            if not_default:
-                other[name] = not_default
-        self.assertEqual(len(self.logged), len(self.fill.PAGES), 'one entry a page')
-        # Empty, these are 0 or off in force, whatever their default: nobody ever chose that.
-        self.assertEqual(other, {
-            'Phone Sign-up Settings': {'rekey_auto'}, 'File Link Settings': {'erp_mail_print_as_link'},
-            'Outside Chat Settings': {'working_start_hour', 'move_messages_max'},
-            'Notification Service Settings': {'notice_mail', 'mail_alerts', 'mail_quiet_at_night'}})
-        self.assertFalse([m for _, m in self.logged if any(ch.isdigit() for ch in m.replace('drawn_max_area_m2', ''))])
+            data = self.trace(name)
+            self.assertEqual(set(data), {'changed', 'updater_reference'})
+            self.assertEqual(data['changed'], [[key, '', self.singles[name][key]] for key in wanted[name]], name)
+            said[name] = data['updater_reference']['label']
+        # Empty, these are 0 or off in force, whatever their default: nobody may ever have chosen that. By label.
+        fields = {name: {f.fieldname: f.label for f in PAGES[name]} for name in PAGES}
+        other = {
+            'Phone Sign-up Settings': ['rekey_auto'], 'File Link Settings': ['erp_mail_print_as_link'],
+            'Outside Chat Settings': ['working_start_hour', 'move_messages_max'],
+            'Notification Service Settings': ['notice_mail', 'mail_alerts', 'mail_quiet_at_night']}
+        for name, label in said.items():
+            self.assertEqual(label, 'by an update' + (
+                f" (not the default, because something else applied: {', '.join(fields[name][k] for k in other[name])})"
+                if name in other else ''), name)
+
+    def test_the_desk_shows_that_history(self):
+        """Frappe shows a page's versions only when its record type tracks changes, and a field by its label."""
+        for name in self.fill.PAGES:
+            self.assertEqual(TYPES[name].get('track_changes'), 1, name)
+            self.assertEqual([f.fieldname for f in PAGES[name] if f.default and (not f.label or f.hidden)], [], name)
+
+    def test_without_its_trace_a_page_is_not_filled(self):
+        self.singles = {PHONE: {'remind_hours': '4'}, 'Mail Check Settings': {'bell_repeat_hours': '3'}}
+
+        def insert(values):
+            if values['ref_doctype'] == PHONE:
+                raise self.frappe.ValidationError('refused')
+            self.rows.append(values)
+        self.insert = insert
+        self.fill.fill()
+        self.assertEqual(self.logged, [f'{PHONE}: empty boxes not filled'])
+        self.assertEqual(self.singles[PHONE], {'remind_hours': '4'})
+        self.assertEqual([row['ref_doctype'] for row in self.rows], ['Mail Check Settings'])
 
     def test_an_empty_text_that_set_a_whole_page_aside_no_longer_does(self):
         """The one case where something that applies changes. A number of Notification Service Settings stored as empty
@@ -285,7 +308,7 @@ class Fill(unittest.TestCase):
             self.singles[name] = {f.fieldname: '' for f in PAGES[name] if f.default not in (None, '')}
         before = self.in_force()
         self.fill.fill()
-        self.assertEqual(self.failures(), [])
+        self.assertEqual([title for title in self.logged if 'not filled' in title], [])
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
         self.assertEqual(self.in_force(), before)
@@ -317,6 +340,7 @@ class Fill(unittest.TestCase):
         self.assertEqual(before[2], self.versions[0][1], 'a version written now would be the same: none is')
         self.fill.fill()
         self.assertEqual(seen(), before)
+        self.assertEqual([row['doctype'] for row in self.rows], ['Version'], 'no numbered settings version')
         self.assertEqual(self.singles[PHONE]['lock_misses'], '9', 'what was written around the page is not touched')
         self.assertEqual(self.singles[PHONE]['offline_lock_hours'], '12', 'its default, still held at 6 and reported')
         # A site without any version yet, and a setting the newest version does not know: no alarm either.

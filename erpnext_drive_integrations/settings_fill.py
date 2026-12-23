@@ -11,8 +11,8 @@ apply); once it is filled, the page's saved values apply again.
 Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
 never made (its Desk form shows all the defaults by itself, and one written row would end that).
 
-Every settings page (Single) of the app is in `PAGES` or named here; tests/test_settings_fill.py fails for a new one that
-is neither:
+Every settings page (Single) of the app is in `PAGES` or named here; tests/test_settings_fill.py fails for a new one
+that is neither:
 * Field Face Settings and Thin Client Profile Settings have their own step (`custom_hr.face_settings.materialise`,
   `thinclient_sessions.setup.store_defaults`);
 * Desk App Access and Mailbox Administration have no setting with a default;
@@ -20,6 +20,8 @@ is neither:
 
 Written with AI assistance (Claude Code).
 """
+import json
+
 import frappe
 
 
@@ -119,21 +121,28 @@ def _fill_page(doctype, in_force):
     stored = frappe.db.get_singles_dict(doctype, for_update=True)
     if not stored:
         return
-    defaults = {field.fieldname: field.default for field in frappe.get_meta(doctype).fields
-                if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')}
-    if not defaults:
+    empty = {field.fieldname: field for field in frappe.get_meta(doctype).fields
+             if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')}
+    if not empty:
         return
     values = in_force()
-    missing = {key: _text(values[key]) for key in defaults if key in values}
+    missing = {key: _text(values[key]) for key in empty if key in values}
     if not missing:
         return
     frappe.db.set_single_value(doctype, missing)
-    # In the Error Log because Frappe writes no info line in production. Names only: some are security settings.
-    other = [key for key, value in missing.items() if str(value) != str(defaults[key])]
-    names = f"Filled with what applied: {', '.join(missing)}."
-    if other:
-        names += f" Not their default, because something else applied: {', '.join(other)}."
-    frappe.log_error(title=f'{doctype}: empty boxes filled after an update (no fault)', message=names)
+    _record(doctype, missing,
+            [empty[key].label for key, value in missing.items() if str(value) != str(empty[key].default)])
+
+
+def _record(doctype, missing, not_default):
+    """One row in the page's own version history, in Frappe's form (its Version: get_diff), because set_single_value
+    writes none. The Desk shows it as any save: who, when, each setting by its label, "by an update"."""
+    source = 'by an update'
+    if not_default:
+        source += f" (not the default, because something else applied: {', '.join(not_default)})"
+    frappe.get_doc({'doctype': 'Version', 'ref_doctype': doctype, 'docname': doctype, 'data': json.dumps({
+        'changed': [[key, '', str(value)] for key, value in missing.items()],
+        'updater_reference': {'label': source}})}).insert(ignore_permissions=True)
 
 
 def fill():

@@ -54,9 +54,12 @@ applies already, so nobody fills it by hand and nothing works differently. This 
 (which: `docs/decisions.md`, "An update leaves no settings box empty").
 
 1. A settings page left open in the browser during the update: load it again before you save.
-2. The **Error Log** has one entry for each page that was filled, "...: empty boxes filled after an update (no fault)". It
-   names the settings. If it lists some as **not their default**, look at those: nobody may ever have chosen that 0.
-3. An entry "...: empty boxes not filled" is a fault: that page was left as it was. Tell whoever maintains the server.
+2. What was filled stands in the page's own history, below the form: Administrator changed the value of ... **by an
+   update**. It shows the first three settings; click the line for all of them. If it names some as **not the default**,
+   look at those: nobody may ever have chosen that 0. The history below the form holds the last ten changes; older ones are
+   in the list **Version** (System Manager).
+3. An entry "...: empty boxes not filled" in the **Error Log** is a fault: that page was left as it was. Tell whoever
+   maintains the server.
 
 ## Record
 

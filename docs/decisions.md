@@ -28,10 +28,16 @@ discussion that led to a decision is not repeated here.
 - **A page never saved is left alone:** its form on the Desk shows all the defaults by itself; one written row would end
   that, and its tick boxes with a default would come out unticked. (Code that reads one field with `get_single_value` sees
   an empty number or tick box as 0 there too, before this change and after it.)
-- **What can be seen later:** one Error Log entry for each page filled, "empty boxes filled after an update (no fault)",
-  with the names of the settings, and apart from them those that did not get their default, because nobody may ever have
-  chosen that 0. Never a value. A line in the log file would not do: by default Frappe writes none below "error" in
-  production. Frappe deletes Error Log entries after 14 days unless the site's Log Settings say otherwise.
+- **What can be seen later:** one row in the version history of each page filled, in Frappe's own form: the settings by
+  their label, from empty to the value, "by an update", as the Administrator, who runs the update. The settings that did
+  not get their default are named there apart, because nobody may ever have chosen that 0. Row and values are written
+  together or not at all.
+- **Not the Error Log, and no numbered settings version:** nothing is wrong when a box is filled, a release is checked for
+  new Error Log rows, and Frappe deletes those after 14 days; it has no clearing by age for versions. A new number in Phone
+  App Settings Version would say that a rule changed, and none did. That comparison, and the check for values written
+  around the page, do not read Frappe's version rows.
+- **Who can read it:** whoever may open the page, as every earlier change of it. Its history already held the values of its
+  security settings, and a filled box holds only what the page shows.
 - **Safe beside other work:** the page is read under a lock, so a save made during the update waits and is not
   overwritten. A page that fails is undone and logged, and the migrate goes on; after a deadlock it stops, because the
   database has then undone the other steps' work too.

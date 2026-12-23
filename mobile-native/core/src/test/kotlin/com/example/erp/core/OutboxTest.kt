@@ -177,7 +177,7 @@ class OutboxTest {
 
     @Test
     fun ob13_theNoAnswerPageSaysItWaitsThenWhenItWasMade() {
-        Format.use("d MMM yyyy", "24h")
+        Format.use("dd-MMM-yy", "24h")
         val made = java.time.LocalDateTime.of(2026, 11, 30, 8, 57, 41)
         assertEquals("Check-in waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_IN, online = false))
         assertEquals("Check-out waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_OUT, online = false))

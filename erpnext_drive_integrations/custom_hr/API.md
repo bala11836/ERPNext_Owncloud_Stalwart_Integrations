@@ -81,7 +81,7 @@ location answers `mock_location` too (P136):
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
 | `request_id_mismatch` | the same request ID (or `capture_id`) sent again with other content, or a header and an argument that differ (P157) |
 | `payload_invalid` | a `payload` that is no object (P157 review) |
-| `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
+| `in_progress` | 409: the first call with this request ID has not finished, or the database undid this call; send the same call again in a moment (P157) |
 | `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
 | `not_allowed` | the person may not do this: for example `move` or `team_request` by anyone but the project's HR Exec, the HR Head or the admin (P159), `review` of a check-in that is confirmed through `hr_confirm`, `hr_confirm` by anyone the approval screen does not name, `team_request_decide` by anyone it does not name (owner, 1 December 2026) |
 | `no_team` | `save_capture`, `face_capture`: the worker has no approved team yet (P159) |
@@ -181,6 +181,10 @@ phone app makes is carried out once per ID, the same way:
   limits (`face_enrol`, `face_identify`, `face_capture`, `face_sync`, `register_device`, `unregister_device`).
 - **A payload that is no object** (a list, a text, unreadable JSON) is refused plainly: "The request could not be
   read. Update the app.", code `payload_invalid`, rather than failing as a server error.
+- **Undone by the database:** when two transactions collide, the database can undo everything a call wrote. Such a call is
+  answered `in_progress` (409), not with a result: nothing of it is kept, and the same call sent again carries it out. An
+  online own check-in and a face phone's registration sent again must still be within the time of their cue or challenge;
+  later they are refused as any late one is. (Not seen: an undoing after someone else's code committed inside the call.)
 - **Still running:** as above, `in_progress` (409). A row whose answer never came (its call ended without
   committing it) is treated as abandoned after 10 minutes: it is removed and the resend carries the request out.
 - **Refused:** a refused call keeps nothing, so its ID can be sent again after the correction.
@@ -387,7 +391,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
-| `date_format` | text | `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` | `"d MMM yyyy"` |
+| `date_format` | text | `"dd-MMM-yy"`, `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` (P363: month names are the fixed English three letters; an app that does not know a value uses its own default) | `"dd-MMM-yy"` |
 | `time_format` | text | `"24h"`, `"12h"` | `"24h"` |
 | `check_in_grace_minutes` | whole number | 15 to 240 | `60` |
 | `check_in_cue_seconds` | whole number | 10 to 120 | `30` |
@@ -2737,8 +2741,9 @@ runs on the phone alone, and the invitation is made only after the face check an
    - matches the front photo against the person's **registered** face only (the templates of their registration,
      never the self-update ones) at `rekey_match_percent` (0.55 by default, never at or below the crowd search's
      line + 0.05), and the cue photo at the crowd search's line (`face_not_matched`).
-   **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
-   `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
+   **Answer:** `{signup_id, state: "face_matched"}`; after a passed check, a resend with the same request ID and the
+   same content answers the same with `repeated: true`; other content under that ID is refused
+   (`request_id_mismatch`, P157) and uses up neither the cue nor a try. A request for nobody, or one refused before its face check, gets the same refusals in the same
    order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
    most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, counted only for
    live photos that followed the cue (so photos sent to someone's request by another cannot use up their day) and
@@ -3517,7 +3522,13 @@ Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. Also needs the 
 Answers `code` (`done`, or `partly` when a step failed), `user` and `steps`: `face_phones` (`outcome`, `phones`,
 and `failed` names when some phone was not revoked), `phone_key` and `sessions` (`outcome`, and for sessions
 `ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
-(`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
+(`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live).
+`ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
+When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
+ended sign-ins stay so, but the send-only token is live again (its end was undone too). The same request sent again
+within `decision_signature_seconds` of the first fingerprint does the whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
+with a new request ID. One critical admin alert without a name
+("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. An admin may block one of the owner's accounts; every owner is

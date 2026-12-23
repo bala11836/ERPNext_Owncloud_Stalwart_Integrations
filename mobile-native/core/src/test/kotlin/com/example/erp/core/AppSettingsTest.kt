@@ -383,7 +383,7 @@ class AppSettingsTest {
     fun b62TraceVisibleTo() = fiveWays(AppSettings.TRACE_VISIBLE_TO, "all" to "all", listOf(" all " to "all"), listOf("everyone", "All"), 1)
 
     @Test
-    fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
+    fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd", "d MMM yyyy" to "d MMM yyyy"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
 
     @Test
     fun b65SameNetworkRule() = yesNo(AppSettings.SAME_NETWORK_RULE)

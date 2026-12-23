@@ -178,16 +178,18 @@ private sealed interface ZonePage {
  * manager adds a circle zone; the zone approver (the server's `may_decide`) approves, declines or stops using a zone.
  * Each step is signed with the fingerprint and sent once. [place] reads this phone's place for a circle's centre and a
  * walk. [walk] (b91): the admin walks the site's edge or a new zone (the server lets the admin, or an invited person).
+ * [open]: the site to show first (its ID), when it is one of the person's.
  */
 @Composable
-fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null) {
+fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null, open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.sites() }
     var chosen by remember { mutableStateOf<TeamSite?>(null) }
+    var asked by remember(open) { mutableStateOf(open) }
     val sites = read?.value
     val only = sites?.singleOrNull()
-    chosen?.let { site ->
-        SiteZonesPage(server, site, place, sign, walk, onBack = { if (only != null) onLeave() else chosen = null })
+    (chosen ?: sites?.firstOrNull { it.name == asked })?.let { site ->
+        SiteZonesPage(server, site, place, sign, walk, onBack = { if (only != null) onLeave() else { chosen = null; asked = null } })
         return
     }
     if (only != null) {

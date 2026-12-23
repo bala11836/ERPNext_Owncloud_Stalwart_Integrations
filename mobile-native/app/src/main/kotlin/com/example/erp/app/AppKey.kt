@@ -239,6 +239,9 @@ class AppKey internal constructor(
     internal enum class Purpose(val prefix: String) {
         CHECK_IN("unformat-check-in-v1\n"),
         BOUNDARY("unformat-boundary-v1\n"),
+
+        /** P298: a zone's fence drawn on the map (the server's site_boundary.DRAWN_CONTEXT); a walk's never passes for it. */
+        DRAWN_ZONE("unformat-drawn-zone-v1\n"),
         LATE_SELF_CORRECT("unformat-late-self-correct-v1\n"),
         LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
         LATE_TASK_ADD("unformat-late-task-add-v1\n"),

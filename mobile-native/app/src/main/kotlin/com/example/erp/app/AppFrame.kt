@@ -67,6 +67,7 @@ import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
+import com.example.erp.core.BatteryStep
 import com.example.erp.core.FaceWork
 import com.example.erp.core.Part
 import com.example.erp.core.Lead
@@ -336,6 +337,8 @@ class FrameState(
     /** P317: the text size picked on Display; kept on this phone. */
     val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
+    /** P334: Android's battery question or the maker's card is due, for the signed-in person's first page; null: neither. */
+    val battery: BatteryStep? = null,
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
     /** What the server sent wrongly (each replaced by its default); shown in test builds. */
@@ -541,6 +544,8 @@ fun AppFrame(
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
     var jump by remember { mutableStateOf<InboxJump?>(null) }
+    // P334: an alert led here and the person has not used the bar since: what it opened may be on screen ([jump] is gone by then).
+    var led by rememberSaveable { mutableStateOf(false) }
     // A tapped alert whose place cannot be opened here: one line says why ([NOT_FOR_YOU], [NOT_IN_THIS_VERSION]).
     // Each new tap shows it for the full time again.
     var missing by remember { mutableStateOf<String?>(null) }
@@ -751,6 +756,7 @@ fun AppFrame(
                 go(goTo)
                 open(goTool)
                 jump = goItem
+                led = true
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): said so, never the web (MD, 13
                 // Dec). Otherwise this person's roles or the modules hide it here.
@@ -761,6 +767,9 @@ fun AppFrame(
             onWent()
         }
     }
+    // P334: only over the first page itself, never over a screen opened from it (My attendance) or while an alert leads
+    // elsewhere; where Inbox is the first page (no Cockpit, no Tasks), not over what an alert opened in it either.
+    if (state.battery == BatteryStep.ASK && place == places.first() && tool == null && cardList == null && goTo == null && (place == Place.COCKPIT || !led)) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
@@ -774,7 +783,7 @@ fun AppFrame(
                 item(
                     selected = place == item,
                     // A tap on More always shows More's own list, also when one of its screens is open.
-                    onClick = { go(item); open(null); fromCockpit = false },
+                    onClick = { go(item); open(null); fromCockpit = false; led = false },
                     // The number sits in the icon's slot, at the icon's corner (see [BarIcon]), not in Material's own badge slot.
                     icon = { BarIcon(item, place == item, (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }, asLastRead = lastRead[item] == true) },
                     label = { BarLabel(item.label, place == item) },
@@ -843,6 +852,8 @@ fun AppFrame(
                         faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
+                        // ponytail: the card lives in Cockpit's own scroll; with the cockpit module off it is not shown (the Alerts screen has the same steps).
+                        notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }

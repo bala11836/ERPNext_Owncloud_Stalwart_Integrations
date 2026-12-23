@@ -707,8 +707,10 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    if (waiting.isEmpty() && told.isEmpty()) return
+    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0) return
     Column(modifier) {
+        // P298 (M1): a fence drawn on the map, signed, waiting to be sent (it goes by itself).
+        if (DrawnWaiting.count > 0) Notice(StatusKind.WAIT, com.example.erp.core.DrawnFence.WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))

@@ -801,6 +801,7 @@ class Account(
         SendSafe.wipe(app, outboxStays = true)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        ServerSiteMaps.wipe(app) // P298 (Opus review of fd78b039): the kept site maps go with any ending too
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
         MailLink.wipe(app)
@@ -959,6 +960,7 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
                 forgetServerFiles(app) // DF14
                 MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
@@ -1313,7 +1315,10 @@ class Account(
  * 15. the phone reports (P331; the owner and the MD, 22 Dec 2026): the unsent reports, their mark file, the name key, the
  *     push and pause times and the reports' own key (`PhoneReports.forget`, through `PhoneLock.forget`). A sign-out tries
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
-     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
+ * 16. the site maps (P298): the kept sealed copies and their open plain ones (`noBackupFilesDir/site-maps`,
+ *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
+     * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
+     * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).
@@ -1371,7 +1376,10 @@ class Account(
             { check(com.example.erp.face.FaceKit.forget(app)) },
             { check(ChatStore.forget(app)) }, // item 12; PhoneLock.forget does it too
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
-            { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
+            {
+                outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
+                DrawnWaiting.count = 0 // P298: nor how many drawn fences wait (the waiting line, the sign-out question)
+            },
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
             { tracer.clear() },
             { TestParts.forgetDrafts() },
@@ -1385,6 +1393,8 @@ class Account(
                 SettingsInUse.now = AppSettings.parse(base).settings
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
             },
+            // P298: the kept site maps and their open copies (`Safe.wipe` does it too); false when a file stays.
+            { check(ServerSiteMaps.wipe(app)) },
             // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
             // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
             // The file keeps its time, from which [finishWipe] counts [ERASE_AFTER_MS]: else each failed start began the day anew.

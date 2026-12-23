@@ -426,7 +426,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet by its results per entry: how many were not approved, core `SheetReview` S16); past the start answer's
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
@@ -1646,11 +1646,16 @@ job ends green with "no app file changed: app build skipped"; a push to main alw
 edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
 fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
-**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
-this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+**No silent skip** (`checkSkippedTests`, part of `checkAll`, P312): it reads the test reports and fails when a test was
+ignored or skipped by an assumption and is not in `allowed-skips.txt` (`test id | reason`); a line there that skipped
+nothing gets a warning.
+
+**The face rules' 82 cases** (`RulesTest`, P309) run in every build on made-up strangers (random numbers from a fixed
+seed, never a face). They run a second time on the real stranger numbers, which need the strangers file from the face
+models folder, never in this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
 under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
 is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
-SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it the test is skipped and says "SKIPPED".
+SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it that second run is skipped and says "SKIPPED".
 The other files in that folder are pinned in the repository too: `deployment/face-models.json` (each file's
 SHA-256) and, for the two `.tflite` files, `face/FaceFiles.kt`; a build machine's folder is checked against those sums.
 

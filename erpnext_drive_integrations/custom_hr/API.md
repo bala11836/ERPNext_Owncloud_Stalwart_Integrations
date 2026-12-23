@@ -1380,6 +1380,9 @@ row as in `attendance_days_approved`, with `state` `Cancelled`. Only to the work
 when a supervisor marked it, and only while the entry is `Cancelled`. No photo, no place, no reason, not who cancelled it. For anybody
 else, any other state and an unknown name the answer is the same: `not_allowed` (403).
 
+The app knows the notice by its `reason` `day_cancelled` in `team_tasks.inbox.items` (`inform`), never by its sentence. While the
+notification service is off (`cloud_features.notifications`) the notice has no reason, and the app does not open it.
+
 ### `attendance_day_cancel` (POST)
 
 (P24; owner, 22 December 2026.) HR cancels a wrong approved day. Takes `name` (the Field Attendance Entry), `what`

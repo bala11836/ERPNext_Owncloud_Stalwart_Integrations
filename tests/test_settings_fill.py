@@ -43,20 +43,22 @@ def number(value):
 class Fill(unittest.TestCase):
     def setUp(self):
         self.singles, self.writes, self.logged, self.versions = {}, [], [], []
-        self.missing_types = set()
+        self.missing_types, self.locked = set(), []
         frappe = mock.MagicMock(name='frappe')
         frappe.whitelist = lambda *a, **k: (lambda fn: fn)
         frappe.conf = {}
         for error in ('ValidationError', 'PermissionError', 'AuthenticationError', 'DuplicateEntryError',
-                      'DoesNotExistError'):
+                      'DoesNotExistError', 'QueryDeadlockError', 'QueryTimeoutError'):
             setattr(frappe, error, type(error, (Exception,), {}))
         frappe.local = type('Local', (), {})()
-        frappe.log_error = lambda message=None, title=None, **k: self.logged.append(title or message)
+        frappe.log_error = lambda message=None, title=None, **k: self.logged.append((title or message, message))
         frappe.get_meta = lambda doctype: Row(fields=PAGES[doctype])
         frappe.get_cached_doc = self.document
         frappe.get_all = self.get_all
         frappe.db.exists = lambda doctype, name=None: name in PAGES and name not in self.missing_types
-        frappe.db.get_singles_dict = lambda doctype, **k: Row(self.singles.get(doctype, {}))
+        frappe.db.get_singles_dict = self.singles_dict
+        frappe.db.savepoint = self.savepoint
+        frappe.db.rollback = self.rollback
         frappe.db.get_single_value = self.single_value
         frappe.db.set_single_value = self.write
         self.frappe = frappe
@@ -78,6 +80,18 @@ class Fill(unittest.TestCase):
         self.fill = importlib.import_module(APP + '.settings_fill')
 
     # ---------- Frappe 16's reads and writes of a Single ----------
+
+    def singles_dict(self, doctype, debug=False, *, for_update=False, cast=False):
+        if for_update:
+            self.locked.append(doctype)
+        return Row(self.singles.get(doctype, {}))
+
+    def savepoint(self, name):
+        self.saved = (name, {doctype: dict(rows) for doctype, rows in self.singles.items()})
+
+    def rollback(self, *, save_point):
+        self.assertEqual(save_point, self.saved[0])
+        self.singles = self.saved[1]
 
     def single_value(self, doctype, field, **k):
         [kind] = [f.fieldtype for f in PAGES[doctype] if f.fieldname == field]
@@ -105,6 +119,18 @@ class Fill(unittest.TestCase):
             return [Row(version=n, settings=text) for n, text in self.versions[-1:]]
         return []
 
+    def failures(self):
+        return [title for title, _ in self.logged if 'not filled' in title]
+
+    def trace(self, doctype):
+        """The names in the page's one Error Log entry: (all that were filled, those not filled with their default)."""
+        [message] = [message for title, message in self.logged
+                     if title == f'{doctype}: empty boxes filled after an update (no fault)']
+        filled, _, other = message.partition(' Not their default, because something else applied: ')
+        self.assertTrue(filled.startswith('Filled with what applied: '), message)
+        return ({name.strip() for name in filled[len('Filled with what applied: '):].rstrip('.').split(',')},
+                {name.strip() for name in other.rstrip('.').split(',')} - {''})
+
     def in_force(self):
         return {doctype: reader() for doctype, reader in self.fill.PAGES.items()}
 
@@ -131,13 +157,13 @@ class Fill(unittest.TestCase):
             self.singles[name] = {'modified': '2026-12-01 09:00:00'}  # a page made before any of today's settings
         before = self.in_force()
         self.fill.fill()
-        self.assertEqual(self.logged, [])
+        self.assertEqual(self.failures(), [])
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
         self.assertEqual(self.in_force(), before)
-        writes = len(self.writes)
+        done = len(self.writes), len(self.logged)
         self.fill.fill()  # the next update: nothing to do, the page's "modified" stays
-        self.assertEqual(len(self.writes), writes)
+        self.assertEqual((len(self.writes), len(self.logged)), done)
 
     def test_the_box_that_stopped_the_phone_app_page(self):
         self.singles[PHONE] = {'remind_hours': '4', 'hr_link_stamp_since': '2026-12-18 09:00:00', 'lock_misses': ''}
@@ -181,7 +207,7 @@ class Fill(unittest.TestCase):
 
     def test_a_failure_is_logged_and_neither_stops_the_migrate_nor_the_other_pages(self):
         self.singles = {PHONE: {'remind_hours': '4'}, 'Mail Check Settings': {'bell_repeat_hours': '3'}}
-        read = self.frappe.db.get_singles_dict
+        read = self.singles_dict
 
         def broken(doctype, **k):
             if doctype == PHONE:
@@ -189,14 +215,87 @@ class Fill(unittest.TestCase):
             return read(doctype, **k)
         self.frappe.db.get_singles_dict = broken
         self.fill.fill()
-        self.assertEqual(self.logged, [f'{PHONE}: empty boxes not filled with their defaults'])
+        self.assertEqual(self.failures(), [f'{PHONE}: empty boxes not filled'])
         self.assertEqual(self.singles[PHONE], {'remind_hours': '4'}, 'a page that cannot be read is not written')
         self.assertEqual(self.singles['Mail Check Settings'], {'bell_repeat_hours': '3', 'stuck_after_minutes': '60'})
 
-    def test_it_runs_at_every_migrate_and_at_install(self):
-        code = (ROOT / APP / 'hooks.py').read_text(encoding='utf-8')
-        for hook in ('after_install', 'after_migrate'):
-            self.assertIn(f'{hook}.append("{APP}.settings_fill.fill")', code)
+    def test_half_a_page_is_undone_when_its_write_fails(self):
+        self.singles = {PHONE: {'remind_hours': '4'}, 'Mail Check Settings': {'bell_repeat_hours': '3'}}
+
+        def write(doctype, values):
+            if doctype == PHONE:  # set_single_value deletes the rows, then writes them
+                self.singles[PHONE]['lock_misses'] = '5'
+                raise self.frappe.QueryTimeoutError('lock wait')
+            return self.write(doctype, values)
+        self.frappe.db.set_single_value = write
+        self.fill.fill()
+        self.assertEqual(self.failures(), [f'{PHONE}: empty boxes not filled'])
+        self.assertEqual(self.singles[PHONE], {'remind_hours': '4'})
+        self.assertEqual(self.singles['Mail Check Settings']['stuck_after_minutes'], '60')
+
+    def test_a_deadlock_is_never_swallowed(self):
+        """The database has undone the whole transaction then, the work of the migrate's other steps too."""
+        self.singles = {PHONE: {'remind_hours': '4'}}
+        self.frappe.db.set_single_value = mock.Mock(side_effect=self.frappe.QueryDeadlockError('deadlock'))
+        self.frappe.db.rollback = mock.Mock(side_effect=AssertionError('no savepoint is left'))
+        with self.assertRaises(self.frappe.QueryDeadlockError):
+            self.fill.fill()
+        self.assertEqual(self.logged, [])
+
+    def test_the_page_is_read_under_a_lock(self):
+        """A save made during the migrate waits, or is seen here: its value is never overwritten."""
+        self.singles = {PHONE: {'remind_hours': '4'}}
+        self.fill.fill()
+        self.assertEqual(self.locked, list(self.fill.PAGES))
+
+    def test_a_trace_names_what_was_filled_and_never_a_value(self):
+        for name in self.fill.PAGES:
+            self.singles[name] = {'modified': '2026-12-01 09:00:00'}
+        wanted = {name: set(self.empty(name)) for name in self.fill.PAGES}
+        self.fill.fill()
+        other = {}
+        for name in self.fill.PAGES:
+            filled, not_default = self.trace(name)
+            self.assertEqual(filled, wanted[name], name)
+            if not_default:
+                other[name] = not_default
+        self.assertEqual(len(self.logged), len(self.fill.PAGES), 'one entry a page')
+        # Empty, these are 0 or off in force, whatever their default: nobody ever chose that.
+        self.assertEqual(other, {
+            'Phone Sign-up Settings': {'rekey_auto'}, 'File Link Settings': {'erp_mail_print_as_link'},
+            'Outside Chat Settings': {'working_start_hour', 'move_messages_max'},
+            'Notification Service Settings': {'notice_mail', 'mail_alerts', 'mail_quiet_at_night'}})
+        self.assertFalse([m for _, m in self.logged if any(ch.isdigit() for ch in m.replace('drawn_max_area_m2', ''))])
+
+    def test_an_empty_text_that_set_a_whole_page_aside_no_longer_does(self):
+        """The one case where something that applies changes. A number of Notification Service Settings stored as empty
+        text is read as 0, which is out of range, and then the page's defaults apply instead of all its saved values.
+        Filled, the saved values apply again."""
+        page = 'Notification Service Settings'
+        self.singles[page] = {'reminder_hours': '6', 'keep_days': '', 'notice_mail': '0'}
+        before = self.fill.PAGES[page]()
+        self.assertEqual((before['reminder_hours'], before['notice_mail']), (4, True))
+        self.fill.fill()
+        after = self.fill.PAGES[page]()
+        self.assertEqual((after['reminder_hours'], after['notice_mail'], after['keep_days']), (6, False, 90))
+
+    def test_an_empty_text_changes_nothing_on_the_other_pages(self):
+        for name in self.fill.PAGES:
+            self.singles[name] = {f.fieldname: '' for f in PAGES[name] if f.default not in (None, '')}
+        before = self.in_force()
+        self.fill.fill()
+        self.assertEqual(self.failures(), [])
+        for name in self.fill.PAGES:
+            self.assertEqual(self.empty(name), [], name)
+        self.assertEqual(self.in_force(), before)
+
+    def test_it_runs_last_at_every_migrate_and_at_install(self):
+        """Last: a step before it may write the first row of a page, or a setting (the stamp of #391, the locale)."""
+        hooks = importlib.import_module(APP + '.hooks')
+        for steps in (hooks.after_install, hooks.after_migrate):
+            self.assertGreater(len(steps), 3)
+            self.assertEqual(steps[-1], APP + '.settings_fill.fill')
+            self.assertEqual(steps.count(APP + '.settings_fill.fill'), 1)
 
     # ---------- the settings versions and the held security values ----------
 

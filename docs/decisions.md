@@ -8,8 +8,12 @@ discussion that led to a decision is not repeated here.
 
 - **Decision:** after every install and migrate, each settings page of ours gets a value stored in every empty box whose
   setting has a default (`settings_fill.fill`). The value is the one that applies at that moment, asked from the page's own
-  reader, so nothing that applies changes. A box that holds anything stays as it is, 0 and values out of range included. A
-  setting without a default stays empty.
+  reader, so nothing that applies changes, but for one rare case (below). A box that holds anything stays as it is, 0 and
+  values out of range included. A setting without a default stays empty.
+- **Wider than the one page that was reported:** eleven further pages of ours can have the same fault, so the step covers
+  twelve.
+- **The rare case:** a number of Notification Service Settings stored as empty text is read as 0, which is out of range,
+  and then the page's defaults apply instead of everything saved there. Once it is filled, the saved values apply again.
 - **Why:** Frappe writes a page's defaults only when the page is first made. A setting that comes with an update is stored
   empty on a site that has the page. The server reads empty as the default, but the Desk sends an empty number box as 0,
   and then the whole page is refused. It happened with 112 boxes, filled by hand, and again with `drawn_max_area_m2`.
@@ -21,16 +25,26 @@ discussion that led to a decision is not repeated here.
 - **The security settings:** Phone App Settings gets the plain defaults. Empty stands for them already, so the comparison
   with the newest settings version, its alerts and the versions themselves come out the same. A security box that someone
   emptied around the page stays held at the version's value and reported.
-- **A page never saved is left alone:** it loads all its defaults by itself; one written row would end that, and its tick
-  boxes with a default would come out unticked.
+- **A page never saved is left alone:** its form on the Desk shows all the defaults by itself; one written row would end
+  that, and its tick boxes with a default would come out unticked. (Code that reads one field with `get_single_value` sees
+  an empty number or tick box as 0 there too, before this change and after it.)
+- **What can be seen later:** one Error Log entry for each page filled, "empty boxes filled after an update (no fault)",
+  with the names of the settings, and apart from them those that did not get their default, because nobody may ever have
+  chosen that 0. Never a value. A line in the log file would not do: by default Frappe writes none below "error" in
+  production. Frappe deletes Error Log entries after 14 days unless the site's Log Settings say otherwise.
+- **Safe beside other work:** the page is read under a lock, so a save made during the update waits and is not
+  overwritten. A page that fails is undone and logged, and the migrate goes on; after a deadlock it stops, because the
+  database has then undone the other steps' work too.
 - **Alternative (not taken):** letting a page take 0 from an empty box as "empty". The server cannot tell it from a 0 that
   a person typed, and that mistake would be saved as the default without a word.
 - **Known effects:** the page's "last modified" moves when a box is filled, so a page left open during the update must be
-  loaded again. A change of such a box that a phone kept from before the update is answered `stale_decision` once. A
-  default changed later in the code does not reach a stored box, as after any save of the page: that needs a patch.
-- **Where:** `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py` (a new settings
-  page or setting that is left out fails there). Field Face Settings and Thin Client Profile Settings keep their own step.
-  AI-assisted by Claude Code.
+  loaded again. A change of such a box that a phone kept from before the update is answered `stale_decision` once.
+- **A default changed later in the code no longer reaches a filled box**, as after any save of the page. That needs a
+  patch, also when the default of a security setting is made stricter.
+- **Where:** `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py`. A new settings
+  page, or a new setting on one of the twelve, that is left out fails there. Field Face Settings and Thin Client Profile
+  Settings keep their own step, which goes through their own list of settings; a new one there is not looked at by these
+  tests. AI-assisted by Claude Code.
 
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 

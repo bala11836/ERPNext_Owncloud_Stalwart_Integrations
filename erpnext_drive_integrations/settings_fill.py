@@ -3,11 +3,13 @@
 Frappe writes a Single's defaults only when the page is first made, so a setting that comes with an update is stored
 empty on a site that has the page. Our code reads empty as the default, but the Desk sends an empty number box as 0,
 and a page whose range does not hold 0 then refuses every save. `fill` writes into each such box the value that applies
-now, asked from the page's own reader, so nothing that applies changes. It is not always the default: an empty number
-that is read as 0 where 0 is allowed is 0 in force (`rekey_auto`), and some values follow another box.
+now, asked from the page's own reader. It is not always the default: an empty number that is read as 0 where 0 is
+allowed is 0 in force (`rekey_auto`), and some values follow another box. So nothing that applies changes, but for one
+rare case: a number of Notification Service Settings stored as empty text sets that whole page aside today (its defaults
+apply); once it is filled, the page's saved values apply again.
 
 Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
-never made (it loads all its defaults by itself, and one written row would end that).
+never made (its Desk form shows all the defaults by itself, and one written row would end that).
 
 A new settings page is added to `PAGES` (tests/test_settings_fill.py fails without it). Field Face Settings and Thin
 Client Profile Settings have their own step. Written with AI assistance (Claude Code).
@@ -107,22 +109,36 @@ def _text(value):
 def _fill_page(doctype, in_force):
     if not frappe.db.exists('DocType', doctype):
         return
-    stored = frappe.db.get_singles_dict(doctype)
+    # Locked until the migrate commits: a save made meanwhile waits, and is never overwritten.
+    stored = frappe.db.get_singles_dict(doctype, for_update=True)
     if not stored:
         return
-    empty = [field.fieldname for field in frappe.get_meta(doctype).fields
-             if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')]
-    if empty:
-        values = in_force()
-        missing = {key: _text(values[key]) for key in empty if key in values}
-        if missing:
-            frappe.db.set_single_value(doctype, missing)
+    defaults = {field.fieldname: field.default for field in frappe.get_meta(doctype).fields
+                if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')}
+    if not defaults:
+        return
+    values = in_force()
+    missing = {key: _text(values[key]) for key in defaults if key in values}
+    if not missing:
+        return
+    frappe.db.set_single_value(doctype, missing)
+    # In the Error Log because Frappe writes no info line in production. Names only: some are security settings.
+    other = [key for key, value in missing.items() if str(value) != str(defaults[key])]
+    names = f"Filled with what applied: {', '.join(missing)}."
+    if other:
+        names += f" Not their default, because something else applied: {', '.join(other)}."
+    frappe.log_error(title=f'{doctype}: empty boxes filled after an update (no fault)', message=names)
 
 
 def fill():
-    """after_install, after_migrate. A page that fails is logged; the others are still filled and the migrate goes on."""
+    """after_install, after_migrate. A page that fails is undone and logged; the others are still filled and the migrate
+    goes on. Not after a deadlock: the database has undone the whole transaction then, other steps' work too."""
     for doctype, in_force in PAGES.items():
+        frappe.db.savepoint('settings_fill')
         try:
             _fill_page(doctype, in_force)
+        except frappe.QueryDeadlockError:
+            raise
         except Exception:  # noqa: BLE001 - an empty box must never stop a migrate
-            frappe.log_error(title=f'{doctype}: empty boxes not filled with their defaults')
+            frappe.db.rollback(save_point='settings_fill')
+            frappe.log_error(title=f'{doctype}: empty boxes not filled')

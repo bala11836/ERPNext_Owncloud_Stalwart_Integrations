@@ -198,6 +198,13 @@ class ServerInbox(
     /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
     fun takesCause(): Boolean = Exceptions.takesCause(contract)
 
+    /** b137 (G5): `request_status` of a decision whose answer is not known; null when it cannot be read. */
+    fun status(id: String): com.example.erp.core.RequestStatus? = com.example.erp.core.Requests.status(reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()))
+
+    /** S17 (P319): the results per entry of the sheet sent with [id], from `request_status`; null: none that can be read. */
+    fun sheetAnswer(id: String): List<*>? =
+        SheetReview.firstAnswer(ServerAttendance.nested((reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()) as? Reply.Answer)?.fields?.get("found")))
+
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "${verdict.word} attendance", verdict.method, args) to codes.take(id)
@@ -607,6 +614,8 @@ private fun ItemView(
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
+    // P319: the decision last sent, for its `request_status` and the page's own resend of a `busy` one.
+    var sent by remember(item.mark) { mutableStateOf<SentDecision?>(null) }
     // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
@@ -634,6 +643,31 @@ private fun ItemView(
     // "I have looked" belongs to one version of one entry.
     var seen by remember(item.mark, page?.revision, sentVersion) { mutableStateOf(false) }
 
+    /** [verdict] sent under [id] with [args]: the first send, and the page's own resend of a `busy` one (SD5: the same request). */
+    fun send(verdict: Verdict, key: String, id: String, args: Map<String, String?>, cause: String?) {
+        onSending(true)
+        scope.launch {
+            try {
+                val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
+                val answer = Approvals.said(verdict, result, code, cause)
+                if (!answer.keepId) InboxIds.forget(key)
+                // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
+                if (answer.reason) {
+                    whyStep = false
+                    rejecting = verdict
+                    trouble = answer.sentence
+                } else {
+                    step = OtherApprovals.next(code).takeIf { !answer.done }
+                    said = verdict to answer
+                }
+                // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
+                if (answer.done || answer.reread) onDecided()
+            } finally {
+                onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
+            }
+        }
+    }
+
     fun decide(verdict: Verdict) {
         val entry = page ?: return
         if (busy || asOf != null || !Approvals.decidable(entry)) return
@@ -655,27 +689,8 @@ private fun ItemView(
             val key = Approvals.idKey(verdict, entry, words, cause)
             val id = InboxIds.of(key)
             val args = Approvals.args(verdict, entry, words, id, cause)
-            onSending(true)
-            scope.launch {
-                try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
-                    val answer = Approvals.said(verdict, result, code, cause)
-                    if (!answer.keepId) InboxIds.forget(key)
-                    // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
-                    if (answer.reason) {
-                        whyStep = false
-                        rejecting = verdict
-                        trouble = answer.sentence
-                    } else {
-                        step = OtherApprovals.next(code).takeIf { !answer.done }
-                        said = verdict to answer
-                    }
-                    // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
-                    if (answer.done || answer.reread) onDecided()
-                } finally {
-                    onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
-                }
-            }
+            sent = SentDecision(key, id) { send(verdict, key, id, args, cause) }
+            send(verdict, key, id, args, cause)
         }
     }
 
@@ -689,13 +704,13 @@ private fun ItemView(
         when {
             answer != null -> {
                 val (verdict, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                DecisionAnswer(words)
                 when (step) {
                     ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
+                NotSettled(words, sent, sending, server::status, arrived = { said = verdict to Approvals.HAS_ARRIVED; onDecided() }) { said = null; decide(verdict) }
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)

@@ -800,6 +800,45 @@ class Units(unittest.TestCase):
         self.assertIn("'thinclient-desk@*'", text)
 
 
+class DesksStartSooner(unittest.TestCase):
+    """Desks start faster (owner, 21 December 2026): the host looks for its screen every SCREEN_TICK while the desks
+    wait for it, and next to Windows the desks' system is copied into memory from the service's start."""
+
+    def host(self, **info):
+        host = object.__new__(host_cli.Host)
+        host.info, host.ready_host = dict(info), False
+        host.report_text_maybe = lambda: None
+        return host
+
+    def test_a_quick_look_only_while_the_screen_is_starting(self):
+        host = self.host(mode=tchost.HOST)
+        self.assertLess(host_cli.SCREEN_TICK, host_cli.TICK)
+        host.ready_host = True
+        host.host_round, host.screen_up = (lambda: True), (lambda: False)
+        host.round()
+        self.assertTrue(host.screen_wait, 'set up, screen still starting: look again soon')
+        host.ready_host = False
+        host.host_round = lambda: False
+        host.round()
+        self.assertFalse(host.screen_wait, "the PC's own page is shown: the usual pace")
+        self.assertIn("next_round = time.monotonic() + (SCREEN_TICK if getattr(self, 'screen_wait', False) else TICK)",
+                      (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8'))
+
+    def test_next_to_windows_the_system_copy_begins_at_the_service_start(self):
+        started = []
+        with mock.patch.object(host_cli, 'host_ready', lambda info=None: True):
+            self.assertTrue(self.host(desktop=True).system_early(start=started.append))
+            self.assertFalse(self.host(desktop=False).system_early(start=started.append), 'whole disk: nothing to copy')
+        with mock.patch.object(host_cli, 'host_ready', lambda info=None: False):
+            self.assertFalse(self.host(desktop=True).system_early(start=started.append),
+                             "the PC's own page first: no memory taken yet")
+        self.assertEqual(len(started), 1)
+        failed = mock.Mock(side_effect=RuntimeError('no slot'))
+        with mock.patch.object(host_cli, 'desk_system', failed), mock.patch.object(host_cli, 'log') as said:
+            started[0]()                       # a failure is only logged: desk 1's start tries again
+        self.assertIn('tried again as desk 1 starts', said.call_args.args[0])
+
+
 class KeyPress(unittest.TestCase):
     """The host's side of binding by a key press (owner, 18 December 2026): the asking desk's prompt, a key on a free
     keyboard binds it and its hub to that desk, a bound keyboard is never read, the next desk asks."""

@@ -22,6 +22,8 @@
          only while the app is in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- b144: MapLibre asks for Wi-Fi state; the fence map reads only a file on the phone, so it is left out. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
     <!-- P288: location "Allow all the time", asked on This phone after a page that says what is noted, only where the
          company switched it on. The phone's own geofencing then reports only when the key phone enters or leaves the
          circle of the person's own site; the app keeps the time and the accuracy, during the shift only, never a

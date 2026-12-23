@@ -539,6 +539,73 @@ class HrClosedNotice(Base):
             self.assertNotIn(name, text)
 
 
+class DrawnZoneAfterARejection(Base):
+    """P298 (owner, 22 December 2026): a rejected check-in no longer confirms a zone drawn on the map; asked once, for
+    the entry rejected, by either way of rejecting, and a failure of it leaves the rejection as it is."""
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import site_zones
+        self.asked, self.logged = [], []
+        self.patch(site_zones, 'unconfirm_rejected', lambda entry, user: self.asked.append((entry, user)))
+        self.patch(self.frappe, 'log_error', lambda **k: self.logged.append(k.get('title')))
+
+    def test_a_rejection_asks_and_an_approval_does_not(self):
+        self.rejected()
+        self.assertEqual(self.asked, [('FAE-1', 'pm@x')])
+        self.m.service.review_entry('FAE-1', 'Reject')
+        self.assertEqual(self.asked, [('FAE-1', 'pm@x')] * 2, 'a new rejection request asks again')
+        self.entry('FAE-2')
+        self.m.service.review_entry('FAE-2', 'Approve')
+        self.assertEqual(len(self.asked), 2)
+
+    def test_hr_rejecting_a_check_in_away_from_the_site_asks_too(self):
+        self.patch(self.m.service, 'may_confirm_away', lambda site, user: user == 'hr@x')
+        for name, decision in (('FAE-1', 'Reject'), ('FAE-2', 'Approve')):
+            self.entry(name, hr_confirmation_required=1, entry_type='Self').captured_by = 'pm@x'
+            self.frappe.session.user = 'hr@x'
+            self.m.service.hr_confirm(name, decision)
+        self.m.service.hr_confirm('FAE-1', 'Reject')
+        self.assertEqual(self.asked, [('FAE-1', 'hr@x')] * 2, 'and again for a new request')
+
+    def test_a_failure_is_logged_and_the_rejection_stands(self):
+        from erpnext_drive_integrations.custom_hr import site_zones
+
+        def broken(entry, user):
+            raise RuntimeError('zone')
+        self.patch(site_zones, 'unconfirm_rejected', broken)
+        self.assertEqual(self.rejected()['state'], 'Rejected')
+        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT])
+
+        def no_savepoint(name):
+            raise RuntimeError('no savepoint')
+        self.patch(self.frappe.db, 'savepoint', no_savepoint)
+        self.assertEqual(self.rejected('FAE-2')['state'], 'Rejected')
+        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT] * 2, 'also when there is no savepoint')
+
+
+class DrawnZoneEndToEnd(Base):
+    """P298: the entry is rejected through service.review_entry and the zone it confirmed changes, with nothing between
+    them replaced."""
+    def test_rejecting_the_check_in_leaves_the_zone_not_confirmed(self):
+        from erpnext_drive_integrations.custom_hr import site_zones
+        logged = []
+        self.patch(self.frappe, 'log_error', lambda **k: logged.append(k.get('title')))
+        zone = Record(dict(name='Z1', site='SITE-1', source='drawn', status='Approved', site_confirmed=1,
+                           confirmed_by='pm@x', confirmed_on='2026-11-30', confirmed_how='check_in',
+                           confirmed_entry='FAE-1', proposed_by='pm@x', proposed_on='2026-11-29'),
+                      _store={}, flags=types.SimpleNamespace(field_service=False))
+        real, rows = self.frappe.get_doc, self.frappe.get_all
+        self.frappe.get_doc = lambda arg, name=None, **k: zone if arg == site_zones.ZONE else real(arg, name)
+        self.frappe.get_all = lambda doctype, *a, **k: (['Z1'] if matches(zone, k['filters']) else []) \
+            if doctype == site_zones.ZONE else rows(doctype, *a, **k)
+        self.rejected('FAE-9')
+        self.assertEqual((zone.site_confirmed, logged), (1, []), 'another entry')
+        self.assertEqual(self.rejected('FAE-1')['state'], 'Rejected')
+        self.assertEqual(logged, [])
+        self.assertEqual((zone.site_confirmed, zone.confirmed_by, zone.confirmed_how, zone.confirmed_entry, zone.status),
+                         (0, None, None, None, 'Approved'))
+
+
 class NoReturn(Base):
     def test_return_is_refused_and_changes_nothing(self):
         self.entry()

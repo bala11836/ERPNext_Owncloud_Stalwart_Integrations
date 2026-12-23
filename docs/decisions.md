@@ -348,6 +348,49 @@ discussion that led to a decision is not repeated here.
   [field face enrolment and consent](sop/field-face-enrolment-and-consent.md) and [team capture](sop/team-capture.md).
   AI-assisted by Claude Code.
 
+### A site's zone may be drawn on the map, and counts once confirmed on site; each site gets its own free map file (P298, 19 December 2026)
+
+- **Decision (owner, yes on #225, 19 December 2026; one pull request):** (1) the people who may walk a site's edge
+  (the admin, or a person with a single-use invitation) may instead draw a zone's corners on the site's map
+  (`site_zones.propose_drawn`): the walk's shape checks, one signature by the phone key, kept once per request ID,
+  approved by the site's zone approver; (2) a drawn zone starts "not confirmed on site" and is confirmed by a corner
+  walk (`start` with `confirm`; its walked corners replace the drawn ones and go back to the approver unless the
+  walker may approve) or by an own check-in inside it by its drawer or a project manager; per site,
+  `drawn_needs_site_confirm` (default on) keeps an unconfirmed drawn zone out of the fence; (3) each site has one
+  private PMTiles map file (`site_map.py`) that only the admin and the site's people can read; (4) a standalone
+  map-maker (`tools/site_map/make_site_map.py`) builds it from the newest clear Sentinel-2 picture (Earth Search, no
+  account), the Copernicus DEM GLO-30 relief and Microsoft's building outlines, keeps the last clear map when none is
+  newer, and uploads with a token that opens nothing else. Walked zones and circles are unchanged.
+- **Added (owner "go" and MD "OK" on #225, 22 December 2026):** (1) a drawn zone is at most `drawn_max_area_m2` (Phone App
+  Settings, the admin; 200,000 m² by default, 10,000 to 500,000,000), never above `max_area_m2`, which walked zones and
+  circles keep; `bootstrap` sends the drawing's own limit, so the phone says it before signing; a drawing over a limit
+  lowered since is not approved (`drawn_too_large`); a limit that cannot be used switches off drawing only
+  (`drawn_zones` null, `drawing_off`, logged once in 30 days, again after a correction); both refusals and the setting's name in the owner's words (#476, 22 December
+  2026), the limit in hectares from the setting, for drawings only; (2) a zone keeps which
+  check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`), a zone in
+  use always goes back to "not confirmed on site"; under a savepoint, so a failure does not stop the
+  rejection and is in the Error Log, for the admin to act on (a database deadlock undoes the whole rejection, which fails and
+  is sent again); (3) `max_mb` for a site map is 25 by default, as Frappe's own `max_file_size`.
+- **Wider than P298 (a safety measure; the owner's agent agreed on #476, 22 December 2026):** the gateway's bearer
+  route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) takes no request whose query
+  carries `cmd` (``!QueryRegexp(`cmd`, `.+`)``), not only the map upload: Frappe runs any method named by `cmd` on any
+  path, and the phone never sends one. This holds for that route only: P331's report upload route
+  (`cloud-native-phone-report-upload`, priority 330, above it) and the routes open without a sign-in (the token
+  endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
+  in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
+  answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
+  it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
+  tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,
+  works offline and stays ours. No AI sharpening: it invents detail. Alternative on record: Overture buildings (ODbL,
+  needs DuckDB or PyArrow); later, the company's own drone photo as the map layer for tight fences.
+- **On the phone, at sign-out:** the site maps kept for offline use are a numbered step of the wipe as P323 has it (one
+  that stays means the sign-out is not finished); signed drawings not sent yet are in the safe and go with it.
+- **Where:** `custom_hr/site_zones.py`, `custom_hr/site_boundary.py`, `custom_hr/site_boundary_service.py`,
+  `custom_hr/service.py`, `custom_hr/site_map.py`, `tools/site_map/`; API.md "Site zones" and "Site map"; guide
+  [site boundaries](guides/site-boundary.md) (steps 9-11, setup step 4); tests `tests/test_site_zones.py`,
+  `tests/test_site_map.py`, `tests/test_site_map_maker.py`.
+
 ### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the

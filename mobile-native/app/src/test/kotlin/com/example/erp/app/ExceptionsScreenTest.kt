@@ -159,6 +159,7 @@ class ExceptionsScreenTest {
     /** Run right after the fingerprint answered, in the same moment (before the review is launched). */
     private var onSigned: (() -> Unit)? = null
     private var left = 0
+    private var view: android.view.View? = null
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
 
     /** Set: one exception's page waits until the test lets it go. */
@@ -188,6 +189,7 @@ class ExceptionsScreenTest {
                 }
             }
             CompositionLocalProvider(LocalWindowInfo provides window) {
+                view = androidx.compose.ui.platform.LocalView.current
                 backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                 ExceptionsScreen(server, { what, done -> signed += what; done(true, null); onSigned?.invoke() }, onLeave = { left++ }, open = open)
             }
@@ -448,6 +450,28 @@ class ExceptionsScreenTest {
         assertEquals(1, signed.size)
         assertEquals(0, left)
         shown("Worker One: the day")
+    }
+
+    /** The page went after the fingerprint, before the send began: nothing is sent, and no page says "Sending" any more. */
+    @Test
+    fun aPageThatWentBeforeItsSendBegan_leavesNoSendingBehind() {
+        show(open = "FAX-1")
+        tap("Phone or app problem")
+        waitFor("Save - with your fingerprint")
+        val save = compose.onNode(hasText("Save - with your fingerprint") and hasClickAction()).fetchSemanticsNode()
+        try {
+            compose.runOnUiThread {
+                // What the page launches waits for its turn, as on a phone; the page goes before that.
+                save.config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue("signed, on its way", ExceptionIds.sending)
+                (view!!.parent as androidx.compose.ui.platform.AbstractComposeView).disposeComposition()
+            }
+            compose.waitUntil("no page waits for it any more", WAIT_MS) { !ExceptionIds.sending }
+            assertEquals(1, signed.size)
+            assertEquals("the send never began", 0, sent.size)
+        } finally {
+            ExceptionIds.sending = false
+        }
     }
 
     /** X17 (P316): nothing goes without a tapped answer; a cause someone must fix closes only with what was done. */

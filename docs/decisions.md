@@ -15161,6 +15161,26 @@ check themselves in keep their existing workflows.
   `docs/guides/phone-app.md`; tests in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `ApprovalDocumentTest.kt`,
   `AppSettingsTest.kt`. AI-assisted by Claude Code.
 
+### A skipped test in the Python suite or the app's checks fails them unless a short list names it (P312, 22 December 2026)
+
+- **Agreed (owner's agent, 22 December 2026, under P312):** "make a skip that isn't on a short, named allow-list fail
+  the job."
+- **Fact:** a skipped test left both jobs green. The `check` job skipped 37 of about 6,300 tests in a run of 22 December
+  2026 and gave only a number per file; the app's build skipped all 82 cases of the phone's face rules.
+- **What:** `tools/run_unit_tests.py` counts and names every skip. In CI a skip that is not in
+  `tests/allowed-skips.txt` (`test id | reason`) fails the run. The app has the same rule in `checkAll`
+  (`checkSkippedTests`, from the test reports, list `mobile-native/allowed-skips.txt`).
+- **A line that skips nothing any more** gets a warning on the run, not a failure: while GitHub changes its runner
+  image, two images run side by side, and a tool that one has and the other lacks would leave no list that passes.
+- **On a developer's computer** the Python skips are named and never fail: which tools and which system it has differs,
+  and CI's Linux is the one judge. The app's tests do not depend on the system, so its rule holds everywhere.
+- **The face rules' cases** now run in every build on made-up strangers (random numbers from a fixed seed, never a
+  face). The run on the real stranger numbers stays, needs the models folder, and is the app list's one line.
+- **Not covered:** the two sign-in invitation tests the `check` job runs on their own (`test_recovery_guard.py`,
+  `test_invitations.mjs`).
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
+  `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.
+
 ### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
 
 - **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because

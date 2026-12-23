@@ -104,6 +104,31 @@ class PaletteTest {
         assertEquals(0xFCE0E0, Palettes.OUTDOOR.badSoft)
     }
 
+    /** The admin's start page and settings (22 Dec 2026): each pair they draw. No new colour. */
+    @Test
+    fun theAdminConsolesPairsAreReadable() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            for ((what, ink, ground) in listOf(
+                Triple("the padlock's words on their quiet chip", look.muted, look.track),
+                Triple("the value now on its box", look.text, look.track),
+                Triple("the value after, and its mark, on its box", look.accent, look.soft),
+                Triple("the chosen group's words", look.text, look.soft),
+                Triple("the chosen group's second line", look.muted, look.soft),
+                Triple("a row's words on its card", look.text, look.surface),
+                Triple("a row's second line on its card", look.muted, look.surface),
+                Triple("what waits, on its pill", look.warn, look.warnSoft),
+                Triple("what could not be read, on its pill", look.bad, look.badSoft),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(ink, ground) >= strong)
+            for ((what, edge, ground) in listOf(
+                Triple("the locked card's edge", look.line, look.track),
+                Triple("the box of the value after", look.accent, look.surface),
+                Triple("the bar beside the chosen group", look.accent, look.soft),
+                Triple("the foot's line", look.line, look.surface),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(edge, ground) >= 3.0)
+        }
+    }
+
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */
     @Test
     fun okAndFailedDifferWithoutColour() {

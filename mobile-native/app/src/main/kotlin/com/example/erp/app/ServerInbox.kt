@@ -28,12 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
+import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.HrRead
+import com.example.erp.core.Part
 import com.example.erp.core.PendingTeamRequest
 import com.example.erp.core.FaceWork
 import com.example.erp.core.InfoNotice
@@ -55,6 +58,7 @@ import com.example.erp.core.Transport
 import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
+import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.TeamDecisions
@@ -106,7 +110,14 @@ class ServerInbox(
     }
 
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
-    fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
+    fun waiting(): List<WaitingItem>? = (waitingPart() as? Part.Shown)?.value
+
+    /** [waiting], with why when it could not be read. */
+    fun waitingPart(): Part<List<WaitingItem>> {
+        val reply = reader.call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return Approvals.waiting(mapOf("items" to ServerAttendance.nested((reply as Reply.Answer).fields["items"])))?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
 
     /**
      * H1: the PMs' own days waiting for the confirmation of whom the approval screen names (P159: the HR Head by default);
@@ -333,7 +344,7 @@ fun ServerInboxScreen(
         // a mark known before: it may be newer.
         // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
         // of things that still wait on another page; never on a kept copy.
-        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet())) }
+        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet(), listed = items.associate { it.mark to it.since?.let(Alerts::seqOf) })) }
         // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
         val kept = items == null && list != null
         stale = kept

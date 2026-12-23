@@ -394,6 +394,28 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
+- **A backup for a lost approval alert** (P321 = b127, A1, A2, A4; the owner's field `alert_id`, P299; `core` `Alerts.missed`, `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; app
+  `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
+  for me" (`waiting`) with the send-only token every 15 minutes (5-minute flex, no early retry) with a validated network
+  (one missed while offline runs when the network is back), and once after Google threw this phone's pushes away
+  (`onDeletedMessages`). Something new that no shown alert stands for and that was not in the last list read (by this
+  check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
+  opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
+  alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
+  now), which always rings, and a document's next step (the same mark, a higher `seq`), which rings also when the first
+  step's alert and removal were both lost. "Higher" is measured against the alert kept for the mark and against the time
+  kept with the list, in `seq`'s own unit (microseconds of the **site's wall clock**, not UTC): for the check the FIRST
+  reading that listed the mark (the answer's `Date` less the call's duration, in `bootstrap`'s `time_zone`; a later
+  reading never raises it), for Inbox the row's own `waiting_since`. Not known (a list from an earlier version, no
+  `Date` or one more than 2 minutes from the server time the phone expects, no zone, another zone since): it rings. What is new while the app just opened or its alerts are off is
+  not kept as seen, so a later check rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
+  alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
+  followed by one more ring.
+  Nothing runs signed out, for another person, past the offline hours, without the lock's key, with the app open, or
+  while the server asks to wait. A push sent twice (a server retry) shows once: by the server's `alert_id`, else by kind,
+  mark and `seq`; one without either always shows. The plain entry is always shown from the push alone, before anything
+  is fetched. Planned only while the server lists `waiting` among the send-only token's `calls` (P297): removing it there
+  stops every phone's check at its next start.
 - **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
@@ -492,12 +514,38 @@ tap leads to a finished screen. This folder currently holds the foundation every
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
     renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
-    data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
+    data on this phone will be erased." with "Sign out" and "Cancel") first tries once, for at most 5 seconds, to send
+    the test reports that wait (P331; no try with none waiting, or from the stuck screen or while locked). It is marked
+    on the phone's storage before that, so an app closed meanwhile is wiped at the next start of its process, before any
+    screen, job or alert, with nothing sent (the server is then not told); a mark the storage refuses: no try, wiped at
+    once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+  - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
+    the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
+    any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
+    or the app's start, and the whole wipe runs again at the next start and before any new sign-in. A key the phone's
+    chip does not delete, still lists or does not answer about is a failing step too. While it is not
+    finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
+    sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
+    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
+    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
+    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
+    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    plain account file (name, user ID, lock numbers) as it was.
+  - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
+    count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
+    question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
+    storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
+    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
+    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    first and do nothing. A note the storage refuses: the wipe runs
+    again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,
@@ -908,6 +956,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+- **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
+  More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
+  this admin must approve now (the others stay on their page; owner, 22 December 2026),
+  the site zones waiting in Inbox, the attendance problems not done yet (open or under review) that this admin may answer (`can_review`) and the phones with
+  the face part removed, each from the list its own screen reads (the zones from Inbox's waiting list, not from Site
+  zones); the longest waiting first. A list the server cut
+  (`AdminQueue.most`) says "or more". A list that cannot be read says "Could not be read", never 0, and "Nothing in
+  these lists waits for you." only once every list was read; what is not counted is named under it. The zones row opens the site of
+  the oldest waiting zone. The lists are read again when Inbox is (a new alert, a return to the app). Then eight
+  groups with every admin job. It only leads: each job is its own screen as before, and leaving it comes back here. A
+  job the app does not have yet says "Not in the app yet" and leads nowhere. "Approval rules" and "Face check
+  settings" are the settings pages `approvals` and `face` on their own; the approval rules also list the two rules fixed
+  in the company system. From 840 dp the list and what is open stand side by side (40 / 60), "/" goes to the search and
+  Esc one step back; while a signed change is on its way the list, Back and Esc do
+  not leave its page, and turning the phone keeps it; the app's own bar or an alert can still leave it, and then its answer
+  is not shown. Nothing is kept on the phone.
 - **People, Settings and Site setup** (b113; `core` `AdminPhone`, `app` `AdminPhoneScreens.kt`; plan rows R30, A1, A2,
   A4; MD, 8 and 13 Dec: every admin job on the phone): under More, group Admin, for the admin only (`manager`) and only
   where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server
@@ -920,8 +984,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`owner_only`); a rule of the system (`account_rule`) is shown in the server's own words.
   Settings (`admin_settings`): each page and setting with its value, default and allowed range; a change
   (`admin_setting_set`, empty: the default; a list one per line; with `before`, the value as read, so a setting
-  changed since is refused `stale_decision`, never overwritten); the owner's security settings (`may_change` false)
-  read only with "Only the owner can change this security setting.". Site setup: the sites (`frappe.client.get_list`
+  changed since is refused `stale_decision`, never overwritten), found by words and by the filters "Changed" and "Owner
+  only"; the value now stands beside the new one, then the reason and the fingerprint on a page of their own, then
+  "Saved." with the old and the new value and the request ID; a value of the approval rules is picked, never typed; the
+  owner's security settings (`may_change` false) open read only with "Only the owner can change this security setting.".
+  A block done only in part lists each step with its own mark and may be tried again with a new fingerprint. Site setup: the sites (`frappe.client.get_list`
   on Field Site), "Make the two standard shifts" (`create_shifts`), a new site or a change (`frappe.client.get`, then
   `save_site` with the whole form and the site's `modified` as read, so a site changed since is refused
   `stale_decision`; a read without its members, assets or `modified` is unreadable, never empty; each member keeps its
@@ -1411,6 +1478,13 @@ repository, because it is the company's name. Letters, digits, spaces, dots and 
 is called "ERP". A production build (a release with `erpServer` set) without `erpAppName` stops with a message that
 says so. Nothing the app does depends on the name.
 
+Whom the notice about the phone reports (P331) names, a name and a phone number, is private in the same way:
+`erpReportsContact=...` in the user's own Gradle properties, never in this repository and never on the command line
+(command lines are logged). Letters, digits, spaces and `. , ( ) + -`, at most 80. An app that is made with `erpServer`
+set, a test build too, sends reports, so without a contact (letters and at least 10 digits) it stops with a message that
+says so and never repeats the value (`reportsContactProblem`, tried by `checkProductionGuard`). Without `erpServer`, as in
+the public checks, none is needed and no notice is shown.
+
 The server address is set privately as well (`erpServer=https://...` in the user's own Gradle properties, outside
 this repository). Without it the build reaches no server. The same holds for alerts: `erpAlertsApp`,
 `erpAlertsKey`, `erpAlertsProject` and `erpAlertsSender` (the app's values in the deployment's Google project).
@@ -1442,7 +1516,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
   test builds only. A release never reads it.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
-  readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
   `app/build/outputs/mapping/release/mapping.txt` is kept privately with each production release to read reports
   with `retrace` (R8 ignores `-optimizations`; its no-merging options are test-only). Protocol buffer messages keep

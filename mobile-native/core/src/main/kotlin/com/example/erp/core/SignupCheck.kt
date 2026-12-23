@@ -234,11 +234,17 @@ object SignupChecks {
     fun sections(items: List<SignupItem>): List<Pair<RequestSection, List<SignupItem>>> =
         RequestSection.entries.mapNotNull { section -> items.filter { section(it) == section }.takeIf { it.isNotEmpty() }?.let { section to it } }
 
+    /**
+     * The admin's start page (owner, 22 December 2026): only what this admin must approve now. Not one approved already (its
+     * `approve` makes a new link), one that waits for the identity check, one another admin approves, or a new phone.
+     */
+    fun toApproveNow(item: SignupItem): Boolean = item.state == CONFIRMED && "approve" in item.actions
+
     /** SC16: the item's state as a mark's tone and words. */
     fun status(item: SignupItem): Pair<Tone, String> = when {
         "undo" in item.actions -> Tone.CARE to "Moved to a new phone"
         item.kind == REKEY -> Tone.CARE to "New phone check"
-        item.state == CONFIRMED && "approve" in item.actions -> Tone.GOOD to "Identity checked, waiting for you"
+        toApproveNow(item) -> Tone.GOOD to "Identity checked, waiting for you"
         item.state == CONFIRMED -> Tone.CARE to "Another admin approves"
         item.state == APPROVED -> Tone.WAITING to "Approved"
         item.state == PENDING_IDENTITY -> Tone.WAITING to "Waiting"

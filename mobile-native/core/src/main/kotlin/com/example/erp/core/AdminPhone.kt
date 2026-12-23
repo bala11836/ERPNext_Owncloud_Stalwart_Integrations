@@ -35,6 +35,9 @@ package com.example.erp.core
  * |      |                       | numbers where numbers go                                   | longitude past 180, a negative radius: its sentence  |
  * | AP12 | the payload           | every field `save_site` sets, members and assets whole,    | (save_site replaces members and assets: never a part;|
  * |      |                       | each member's `enabled`, the site's `modified` as read     | a site changed since: `stale_decision`)              |
+ * | AP14 | the settings found    | by words in the label, meaning, example or topic; the      | "One site only" is not offered until the server says |
+ * |      | (AD15)                | filters Changed, Owner only, One site only, together        | what a setting affects (`scope_type`)                |
+ * | AP15 | the settings grouped  | by the server's `topic`, else by its page                  | (never guessed from a label)                         |
  * | AP13 | People: block         | "Block this person now" (`person_block`) for anyone but    | one's own: not offered                               |
  * |      |                       | oneself, next to switching off                             |                                                      |
  */
@@ -65,7 +68,32 @@ data class PeopleStep(val kind: Kind, val role: String? = null) {
 data class AdminSetting(
     val page: String, val key: String, val label: String, val value: String, val default: String, val range: String?,
     val ownerOnly: Boolean, val mayChange: Boolean, val list: Boolean,
-)
+    /** AD15: its meaning, an example, its plain topic and what it affects (`site`), once the server sends them; until then null. */
+    val why: String? = null, val example: String? = null, val topic: String? = null, val scopeType: String? = null,
+) {
+    /** AP14: a value of its own that differs from the default (10 and 10.0 are the same, and so are 07:00 and 7:00:00). */
+    val changed: Boolean
+        get() {
+            val (mine, usual) = value.trim() to default.trim()
+            if (mine.isEmpty() || mine == usual) return false
+            val (from, to) = seconds(mine) to seconds(usual)
+            if (from != null && to != null) return from != to
+            val (a, b) = mine.toBigDecimalOrNull() to usual.toBigDecimalOrNull()
+            return a == null || b == null || a.compareTo(b) != 0
+        }
+
+    /** A time of day in seconds, however the server writes it ("07:00", "7:00:00"); null: no time. */
+    private fun seconds(text: String): Int? =
+        Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?").matchEntire(text)?.destructured?.let { (h, m, s) -> h.toInt() * 3600 + m.toInt() * 60 + (s.toIntOrNull() ?: 0) }
+
+    /** The only values it takes, where the server lists them: the approvers of "Who approves what". Empty: typed. */
+    val choices: List<String> get() = if (page == AdminPhone.APPROVALS) range?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty() else emptyList()
+}
+
+/** AP14: the filters over the settings. */
+enum class SettingFilter(val word: String, val takes: (AdminSetting) -> Boolean) {
+    CHANGED("Changed", { it.changed }), OWNER("Owner only", { it.ownerOnly }), SITE("One site only", { it.scopeType == "site" }),
+}
 
 data class SettingsPage(val page: String, val items: List<AdminSetting>) {
     val title: String get() = AdminPhone.pageTitle(page)
@@ -104,6 +132,17 @@ object AdminPhone {
     const val CREATE_SHIFTS = HR + "create_shifts"
     const val SITE_DOCTYPE = "Field Site"
 
+    /** The settings pages the start page opens on their own. */
+    const val APPROVALS = "approvals"
+    const val FACE = "face"
+
+    /** The pages the settings version counts (`app_settings.record_version`: the phone app's and the face check's; no other). */
+    private val VERSIONED = setOf("app", FACE)
+
+    /** Which settings this phone works with, above the pages the number is about ([page] null: all of them); null: nothing to say (0: never changed). */
+    fun versionLine(version: Int?, page: String?): String? =
+        if (version == null || version <= 0 || (page != null && page !in VERSIONED)) null else "Phone app and face check settings on this phone: version $version."
+
     /** One site with its tables, read as the admin (ERPNext's permissions decide). */
     const val SITE_GET = "frappe.client.get"
 
@@ -116,7 +155,7 @@ object AdminPhone {
      *  and P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026),
      *  and #391 (HR's requests) `fedeecfdd66f`, `ca564738c547`, `84283ae39460`, `fc2bda881496`, `16a549d1e82a` (on the owner's main 83b6feab, 20 Dec 2026),
      *  and P291 (#419, the approver's role) on #391: `0fa4b2bb04ff`, `2f58301064fe`, `c6c9bc675119`, `020a21ee72f5`. */
-    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "cd5d3d2ab7ee", "8e95269e8bd6", "2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "1c7fd88a7909", "bfb2db5c9d8d", "dc89fc661a31", "e3f44921a022")
+    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "cd5d3d2ab7ee", "8e95269e8bd6", "2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "1c7fd88a7909", "bfb2db5c9d8d", "dc89fc661a31", "e3f44921a022", "0286ab0788c0", "38d2e50222a1")
 
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS
@@ -130,6 +169,17 @@ object AdminPhone {
         "It does NOT stop their sign-in, mail and files: those still work. For a full cut-off, use \"Block this person now\" on their page instead; " +
         "blocking deletes nothing on their phone."
     const val OWNER_ONLY = "Only the owner can change this security setting."
+
+    /** Under [OWNER_ONLY] on the setting's own page. */
+    const val OWNER_ONLY_READ = "You can read it here."
+
+    /**
+     * SD6 for a setting, a person's roles and account, and a block (owner, 22 December 2026): no promise that it is sent by
+     * itself, because the server takes a late one only within `decision_signature_seconds` (120 by default); it may also be
+     * done already, only its answer lost.
+     */
+    const val KEPT = "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again."
+    const val OWN_ACCOUNT = "You cannot change your own account. Another admin must do it."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 
     /** Team roles of a site member, with their words (the Field Site Member's options). */
@@ -213,7 +263,7 @@ object AdminPhone {
     /** AP6: the plain sentence of a refusal of any change here; null for a code this app does not know. */
     fun refusal(code: String?): String? = when (code) {
         "not_allowed" -> "Only the admin can do this."
-        "own_request" -> "You cannot change your own account. Another admin must do it."
+        "own_request" -> OWN_ACCOUNT
         "reason_needed" -> Presence.REASON_SHORT
         "not_found" -> "This person was not found. Read the list again."
         "action_invalid" -> "This step is not known to the company system. Update the app."
@@ -276,24 +326,38 @@ object AdminPhone {
                     value = value as String, default = default as String, range = range as String?,
                     ownerOnly = item["owner_only"] as? Boolean ?: return null, mayChange = item["may_change"] as? Boolean ?: return null,
                     list = item["value"] is List<*> || item["default"] is List<*>,
+                    // Words only: something that is no text is not shown, and spoils nothing else.
+                    why = item.text("why") as? String, example = item.text("example") as? String, topic = item.text("topic") as? String, scopeType = item.text("scope_type") as? String,
                 )
             } ?: return null,
         )
     }
 
-    /** The value in a line: "Default (7)" when empty. */
-    fun valueWords(item: AdminSetting): String = when {
-        item.value.isNotEmpty() -> item.value.replace("\n", ", ")
+    /** AP14: the filters that make sense for [items]: by site only once the server says what a setting affects. */
+    fun filters(items: List<AdminSetting>): List<SettingFilter> = SettingFilter.entries.filter { it != SettingFilter.SITE || items.any { item -> item.scopeType != null } }
+
+    /** AP14, AP15: the settings found by [typed] and all of [filters], under their topic (else their page), as the server orders them. */
+    fun found(pages: List<SettingsPage>, typed: String = "", filters: Set<SettingFilter> = emptySet()): Map<String, List<AdminSetting>> = pages
+        .flatMap { page -> page.items.map { (it.topic ?: page.title) to it } }
+        .filter { (heading, item) -> filters.all { it.takes(item) } && AdminConsole.hasWords(typed, item.label, item.why, item.example, heading) }
+        .groupBy({ it.first }, { it.second })
+
+    /** The value in a line: "Default (7)" when empty. [value]: another one than the setting's own (what it is changed to). */
+    fun valueWords(item: AdminSetting, value: String = item.value): String = when {
+        value.isNotBlank() -> value.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
         item.default.isNotEmpty() -> "Default (${item.default.replace("\n", ", ")})"
         else -> "Not set"
     }
 
-    /** AP8: why the change cannot go yet, or null. */
-    fun settingProblem(item: AdminSetting, value: String, reason: String): String? = when {
+    /** AP8: why [value] cannot be the new one, or null. */
+    fun valueProblem(item: AdminSetting, value: String): String? = when {
         !item.mayChange -> OWNER_ONLY
         value.trim() == item.value.trim() -> "This is the value now. Change it first."
-        else -> Presence.reasonProblem(reason)
+        else -> null
     }
+
+    /** AP8: why the change cannot go yet, or null. */
+    fun settingProblem(item: AdminSetting, value: String, reason: String): String? = valueProblem(item, value) ?: Presence.reasonProblem(reason)
 
     /** AP8: the fields of one change, or null when it may not be sent. Empty: the default applies. */
     fun settingArgs(item: AdminSetting, value: String, reason: String): Map<String, String?>? {
@@ -305,8 +369,15 @@ object AdminPhone {
 
     fun settingKey(item: AdminSetting, value: String, reason: String): String = listOf("setting", item.page, item.key, value.trim(), reason.trim()).joinToString("\n")
 
-    fun settingResult(fields: Map<String, String?>): Pair<Boolean, String> =
-        if (fields["code"] == "done") true to "Saved. The new value applies from now." else false to "The answer could not be read. Read the settings again."
+    /**
+     * What was saved, old and new: the new one as the server stored it ([stored], its answer's `value`), else as sent
+     * ([value]); never a version number, which the answer does not give.
+     */
+    fun settingResult(item: AdminSetting, value: String, fields: Map<String, String?>, stored: Any? = fields["value"]): Pair<Boolean, String> =
+        if (fields["code"] == "done") true to "Saved. ${change(item, if ("value" in fields) shown(stored) as? String ?: value else value)}." else false to "The answer could not be read. Read the settings again."
+
+    /** "Grace minutes: 15 -> 20". */
+    fun change(item: AdminSetting, value: String): String = "${item.label}: ${valueWords(item)} -> ${valueWords(item, value)}"
 
     /** `setting_invalid` carries the page's own sentence; shown as the server wrote it. */
     fun settingRefusal(code: String?, message: String?): String? =

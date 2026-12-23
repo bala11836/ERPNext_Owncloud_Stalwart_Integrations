@@ -108,6 +108,10 @@ class ServerApprovalsTest {
     /** b80: set, the list's read waits until the test lets it go. */
     @Volatile
     private var hang: java.util.concurrent.CountDownLatch? = null
+
+    /** Set: `request_status` waits until the test lets it go. */
+    @Volatile
+    private var statusHang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
@@ -119,7 +123,7 @@ class ServerApprovalsTest {
             } + "]", "more" to "false", "next" to null))
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             ApprovalDocument.READ -> documentReply ?: Reply.Answer(200, fields = document(args["doctype"]!!, args["name"]!!))
-            Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            Requests.STATUS -> statusHang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { statuses.poll() } ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
@@ -1224,9 +1228,22 @@ class ServerApprovalsTest {
         assertEquals("the same request", sent[0].args["request_id"], sent[1].args["request_id"])
     }
 
+    /**
+     * The app's own seconds (its watcher's tick), one at every look, until `request_status` was asked [n] times. Not one
+     * forced pass: "Checking by itself" shows from the first ask on, and a pass while that ask is on its way asks nothing.
+     */
+    private fun secondsUntilAsked(n: Int) = compose.waitUntil(WAIT_MS) {
+        val at = Recover.clock() + 1_000
+        Recover.clock = { at }
+        Recover.tick(open = true)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        read.count { it.method == Requests.STATUS } >= n
+    }
+
     /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
     @Test
     fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
+        Recover.reset()
         answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
         statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
         openItem()
@@ -1237,7 +1254,32 @@ class ServerApprovalsTest {
             "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
         statuses += done
         statuses += done
+        secondsUntilAsked(2)
+        waitFor("Done: Approve.")
+        assertEquals(1, sent.size)
+    }
+
+    /** A pass that comes while the first check is still on its way asks nothing twice, and the app asks again by itself later. */
+    @Test
+    fun aPassDuringTheFirstCheckIsNotTheLastOne() {
+        Recover.reset()
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        val gate = java.util.concurrent.CountDownLatch(1)
+        statusHang = gate
+        openItem()
+        approve()
+        waitFor(com.example.erp.core.Recovery.ASKING)
+        compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
         passNow()
+        compose.waitForIdle()
+        assertEquals(1, read.count { it.method == Requests.STATUS })
+        gate.countDown()
+        secondsUntilAsked(2)
         waitFor("Done: Approve.")
         assertEquals(1, sent.size)
     }

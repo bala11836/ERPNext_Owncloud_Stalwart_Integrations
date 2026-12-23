@@ -1028,7 +1028,8 @@ soon as it can. The DocType **Phone Send Token** keeps
 only digests (the token, the phone sign-in's browser, the phone key), the person, when it was issued, used and ends,
 and why it ended. Its life is `late_save_max_days` at most (no setting of its own) and never past the phone sign-in's
 maximum age. It ends at a new one, the app's `send_token_revoke`, the phone app's sign-out (its sign-in is checked at
-every use), a disabled user or an Employee no longer Active, a suspended key, the end of every session (a suspension,
+every use), a disabled user or an Employee no longer Active (since P241 also when the same save takes the user off it, and
+not when the user has another, Active Employee; a user taken off an Active Employee keeps it), a suspended key, the end of every session (a suspension,
 an away-today incident, `person_block`), the kill switch, a new phone key, and expiry (an hourly job marks expired
 ones). Each issue and end is in the Activity Log (subject `send-token`). The calls: `API.md`, "Sending while the
 phone is locked"; the rules: `docs/guides/device-and-presence.md`.

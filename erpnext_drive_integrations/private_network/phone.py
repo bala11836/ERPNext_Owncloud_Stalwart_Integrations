@@ -58,7 +58,7 @@ REMOVED = 'private-network: phone nodes removed'
 JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
 MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (`sign_in_ending`)
 REMOVAL_ALERT = 'phone-nodes-not-removed'  # the alert's key
-REMOVAL_TITLE = 'Phones that should be off the private network are still on it'
+REMOVAL_TITLE = 'Phones that should be off the private network may still be on it'  # the marks are on keys, not phones
 REMOVAL_ALERT_HOURS = 1  # a removal not finished for this long is told in the admin alert inbox
 RECORD_CHECK = 'employee_record_check'  # why nodes go: `_on_record` says no; the job asks it, not the save
 LOOKED = 'p241:record_check'  # set for a day once everyone with a join key was looked at (`_look_at_everyone`)
@@ -504,10 +504,24 @@ def retry_removals():
     if not left:
         app_settings.alert(REMOVAL_ALERT, REMOVAL_TITLE, 'Back to normal.', state='resolved')
     elif frappe.utils.now_datetime() - left[0]['removal_since'] >= datetime.timedelta(hours=REMOVAL_ALERT_HOURS):
-        app_settings.alert(REMOVAL_ALERT, REMOVAL_TITLE, f'The key service or the control server could not remove them '
-                           f'({problem}). It is tried again every 5 minutes. Check that both run; a phone can also be '
-                           'removed on the Devices page.', severity='critical')
+        app_settings.alert(REMOVAL_ALERT, REMOVAL_TITLE, 'The server cannot confirm yet that they are off. It tries again '
+                           'by itself every 5 minutes, and this alert closes when it is done. The list "Phone Network '
+                           f'Key" shows the people, under "Removal waiting (why)". At the last try: {_cause(problem)}',
+                           severity='critical')
     return len(left)
+
+
+def _cause(problem):
+    """What stopped a removal, in the admin's words, from `_remove`'s and `retry_removals`' codes."""
+    if problem == 'key_check_unavailable':
+        return 'The sign-in service did not say which phone is the person\'s now. Check that it runs.'
+    if problem == 'employee_record_unknown':
+        return 'An Employee record or a person\'s roles could not be read. Tell the operator; the Error Log says more.'
+    if problem == 'no key service':
+        return 'The key service for phones is switched off here, or its setting is missing or wrong. Tell the operator.'
+    if str(problem).endswith(' failed'):   # it answered, but e.g. a phone node made by hand names no join key
+        return 'Not everything could be ended on the control server. Tell the operator: the key service\'s log says more.'
+    return 'The key service or the control server did not answer as it should. Tell the operator to check both.'
 
 
 def _waiting():

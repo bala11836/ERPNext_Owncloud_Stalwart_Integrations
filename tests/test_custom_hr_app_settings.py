@@ -579,6 +579,8 @@ class Records(unittest.TestCase):
             default = '\n'.join(setting.default) if isinstance(setting.default, list) else str(setting.default)
             self.assertEqual(field.get('default', ''), default, setting.key)
             self.assertIn(setting.range_text(), field['description'], setting.key)
+            if setting.key.startswith('private_network'):   # the owner agrees to one text, not two
+                self.assertIn(setting.why.lower(), field['description'].lower(), setting.key)
         self.assertEqual(fields['module_rules']['options'], 'Phone App Module Rule')
         self.assertTrue(doc['issingle'] and doc['track_changes'])
         writers = {p['role'] for p in doc['permissions'] if p.get('write')}
@@ -674,6 +676,9 @@ class PrivateNetworkPins(unittest.TestCase):
         with self.assertRaises(a.SettingError) as refused:
             a.resolve({'private_network_fallback': 'no'})
         self.assertEqual(refused.exception.code, 'pins_missing')
+        # Without pins the server tells the app "no", so nothing waits: the refusal never says it would.
+        self.assertEqual(str(refused.exception), 'Enter the certificate pins of the company network, or set "Use the normal '
+                         'connection while the company network is not joined" to yes. Without pins no phone can join.')
         self.assertEqual(a.resolve({'private_network_fallback': 'no', 'private_network_pins': pin})
                          ['private_network_fallback'], 'no')
         found, bad = a.resolve_leniently({'private_network_fallback': 'no', 'latest_app_version': '1.4.0'})

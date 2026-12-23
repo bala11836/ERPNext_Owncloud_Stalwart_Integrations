@@ -3435,7 +3435,8 @@ enrolled: the token is not ended, try again later); `key_suspended`; the signatu
 **What ends it** (written on its record and in the Activity Log, subject `send-token`): a new one (`replaced`),
 `send_token_revoke` (`revoked`), the phone app's sign-out or the end of the sign-in it came from at the sign-in
 service, or that sign-in's maximum age (`signed_out`: checked at every use), the user disabled or the Employee no
-longer Active (`user_disabled`), a suspended key (`key_suspended`), every session of the person ended: a suspension,
+longer Active, also when the same save takes the user off it, but not while the user has another, Active Employee
+(`user_disabled`), a suspended key (`key_suspended`), every session of the person ended: a suspension,
 an away-today incident, the admin's `person_block` (`sessions_ended`), the kill switch `end_other_sessions`
 (`kill_switch`), a new phone key: a re-key or a replacement enrolled, or another key enrolled than at its issue
 (`rekeyed`), and its time (`expired`).

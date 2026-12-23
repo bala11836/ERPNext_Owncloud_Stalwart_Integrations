@@ -30,8 +30,8 @@ told where that is possible; steps 2 and 3 first.
 
 1. **HR:** record the separation in Frappe HR (an **Employee Separation** record, made from the separation
    template, which lists every step below as an activity) and set the employee's status to Left with the relieving
-   date. **Leave the User ID on the Left record; never clear it**: the record is what keeps the person's phone off the
-   private network (P241). Tell the admin and the project manager.
+   date. **Leave the User ID on the Left record; never clear it**: through it the server stops the person's phone
+   sending while it is locked, and keeps it off the private network (P241). Tell the admin and the project manager.
 2. **Sign-in service (admin):** **deactivate** the person's account, **never delete it** (owner, 1 December 2026:
    a deleted account's names could later be given to someone else, for example their chat name). Remove their
    passkeys and any recovery invitation; end all their sessions; remove them from every group (approved users,

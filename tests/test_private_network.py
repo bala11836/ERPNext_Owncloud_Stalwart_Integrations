@@ -652,7 +652,7 @@ class Join(unittest.TestCase):
                 frappe.activity.append(dict(self, name=self.name, creation=self_.NOW))
         self_ = self
         frappe.get_doc = Doc
-        self.frappe, self.alerts = frappe, []
+        self.frappe, self.alerts, self.alert_texts = frappe, [], []
         self.headers = {'X-App-Private-Network': '1'}
         state = self.state = {'device': 'phone', 'binding': {'device': 'phone'}, 'suspended': False, 'send_only': False,
                               'mark': 'f' * 64, 'active': True, 'after_record': {},
@@ -670,7 +670,7 @@ class Join(unittest.TestCase):
         fakes = {
             'erpnext_drive_integrations.custom_hr.app_settings': {
                 'alert': lambda key, title, detail, state='open', severity='warning':
-                    self.alerts.append((key, state, severity)),
+                    self.alerts.append((key, state, severity)) or self.alert_texts.append((title, detail)),
                 'values': lambda: dict(self.SETTINGS, **(settings or {}))},
             'erpnext_drive_integrations.custom_hr.presence': {
                 'request_device': lambda: state['device'], 'suspended': lambda user: state['suspended'],
@@ -1152,6 +1152,29 @@ class Join(unittest.TestCase):
         self.assertIn('*/5 * * * *"].append("erpnext_drive_integrations.private_network.phone.retry_removals")',
                       (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8'))
 
+    def test_the_alert_names_what_stopped_the_removal_and_is_true_for_a_phone_that_left(self):
+        # It blamed the key service or the control server for every cause, and showed a code.
+        def unreadable(user):
+            raise RuntimeError('database down')
+        for why, service, broken, words in (
+                ('user_disabled', SERVICE, lambda: setattr(self.maker, 'remove_fails', True),
+                 'The key service or the control server did not answer'),
+                ('user_disabled', SERVICE, lambda: setattr(self.maker, 'remove_answer', ([], 1)),
+                 'Not everything could be ended on the control server.'),
+                ('user_disabled', None, lambda: None, 'The key service for phones is switched off here'),
+                ('rekeyed', SERVICE, lambda: self.state.update(mark=None), 'The sign-in service did not say'),
+                ('employee_record_check', SERVICE, lambda: setattr(self.frappe, 'clear_cache', unreadable),
+                 'An Employee record or a person\'s roles could not be read.')):
+            phone = self.load(service=service)
+            self.record('17', 'worker@example.com', removal=why, removal_since=self.NOW - datetime.timedelta(hours=1))
+            broken()
+            self.assertEqual(phone.retry_removals(), 1, words)
+            (title, detail), = self.alert_texts
+            self.assertIn('may still be on it', title)
+            self.assertIn('At the last try: ' + words, detail)
+            self.assertNotRegex(title + detail.replace('(why)', ''), r'[_(]', 'no code')
+            self.assertNotIn('Devices', detail)   # that page does not say whose phone it is
+
     def test_removal_needs_only_the_key_services_phone_token(self):
         phone = self.load(conf={})  # phones switched off since (no private-network settings): their nodes still go
         self.record('17', 'worker@example.com')
@@ -1295,6 +1318,9 @@ class PhoneNetworkKeyDoctype(unittest.TestCase):
         path = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/phone_network_key/phone_network_key.json'
         doc = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(doc['in_create'], 1)
+        self.assertNotIn('<', doc['description'], 'the Desk may read it as HTML and hide it')
+        labels = {f['label'] for f in doc['fields']}
+        self.assertLessEqual({'Removal waiting (why)', 'Removal waiting since'}, labels, 'named in the alert and the guide')
         self.assertEqual([p['role'] for p in doc['permissions']], ['System Manager'])
         rights = doc['permissions'][0]
         self.assertEqual((rights.get('read'), rights.get('report')), (1, 1))

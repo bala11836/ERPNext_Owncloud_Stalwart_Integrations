@@ -748,7 +748,7 @@
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "no",
-   "description": "Default no; allowed yes or no. Yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private network; also needs the certificate pins below and the phones' values in the site config. No: exactly as before. Security setting (owner only).",
+   "description": "Default no; allowed yes or no. Yes: the app on the key phone joins the company's private network and sends its own requests through it. This works only with the certificate pins below, and only when the operator has set up the key service for phones and the phones' addresses on the server. No: exactly as before. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -778,7 +778,7 @@
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "yes",
-   "description": "Default yes; allowed yes or no. Yes: the app works the normal way until this phone has joined. No: the app waits for the company network; unsent work stays on the phone and goes by itself once joined. No needs the certificate pins below first. Security setting (owner only).",
+   "description": "Default yes; allowed yes or no. Yes: the app works the normal way until this phone has joined. No: the app waits for the company network; unsent work stays on the phone and goes by itself once joined. No needs the certificate pins below first; a phone that may not join still works the normal way. Security setting (owner only).",
    "permlevel": 1
   },
   {

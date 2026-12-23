@@ -206,9 +206,10 @@ the admin key: without the service configured phones never join, whatever else i
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
    across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves and a later sign-in asks again.
-4. An administrator sees each phone node in **Devices** with the person it was made for, and removes a lost phone's
-   node there (SOP `lost-phone-end-all-sessions.md`); at a leaver, the admin checks that no phone node names the
-   person (SOP `leaver-offboarding.md`).
+4. An administrator sees each phone node in **Devices** and removes a lost phone's node there (SOP
+   `lost-phone-end-all-sessions.md`); at a leaver, the admin checks that no phone node names the person (SOP
+   `leaver-offboarding.md`). The server sends the page the person each node was made for, but the page does not show it
+   yet (switch-on item 12).
 5. A person's phone nodes are removed by the server, by a job on the `short` queue (it needs the site's short-queue
    worker), when all their sessions end (a key suspension, an away-today incident, the admin's block), when the user
    is disabled or the Employee is no longer Active, when a person who is neither HR nor the admin is left without an
@@ -223,10 +224,13 @@ the admin key: without the service configured phones never join, whatever else i
    never gives them out again, and tries them at every check until their nodes are gone. A key that file does not know
    (the file was lost, or the key is older) is never expired by its id alone; its nodes are removed, and looked for again
    until an hour after the key was made, when no key can be used any more. The ERP marks the keys on their
-   **Phone Network Key** records (Removal, Removal since) before it asks, and asks again every 5 minutes, person by
+   **Phone Network Key** records (Removal waiting (why), Removal waiting since) before it asks, and asks again every 5 minutes, person by
    person, until they are done. That covers a key service that does not answer, one whose setting is switched off or
    wrong, and a job that was stopped half-way. After an hour the admin alert inbox says so
-   (`phone-nodes-not-removed`), and the entry closes by itself when nothing waits any more. Only the marked keys are
+   (`phone-nodes-not-removed`), and the entry closes by itself when nothing waits any more. The marks are on keys, so it
+   says that phones *may* still be on the network (one may have left long ago), and it names what stopped the last try:
+   the sign-in service, an Employee record that cannot be read, the key service's setting, something that could not be
+   ended on the control server, or a key service or control server that did not answer. Only the marked keys are
    asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
    on the record).
    **Once a day** the same regular job looks at every enabled user who has a join key and no Active Employee record, so a
@@ -240,7 +244,8 @@ the admin key: without the service configured phones never join, whatever else i
    join again, and the app stops using the network at its next start answer, because the server then says no. Its device
    stays listed until the idle limit; remove it in **Devices** if it must go now.
    A `tag:phone` node for which Headscale names no join key could be anybody's: no removal is finished while one exists,
-   so the alert comes after an hour. Remove that device in **Devices**.
+   so the alert comes after an hour. The key service's log gives the node's number and
+   `headscale nodes list` its name; remove that device in **Devices**.
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
@@ -309,7 +314,7 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    network: the join key and the service's token must not cross it in clear. The Devices page's one-time key refuses
    `tag:phone` (a key made by hand would have no key-id record and its node would never be removed).
 2. **The key id to person record (built, B3; owner, 21 December 2026).** The doctype **Phone Network Key** (Key ID,
-   Person, Made at, Control server, Phone key mark; Removal and Removal since while one is not finished), named `<key id> <createdAt>` because Headscale's key ids restart if its
+   Person, Made at, Control server, Phone key mark; Removal waiting (why) and Removal waiting since while one is not finished), named `<key id> <createdAt>` because Headscale's key ids restart if its
    database is recreated; written by the server only, read-only for System Manager, outside the log clean-up. The
    Devices list and the removal read only this record, so a planted Activity Log row names nobody.
 3. **Removal must not fail open (retry and alert built; the daily sweep not).** A removal that fails is tried again
@@ -356,6 +361,16 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
 10. **HR makes the missing Employee records first** (owner, 23 December 2026). Every person who uses the app and is
    neither HR (HR Manager, HR User) nor the admin (System Manager), site approvers included, has an Active Employee
    record that names their user. Without it their phone is told no and works the normal way.
+11. **Two sentences in the app (follow-up in the app; not in the server's part).** For `private_network_not_allowed` the
+   app says "The company network is not open to your role. ...", also to a person refused because they have no Active
+   Employee record; and for `sign_in_ending` "Your sign-in is about to end, ...", also when their access ended while the
+   key was made. The app shows its own sentence for each code, never the server's, and for a code it does not know only
+   "Could not connect securely." with "Join" offered again; so the server cannot put this right. It is rare:
+   `bootstrap` tells such a person's phone no, so it asks only when the change came after its last start answer.
+   Proposed for the first:
+   "The company network is not open to you. Ask your admin if you need it."
+12. **The Devices page shows the person of a phone node.** The server sends it (`person`), the page has no column for
+   it, and the SOPs for a lost phone and a leaver count on it.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

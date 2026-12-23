@@ -320,9 +320,9 @@ SETTINGS = (
     # in the site config (`cloud_private_network.phones`), not here.
     # OWNER-AGENT: B71 - confirm the switch is the owner's only (owner_only=True here) and the moment it goes on.
     Setting('private_network', 'no', 'yes_no', 'Phones connect through the company\'s private network',
-            'yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private '
-            'network; also needs the certificate pins below and the phones\' values in the site config; no: exactly as '
-            'before', owner_only=True),
+            'yes: the app on the key phone joins the company\'s private network and sends its own requests through it. This '
+            'works only with the certificate pins below, and only when the operator has set up the key service for phones '
+            'and the phones\' addresses on the server. no: exactly as before', owner_only=True),
     # OWNER-AGENT: 3c - who may use the private network. Default: every person with the key phone's app.
     Setting('private_network_roles', [], 'roles', 'Roles whose key phones may join the private network',
             'empty: every person with the app on their key phone and an Active Employee record. HR and the admin need no '
@@ -338,7 +338,8 @@ SETTINGS = (
     Setting('private_network_fallback', 'yes', 'yes_no',
             'Use the normal connection while the company network is not joined',
             'yes: the app works the normal way until this phone has joined. no: the app waits for the company network; '
-            'unsent work stays on the phone and goes by itself once joined. no needs the certificate pins below first.',
+            'unsent work stays on the phone and goes by itself once joined. no needs the certificate pins below first; a '
+            'phone that may not join still works the normal way.',
             owner_only=True),
     Setting('private_network_pins', [], 'pins', 'Certificate pins of the company network (current and next)',
             'One per line, at most 4. Each is the checked fingerprint of a certificate key, 44 characters. Empty: '
@@ -481,10 +482,11 @@ def between(values):
     if bool(values['latest_app_version']) != bool(values['latest_app_sha256']):
         raise SettingError('The current release needs both its version and its SHA-256, or neither.',
                            'release_incomplete')
-    # P241: without pins no phone ever joins, so "wait for the company network" would hold every call for good.
+    # P241: without pins no phone ever joins (`open_to` tells each one no), so "wait for the company network" would be a
+    # setting that does nothing.
     if values['private_network_fallback'] == 'no' and not values['private_network_pins']:
-        raise SettingError('Set the certificate pins of the company network first: without them no phone can join it, '
-                           'and the app would wait for ever.', 'pins_missing')
+        raise SettingError('Enter the certificate pins of the company network, or set "Use the normal connection while the '
+                           'company network is not joined" to yes. Without pins no phone can join.', 'pins_missing')
 
 
 def resolve(stored=None, existing_roles=None):

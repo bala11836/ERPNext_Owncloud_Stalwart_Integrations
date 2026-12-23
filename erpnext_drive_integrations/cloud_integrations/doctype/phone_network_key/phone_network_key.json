@@ -3,7 +3,7 @@
   "name": "Phone Network Key",
   "module": "Cloud Integrations",
   "engine": "InnoDB",
-  "description": "P241: which person each phone's single-use join key for the private network was made for. Written by the server only, at each join; never the key itself. Named <key id> <made at>, because a rebuilt control server starts its key ids again. Not cleaned up with the logs.",
+  "description": "Which person each phone's one-time join key for the private network was made for (P241). Only the server writes here: when a key is made, and while the phone's removal is not finished. The key itself is never kept. A record's name is the key's number and the time it was made, because a rebuilt control server starts its numbers again. The log clean-up does not delete these records.",
   "field_order": [
     "key_id",
     "user",
@@ -42,7 +42,7 @@
       "reqd": 1,
       "read_only": 1,
       "in_list_view": 1,
-      "description": "The key's createdAt on the control server (UTC, to the second)."
+      "description": "When the control server made the key (UTC, not local time)."
     },
     {
       "fieldname": "control_server",
@@ -57,7 +57,7 @@
       "fieldtype": "Data",
       "length": 64,
       "read_only": 1,
-      "description": "Which phone this key was made for: a digest of that phone's public key."
+      "description": "Which phone the key was made for: a mark made from that phone's own key, not the key itself."
     },
     {
       "fieldname": "removal",
@@ -66,7 +66,7 @@
       "length": 140,
       "read_only": 1,
       "search_index": 1,
-      "description": "Set while the phone that joined with this key could not be removed yet; tried again every 5 minutes."
+      "description": "Filled in while the server cannot confirm yet that a phone with this key is off the private network. It tries again every 5 minutes; empty when done."
     },
     {
       "fieldname": "removal_since",
@@ -90,7 +90,7 @@
   "sort_field": "creation",
   "sort_order": "DESC",
   "creation": "2026-12-21 18:00:00.000000",
-  "modified": "2026-12-22 20:00:00.000000",
+  "modified": "2026-12-23 12:00:00.000000",
   "modified_by": "Administrator",
   "owner": "Administrator",
   "states": []

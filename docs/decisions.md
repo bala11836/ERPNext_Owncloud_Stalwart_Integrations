@@ -137,6 +137,15 @@ discussion that led to a decision is not repeated here.
     decides after the save is committed, and everyone with a join key is looked at once a day for a change no event told.
     A leaver who held an HR or admin role and is taken off the record still counts as HR or the admin until the role is
     taken or the user is disabled; so the User ID stays on the Left record (SOP `leaver-offboarding.md`).
+  - **When the send-only token ends changes too (BG-1b; for the owner to agree on #487).** On every site from the first
+    update with this change, whatever `private_network` says. A save that leaves an Employee not Active also ends the token
+    of the user it takes off the record; before, that token stayed. Not for a user who has another, Active Employee:
+    otherwise taking a person who was hired again off their old record would stop their phone's sending. What the
+    token can do does not change. Still open: the user taken off a record that is still Active, which is set to Left in a later save;
+    neither ends the token. Proposed, not built: refuse it at each use while the person has no Active Employee and is
+    neither HR nor the admin.
+  - **Follow-ups found while reading the texts for the owner (23 December 2026):** two of the app's sentences and
+    the person on the Devices page (guide, switch-on items 11 and 12).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
@@ -144,7 +153,8 @@ discussion that led to a decision is not repeated here.
   `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`), doctype
   `cloud_integrations/doctype/phone_network_key`, `custom_hr/app_settings.py`; tests `tests/test_thinclient_approval.py`,
   `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`,
-  `tests/test_presence_gates.py`, `tests/test_phone_test_reports.py`.
+  `tests/test_presence_gates.py`, `tests/test_phone_test_reports.py`; the send-only token:
+  `custom_hr/send_token.py` (`employee_changed`), guide `docs/guides/device-and-presence.md`, `tests/test_send_token.py`.
   AI-assisted by Claude Code.
 
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
@@ -2894,7 +2904,8 @@ wrote from the first boot entry. The rest stands.*
   refused `send_only`. One live token per person; its life is `late_save_max_days` at most (no new setting); it ends
   at a new one, the app's revoke, the phone app's sign-out (checked at every use), a disabled user, a suspended key,
   the end of every session (suspension, away-today incident, the admin's block), the kill switch, a new phone key and
-  expiry. Only digests are stored (DocType Phone Send Token); every issue and end is in the Activity Log
+  expiry. (Also at an Employee no longer Active, #225, 7460382061; changed with P241, "Phones' join keys from the key
+  service" above.) Only digests are stored (DocType Phone Send Token); every issue and end is in the Activity Log
   (`send-token`). Replaces "entries go only when the app is next opened and unlocked".
 - **Why:** field people finish entries without signal and lock the phone; asking for the fingerprint again to send
   what was already made and signed loses entries and time. The full session stays behind the fingerprint; a token

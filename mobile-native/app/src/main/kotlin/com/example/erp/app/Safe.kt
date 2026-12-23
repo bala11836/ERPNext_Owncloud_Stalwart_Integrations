@@ -69,10 +69,12 @@ class Safe(context: Context, file: String = FILE) {
             val node = PrivateLink.wipe(context) // b94: the private-network node leaves; its sealed state and folder go
             wipeFault() // P323: nothing outside tests
             val emptied = clear(context, FILE)
+            DrawnWaiting.count = 0 // P298: the drawn fences that wait were in it (a key erase ends here too)
             val photos = ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             val copies = KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)
             val mail = MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
-            return emptied && node && photos && copies && mail // P323: each part reports whether it was done
+            val maps = ServerSiteMaps.wipe(context) // b144: the kept site maps and their open copies
+            return emptied && node && photos && copies && mail && maps // P323: each part reports whether it was done
         }
 
         /** P323: false when the file could not be emptied. */

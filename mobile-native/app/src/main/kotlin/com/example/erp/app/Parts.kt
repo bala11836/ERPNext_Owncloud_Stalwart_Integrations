@@ -149,7 +149,11 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
  */
 @Composable
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
-    val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
+    // P298 (M1): a fence drawn on the map and not sent yet is erased by signing out too.
+    val unsent = listOfNotNull(
+        unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list),
+        com.example.erp.core.DrawnFence.SIGN_OUT_WAITING.takeIf { DrawnWaiting.count > 0 },
+    ).joinToString(" ").takeIf { it.isNotEmpty() }
     AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.

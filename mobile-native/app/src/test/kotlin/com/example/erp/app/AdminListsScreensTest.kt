@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
 import com.example.erp.core.AdminLists
+import com.example.erp.core.AdminPhone
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -448,6 +449,44 @@ class AdminListsScreensTest {
         assertEquals(2, sent.size)
         assertEquals(sent[0].args, sent[1].args)
         assertEquals(sent[0].id, sent[1].id)
+    }
+
+    /** SD6: a block whose answer was lost says the same as on People: no promise that it is sent, no form, no Try again. */
+    @Test
+    fun aKeptBlock_saysNoAnswerYet_andOffersNoForm() {
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        showPhones()
+        startBlock()
+        shown(AdminPhone.KEPT)
+        shown("Back to the list")
+        absent("by itself")
+        absent("with your fingerprint")
+        absent("Try again")
+        assertEquals(1, sent.size)
+    }
+
+    /** SD13: the phone opened again while the outbox keeps the block of its person: said so, no form; another person's phone as before. */
+    @Test
+    fun aPhoneWhoseBlockTheOutboxKeeps_offersNoForm() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "admin@example.com" } }
+        try {
+            assertTrue(box.keepDecision(AdminLists.BLOCK, mapOf("user" to "sup@example.com", "reason" to "Left the company today", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            showPhones()
+            tap("Supervisor One")
+            shown(AdminPhone.KEPT)
+            absent("with your fingerprint")
+            absent("Block this person now")
+            // The outbox closed it while the page is open: the list is read again and nothing is held any more.
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(AdminPhone.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+            tap("Engineer Two")
+            shown("Block this person now")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 
     /** A presence refusal may come as 401 with its code: the code's sentence, not "signed out". */

@@ -734,9 +734,6 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         attendance.submit()
         attendance_record = attendance.name
     record, reason = service.fail_rule(checked_correction, doc, attendance_record, reason)
-    # OWNER-AGENT: only a submitted Attendance is linked from the phone (a draft counts for nothing in HR).
-    if int((_attendance(record) or {}).get('docstatus') or 0) != 1:
-        service.stop('Only a submitted attendance record can be linked.', 'attendance_not_submitted')
     doc.attendance_record, doc.correction_reason = record, reason
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
@@ -774,7 +771,7 @@ def desk_review(doc):
         doc.attendance_record, doc.correction_reason = checked_correction(before, doc.get('attendance_record'),
                                                                           doc.get('correction_reason'))
     except domain.RuleError as error:
-        frappe.throw(str(error))
+        service.stop(str(error), error.code)
     if doc.cause != before.get('cause'):
         _clear_choice(doc)
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()

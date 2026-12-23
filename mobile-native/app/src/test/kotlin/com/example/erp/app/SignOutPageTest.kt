@@ -11,6 +11,7 @@ import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignupRecord
 import com.example.erp.core.SignupState
 import com.example.erp.core.Tracer
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +81,27 @@ class SignOutPageTest {
         drawn(REQUEST)
         drawn(Account.SIGNED_OUT)
         absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** P349: the own face's days are looked at when the app comes to the front, with nobody signed in and nothing unlocked. */
+    @Test
+    fun p349_theOwnFaceIsLookedAtWheneverTheAppComesToTheFront() {
+        account.signOut(null)
+        open()
+        val face = File(app.noBackupFilesDir, "own-face/own.sealed")
+        // A copy without its times is one that goes at once, whatever the clock says.
+        fun left() { face.parentFile!!.mkdirs(); face.writeText("x") }
+        fun gone() { val end = System.currentTimeMillis() + 5_000; while (face.exists() && System.currentTimeMillis() < end) Thread.sleep(10); assertFalse(face.exists()) }
+        left()
+        screen!!.pause().resume()
+        gone()
+        // Not while a sign-out's wipe is due: that deletes everything itself.
+        left()
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        screen!!.pause().resume()
+        Thread.sleep(300)
+        assertTrue(face.exists())
+        face.parentFile!!.deleteRecursively()
     }
 
     /** And the page stops saying it as soon as a later try in the same run finishes the wipe. */

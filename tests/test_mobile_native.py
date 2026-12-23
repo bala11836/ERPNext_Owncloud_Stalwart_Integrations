@@ -527,6 +527,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val PICTURE_BYTES = 524_288', reports)
         self.assertIn('const val KEEP = 5', reports)
 
+    def test_the_face_rules_test_reruns_when_its_strangers_file_changes(self):
+        # P312's build cache: strangers.bin is a test input (path ignored); the big model files are not.
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE)', build)
+        self.assertNotIn('it.inputs.dir("$faceModelsForTests', build)
+
     def test_stand_ins_never_reach_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).

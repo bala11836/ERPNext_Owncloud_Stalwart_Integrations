@@ -196,9 +196,9 @@
    "fieldname": "date_format",
    "label": "How the app writes dates",
    "fieldtype": "Select",
-   "options": "d MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
-   "default": "d MMM yyyy",
-   "description": "Default d MMM yyyy; allowed d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"26 Nov 2026\" by default."
+   "options": "dd-MMM-yy\nd MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
+   "default": "dd-MMM-yy",
+   "description": "Default dd-MMM-yy; allowed dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"22-Dec-26\" by default."
   },
   {
    "fieldname": "time_format",

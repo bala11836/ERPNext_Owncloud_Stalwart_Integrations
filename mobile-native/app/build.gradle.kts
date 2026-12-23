@@ -23,6 +23,17 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+// P312 (MD, 20 Dec 2026): Robolectric's Android jars are placed on each build machine once and pinned by SHA-256 in
+// gradle/robolectric-jars.sha256 (the hashes Maven Central publishes). With erpRobolectricJars=<folder> in the machine's own
+// gradle.properties the screen tests run offline from that folder and stop when a jar is missing or its hash differs.
+// Not set: Robolectric downloads them itself, as before.
+val robolectricPins = rootProject.file("gradle/robolectric-jars.sha256")
+// One subfolder per pin set (named by the SHA-256 of the pin file, line ends ignored), filled by the machines'
+// place-robolectric-jars.sh, so branches on different Robolectric versions never block each other.
+val robolectricJars: String = providers.gradleProperty("erpRobolectricJars").getOrElse("").let { base ->
+    if (base.isEmpty()) "" else "$base/" + MessageDigest.getInstance("SHA-256").digest(robolectricPins.readText().replace("\r", "").toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
 // b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
 // (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
@@ -373,7 +384,45 @@ android {
             // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
             // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
             // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
-            all { it.systemProperty("erpFaceModelsForTests", providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)) }
+            all {
+                val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
+                it.systemProperty("erpFaceModelsForTests", faceModelsForTests)
+                // P312's build cache keys tests on the folder's path only: strangers.bin (the one file RulesTest reads; its pin is
+                // in the app's source) is an input, so a changed file reruns the test instead of reusing a cached pass. The big
+                // model files are not inputs: hashing about 500 MB on every run would cost more than the cache saves.
+                if (faceModelsForTests.isNotEmpty()) {
+                    it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE).withPropertyName("faceStrangers")
+                }
+                // P312: screen tests in parallel test JVMs, sized per machine (erpTestForks in the machine's own
+                // gradle.properties, by its memory and cores); 1 when not set, as before.
+                it.maxParallelForks = providers.gradleProperty("erpTestForks").getOrElse("1").toInt()
+                if (robolectricJars.isNotEmpty()) {
+                    it.systemProperty("robolectric.offline", "true")
+                    it.systemProperty("robolectric.dependency.dir", robolectricJars)
+                    it.inputs.file(robolectricPins)
+                    it.doFirst {
+                        val pinned = robolectricPins.readLines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() && !line.startsWith("#") }
+                        // A jar in the folder without a pin would be one Robolectric could take unchecked: stop.
+                        val unpinned = File(robolectricJars).listFiles { f -> f.name.startsWith("android-all") && f.name.endsWith(".jar") }.orEmpty().map { f -> f.name }
+                            .filter { jar -> pinned.none { line -> line.endsWith(" $jar") } }
+                        check(unpinned.isEmpty()) { "Robolectric jars in $robolectricJars without a pin in gradle/robolectric-jars.sha256: $unpinned" }
+                        pinned.forEach { line ->
+                            val (want, name) = line.split(Regex("\\s+"), limit = 2)
+                            val jar = File(robolectricJars, name)
+                            check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars; place-robolectric-jars.sh fills it)" }
+                            // Streamed: the jars are 100-200 MB each.
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            jar.inputStream().buffered().use { input ->
+                                val buffer = ByteArray(1 shl 16)
+                                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                            }
+                            check(digest.digest().joinToString("") { b -> "%02x".format(b) } == want) { "Robolectric jar $name does not match its pinned SHA-256 (gradle/robolectric-jars.sha256)" }
+                        }
+                    }
+                } else {
+                    it.doFirst { logger.lifecycle("Robolectric jars: erpRobolectricJars is not set on this machine, so Robolectric downloads them itself, unchecked by our pins.") }
+                }
+            }
         }
     }
     lint {

@@ -291,7 +291,7 @@ object FaceRegistration {
         )
     }
 
-    /** S4: when and by whom it was registered, "Registered by Meena (HR Exec), 3 Dec 18:04."; null when neither is known. */
+    /** S4: when and by whom it was registered, "Registered by Meena (HR Exec), 03-Dec 18:04."; null when neither is known. */
     fun registeredWords(r: WaitingRegistration): String? {
         val at = r.registeredAt?.let(Format::dayTime)
         return when {

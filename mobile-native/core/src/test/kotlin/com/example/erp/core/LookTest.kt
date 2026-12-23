@@ -174,12 +174,12 @@ class FormatTest {
 
     @Test
     fun datesAreNeverAmbiguous() {
-        assertEquals("26 Nov 2026", Format.date(LocalDate.of(2026, 11, 26)))
-        assertEquals("5 Jan 2027", Format.date(LocalDate.of(2027, 1, 5)))
+        assertEquals("26-Nov-26", Format.date(LocalDate.of(2026, 11, 26)))
+        assertEquals("05-Jan-27", Format.date(LocalDate.of(2027, 1, 5)))
         assertEquals("Today, 08:57", Format.dateTime(LocalDateTime.of(2026, 11, 26, 8, 57), now))
         assertEquals("Yesterday, 17:02", Format.dateTime(LocalDateTime.of(2026, 11, 25, 17, 2), now))
-        assertEquals("3 Nov, 09:00", Format.dateTime(LocalDateTime.of(2026, 11, 3, 9, 0), now))
-        assertEquals("30 Dec 2025, 23:59", Format.dateTime(LocalDateTime.of(2025, 12, 30, 23, 59), now))
+        assertEquals("03-Nov, 09:00", Format.dateTime(LocalDateTime.of(2026, 11, 3, 9, 0), now))
+        assertEquals("30-Dec-25, 23:59", Format.dateTime(LocalDateTime.of(2025, 12, 30, 23, 59), now))
     }
 
     @Test

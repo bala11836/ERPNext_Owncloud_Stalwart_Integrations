@@ -758,10 +758,9 @@ class Account(
     @Synchronized
     private fun disabled(of: Int) {
         if (of != generation) return
-        val erased = eraseOutbox()
+        val (chat, times) = counted()
+        val erased = eraseOutbox(now = sum(chat, times))
         // BG-1: the send copies, the token and the job go now, also while locked (the outbox's own erase may wait for it).
-        // P370: with them the site entry and exit times still here then; said once the rest went ([unsaid]).
-        unsaid = sum(unsaid, siteTimes())
         SendSafe.wipe(app)
         grantedBy++
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
@@ -769,17 +768,22 @@ class Account(
         if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
-    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). */
-    private fun eraseOutbox(): Int {
-        // P370: both callers erase chat right after this, also while locked: its unsent messages are counted here.
-        unsaid = sum(unsaid, counted { ChatStore.unsentCount(app) })
-        return forgetUnsent() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
-    }
+    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). [now], [withOutbox]: see [forgetUnsent]. */
+    private fun eraseOutbox(now: Int, withOutbox: Int = 0): Int = forgetUnsent(now, withOutbox) ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
 
-    /** P370: only a count for the sentence, so it never holds up an erase: not known, or a failure, is [Outbox.UNCOUNTED]. */
-    private fun counted(count: () -> Int?): Int = runCatching(count).getOrNull() ?: Outbox.UNCOUNTED
-
-    private fun siteTimes(): Int = counted { com.example.erp.app.fence.FenceWatch.unsentCount(app) }
+    /**
+     * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
+     * waits for it: read on a thread of its own, both within [COUNT_WAIT_MS]; not known, failed or too late is
+     * [Outbox.UNCOUNTED]. A late read only reads, its answer is dropped, and it holds no lock the erase needs
+     * (`SendSafe.peek`).
+     */
+    private fun counted(chat: Boolean = true): Pair<Int, Int> = runCatching {
+        val read = java.util.concurrent.FutureTask {
+            ((if (chat) ChatStore.unsentCount(app) else 0) ?: Outbox.UNCOUNTED) to (com.example.erp.app.fence.FenceWatch.unsentCount(app) ?: Outbox.UNCOUNTED)
+        }
+        kotlin.concurrent.thread(isDaemon = true) { read.run() }
+        read.get(COUNT_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }.onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }.getOrDefault(Outbox.UNCOUNTED to Outbox.UNCOUNTED)
 
     /** One part not known: no number is claimed for the whole. */
     private fun sum(vararg counts: Int): Int = if (Outbox.UNCOUNTED in counts) Outbox.UNCOUNTED else counts.sum()
@@ -791,19 +795,25 @@ class Account(
      * stands), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
      * outbox behind this erase. Null too when the phone could not write the removal (storage full), so it is not said to
      * be done and stays due; how many went is said once it is ([unsaid]).
+     * [now]: how many things the caller erases itself right after this, also while locked. [withOutbox]: how many go with
+     * the outbox's send copies ([SendSafe.wipe]).
      */
-    private fun forgetUnsent(): Int? = synchronized(ServerHr.InFlight) {
+    private fun forgetUnsent(now: Int, withOutbox: Int): Int? = synchronized(ServerHr.InFlight) {
+        fun locked(): Int? = null.also { unsaid = sum(unsaid, now) }
         // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
-        val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return null }
+        val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return locked() }
         val waiting = outbox.waiting
         val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
-        val times = siteTimes() // they go with the outbox's send copies ([SendSafe.wipe])
-        val gone = outbox.forget() ?: return null
-        val erased = sum(gone, words.size, times, unsaid)
+        val gone = outbox.forget() ?: return locked()
+        val erased = sum(gone, words.size, withOutbox, now)
         // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
         val written = safe.put(emptyMap(), removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
-        unsaid = if (written) 0 else erased
-        erased.takeIf { written }
+        when {
+            !written -> null.also { unsaid = sum(unsaid, erased) }
+            // A new sign-in the server has not named yet may be another person's: they never read the earlier number.
+            fresh != null && freshOwner == null -> erased
+            else -> sum(erased, unsaid).also { unsaid = 0 }
+        }
     }
 
     /**
@@ -821,11 +831,11 @@ class Account(
      */
     private fun finishErase(): Int? {
         if (!prefs.getBoolean(ERASE_DUE, false)) return null
-        val erased = forgetUnsent()
+        val erased = forgetUnsent(now = 0, withOutbox = counted(chat = false).second)
         val held = tokens() != null
         val left = listOf(OutboxStore.NAME, ServerWalk.KEPT, ServerHr.DRAFT).any { safe.sealed(it) != null }
         if (erased != null || (held && !left)) prefs.edit(commit = true) { remove(ERASE_DUE) }
-        if (erased != null && held) unsaid = erased // the next answer replaces the page at once: said with a refusal
+        if (erased != null && held) unsaid = sum(unsaid, erased) // the next answer replaces the page at once: said with a refusal
         return erased
     }
 
@@ -1018,7 +1028,8 @@ class Account(
                     // `no_access` (P134): the account may not use the app (rule 7: deactivation), so its unsent work goes,
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
-                    val erased = eraseOutbox()
+                    val (chat, times) = counted()
+                    val erased = eraseOutbox(now = chat, withOutbox = times)
                     // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too (after the number moved)
@@ -1239,7 +1250,7 @@ class Account(
                 if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
                 show(Door.In(start.person, start.newerServer, start.settings.problems, facts, start.contract))
                 // P370: the same person let in again (another's sign-in wiped it above) reads what went before; locked: at the next start answer.
-                if (firstHand && unsaid != 0 && outbox.tell(Outbox.erasedWords(unsaid))) unsaid = 0
+                if (firstHand && unsaid != 0 && outbox.tellErased(Outbox.erasedWords(unsaid))) unsaid = 0
             }
         }
         settle()
@@ -1454,7 +1465,6 @@ class Account(
                 freshOwner = null
                 freshKey = null
                 alertsTold = null
-                unsaid = 0 // P370: never the earlier person's count
             },
             // P323 (Opus re-review of a508a5c75, 3): a file that could not be emptied fails its step.
             { check(lock.forget()) },
@@ -1631,6 +1641,7 @@ class Account(
         private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
         private const val ERASE_UNSAID = "outbox-erase-unsaid"
+        private const val COUNT_WAIT_MS = 1_500L
 
         /** P323: the file and the note of a wipe under way; its own file, so the wipe's clearing of [FILE] keeps it. */
         internal const val WIPING = "account-wipe"

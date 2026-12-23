@@ -137,7 +137,10 @@ object SendSafe {
      * [Safe.read], P370): null is only "nothing stored" or "the key does not answer now".
      */
     @Synchronized
-    fun read(context: Context, name: String): String? {
+    fun read(context: Context, name: String): String? = peek(context, name)
+
+    /** As [read], without this store's lock, for a count only: a chip that does not answer then never holds up [wipe]. */
+    internal fun peek(context: Context, name: String): String? {
         require(name in NAMES) { "only the send values" }
         val sealed = prefs(context).getString(name, null) ?: return null
         return withKey(context) { key -> decode(sealed)?.let { Seal.open(key, name, it) } ?: ByteArray(0) }?.toString(Charsets.UTF_8)

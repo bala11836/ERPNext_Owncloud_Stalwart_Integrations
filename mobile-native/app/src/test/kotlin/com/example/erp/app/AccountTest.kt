@@ -3115,8 +3115,8 @@ class AccountTest {
     }
 
     /** A phone whose safe cannot be written while [run] runs, as Android's own: the open app's copy changes, the file does not, and the write says so. */
-    private fun fullPhone(account: Account, run: () -> Unit) {
-        val safe = Account::class.java.getDeclaredField("safe").apply { isAccessible = true }.get(account)
+    private fun fullPhone(owner: Any, run: () -> Unit) {
+        val safe = owner.javaClass.getDeclaredField("safe").apply { isAccessible = true }.get(owner)
         val field = Safe::class.java.getDeclaredField("prefs").apply { isAccessible = true }
         val real = field.get(safe) as android.content.SharedPreferences
         field.set(safe, object : android.content.SharedPreferences by real {
@@ -3215,6 +3215,91 @@ class AccountTest {
         }
     }
 
+    /** B's sign-in is refused before the server named them: the earlier person's number is not said to B, and waits for A. */
+    @Test
+    fun p370_c3_aRefusedSignInNobodyIsNamedForNeverReadsTheEarlierNumber() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        serverEndsIt(server, account)
+        assertTrue(account.door is Door.Out)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putInt("outbox-erase-unsaid", 2).commit()
+        server.user = "b@example.com"
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        signIn(account, server)
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals("kept for the person it belongs to", 2, unsaid())
+        server.user = "a@example.com"
+        server.bootstrapStatus = 200
+        server.bootstrapCode = null
+        signIn(account, server)
+        assertEquals("a@example.com", person(account.door))
+        assertEquals(com.example.erp.core.Outbox.erasedWords(2), OutboxStore.of(app).told.single().sentence)
+        assertEquals(0, unsaid())
+    }
+
+    /** A full phone cannot keep the line: each start answer tries again, and there is only ever one line. */
+    @Test
+    fun p370_c3_aFullPhoneNeverSaysTheNumberTwice() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putInt("outbox-erase-unsaid", 2).commit()
+        fullPhone(OutboxStore.of(app)) {
+            repeat(2) { account.start() }
+            assertEquals("not written: tried again", 2, unsaid())
+        }
+        account.start()
+        assertEquals(listOf(com.example.erp.core.Outbox.erasedWords(2)), OutboxStore.of(app).told.map { it.sentence })
+        assertEquals(0, unsaid())
+    }
+
+    /**
+     * Review of 8ba3a7768: the erase never waits on a number for its sentence. The chat store's lock is held, or the send
+     * key's chip does not answer: the outbox, the walk, the draft, the site times and the tokens or the start answer go all
+     * the same, and no number is said. The late count changes nothing afterwards.
+     */
+    @Test
+    fun p370_c3_aCountThatNeverEndsNeverHoldsUpTheErase() {
+        for (stuck in listOf("chat", "chip")) for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
+            val round = "$stuck $code"
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            keepWalkAndLeave(account)
+            timesAndChat(twoTimes, 3) {
+                val (held, go) = java.util.concurrent.CountDownLatch(1) to java.util.concurrent.CountDownLatch(1)
+                val holder = thread { if (stuck == "chat") synchronized(ChatStore) { held.countDown(); go.await() } else held.countDown() }
+                held.await()
+                if (stuck == "chip") (SendSafe.chip as PlayedChip).onUnwrap = { go.await() }
+                val call = if (code == "no_access") {
+                    server.bootstrapStatus = 403
+                    server.bootstrapCode = code
+                    thread { account.start() }
+                } else {
+                    server.valid.clear()
+                    server.tokenCode = code
+                    thread { account.reader.call(ping, emptyMap(), callId) }
+                }
+                try {
+                    until("$round: the work goes", 20_000) { Safe(app).sealed(OutboxStore.NAME) == null && walkAndLeave() == listOf(false, false) && !SendSafe.has(app, SendSafe.FENCE_EVENTS) }
+                    until("$round: the sign-in or its start answer goes", 20_000) { Safe(app).sealed(if (code == "no_access") Account.START else Account.TOKENS) == null }
+                } finally {
+                    go.countDown()
+                    holder.join()
+                    call.join(20_000)
+                }
+                val says = erased(com.example.erp.core.Outbox.UNCOUNTED)
+                assertEquals(round, if (code == "no_access") Door.Stuck(says, retry = false) else Door.Out(says), account.door)
+                assertFalse(ChatStore.dir(app).exists())
+                assertFalse(eraseDue())
+                assertEquals(0, unsaid())
+            }
+        }
+    }
+
     /** [times] site entry and exit times and [chat] unsent chat messages (null: their number is missing), as the app keeps them; the played chip goes after [run]. */
     private fun timesAndChat(times: String, chat: Int?, run: () -> Unit) {
         val chip = SendSafe.chip
@@ -3238,12 +3323,13 @@ class AccountTest {
     @Test
     fun p370_c3_theErasedCountHoldsTheSiteTimesAndTheChatMessages() {
         val unknown = com.example.erp.core.Outbox.UNCOUNTED
-        for ((times, chat, says) in listOf(Triple(twoTimes, 3, 7), Triple("[]", 0, 2), Triple(twoTimes, null, unknown), Triple("not a list", 3, unknown))) {
+        for ((times, chat, says) in listOf(Triple(twoTimes, 3, 7), Triple("[]", 0, 2), Triple(twoTimes, null, unknown), Triple("not a list", 3, unknown), Triple("[]", null, unknown))) {
             for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
                 OutboxStoreTest.newStore()
                 val account = signedInAndOpen(server)
                 until("the start answer is used") { account.door is Door.In }
-                keepWalkAndLeave(account)
+                // The last one: nothing kept, only Chat not opened since the update: no number either (row 12 of the texts).
+                if (times != "[]" || chat != null) keepWalkAndLeave(account)
                 timesAndChat(times, chat) {
                     if (code == "no_access") {
                         server.bootstrapStatus = 403

@@ -307,8 +307,8 @@ class OutboxStore private constructor(private val app: Context) {
         if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
 
-    /** P370: a line that belongs to no item, until its OK. False: not kept (locked, or a full phone). */
-    fun tell(sentence: String): Boolean = change { now -> now.copy(told = now.told + Told(java.util.UUID.randomUUID().toString(), sentence, ok = false)) }
+    /** P370: how much an erase took ([Account]), one line until its OK, also when told again. False: not kept (locked, or a full phone). */
+    fun tellErased(sentence: String): Boolean = change { now -> now.copy(told = now.told.filterNot { it.id == ERASED } + Told(ERASED, sentence, ok = false)) }
 
     /** The person read what they were told. */
     fun dismiss(id: String) {
@@ -626,6 +626,9 @@ class OutboxStore private constructor(private val app: Context) {
     companion object {
         /** The safe's name of the outbox. The safe binds each value to its name. */
         const val NAME = "outbox"
+
+        /** The ID of the line [tellErased] keeps. */
+        private const val ERASED = "erased"
 
         /** `act`'s proof photo (a data URL), kept here only as its file's name ([ProofPhotos]). */
         private const val PHOTO = "photo"

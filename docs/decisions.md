@@ -4,6 +4,42 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
+
+- **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the
+  company's signed settings set `lock.idle_minutes` to 120, its maximum. The session ends after `web.idle_minutes`
+  (60) without input, and both count the same idle time (`tclock.due`), so the screen never locks by itself; the
+  session ends first, as before. Win+L still locks, and unlocks with the person's passkey.
+- **Why:** on a thin client the passkey usually comes from the phone by scanning a QR code; the owner wants unlocking
+  without that until the company phone app can unlock in one tap (lock.phone_unlock, still off).
+- **Replaces, for now,** the 15-minute idle lock of 21-22 December 2026 (entry "the session lock, unlocked with the
+  person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
+  setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
+- **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
+
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
 ### Phone app: a clock that is ahead is said on every page that signs (P372, owner, 23 December 2026)
 
 - **Decision (owner, 23 December 2026, on #225):** "yes to showing the server's own sentence about the clock on all of
@@ -116,7 +152,8 @@ discussion that led to a decision is not repeated here.
   minutes after the last possible send. Every send, the outbox's and a page's own, is noted in the safe first, and is not
   sent when that cannot be written; while a change waits, its page has no button. A busy server is asked again by itself,
   not before the wait it names is over. A change only partly done is said so. The name is shown only inside the open app,
-  never in a notification or a log.
+  never in a notification or a log. A whole attendance sheet is named by its site and the two counts ("Site A: approve 19, reject 1"),
+  never by the rejected workers.
 - **A phone's clock that is ahead** is not "too late": every page that signs shows the server's own sentence about the
   clock, "Allow a tablet again" and joining the company network included. Only with the code `signature_expired`: the same
   reason beside another code never hides that refusal.
@@ -126,7 +163,7 @@ discussion that led to a decision is not repeated here.
   "No answer yet." and the app asks again by itself; after that it was surely not made, or it was. For every other change on the list, doing it twice ends the same or the server refuses the second.
 - **A site that waits holds only its own page** in Site setup, a new site only "Set up a new site", the shifts only theirs.
 - **Known limits:** when the server refuses such a change for a reason that may pass, it stays kept and the reason is not shown; it ends as not
-  made, made or could not be checked. A whole sheet that waits holds the sheet page of every site (the call names entries, not the site), and an
+  made, made or could not be checked. A whole sheet that waits holds the sheet page of its own site only (the call names the site since P315), and an
   "Allow a tablet again" that waits holds that form for every person. A change has no name ("a change made on this phone") only when an older app kept it, or when
   the phone was locked and opened again between its two keeps. A phone that does not report its start count holds a new site without an answer for the 90 days.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
@@ -171,6 +208,18 @@ discussion that led to a decision is not repeated here.
   the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
 - **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
   "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **With a decision per worker (P315, #457):** each worker is told by the decision chosen for that worker: a rejection the
+  server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
+  entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
+  1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
+  every entry was decided as you chose. ..." (**new words, waiting for the owner**). On the page itself the line about
+  workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
+  chose" for both kinds together (**new words, waiting for the owner**); for approvals only it is unchanged.
+- **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
+  a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
+  not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its
+  first answer. A kept step belongs to the phone's outbox with its request ID: signed again after it ended, it is a new
+  request.
 - **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
   sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
@@ -471,6 +520,57 @@ discussion that led to a decision is not repeated here.
   `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
   phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
@@ -14757,7 +14857,9 @@ check themselves in keep their existing workflows.
   (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
   the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
   gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
-  field names. A batch Reject and the single `review` are unchanged.
+  field names. A batch Reject and the single `review` are unchanged. **Added (owner "go", 22 December 2026, #225; built with
+  P315):** a hand-mark photo with "No clear face" is such a warning too, so a batch approval of it is refused from any
+  caller, an older app included.
 - **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
   same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
   review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and

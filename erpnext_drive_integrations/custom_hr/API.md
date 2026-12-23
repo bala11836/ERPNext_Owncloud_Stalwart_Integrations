@@ -923,6 +923,8 @@ confirmation is not listed here (see `hr_confirm`). Each row also carries `captu
 Since P313 (owner, 20 December 2026) each row also carries `checkout_outside_fence` (see `self_check_out`), with
 `location_missing`, `outside_fence` and `outside_zones` the last of the warning fields the entry page reads, so the
 app knows every warning of a row and can offer "Approve all" for the rows without one.
+Since P315 each row also carries `has_photo`: true when the entry has a photo. The photo and its file path are never
+in this answer; `entry_photo` gives the photo.
 
 ### `review` and `review_many` (POST)
 
@@ -953,28 +955,36 @@ now, also on a repeat, which keeps the first answer: #460 review).
   an entry the person verified, 417 otherwise), `not_ready`, `attendance_exists`, `remarks_too_long`, `return_off`,
   `decision_unknown`, `not_found`, `employee_inactive`.
 
-`review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
-`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
-one refusal does not stop the rest. It answers a list, one per entry:
+`review_many` takes `names` (a list of 1 to 200), and optionally `decision`, `remarks`, `site`, `cause` and
+`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …, "decision": …}` (P315): its own
+`decision` (`Approve` or `Reject`) wins over the call's `decision`, which goes for every entry without one; an entry
+with neither is refused on its own (`refused`, rule `decision_unknown`). `remarks` go with every entry. With `site`
+(P315) the list is of that site only: an entry of another site that the caller may approve refuses the whole call
+before anything changes (417, `mixed_sites` at the top); any other entry is refused on its own. `cause` (P316) goes
+only with the call's `decision` `Reject`. Each entry is reviewed on its own; one refusal does not stop the rest. It
+answers a list, one per entry:
 
 - decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`, and for a rejection
   `exception`;
 - not decided: `name`, `ok: false`, `error` (the sentence) and `code`:
   - `changed`: the entry is no longer what the person saw. Then also `state` and `revision` as they are now, and
-    `decided_by` (a user) and `decided_at` when someone has reviewed it;
+    `decided_by` (a user), `decided_by_name` (P315: the person's name, never a login) and `decided_at` when someone
+    has reviewed it;
   - `not_allowed`: this person may not review it. Nothing about the entry is told;
   - `refused`: a rule refused it (not ready for approval, HR attendance already exists, remarks over 2,000
     characters, `Return`);
   - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
-    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
+    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …; P315: `mixed_sites` for an entry moved to
+    another site after the list was checked). `code` keeps the three values above, so an
     older app reads it as before.
 
   - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
     with any warning the app shows (P332; before, only outside every zone, P215, or `checkout_outside_fence`,
     P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
     (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
-    when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
-    `outside_zones`). Nothing of it changes; it is approved with `review` on its own.
+    when "Does not match" or "No clear face" (P315), `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
+    `outside_zones`). Nothing of it changes; it is approved with `review` on its own. The server knows which call
+    came, not what the person looked at.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 
@@ -3169,9 +3179,13 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   (subject `site-zone`, with the reason); the zone keeps the reason in `decision_remarks`.
 - **A zone proposed by someone who may approve it is approved at once** when the proposal also meets that rule (the
   key phone, a `reason`, the guard passed; `propose_circle` and a zone walk's `close` take `reason`); otherwise it
-  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in` and `send_only` from the guard
-  leave it waiting; any other refusal of the guard (`away_today`, `key_suspended`) refuses the proposal itself and
-  nothing is kept. When approved at once, the admins get an Inbox notice
+  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in`, `send_only` and
+  `signature_needed` (no `X-Signed-Decision` came with it, or an empty or malformed one) from the guard leave it waiting; any other refusal of the
+  guard (`away_today`, `key_suspended`, a signed decision that does not hold: `signature_invalid`,
+  `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`) refuses the proposal itself and
+  nothing is kept. The signature of a drawing or a walk (`signed`, `signature`) is not a signed decision: the phone app
+  sends no `X-Signed-Decision` with `propose_drawn` or `close`, so while signed decisions are on such a zone waits also
+  with a `reason`, and is approved with `decide_zone`. When approved at once, the admins get an Inbox notice
   (`inform`, "A new zone of a site is in use."). Otherwise it waits, and the site's zone approvers (for `admin`: the
   enabled System Users holding System Manager) get an Inbox decision (`decide`, reason `approval`, record
   `Field Site Zone`). Neither carries a name or a number.
@@ -3798,6 +3812,37 @@ the owner alone also changes who reviews and when: `exceptions` `no_location_rev
 `approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
 stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
 `setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
+On `app` and `face`, `setting_invalid` also (for the owner too) while another security setting of that page holds
+something else than the newest settings version, so it was written around the page: the save would make it official
+unseen. The sentence names it; the owner confirms or restores it on the page in the ERP. When the database undid the
+change at its Activity Log row, this call and the other admin changes (`admin_role_set`, `admin_user_enable`, `save_site`, `create_shifts`)
+answer `in_progress`, never `done`: send it again.
+
+`computer_request` (optional, P364): the ID scanned from the admin's computer. Then only exactly that waiting change is
+saved, once: `page`, `key`, `value`, `reason` and `before` must be what `computer_change` answered. Only from the app
+itself, with the phone key's signature, also while signatures are switched off for other calls. Refusals also:
+`change_gone`, `change_not_yours`, `change_mismatch`, `computer_signed_out`, `signature_needed`, `in_progress`, `not_saved`
+(what the page stored is not what was shown: nothing is changed).
+
+#### Admin work on a computer (P364)
+
+None of these calls saves a setting. The computer's calls answer only the admin's own browser session on a computer
+(`computer_only`, `sign_in_again` after `second_device_max_hours`, `not_allowed`); the phone's calls only the admin in the
+app on the key phone (`phone_only`, `not_allowed`). The same person must be signed in on both.
+
+| Call | For | Takes | Answers |
+|---|---|---|---|
+| `computer_list` (GET) | computer | `list_name`: `settings` (`page` optional) or `people` (`search` optional) | as `admin_settings` (`pages`; `may_change` false for every `owner_only` setting, for the owner too) or `admin_users`. Also `list_unknown`, `page_unknown`. |
+| `computer_change_start` (POST) | computer | `page`, `key`, `value`, `reason` | `change` (the one-time ID), `qr` (SVG), `state` `waiting`, `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`, `reason` (as stored: Frappe may take markup out; show this one). The person's older waiting change is cancelled (`replaced`). Also `reason_needed`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `nothing_to_change`, `text_not_allowed` (hidden characters, or a line break in the reason; the joiners of Indian scripts are allowed in the reason, right after a virama), `signature_needed` (phone-key signatures are switched off: this way is closed), `qr_unavailable`, `in_progress`; `limit_reached` over 60 an hour. |
+| `computer_change_status` (GET) | the computer sign-in that started it | `change` | `state` (`waiting`, `done`, `cancelled`, `expired`), `because` (`saved`, `cancelled`, `replaced`, `not_me` or null), `expires_in_s`, `page`, `key`, `value`, `before`. Also `change_unknown`. |
+| `computer_change_cancel` (POST) | the same | `change` | as `computer_change_status`; one already closed stays as it was. Also `in_progress`. |
+| `computer_change` (GET) | phone | `change` | `change`, `page`, `key`, `label`, `default`, `range`, `before`, `value`, `reason`, `started_at`, `computer_signed_in_at` (both the site's time), `expires_in_s`. Also `change_gone` (used, cancelled, too old or unknown: one answer), `change_not_yours` (no values), `computer_signed_out`, `stale_decision`; `limit_reached` over 120 an hour. |
+| `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
+
+The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
+owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
+A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
+and change.
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 

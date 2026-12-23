@@ -303,7 +303,7 @@ private fun DecisionPage(
     DisposableEffect(Unit) { onDispose { onScreen.set(false); photo = null; FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // SD13 (cleanup 3.62 a): the outbox still keeps this one's signed decision: said so, no button.
     val held = if (reg != null) heldDecision(setOf(FaceRegistration.DECIDE), reg.employee, "employee") else heldDecision(setOf(FaceQueue.RESOLVE, FaceQueue.REJECT), cap?.name)
-    WhenHeldEnds(held, onHeldEnded)
+    WhenHeldEnds(held, onWay, kept = answer?.second == SignedDecision.KEPT, onHeldEnded)
 
     fun openPhoto(c: QueuedCapture) {
         if (opening) return

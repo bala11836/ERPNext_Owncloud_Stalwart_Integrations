@@ -294,8 +294,13 @@ class SignedDecisionTest {
         assertNull("a new site has no name yet", opens(AdminPhone.SAVE_SITE, "payload" to AdminPhone.payload(site.copy(name = null))))
         assertNull(opens(Sessions.TABLET_ALLOW, "user" to "w@example.com"))
         // The question's words without the reason, one short line.
-        assertEquals("Change Grace minutes: 15 -> 20", SignedDecision.about("Change Grace minutes: 15 -> 20. Reason: slow site. Reason: x"))
-        assertEquals("Approve 3 attendance entries: Site A", SignedDecision.about(SheetReview.question(3, "Site A")))
+        assertEquals("Change Grace minutes: 15 -> 20", SignedDecision.about(AdminPhone.SETTING_SET, "Change Grace minutes: 15 -> 20. Reason: slow site. Reason: x"))
+        // A whole sheet (P315): the counts, never the rejected workers' names, whatever is in them.
+        fun sheet(approve: Int, vararg rejected: String) = SignedDecision.about(SheetReview.METHOD, SheetReview.question("Site A (north)", approve, rejected.toList()))
+        assertEquals("Site A (north): approve 3", sheet(3))
+        assertEquals("Site A (north): approve 19, reject 1", sheet(19, "Worker A (night). Reason: x"))
+        assertEquals("Site A (north): reject 5", sheet(0, "Worker A", "Worker (B)", "reject 2 (Worker C)", "Worker D", "Worker E"))
+        assertEquals("Site A (north): approve 1, reject 1. No answer yet.", SignedDecision.lateLine(item.copy(method = SheetReview.METHOD, about = sheet(1, "Worker A"))))
     }
 
     @Test

@@ -309,8 +309,15 @@ object SignedDecision {
     /** SD6, SD21: what is said of a change by [method] kept without an answer. */
     fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
 
-    /** SD22: the change as the fingerprint question named it, without its reason; kept for the screen only, never for a log or an alert. */
-    fun about(question: String): String = Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
+    /**
+     * SD22: the change by [method] as the fingerprint question named it, without its reason; kept for the screen only, never
+     * for a log or an alert. A whole sheet (P315): the site and both counts, never the rejected workers' names.
+     */
+    fun about(method: String, question: String): String =
+        Inbox.short(question.substringBefore(". Reason: ").let { if (method == SheetReview.METHOD) it.replace(REJECTED_NAMES, "$1") else it }).trimEnd('.')
+
+    /** The names after the count in [SheetReview.question]; from the first such count to the end, so a name with brackets goes too. */
+    private val REJECTED_NAMES = Regex("""(reject \d+) \([\s\S]*""")
 
     private fun named(item: Pending) = item.about ?: "a change made on this phone"
 

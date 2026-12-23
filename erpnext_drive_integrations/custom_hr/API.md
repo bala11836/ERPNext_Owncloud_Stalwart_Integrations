@@ -394,7 +394,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
-| `date_format` | text | `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` | `"d MMM yyyy"` |
+| `date_format` | text | `"dd-MMM-yy"`, `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` (P363: month names are the fixed English three letters; an app that does not know a value uses its own default) | `"dd-MMM-yy"` |
 | `time_format` | text | `"24h"`, `"12h"` | `"24h"` |
 | `check_in_grace_minutes` | whole number | 15 to 240 | `60` |
 | `check_in_cue_seconds` | whole number | 10 to 120 | `30` |
@@ -1705,7 +1705,10 @@ Only while `hr_attendance_on_phone` is `yes` (`hr_attendance_off`); `Work From H
 (`wfh_not_approved`). Takes `name` (a submitted Attendance), `status`, `modified`, `reason`, `request_id`. Frappe's own
 correction in one
 transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
-copy), `amended_from`, `status`, `docstatus`.
+copy), `amended_from`, `status`, `docstatus`. P325: the cancel asks the rules of a cancel by hand
+(`guards.before_cancel_attendance`): `own_record` (403) also when the caller captured or verified the person at a site
+that day ("You marked or checked this worker on that day, so you cannot cancel the day yourself. Ask another HR person
+to cancel it."); nothing is changed.
 
 ### `hr_employee_relink` (POST)
 
@@ -2746,8 +2749,9 @@ runs on the phone alone, and the invitation is made only after the face check an
    - matches the front photo against the person's **registered** face only (the templates of their registration,
      never the self-update ones) at `rekey_match_percent` (0.55 by default, never at or below the crowd search's
      line + 0.05), and the cue photo at the crowd search's line (`face_not_matched`).
-   **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
-   `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
+   **Answer:** `{signup_id, state: "face_matched"}`; after a passed check, a resend with the same request ID and the
+   same content answers the same with `repeated: true`; other content under that ID is refused
+   (`request_id_mismatch`, P157) and uses up neither the cue nor a try. A request for nobody, or one refused before its face check, gets the same refusals in the same
    order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
    most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, counted only for
    live photos that followed the cue (so photos sent to someone's request by another cannot use up their day) and

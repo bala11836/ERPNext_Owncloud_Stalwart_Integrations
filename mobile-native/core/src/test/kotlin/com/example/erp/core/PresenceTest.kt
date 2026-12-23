@@ -26,8 +26,8 @@ class PresenceTest {
         assertEquals(LocalDate.of(2026, 12, 2), read.day)
         assertEquals(IncidentState.OPEN, read.state)
         // Never "today": the day itself.
-        assertEquals("Absent on 2 Dec 2026", Presence.whyWords(read))
-        assertEquals("On leave on 2 Dec 2026", Presence.whyWords(one("why" to "on_leave")))
+        assertEquals("Absent on 02-Dec-26", Presence.whyWords(read))
+        assertEquals("On leave on 02-Dec-26", Presence.whyWords(one("why" to "on_leave")))
         assertEquals("Away", Presence.whyWords(one("why" to null, "day" to null)))
         // The name and the site's label when the server sends them; else the Employee ID and the site, never the mail address.
         assertEquals("EMP-W", read.person)

@@ -24,6 +24,8 @@ import unicodedata
 from datetime import timedelta
 
 from erpnext_drive_integrations.custom_hr.domain import RuleError
+# The worker's notice of a cancelled day, for the phone app (as HR_CLOSED_REASON).
+from erpnext_drive_integrations.notifications.rules import DAY_CANCELLED as DAY_CANCELLED_REASON  # noqa: F401
 
 DOCTYPE = 'Field Attendance Exception'
 SETTINGS_DOCTYPE = 'Field Attendance Exception Settings'
@@ -359,12 +361,12 @@ HR_CLOSED_REASON = 'supervisor_mistake'
 # P24: the texts of an approved day HR cancels, word for word as the owner agreed them (22 December 2026, #225). The
 # notices name nobody and carry no reason.
 CANCEL_HR_ONLY = 'Only the HR Exec of this site or the HR Head can cancel an approved day.'
+CANCEL_OWN = 'This is your own day, so you cannot cancel it. Ask another HR person to cancel it.'
 CANCEL_REASON = 'Write why the day is cancelled.'
 CANCEL_CHANGED = 'This day changed after you opened it. Open it again.'
 WORKER_TOLD = {NOT_THERE: 'HR cancelled one of your attendance days. Open it to see which. If this is wrong, tell HR.',
                HALF_DAY: 'HR changed one of your attendance days to a Half Day. Open it to see which. If this is wrong, '
                          'tell HR.'}
-DAY_CANCELLED_REASON = 'day_cancelled'  # the worker's notice, for the phone app (as HR_CLOSED_REASON)
 MARKER_TOLD = 'HR corrected an approved attendance day. You have nothing to do.'
 UNREADABLE = 'The request cannot be read. Update the app.'  # as hr_writes.parsed: no screen sends such a call
 

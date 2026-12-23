@@ -14487,7 +14487,13 @@ check themselves in keep their existing workflows.
   `attendance_day_cancelled` (the worker's own day, only while Cancelled; every other request gets the same refusal).
   The app knows that notice by the reason `day_cancelled` of its `inform` record (as P325's notice), so an unread one is also in the
   4-hour notice mail. `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
-  Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from home).
+  Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from
+  home, changed since by a leave or request) and HR's own day.
+- **From the security review (23 December 2026):** a worker has no right to read an attendance entry, so the Inbox dropped this notice while
+  the home counted it. It now lets through this one notice, only for the worker's own cancelled day, with no Desk link there or in the
+  mail; no role was widened. An app that does not know the kind `Approved day cancelled` could not read the **Done** list with one in
+  it (the lists of open problems never have one): `attendance_exceptions` now sends the kind only to an app that asks (`cancelled_days`), and
+  gives closed problems newest first. A failing notice no longer undoes the cancel. *Alternative not taken:* a read role for workers.
 - **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
   row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
   meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);

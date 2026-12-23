@@ -394,6 +394,19 @@ class NoticeMail(unittest.TestCase):
         site.now = at(27, 18)
         self.assertEqual((service.mail_notices(), len(site.mails)), (0, 1), 'mailed once')
 
+    def test_a_cancelled_days_notice_has_no_desk_link(self):
+        # P24: the worker has no right to the entry on the Desk; only the phone app opens it.
+        site = Site(now=at(27, 9))
+        service.notify(['a@x'], rules.INFORM, rules.ATTENDANCE, 'FAE-1', reason=rules.DAY_CANCELLED, state='Cancelled',
+                       text='HR cancelled one of your attendance days.')
+        self.notice(site)
+        site.now = at(27, 13)
+        self.assertEqual(service.mail_notices(), 1)
+        message = site.mails[0]['message']
+        self.assertIn('<li>HR cancelled one of your attendance days.</li>', message)
+        self.assertNotIn('FAE-1', message)
+        self.assertIn('https://erp.example/desk/Leave Application/LAP-1', message, 'the other notice keeps its link')
+
     def test_a_read_notice_is_not_mailed(self):
         site = Site(now=at(27, 9))
         name = self.notice(site)

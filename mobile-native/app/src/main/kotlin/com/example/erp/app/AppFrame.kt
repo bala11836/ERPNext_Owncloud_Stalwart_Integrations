@@ -1016,6 +1016,7 @@ private fun MoreScreen(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                PhoneReports.ReportingNote()
                 for (group in Group.entries) {
                     // Faces of the team is listed for HR and the admin only; others reach it from My team (walk F1).
                     val items = shown.filter { it.group == group && (it != Tool.FACES || state.faceEverywhere) && (it != Tool.ACCESS || accessShown) }

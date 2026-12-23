@@ -293,7 +293,9 @@ class PhoneFacesTest {
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         // The server's exact short answer for a phone that may hold nothing (face_phone.py:622).
         s.on(FacePhone.DOWNLOAD, ok(phoneAnswer(facePart = false, wipe = true) + ("envelope" to null)))
+        com.example.erp.app.PhoneReportsTest.seed(app)
         PhoneFaces.contactNow(app, s.line)
+        assertFalse("P331: the server's wipe order takes the phone reports", com.example.erp.app.PhoneReportsTest.anyHeld(app))
         assertNull(PhoneFaces.faces(app))
         assertNull(PhoneFaces.held(app))
         assertFalse(key.exists())
@@ -390,6 +392,22 @@ class PhoneFacesTest {
         PhoneFaces.contactNow(app, s.line)
         assertNull(PhoneFaces.faces(app))
         assertEquals(FacePhone.REVOKED, PhoneFaces.now.value.words)
+    }
+
+    /** P331 (owner's review of PR #485): the wipe codes take the phone reports too. */
+    @Test
+    fun aRevokedPhoneRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("phone_revoked")
+
+    @Test
+    fun aFacePartNotGrantedRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("face_part_not_granted")
+
+    private fun wipeCodeRemovesThePhoneReports(code: String) {
+        registeredWithFaces()
+        com.example.erp.app.PhoneReportsTest.seed(app)
+        val s = Server()
+        s.on(FacePhone.STATUS, no(403, code))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse(code, com.example.erp.app.PhoneReportsTest.anyHeld(app))
     }
 
     @Test
@@ -1487,6 +1505,7 @@ class PhoneFacesTest {
         wiredOutbox()
         // A phone that tells its boot count (Robolectric does not; without one nothing is copied, cleanup 2.83).
         outbox.phoneClock = { com.example.erp.core.ClockMark(System.currentTimeMillis(), 1_000, 3) }
+        val chipBefore = com.example.erp.app.SendSafe.chip
         com.example.erp.app.SendSafe.chip = com.example.erp.app.PlayedChip()
         try {
             assertTrue(com.example.erp.app.SendSafe.ready(app))
@@ -1507,8 +1526,13 @@ class PhoneFacesTest {
             PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))
             assertTrue("revoked: no team copy left", com.example.erp.app.SendBox.ids(app)!!.isEmpty())
         } finally {
-            com.example.erp.app.SendSafe.wipe(app)
-            com.example.erp.app.OutboxStoreTest.newStore()
+            // The chip as it was before, also when the wipe throws.
+            try {
+                com.example.erp.app.SendSafe.wipe(app)
+                com.example.erp.app.OutboxStoreTest.newStore()
+            } finally {
+                com.example.erp.app.SendSafe.chip = chipBefore
+            }
         }
     }
 
@@ -2076,6 +2100,18 @@ class PhoneFacesTest {
         assertEquals(FilesNow.Kind.ASK_DATA, now.kind)
         assertEquals(1, asked)
         assertTrue(now.done > 0)
+    }
+
+    /** P331 (the review of b33d59e38): the sign-in ends (a sign-out is asked for) while a file comes: no further file is asked for. */
+    @Test
+    fun p331_noFurtherFileOnceTheSignInEnds() {
+        FaceFiles.pins = emptyMap()
+        var same = true
+        var asked = 0
+        val line = files({ name, part, size -> asked++; same = false; whole(name, part, size) })
+        val now = FaceFiles.runNow(app, FaceLine(line.reader, line.transport, line.fetch) { same }, false, Env())
+        assertEquals(1, asked)
+        assertEquals(FilesNow.Kind.NONE to "", now.kind to now.words)
     }
 
     @Test

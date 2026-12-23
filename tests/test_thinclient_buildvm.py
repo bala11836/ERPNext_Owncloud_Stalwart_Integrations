@@ -71,9 +71,11 @@ class Settings(unittest.TestCase):
     def test_defaults_and_ranges(self):
         b = tcsettings.check({})['builds']
         self.assertEqual(b, {'enabled': True, 'machines': [], 'skip_machines': [], 'memory_percent': 50,
-                             'cpu_percent': 50, 'disk_gb': 60, 'idle_stop_minutes': 10})
+                             'cpu_percent': 50, 'disk_gb': 60, 'idle_stop_minutes': 10, 'host_reserve_mb': 1792,
+                             'give_back_minutes': 3})
         for key, low, high in (('memory_percent', 25, 75), ('cpu_percent', 10, 90), ('disk_gb', 30, 200),
-                               ('idle_stop_minutes', 5, 120)):
+                               ('idle_stop_minutes', 5, 120), ('host_reserve_mb', 1024, 16384),
+                               ('give_back_minutes', 1, 15)):
             self.assertEqual(tcsettings.LIMITS['builds.' + key], (low, high))
             tcsettings.check({'builds': {key: low}})
             tcsettings.check({'builds': {key: high}})
@@ -210,8 +212,13 @@ class Decision(unittest.TestCase):
 
     def test_shares(self):
         s = tcbuildvm.shares(cfg(memory_percent=50, cpu_percent=50), 8192, 4)
-        self.assertEqual(s, {'memory_max_mb': 4096, 'guest_mb': 4096 - tcbuildvm.OVERHEAD_MB, 'cpus': 2,
-                             'cpu_quota': 200})
+        self.assertEqual(s, {'memory_max_mb': 4096, 'guest_mb': 4096 - tcbuildvm.OVERHEAD_MB,
+                             'night_max_mb': 8192 - 1792, 'night_guest_mb': 8192 - 1792 - tcbuildvm.OVERHEAD_MB,
+                             'cpus': 2, 'cpu_quota': 200})
+        # the night ceiling is never below the day share (a small PC, or a large reserve)
+        s = tcbuildvm.shares(cfg(memory_percent=50, host_reserve_mb=8000), 8192, 4)
+        self.assertEqual(s['night_max_mb'], 4096)
+        self.assertEqual(tcbuildvm.properties(s, night=True)[1], 'MemoryMax=4096M')
         s = tcbuildvm.shares(cfg(cpu_percent=10), 8192, 2)
         self.assertEqual((s['cpus'], s['cpu_quota']), (1, 20))
         self.assertEqual(tcbuildvm.properties(s), ['CPUQuota=20%', 'MemoryMax=4096M', 'MemorySwapMax=0'])
@@ -367,7 +374,8 @@ class Running(unittest.TestCase):
         share = tcbuildvm.shares(cfg(), 8192, 4)
         cmd = tcbuildvm.qemu_command(share, IMAGE, '/run/x/data.img')
         text = ' '.join(cmd)
-        for part in ('accel=kvm', '-smp 2', f"-m {share['guest_mb']}M", '-nodefaults', '-display none', '-vga none',
+        # QEMU gets the night memory; the balloon takes it down to the day share while someone is signed in
+        for part in ('accel=kvm', '-smp 2', f"-m {share['night_guest_mb']}M", 'deflate-on-oom=on', '-nodefaults', '-display none', '-vga none',
                      '-kernel /x/v/vmlinuz', '-initrd /x/v/initrd.img', 'root=/dev/vda rw',
                      'file=/x/v/system.qcow2,format=qcow2,if=virtio', 'file=/run/x/data.img,format=raw,if=virtio',
                      'hostfwd=tcp:127.0.0.1:22220-:22', 'virtio-balloon-pci,free-page-reporting=on',
@@ -587,7 +595,8 @@ class ScriptFlows(unittest.TestCase):
         self.patches = [mock.patch.object(tcbuildvm, name, value) for name, value in (
             ('MOUNT', self.mount), ('RUN', self.d), ('STATUS_FILE', os.path.join(self.d, 'status.json')),
             ('KEYS_FILE', os.path.join(self.d, 'authorized_keys')), ('HOSTNAME_FILE', os.path.join(self.d, 'hostname')),
-            ('JOIN_RUN_FILE', os.path.join(self.d, 'join.json')), ('TAILNET_CONF', os.path.join(self.d, 'tailnet.json')))]
+            ('JOIN_RUN_FILE', os.path.join(self.d, 'join.json')), ('TAILNET_CONF', os.path.join(self.d, 'tailnet.json')),
+            ('MEMORY_FILE', os.path.join(self.d, 'memory.json')), ('IDLE_FILE', os.path.join(self.d, 'idle.json')))]
         for patch in self.patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -722,6 +731,7 @@ class ScriptFlows(unittest.TestCase):
         found = dict(ready_facts(), short='1a2b3c', fs_bytes=60 * tcbuildvm.MIB)
         with mock.patch.dict(sys.modules, {'pwd': fake_pwd}), mock.patch.object(tcbuildvm, 'GB', tcbuildvm.MIB), \
                 mock.patch.object(self.script, 'decision', lambda: (cfg(), found, tcbuildvm.READY, 'ok')), \
+                mock.patch.object(self.script, 'night_now', lambda: False), \
                 mock.patch.object(self.script, 'run', self.fake_run()), \
                 mock.patch.object(self.script.os, 'execv') as execv, mock.patch('builtins.print'):
             self.script.cmd_run()
@@ -735,15 +745,29 @@ class ScriptFlows(unittest.TestCase):
         with mock.patch.object(tcbuildvm, 'GB', tcbuildvm.MIB):    # sized in MiB here: no sparse files on every system
             self.assertEqual(os.path.getsize(data), tcbuildvm.data_bytes(60 * tcbuildvm.MIB))
         self.assertEqual(Path(tcbuildvm.KEYS_FILE).read_text(encoding='utf-8'), KEY + '\n')
+        # someone is signed in: the ceiling is the day share, and the VM is taken down to it once QEMU runs
+        sets = [c for c in self.calls if c[:2] == ['systemctl', 'set-property']]
+        self.assertIn('MemoryMax=4096M', sets[0])
+        self.assertIn('MemorySwapMax=0', sets[0])
+        self.assertEqual(json.loads(Path(tcbuildvm.MEMORY_FILE).read_text(encoding='utf-8'))['want'], 'day')
         # once QEMU runs, the copy in memory goes too
-        with mock.patch.object(self.script, 'qmp', lambda cmds: [{'return': {'status': 'running'}}]), \
+        sent = []
+
+        def qmp(cmds):
+            sent.extend(cmds)
+            return [{'return': {'status': 'running'}}]
+        with mock.patch.object(self.script, 'qmp', qmp), mock.patch.object(tcbuildvm, 'memory_mb', lambda: 8192), \
                 mock.patch('builtins.print'):
             self.assertEqual(self.script.cmd_started(), 0)
         self.assertFalse(os.path.exists(tcbuildvm.JOIN_RUN_FILE))
+        balloon = [c for c in sent if isinstance(c, dict) and c['execute'] == 'balloon']
+        self.assertEqual(len(balloon), 1)
+        self.assertEqual(balloon[0]['arguments']['value'], (4096 - tcbuildvm.OVERHEAD_MB) * tcbuildvm.MIB)
 
     def test_started_waits_for_qemu_before_the_copy_exists(self):
         # Type=exec: systemd runs "started" before "run" has written the copy (18 December 2026: the copy stayed)
         answers = iter([OSError('no socket yet'), OSError('no socket yet'), 'write', 'running'])
+        Path(tcbuildvm.MEMORY_FILE).write_text('{"want": "night"}', encoding='utf-8')   # nobody signed in: no balloon
 
         def qmp(cmds):
             step = next(answers)
@@ -758,6 +782,266 @@ class ScriptFlows(unittest.TestCase):
             self.assertFalse(os.path.exists(tcbuildvm.JOIN_RUN_FILE))
             self.assertEqual(self.script.cmd_started(), 0)
         self.assertFalse(os.path.exists(tcbuildvm.JOIN_RUN_FILE))
+
+
+class Rules21December(unittest.TestCase):
+    """The owner's rules of 21 December 2026: never on a laptop; next to Windows by choice (the installer's mark on
+    TC_DATA); on by default on a thin-client-only PC; the PC never powers itself off while it is offered (the monitor
+    still goes off); its memory follows sign-in and never goes to swap or zram."""
+
+    def test_never_on_a_laptop(self):
+        for chassis in (8, 9, 10, 11, 14, 30, 31, 32):           # a Lenovo V15 reports 10
+            state, reason = tcbuildvm.decide(cfg(), ready_facts(chassis=chassis))
+            self.assertEqual(state, tcbuildvm.OFF, chassis)
+            self.assertIn('laptop', reason)
+            self.assertFalse(tcbuildvm.qualifies(cfg(), ready_facts(chassis=chassis, image=None)))
+            self.assertFalse(tcbuildvm.wants_partition(cfg(), ready_facts(chassis=chassis, build_part='',
+                                                                          free_bytes=100 * GB)))
+        for chassis in (0, 2, 3, 4, 6, 7, 13, 35):                # unknown, desktops, towers, all-in-one, mini PC
+            self.assertEqual(tcbuildvm.decide(cfg(), ready_facts(chassis=chassis))[0], tcbuildvm.READY, chassis)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'chassis_type')
+            self.assertEqual(tcbuildvm.chassis_type(path), 0)
+            Path(path).write_text('10\n', encoding='ascii')
+            self.assertEqual(tcbuildvm.chassis_type(path), 10)
+
+    def test_next_to_windows_only_by_choice(self):
+        state, reason = tcbuildvm.decide(cfg(), ready_facts(desktop=True))
+        self.assertEqual(state, tcbuildvm.OFF)
+        self.assertIn("installer's question", reason)
+        self.assertFalse(tcbuildvm.wants_partition(cfg(), ready_facts(desktop=True, build_part='', free_bytes=100 * GB)))
+        self.assertEqual(tcbuildvm.decide(cfg(), ready_facts(desktop=True, desktop_chosen=True))[0], tcbuildvm.READY)
+        self.assertTrue(tcbuildvm.wants_partition(cfg(), ready_facts(desktop=True, desktop_chosen=True, build_part='',
+                                                                     free_bytes=61 * GB)))
+        # a thin-client-only PC needs no choice (on by default)
+        self.assertEqual(tcbuildvm.decide(cfg(), ready_facts(desktop=False))[0], tcbuildvm.READY)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(tcbuildvm.desktop_chosen(d))
+            Path(d, tcbuildvm.DESKTOP_CHOICE).write_text('no', encoding='ascii')
+            self.assertFalse(tcbuildvm.desktop_chosen(d))
+            Path(d, tcbuildvm.DESKTOP_CHOICE).write_text('yes', encoding='ascii')
+            self.assertTrue(tcbuildvm.desktop_chosen(d))
+
+    def test_report_says_laptop_and_choice(self):
+        text = tcbuildvm.report(cfg(), ready_facts(chassis=10), tcbuildvm.OFF, 'a laptop', False, False)
+        self.assertIn('chassis type: 10 (a laptop: never offered)', text)
+        self.assertIn('next to Windows: no', text)
+        text = tcbuildvm.report(cfg(), ready_facts(desktop=True, desktop_chosen=True), tcbuildvm.READY, '', True, False)
+        self.assertIn('next to Windows: yes, chosen at the setup', text)
+        self.assertIn('6400 MB while nobody is', text)
+
+    def test_power_off_never_while_offered(self):
+        with tempfile.TemporaryDirectory() as d:
+            mark = os.path.join(d, 'buildvm-on')
+            proc = os.path.join(d, 'proc')
+            os.makedirs(proc)
+            self.assertFalse(tcpower.busy(lambda units: False, proc, mark))
+            Path(mark).write_text('on\n', encoding='ascii')
+            self.assertTrue(tcpower.busy(lambda units: False, proc, mark))
+        power = {'screen_off_minutes': 10, 'poweroff_minutes': 60}
+        out = tcpower.decide(power, {'signed_in': False, 'idle_seconds': 3 * 3600}, busy=True)
+        self.assertEqual(out, {'screen_off': True, 'notice_left': None, 'poweroff': False})   # screen off only
+
+    def test_check_starts_at_boot_before_sign_in(self):
+        unit = (UNITS / 'thinclient-buildvm-check.service').read_text(encoding='utf-8')
+        self.assertIn('WantedBy=multi-user.target', unit)
+        self.assertIn('thinclient-vault.service', unit)             # TC_DATA (the installer's choice) is mounted
+        self.assertNotIn('graphical', unit)
+        self.assertNotIn('kiosk', unit)
+
+    def test_never_swap_or_zram(self):
+        vm = (UNITS / 'thinclient-buildvm.service').read_text(encoding='utf-8')
+        self.assertIn('MemorySwapMax=0\n', vm)
+        share = tcbuildvm.shares(cfg(), 8192, 4)
+        for props in (tcbuildvm.properties(share), tcbuildvm.properties(share, night=True),
+                      tcbuildvm.memory_properties(5000)):
+            self.assertIn('MemorySwapMax=0', props)
+
+    def test_night_only_when_nobody_is_signed_in_and_no_desks(self):
+        self.assertTrue(tcbuildvm.wants_night(False, False))
+        for signed_in, desks in ((True, False), (None, False), (False, True)):
+            self.assertFalse(tcbuildvm.wants_night(signed_in, desks))
+
+    def test_memory_follows_sign_in(self):
+        share = tcbuildvm.shares(cfg(), 8192, 4)
+        day, night = share['guest_mb'], share['night_guest_mb']
+        step = tcbuildvm.memory_step
+        # started while someone was signed in: the balloon took it to its day share; the ceiling follows
+        state = {'want': 'day', 'since': 0, 'pending': True}
+        state, act = step(state, 60, False, False, day + 10, share, 3)
+        self.assertEqual(act, {'max': share['memory_max_mb'], 'balloon': None, 'stop': ''})
+        self.assertFalse(state['pending'])
+        # nobody signed in: the ceiling goes up first, then the VM may have its night memory
+        state, act = step(state, 120, True, False, day, share, 3)
+        self.assertEqual(act, {'max': share['night_max_mb'], 'balloon': night, 'stop': ''})
+        state, act = step(state, 180, True, True, night, share, 3)
+        self.assertEqual(act, {'max': None, 'balloon': None, 'stop': ''})
+        # someone signs in while it is idle: the balloon takes it down; the ceiling follows once it got there
+        quiet = dict(state)
+        state, act = step(quiet, 240, False, False, night, share, 3)
+        self.assertEqual(act, {'max': None, 'balloon': day, 'stop': ''})
+        state, act = step(state, 300, False, False, day + 500, share, 3)
+        self.assertEqual(act['balloon'], day)                    # asked again
+        state, act = step(state, 360, False, False, day, share, 3)
+        self.assertEqual(act, {'max': share['memory_max_mb'], 'balloon': None, 'stop': ''})
+        # ... or it is stopped when it does not give the memory back in time (a build holds it)
+        state, act = step(quiet, 240, False, False, night, share, 3)
+        state, act = step(state, 240 + 179, False, False, night, share, 3)
+        self.assertFalse(act['stop'])
+        state, act = step(state, 240 + 180, False, False, night, share, 3)
+        self.assertIn('did not give its memory back within 3 min', act['stop'])
+        # someone signs in mid-build: stopped at once (the person comes first)
+        state, act = step(quiet, 240, False, True, night, share, 3)
+        self.assertIn('while the VM was working', act['stop'])
+        self.assertIsNone(act['balloon'])
+
+    def test_working_is_the_idle_checks_measure(self):
+        self.assertFalse(tcbuildvm.working({}, 60, 10 ** 6))
+        self.assertTrue(tcbuildvm.working({'usage_usec': 0, 'at': 0}, 60, 60 * 10 ** 6))
+        self.assertFalse(tcbuildvm.working({'usage_usec': 0, 'at': 0}, 60, 6 * 10 ** 6))
+
+
+class Rules21DecemberScript(unittest.TestCase):
+    """The script's side of the rules of 21 December 2026, with the system faked (ScriptFlows' fakes)."""
+    setUp = ScriptFlows.setUp
+    fake_run = ScriptFlows.fake_run
+
+    def test_facts_next_to_windows_name_the_disk_and_the_choice(self):
+        Path(self.d, tcbuildvm.DESKTOP_CHOICE).write_text('yes', encoding='ascii')
+        tchost = self.script.tchost
+        with mock.patch.object(tchost, 'cmdline', lambda: 'boot=live toram tc_route=desktop tc_data=1234-ABCD'), \
+                mock.patch.object(tchost, 'desktop_disk', lambda line: '/dev/nvme0n1'), \
+                mock.patch.object(tchost, 'DATA', self.d), \
+                mock.patch.object(self.script.tcown, 'own_disk', lambda: ''), \
+                mock.patch.object(self.script, 'too_small', lambda: ''), \
+                mock.patch.object(tcbuildvm, 'chassis_type', lambda: 3), \
+                mock.patch.object(tcbuildvm, 'disk_internal', lambda disk: True), \
+                mock.patch.object(self.script.tcown, 'sector_size', lambda disk: 512), \
+                mock.patch.object(self.script, 'build_part', lambda disk, sector: ''), \
+                mock.patch.object(tcbuildvm, 'largest_free', lambda disk, sector: 58 * GB):
+            found = self.script.facts(cfg())
+        self.assertEqual((found['disk'], found['desktop'], found['desktop_chosen'], found['chassis']),
+                         ('/dev/nvme0n1', True, True, 3))
+        self.assertEqual(found['free_bytes'], 58 * GB)       # the disk next to Windows, read for TC_BUILD's room
+
+    def test_check_marks_the_pc_to_stay_on_only_while_offered(self):
+        mark = os.path.join(self.d, 'buildvm-on')
+        with mock.patch.object(tcpower, 'BUILDVM_ON_FILE', mark), \
+                mock.patch.object(self.script, 'run', self.fake_run()), mock.patch('builtins.print'):
+            with mock.patch.object(self.script, 'decision', lambda: (cfg(), ready_facts(), tcbuildvm.READY, 'ok')):
+                self.script.cmd_check()
+            self.assertTrue(os.path.exists(mark))
+            # only its system still to come: offered all the same
+            facts = ready_facts(image=None)
+            with mock.patch.object(self.script, 'decision', lambda: (cfg(), facts, tcbuildvm.REFUSED, 'x')):
+                self.script.cmd_check()
+            self.assertTrue(os.path.exists(mark))
+            with mock.patch.object(self.script, 'decision', lambda: (cfg(), ready_facts(chassis=10), tcbuildvm.OFF,
+                                                                     'a laptop')):
+                self.script.cmd_check()
+            self.assertFalse(os.path.exists(mark))
+            with mock.patch.object(self.script, 'decision', lambda: (cfg(enabled=False), {}, tcbuildvm.OFF, 'off')):
+                self.script.cmd_check()
+            self.assertFalse(os.path.exists(mark))
+
+    def follow(self, night, busy_usage, actual_mb, state=None, now=1000):
+        if state is not None:
+            Path(tcbuildvm.MEMORY_FILE).write_text(json.dumps(state), encoding='utf-8')
+        sent = []
+
+        def qmp(cmds):
+            sent.extend(cmds)
+            if cmds == ['query-balloon']:
+                return [{'return': {'actual': actual_mb * tcbuildvm.MIB}}]
+            return [{'return': {}}]
+        self.calls = []
+        idle = {'usage_usec': 0, 'at': now - 60}
+        with mock.patch.object(self.script, 'qmp', qmp), mock.patch.object(self.script, 'night_now', lambda: night), \
+                mock.patch.object(tcbuildvm, 'memory_mb', lambda: 8192), \
+                mock.patch.object(tcbuildvm, 'threads', lambda: 4), \
+                mock.patch.object(self.script, 'run', self.fake_run()), mock.patch('builtins.print'):
+            stopped = self.script.follow_signin(cfg(), idle, now, busy_usage)
+        balloons = [c['arguments']['value'] // tcbuildvm.MIB for c in sent if isinstance(c, dict)]
+        return stopped, balloons
+
+    def test_memory_follows_sign_in_in_the_idle_round(self):
+        share = tcbuildvm.shares(cfg(), 8192, 4)
+        # nobody signed in: the ceiling up first, then the balloon
+        stopped, balloons = self.follow(True, 0, share['guest_mb'], {'want': 'day', 'since': 0, 'pending': False})
+        self.assertFalse(stopped)
+        self.assertEqual(balloons, [share['night_guest_mb']])
+        sets = [c for c in self.calls if c[:2] == ['systemctl', 'set-property']]
+        self.assertEqual(sets, [['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT,
+                                 f"MemoryMax={share['night_max_mb']}M", 'MemorySwapMax=0']])
+        # someone signs in mid-build: stopped
+        stopped, balloons = self.follow(False, 50 * 10 ** 6, share['night_guest_mb'])
+        self.assertTrue(stopped)
+        self.assertIn(['systemctl', 'stop', '--no-block', tcbuildvm.UNIT], self.calls)
+        # someone signs in while it is quiet: given back, then the ceiling follows
+        Path(tcbuildvm.MEMORY_FILE).write_text(json.dumps({'want': 'night', 'since': 0, 'pending': False}),
+                                               encoding='utf-8')
+        stopped, balloons = self.follow(False, 10 ** 6, share['night_guest_mb'])
+        self.assertEqual((stopped, balloons), (False, [share['guest_mb']]))
+        stopped, balloons = self.follow(False, 10 ** 6, share['guest_mb'], now=1060)
+        self.assertEqual(balloons, [])
+        self.assertIn(['systemctl', 'set-property', '--runtime', tcbuildvm.UNIT,
+                       f"MemoryMax={share['memory_max_mb']}M", 'MemorySwapMax=0'], self.calls)
+
+
+class WindowsInstallerBuildVm(unittest.TestCase):
+    """The Windows installer's question for the build VM (owner, 21 December 2026): asked at a setup and at an upgrade,
+    never on a laptop or a PC that cannot run desks, before Windows is shrunk; its texts as agreed (owner, 22 December
+    2026, Table 2); the mark on TC_DATA; the removal deletes TC_BUILD."""
+
+    def setUp(self):
+        self.install = (MODULE / 'windows/install-thinclient.ps1').read_text(encoding='utf-8')
+        self.uninstall = (MODULE / 'windows/uninstall-thinclient.ps1').read_text(encoding='utf-8')
+
+    def test_the_agreed_texts(self):
+        for name in ('$buildAskText', '$buildNoRoomText', '$buildDoneText'):
+            line = next(l for l in self.install.splitlines() if l.startswith(name + ' ='))
+            self.assertIn('# agreed, 22 December 2026', line)
+        self.assertIn('$buildAskText = "This PC can also be a build machine for your organization when nobody is using '
+                      'it. It needs $BuildVmGB GB on this disk. Take $BuildVmGB GB from Windows (C:) for it? Type 1 for '
+                      'yes, 2 for no"', self.install)
+        self.assertIn('$buildNoRoomText = "Windows (C:) cannot give $BuildVmGB GB for the build machine: it is not set '
+                      'up on this PC."', self.install)
+        self.assertIn("$buildDoneText = 'Done. Restart the PC: the build machine is set up at its next start.'",
+                      self.install)
+        self.assertNotIn('TEXT_PENDING_OWNER', self.install)
+        self.assertEqual(tcsettings.DEFAULTS['builds']['disk_gb'], 60, 'the agreed text names the default')
+
+    def test_asked_before_shrinking_never_on_a_laptop(self):
+        ask = self.install.index('function Ask-BuildVm')
+        self.assertLess(self.install.index('if (Test-Laptop)', ask), self.install.index('Ask-Choice $buildAskText'))
+        self.assertLess(self.install.index('if (-not (Test-CanRunDesks))', ask),
+                        self.install.index('Ask-Choice $buildAskText'))
+        self.assertIn('$laptopChassis = @(8, 9, 10, 11, 14, 30, 31, 32)', self.install)
+        self.assertEqual(sorted(tcbuildvm.LAPTOP_CHASSIS), [8, 9, 10, 11, 14, 30, 31, 32])
+        self.assertLess(self.install.index('$buildWanted = Ask-BuildVm'), self.install.index('Resize-Partition -DriveLetter C -Size $newSize'))
+        self.assertIn('$buildWanted = (-not $upgrade.build_offset) -and (Ask-BuildVm', self.install)
+        self.assertIn("[ValidateSet('Ask', 'Yes', 'No')][string]$BuildVm = 'Ask'", self.install)
+        self.assertIn('[ValidateRange(30, 200)][int]$BuildVmGB = 60', self.install)
+        self.assertEqual(tcsettings.LIMITS['builds.disk_gb'], (30, 200))
+
+    def test_room_matches_the_thin_clients_partition(self):
+        self.assertIn('$buildMB = [int][math]::Ceiling($BuildVmGB * 1e9 / 1MB) + 1', self.install)
+        first, last = tcbuildvm.plan_partition(0, 10 ** 12, 60)
+        room = -(-60 * GB // tcbuildvm.MIB) + 1
+        self.assertLessEqual((last - first + 1) * 512, room * tcbuildvm.MIB)
+        self.assertIsNotNone(tcbuildvm.plan_partition(5 * tcbuildvm.MIB, 5 * tcbuildvm.MIB + room * tcbuildvm.MIB, 60))
+
+    def test_the_mark_on_tc_data(self):
+        self.assertIn("$buildChoiceFile = 'build-vm'", self.install)
+        self.assertEqual(tcbuildvm.DESKTOP_CHOICE, 'build-vm')
+        self.assertIn("Set-Content -LiteralPath \"$dataPath\\$buildChoiceFile\" -Value 'yes'", self.install)
+        self.assertIn('if ($buildWanted) { Write-BuildVmChoice $d }', self.install)
+        self.assertIn('if ($buildWanted) { Shrink-ForBuildVm $upgrade; Write-BuildVmChoice $d }', self.install)
+
+    def test_the_removal_deletes_tc_build(self):
+        self.assertIn('$s.build_offset', self.uninstall)
+        self.assertIn("removing the build VM's disk (TC_BUILD)", self.uninstall)
+        self.assertLess(self.uninstall.index('TC_BUILD'), self.uninstall.index("Say 'Growing C: back'"))
 
 
 if __name__ == '__main__':

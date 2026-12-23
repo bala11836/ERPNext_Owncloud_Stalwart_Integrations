@@ -237,8 +237,8 @@ write the `.xz` directly.
    the stick, then delete the image file too (each key works once).
 4. Start the PC from the stick. Within a minute the node appears on the control server as
    `<hostname_prefix>-<6 hex digits>` with the `tag:thinclient` tag, and the key is gone from the stick.
-5. Check from an administrator's device on the private network: a VNC viewer on `<node address>:5900` shows the
-   kiosk. From the office network, the same port does not answer.
+5. Check from an administrator's computer signed in to the private network: a VNC viewer on `<node address>:5900`
+   shows the kiosk after the person accepts. From the office network, the same port does not answer.
 6. **A stick is lost or retired:** remove its node on the control server (`headscale nodes delete -i <id>`). Record
    it with the device record. A lost stick is useless elsewhere anyway: its node state is in a vault sealed to the PC
    it was first started in (step 7), and its node expires after 30 days (step 9).
@@ -518,6 +518,13 @@ holds **no key**: each desktop's first join is approved by an administrator.
 - **A Windows update can rewrite the boot order** so the PC starts Windows. The task `ThinClientBootOrder` puts the
   thin client first again at the next Windows start; the restart after that is the thin client.
 - **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
+- **The vault file (`vault.img` on `TC_DATA`) is not moved or deleted by hand** (P203 follow-up, 22 December 2026).
+  Without it the desktop keeps no Wi-Fi network and its node state lies on `TC_DATA` in the clear. If it was moved
+  anyway (as on a laptop on 20 December 2026), the next start that is not a trial makes it again by itself (an empty
+  vault: saved Wi-Fi networks are chosen once more) and moves the node state and the enrolment into it, so no new
+  approval is needed. The journal of that start says `the vault file was missing on TC_DATA: made it again`, or
+  `none is made at this start:` and why (a weak PC without a TPM 2.0, a trial start, too little room on `TC_DATA`).
+  A file moved aside is never put back or opened by the system; delete it only with the owner's word.
 
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
@@ -704,17 +711,57 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 
 ### Support with the person's consent (P194)
 
-1. The administrator connects with a VNC viewer to the thin client's private-network address (from a `tag:admin`
-   device only).
-2. The person at the thin client sees "Support wants to see your screen: Accept / Decline" with the administrator's
-   device and name. Nothing is shown unless they accept; no answer within `support.consent_timeout_seconds` (30) is a
-   refusal.
-3. While it runs, a red banner shows with **End now**; the session also ends when the administrator disconnects or
+Who may look (P348; owner, 21 December 2026): a **signed-in administrator**, on whatever computer they use. What they
+reach comes from their own sign-in (`group:admins` in the private network's rules), not from the computer; the
+computer is not tagged `tag:admin`. Administrators view for now; a support role with a narrower privilege comes
+later. **View-only is the baseline:** the screen is shared, nothing else; the administrator never types, clicks or
+runs anything on the thin client.
+
+**Once per administrator and computer, before the first session:**
+
+1. **Join the private network as yourself:** install the Tailscale client, then
+   `tailscale login --login-server <the network's address>` and sign in in the browser with your own account through
+   the sign-in service. The computer joins under your user, with no tag; nobody makes a key for it. If the sign-in is
+   refused, you are not in the administrators' group: the owner decides who is.
+2. **Install the viewer (UltraVNC Viewer, the version in the decision log, 64-bit):**
+   - Download the x64 installer from the official site's release page (uvnc.com, Downloads, UltraVNC), into an empty
+     folder.
+   - Check its SHA-256 against the one printed on that release page (`Get-FileHash <file>` in PowerShell), and its
+     signature (`Get-AuthenticodeSignature <file>`: "Valid", a Certum "Open Source Developer" certificate). Either
+     one different: do not run it, tell the owner.
+   - Run it and pick **"UltraVNC Viewer Only"**. Never install the UltraVNC server or its service on this computer.
+   - Record the version, the SHA-256 and the computer in the private records.
+
+**Each session:**
+
+3. Start the viewer view-only, with the thin client's private-network name or address and its port (5900 unless the
+   private network's settings say otherwise): `vncviewer.exe /viewonly <thin client>::5900`. Keep "View only" ticked
+   in the viewer's menu; never untick it.
+4. The viewer asks whether to trust a server without a password (the thin client's gate has none; the person is the
+   lock). Answer yes: the private network carries and encrypts the session.
+5. The person at the thin client sees "Support wants to see your screen: Accept / Decline" with the administrator's
+   computer and sign-in name. Nothing is shown unless they accept; no answer within
+   `support.consent_timeout_seconds` (30) is a refusal.
+6. While it runs, a red banner shows with **End now**; the session also ends when the administrator disconnects or
    after `support.max_session_minutes` (60).
-4. **Record:** every request and answer is logged on the thin client (journal, and `support-log.jsonl` on a stick's or
+7. **Record:** every request and answer is logged on the thin client (journal, and `support-log.jsonl` on a stick's or
    desktop's `TC_DATA` partition). The log is not sent anywhere yet: when a support
    session matters (a complaint, an incident), the administrator copies the PC's log line into the incident record.
-5. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
+8. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
+
+**Who enforces view-only:** the viewer's `/viewonly` is the administrator's own switch and can be turned off in its
+menu. From the next thin-client update, the thin client itself refuses keys and clicks from a support session
+(wayvnc with its input disabled), so the baseline no longer depends on the viewer. Until a thin client has that
+update, keeping "View only" on is the rule above.
+
+**Keeping the viewer current:** a new release goes through the same SHA-256 and signature check and the usual
+advisories check before it is used, and the decision log's version is updated by a pull request. TigerVNC's viewer is
+the alternative on record.
+
+**When it goes wrong:** the viewer says the connection was refused or closed at once: the person declined or did not
+answer, or the thin client is not on the private network (check it on the control server); try again only after
+talking to the person. The sign-in to the private network fails: check that your account is in the administrators'
+group in the sign-in service.
 
 ### The support report (owner, 10 December 2026)
 
@@ -748,6 +795,33 @@ Meanwhile a USB Bluetooth adapter works.
 the one `headscale nodes list` shows. A thin client that has not joined, or has no gate in its settings, sends none.
 
 **Turn it off:** set `support.report_minutes` to 0 in the profile and sign the settings again.
+
+### A Windows job given up (owner, 21 December 2026)
+
+On a PC with the thin client next to Windows, the thin client restarts once into Windows for a job only Windows can do
+(rename its firmware entry "Thin Client", put the thin client first in the start order) and Windows' task
+`ThinClientBootOrder` restarts it back. How it works: guide `docs/guides/thin-clients.md`, section 26. A job that did
+not work after 2 tries is given up and the support report is sent at once.
+
+**Who:** the administrator who reads the support reports. **When:** a report's section "Windows jobs (windows-job.log
+and the job note)" has a line "given up" or "the job note cannot be read".
+1. Read the lines above it: the tries' results.
+   - "no result from Windows": Windows' task did not do the job. Is the PC's task older than this version (set up
+     before it)? Run `install.cmd` from a current stick on the PC (Upgrade, or "nothing to do" at the same version),
+     which renews the task. Otherwise start Windows on the PC and read `C:\ProgramData\ThinClient\install-errors.log`
+     for "boot-guard" lines.
+   - "not restarted: someone is signed in to Windows": Windows signs someone in by itself (auto sign-in), or a person
+     was using it. The job itself was done; the next restart returns to the thin client.
+   - "failed: bcdedit ...": Windows refused the change; send `install-errors.log` with a work item.
+   - "done" twice and still needed: the PC's firmware undoes the change at each start (some put Windows first by
+     themselves). Set the start order in the PC's firmware setup, or note the PC in a work item.
+2. Once the cause is fixed, nothing else is needed: the given-up job is cleared when the PC no longer needs it.
+3. **"The job note cannot be read":** over the admins' SSH, look at it (`thinclient-winjob status`), then remove it
+   (`rm /run/thinclient-data/windows-job.json`); the next look starts afresh. Keep a copy with the work item if it
+   looks damaged rather than old.
+4. **Turn the restarts off for a company:** `"update": {"windows_job_idle_minutes": 0}` in its settings profile, then
+   sign the settings again.
+5. Record the PC, the job, what was done and the date with the device record.
 
 ### The Web app's sites (P219)
 

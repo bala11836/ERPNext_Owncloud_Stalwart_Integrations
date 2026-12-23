@@ -76,8 +76,8 @@ data class ReceiverSaid(val ok: Boolean, val words: String, val next: ReceiverNe
 /** `number_check_receiver_key_challenge`'s answer: the bytes to put in the key's attestation. */
 class ReceiverChallenge(val challenge: ByteArray, val expiresInS: Long)
 
-/** `number_check_receiver_beat`'s answer. [state] `testing` or `confirmed`. */
-data class ReceiverBeat(val everyS: Long, val silentAfterS: Long, val word: String, val state: String)
+/** `number_check_receiver_beat`'s answer. [state] `testing` or `confirmed`. [keepMs]: `keep_s` (P310), else [NumberReceiver.KEEP_MS]. */
+data class ReceiverBeat(val everyS: Long, val silentAfterS: Long, val word: String, val state: String, val keepMs: Long = NumberReceiver.KEEP_MS)
 
 object NumberReceiver {
     const val RECEIVE = "erpnext_drive_integrations.phone_app.api.number_check_receive"
@@ -206,7 +206,9 @@ object NumberReceiver {
         val silent = fields["silent_after_s"]?.toLongOrNull()?.takeIf { it > 0 } ?: return null
         val word = fields["word"]?.takeIf { it.isNotEmpty() && it.all { c -> c in 'A'..'Z' } } ?: return null
         val state = fields["state"]?.takeIf { it in STATES } ?: return null
-        return ReceiverBeat(every, silent, word, state)
+        // P310: the server's `number_check_late_hours` (1 to 72 h); missing (an older server) or out of range: 24 h.
+        val keep = fields["keep_s"]?.toLongOrNull()?.takeIf { it in 3_600L..72 * 3_600L }?.let { it * 1_000 } ?: KEEP_MS
+        return ReceiverBeat(every, silent, word, state, keep)
     }
 
     private fun upper(c: Char): Char = if (c in 'a'..'z') c - 32 else c
@@ -242,10 +244,10 @@ object NumberReceiver {
         return Heard(sender, text, utc(nowMs), requestId, nowMs)
     }
 
-    /** NR11: what waits, oldest first: [new] added, at most [MOST_WAITING], none older than [KEEP_MS]. */
-    fun keep(waiting: List<Heard>, new: Heard?, nowMs: Long): List<Heard> =
+    /** NR11: what waits, oldest first: [new] added, at most [MOST_WAITING], none older than [keepMs] (the server's `keep_s`). */
+    fun keep(waiting: List<Heard>, new: Heard?, nowMs: Long, keepMs: Long = KEEP_MS): List<Heard> =
         // A clock now behind the time heard (a negative age) keeps them.
-        (waiting + listOfNotNull(new)).filter { nowMs - it.heardMs < KEEP_MS }.sortedBy { it.heardMs }.takeLast(MOST_WAITING)
+        (waiting + listOfNotNull(new)).filter { nowMs - it.heardMs < keepMs }.sortedBy { it.heardMs }.takeLast(MOST_WAITING)
 
     /** NR12: a hand-over's answer. */
     fun handed(reply: Reply): Handed {
@@ -266,6 +268,14 @@ object NumberReceiver {
         count == 1 -> "1 message waits to be handed over."
         else -> "$count messages wait to be handed over."
     }
+
+    /** P370: messages sealed on this phone that cannot be read, and the question before they are removed. */
+    const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over."
+
+    /** [UNREADABLE]; that new ones still go only while the app may receive them ([allowed]). */
+    fun unreadableWords(allowed: Boolean): String = if (allowed) "$UNREADABLE New messages are still handed over." else UNREADABLE
+
+    const val REMOVE_UNREADABLE = "Remove the older messages from this phone? They will not be handed over."
 
     const val ANDROID_WORDS = "Android's question says \"send and view SMS messages\". This app never sends a message and never reads your older ones."
     const val ALLOW = "Allow messages"

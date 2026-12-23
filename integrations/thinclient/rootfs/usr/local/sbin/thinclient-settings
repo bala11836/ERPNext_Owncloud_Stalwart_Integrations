@@ -34,12 +34,20 @@ ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')   # P235: a Universal Client no
 DATA_LABEL = ''   # set below from the kernel command line (data_device)
 KEEP = 'settings'          # the folder on TC_DATA with the last good copy
 FETCH_TIMEOUT = 20
+# Desks start faster (owner, 21 December 2026: "anyway to decrease the time? ... like instantly"). The kiosk, the
+# printers and the private network are restarted without waiting for them (--no-block): systemd still keeps each unit's
+# own order (the support screen after the private network). Before, each restart waited for the one before, in the
+# order of the group names: on a desk's first start the private network (its node name) came only after the kiosk had
+# stopped and every printer had answered or taken its 45 s (thinclient-printers), a measured 1 min 35 s; and a join
+# that waits for its approval held every group after it (touchpad, usb, web) until an administrator approved.
 RESTART = {                # what each group of changed files needs
-    'kiosk': [['systemctl', 'restart', 'thinclient-kiosk.service']],
-    'printers': [['systemctl', 'daemon-reload'], ['systemctl', 'restart', 'thinclient-printers.service']],
-    'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
-                ['systemctl', 'try-restart', 'thinclient-vnc.service']],
-    'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    'kiosk': [['systemctl', '--no-block', 'restart', 'thinclient-kiosk.service']],
+    'printers': [['systemctl', 'daemon-reload'], ['systemctl', '--no-block', 'restart', 'thinclient-printers.service']],
+    'tailnet': [['systemctl', '--no-block', 'restart', 'thinclient-tailnet.service'],
+                ['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service']],
+    # Not waited for either: the support screen is ordered after the private network (thinclient-vnc.service), so with
+    # the private network restarted first (FIRST) a waiting try-restart here held the round until its join was approved.
+    'support': [['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service']],
     'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
     'web': [['systemctl', 'daemon-reload']],
@@ -48,6 +56,8 @@ RESTART = {                # what each group of changed files needs
     # P247: the touchpad is set in the running sway at once ("input type:touchpad ..."), never by a kiosk restart.
     'touchpad': [['/usr/local/lib/thinclient/tctouchpad']],
     'update': [],
+    # The clock: thinclient-clock net reads its file once per start: nothing restarts.
+    'clock': [],
     # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
     'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
@@ -64,6 +74,12 @@ RESTART = {                # what each group of changed files needs
     'localsend': [],
     # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
     'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
+    # The locale's time zone (22 December 2026): /etc/timezone and /etc/localtime are set by tcsettings.apply itself;
+    # Chromium and the services read /etc/localtime, so nothing restarts. A new language changes the browser's flags
+    # (the kiosk group above).
+    'locale': [],
+    # The session lock: thinclient-lock reads its file at every round: nothing restarts (a lock on the screen stays).
+    'lock': [],
 }
 
 
@@ -251,6 +267,14 @@ def install_logo(source, folder, s, may_fetch=True):
     return changed
 
 
+FIRST = ('tailnet',)       # the private network first: a new PC's or desk's node name waits for it
+
+
+def restart_order(changed):
+    """The changed groups in the order their restarts run: FIRST, then the rest by name."""
+    return [g for g in FIRST if g in changed] + sorted(g for g in changed if g not in FIRST)
+
+
 def step(source, folder, current, restart=True):
     """One round: fetch, check, keep, apply. Return the settings now in force (or the current ones)."""
     pair = fetch(source['url'])
@@ -271,7 +295,7 @@ def step(source, folder, current, restart=True):
     if changed:
         log(f"applied serial {candidate['serial']}; changed: {', '.join(sorted(changed))}")
         if restart:
-            for group in sorted(changed):
+            for group in restart_order(changed):
                 for command in RESTART.get(group, []):
                     run_command(command)
     return candidate

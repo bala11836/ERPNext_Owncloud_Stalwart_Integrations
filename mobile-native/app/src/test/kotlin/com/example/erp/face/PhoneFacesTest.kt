@@ -132,6 +132,7 @@ class PhoneFacesTest {
         PhoneFaces.wipeThread = null
         com.example.erp.app.OutboxStore.of(app).forget()
         com.example.erp.app.OutboxStore.of(app).senders = emptyMap()
+        com.example.erp.core.FaceNumbers.stored = null
         outboxClock?.let { com.example.erp.app.OutboxStore.of(app).phoneClock = it }
         TeamMarks.lastFailedCheck = null
         PhoneFaces.onWipe.clear()
@@ -154,7 +155,7 @@ class PhoneFacesTest {
         .put("server_now_utc", if (sendsUtc) java.time.Instant.ofEpochMilli(clock.wall + serverAhead).atOffset(java.time.ZoneOffset.UTC).toString() else JSONObject.NULL).put("time_zone", "Asia/Kolkata").put("data_epoch", 0)
         .put("settings_version", 4).toString()
 
-    private val limits = JSONObject().put("match_line", 0.45).put("match_margin", 0.05).put("resembles_floor", 0.3)
+    private var limits = JSONObject().put("match_line", 0.45).put("match_margin", 0.05).put("resembles_floor", 0.3)
         .put("live_ok", 0.8).put("live_floor", 0.3).put("reregistration_attempts", 3).put("reregistration_days", 7)
         .put("reregistration_min_hours", 1).put("attempt_window_minutes", 10).put("picks_before_block", 5)
         .put("failed_checks_mark_by_hand", 5).put("hand_marks_before_reregistration", 3).put("days_without_sync_stop", 2)
@@ -236,6 +237,32 @@ class PhoneFacesTest {
         assertEquals(listOf(false), key.madeRsa)
     }
 
+    /**
+     * P310: a cold start without signal (a new process, the phone restarted, no server) still uses the stored face
+     * download's numbers for the face engine, not the values built into the app.
+     */
+    @Test
+    fun aColdStartWithoutSignalUsesTheStoredFaceNumbers() {
+        limits = JSONObject(limits).put("match_line", 0.5).put("reregistration_attempts", 4).toString()
+        registeredWithFaces()
+        com.example.erp.core.FaceNumbers.stored = null // a new process: nothing in memory
+        restart()
+        assertEquals(0.45, MATCH_AURA, 0.0)
+        assertNotNull(PhoneFaces.held(app)) // read from storage only: no server call is set up
+        assertEquals(0.5, MATCH_AURA, 0.0)
+        assertEquals(4, FAILS_NEEDED)
+    }
+
+    /** P310: a wipe (sign-out, withdrawal, key erase) puts the face engine back on the values fixed before. */
+    @Test
+    fun aWipeForgetsTheStoredFaceNumbers() {
+        limits = JSONObject(limits).put("match_line", 0.5).toString()
+        registeredWithFaces()
+        assertEquals(0.5, MATCH_AURA, 0.0)
+        PhoneFaces.wipe(app)
+        assertEquals(0.45, MATCH_AURA, 0.0)
+    }
+
     /** Cleanup 2.65 c, h: the held faces are sealed as plain numbers (core HeldFaces), never as a JSON text. */
     @Test
     fun theHeldFacesAreSealedAsPlainNumbersAndAnEarlierJsonFileIsStillRead() {
@@ -266,7 +293,9 @@ class PhoneFacesTest {
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         // The server's exact short answer for a phone that may hold nothing (face_phone.py:622).
         s.on(FacePhone.DOWNLOAD, ok(phoneAnswer(facePart = false, wipe = true) + ("envelope" to null)))
+        com.example.erp.app.PhoneReportsTest.seed(app)
         PhoneFaces.contactNow(app, s.line)
+        assertFalse("P331: the server's wipe order takes the phone reports", com.example.erp.app.PhoneReportsTest.anyHeld(app))
         assertNull(PhoneFaces.faces(app))
         assertNull(PhoneFaces.held(app))
         assertFalse(key.exists())
@@ -363,6 +392,22 @@ class PhoneFacesTest {
         PhoneFaces.contactNow(app, s.line)
         assertNull(PhoneFaces.faces(app))
         assertEquals(FacePhone.REVOKED, PhoneFaces.now.value.words)
+    }
+
+    /** P331 (owner's review of PR #485): the wipe codes take the phone reports too. */
+    @Test
+    fun aRevokedPhoneRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("phone_revoked")
+
+    @Test
+    fun aFacePartNotGrantedRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("face_part_not_granted")
+
+    private fun wipeCodeRemovesThePhoneReports(code: String) {
+        registeredWithFaces()
+        com.example.erp.app.PhoneReportsTest.seed(app)
+        val s = Server()
+        s.on(FacePhone.STATUS, no(403, code))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse(code, com.example.erp.app.PhoneReportsTest.anyHeld(app))
     }
 
     @Test
@@ -1357,6 +1402,22 @@ class PhoneFacesTest {
         assertFalse(TeamMarks.anyWaiting(app))
     }
 
+    /** P370 row 4: one row that cannot be read is left out; the supervisor's other results stay, also after the next write. */
+    @Test
+    fun p300_oneUnreadableRow_neverTakesTheOtherResultsWithIt() {
+        registeredWithFaces()
+        assertTrue(keep())
+        val id = "capture-0000000000000001"
+        TeamMarks.settle(app, listOf(com.example.erp.core.CaptureAnswer(id, "FC-1", "created", "Checking", null, null, null, null)), PhoneFaces.wipeToken(), clock.wall)
+        val rows = File(marksDir, "rows.sealed")
+        val key = ByteArray(32) { 7 }
+        val text = String(com.example.erp.core.Seal.open(key, "team-marks/rows", rows.readBytes())!!)
+        rows.writeBytes(com.example.erp.core.Seal.seal(key, "team-marks/rows", ("[{\"state\":\"FROM_A_LATER_APP\"}," + text.drop(1)).toByteArray()))
+        assertEquals(com.example.erp.core.TeamOffline.CHECKING, TeamMarks.shown(app, me).single().words)
+        TeamMarks.settle(app, listOf(com.example.erp.core.CaptureAnswer(id, "FC-1", null, "Matched", null, null, null, null)), PhoneFaces.wipeToken(), clock.wall)
+        assertEquals("Recorded for Worker E1.", TeamMarks.shown(app, me).single().words)
+    }
+
     @Test
     fun checking_thenTheStatesAnswer_recordsIt_andOkClearsTheRow() {
         registeredWithFaces()
@@ -1460,6 +1521,7 @@ class PhoneFacesTest {
         wiredOutbox()
         // A phone that tells its boot count (Robolectric does not; without one nothing is copied, cleanup 2.83).
         outbox.phoneClock = { com.example.erp.core.ClockMark(System.currentTimeMillis(), 1_000, 3) }
+        val chipBefore = com.example.erp.app.SendSafe.chip
         com.example.erp.app.SendSafe.chip = com.example.erp.app.PlayedChip()
         try {
             assertTrue(com.example.erp.app.SendSafe.ready(app))
@@ -1480,8 +1542,13 @@ class PhoneFacesTest {
             PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))
             assertTrue("revoked: no team copy left", com.example.erp.app.SendBox.ids(app)!!.isEmpty())
         } finally {
-            com.example.erp.app.SendSafe.wipe(app)
-            com.example.erp.app.OutboxStoreTest.newStore()
+            // The chip as it was before, also when the wipe throws.
+            try {
+                com.example.erp.app.SendSafe.wipe(app)
+                com.example.erp.app.OutboxStoreTest.newStore()
+            } finally {
+                com.example.erp.app.SendSafe.chip = chipBefore
+            }
         }
     }
 
@@ -1622,6 +1689,7 @@ class PhoneFacesTest {
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
         assertTrue("still stored", finalFile.exists())
+        assertEquals("P370: and named before a sign-out", 1, TeamMarks.finalCount(app))
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue(TeamMarks.shown(app, me).isEmpty())
         assertTrue(finalFile.exists())
@@ -2049,6 +2117,18 @@ class PhoneFacesTest {
         assertEquals(FilesNow.Kind.ASK_DATA, now.kind)
         assertEquals(1, asked)
         assertTrue(now.done > 0)
+    }
+
+    /** P331 (the review of b33d59e38): the sign-in ends (a sign-out is asked for) while a file comes: no further file is asked for. */
+    @Test
+    fun p331_noFurtherFileOnceTheSignInEnds() {
+        FaceFiles.pins = emptyMap()
+        var same = true
+        var asked = 0
+        val line = files({ name, part, size -> asked++; same = false; whole(name, part, size) })
+        val now = FaceFiles.runNow(app, FaceLine(line.reader, line.transport, line.fetch) { same }, false, Env())
+        assertEquals(1, asked)
+        assertEquals(FilesNow.Kind.NONE to "", now.kind to now.words)
     }
 
     @Test

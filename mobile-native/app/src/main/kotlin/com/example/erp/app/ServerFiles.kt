@@ -109,18 +109,13 @@ class ServerFiles(
     suspend fun fetch(file: DriveDetails, metered: () -> Boolean = { false }, progress: (Long, Boolean) -> Unit = { _, _ -> }): DriveGot<File> {
         if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
         val folder = DriveOpen.folder(root)
-        val result = try {
+        return DriveOpen.keptOnlyOpen(folder) {
             when {
                 !roomFor(file, folder, 0) -> DriveGot.No(DriveFiles.STORAGE_FULL, again = false)
                 file.inParts -> inParts(file, folder, metered, progress)
                 else -> whole(file, folder) { progress(it, false) }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            folder.deleteRecursively()
-            throw e
         }
-        if (result !is DriveGot.Yes) folder.deleteRecursively()
-        return result
     }
 
     /** DF28: an older server: the whole file in one answer. */
@@ -160,7 +155,7 @@ class ServerFiles(
         var checksum: String? = null
         while (true) {
             job.ensureActive() // Back or leaving Files: no further part is asked for
-            if (!folder.isDirectory) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
+            if (DriveOpen.gone(folder)) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
             val start = whole.length()
             if (start == file.size) {
                 val want = DriveFiles.sha1(checksum)
@@ -347,9 +342,9 @@ private fun freeSpace(folder: File, why: String): Long {
 }
 
 /** Sign-out, and a different person signing in: the request IDs of links go, and every file opened (DF14). */
-internal fun forgetServerFiles(context: android.content.Context) {
+internal fun forgetServerFiles(context: android.content.Context): Boolean {
     DriveIds.clear()
-    DriveOpen.sweep(context)
+    return DriveOpen.sweep(context) // P323: false when an opened file could not be deleted
 }
 
 /** One page of Files: the places, a folder, a file, My links. */
@@ -483,7 +478,7 @@ private fun FolderPage(server: ServerFiles, page: FilesPage.Folder, back: () -> 
     }
 }
 
-/** "2.4 MB · Changed 5 Dec, 16:20" (the design's R9 file row). */
+/** "2.4 MB · Changed 05-Dec, 16:20" (the design's R9 file row). */
 private fun fileLine(size: Long, modified: LocalDateTime?): String =
     DriveFiles.size(size) + (modified?.let { " · Changed " + Format.inSentence(it, LocalDateTime.now()) } ?: "")
 

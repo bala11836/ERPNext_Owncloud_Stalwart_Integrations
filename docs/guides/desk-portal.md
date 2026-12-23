@@ -433,6 +433,53 @@ system and the other applications of the Desk bar many times a day.
   again on the event, checks their form, and leaves out a part that is empty.
 - Code: `www/place_holder.html` (`tcLine`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py` (`ThinClientLine`).
 
+## The Desk bar's clock, volume and calculator (owner, 22 December 2026; thin clients only)
+
+The owner's words, 22 December 2026: "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small calendar /
+... give speaker icon to left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of
+speaker / bring it in Alt+tab rotation along with other apps".
+
+Before the person's icon, from the left: the calculator, the speaker, the date and time.
+
+| Situation | What shows | What the person can do |
+| --- | --- | --- |
+| A thin client (its extension set `window.thinclientInfo`) | Calculator icon, speaker icon, and two lines: "Thu, 14:05" over "12-Dec-26" (the PC's own time, painted again at every new minute) | Click any of them |
+| A PC, or a thin client whose image does not hand over `thinclientInfo` | Nothing new | — |
+| A thin client without a sound card, or an older image without the volume service | No speaker icon | — |
+| Click on the date and time | A small calendar of this month, titled with the full month and year ("December 2026"), weeks from Monday (day letters M T W T F S S), today marked | Read it; a click anywhere else closes it |
+| Click on the speaker | A slider 0 to 100 and the number | Move it: the level applies at once; at 0 the icon shows muted |
+| Click on the calculator | Its window over the application in front | Type or click; a click on the result (or Ctrl+C) copies it; × closes it; a click on the icon while it is in front puts it behind |
+| Alt+Tab while the Calculator is open | "Calculator" in the strip with the applications | Choose it or another application; choosing another puts the Calculator behind |
+| Division by 0 | "Cannot divide by 0" in the calculator | Any digit or C starts again |
+| A result too large to show (beyond what a number holds, about 1.8 × 10^308) | "Too large" in the calculator | Any digit or C starts again |
+
+- **Tooltips:** "Calculator", "Volume" and "Copy" only. The date and time has none (it says itself). The copy button's
+  label is "Copy" (its tooltip and its name for screen readers; owner, 22 December 2026, replacing `TEXT_PENDING_OWNER`). The
+  calendar's weeks start on Monday, with the day letters M T W T F S S (owner, 22 December 2026, replacing the
+  proposed Sunday start and Su Mo Tu We Th Fr Sa). The speaker starts at 70 on a PC that has no stored level yet
+  (owner, 22 December 2026). After a division by 0 the calculator says "Cannot divide by 0", and for a result too large
+  to show "Too large"; the calendar's title is the full month and year, "December 2026" (owner, 22 December 2026,
+  replacing the proposed "E" for both errors). Neither message is copied; it shows in a smaller size so it fits.
+- **The calculator** works as a pocket one: each key at once (2 + 3 × 4 = 20), % of the first number with + and −
+  (200 + 10 % = 220) and of one with × and ÷ (50 × 10 % = 5), = again repeats the last step, C clears, CE clears the
+  entry, ⌫ takes the last digit. Keys: digits, `.` or `,`, `+ - * x /`, `%`, Enter or `=`, Backspace, Escape (C),
+  Delete (CE). Up to 16 digits; results to 12 significant digits. Its window can be moved by its top strip. It is the
+  Desk's own window (a `<dialog>` in the page), not a second browser window: the Desk's Alt+Tab (P277) lists it beside
+  the applications and the Web window, and while it shows, the Web window steps back as it does for the Desk's other
+  pop-ups. Closing it clears it.
+- **The speaker:** the page posts `{type:'thinclient-volume-ask', id, level?}` to itself; the thin client's consent
+  extension (`content.js`) passes it to its background, which answers the Desk's origin only, through its helper and
+  `thinclient-sound` (see `docs/guides/thin-clients.md`, section 23), and posts back `{type:'thinclient-volume', id, ok,
+  available, level}`. The level is kept on the PC across restarts; a desk keeps its own.
+- **The time** is the PC's own (the browser's local time zone is the PC's). The formats are fixed (the owner's), not the
+  browser's language.
+- Code: `www/place_holder.html`: `#ph-tray`, `#ph-vol-menu`, `#ph-cal`, `dialog#ph-calc`; the model `trayModel()`
+  (between `TRAY-MODEL-BEGIN` and `-END`: `clock`, `month`, `speaker`, `calc`, `key`) and its glue at the end of the
+  script, run only when `thinClient` is set; the switcher's `calcForSwitch` (`ids`, `front`, `nameOf`, `iconOf`,
+  `finishSwitch`); `webForSwitch.hide`. No setting. Tests: `tests/test_desk_tray.py`, `tests/test_desk_app_switch.py`.
+- Reaches people with an ERP release (the page) and the thin-client image that carries `thinclient-sound` and the
+  extension's volume messages; with an older image the clock and the calculator show and the speaker does not.
+
 ## Sending and taking files with LocalSend (P326; owner, 20 December 2026; thin clients only)
 
 **Why:** people on a thin client pass files to someone on a phone or a laptop on the same network (owner, 20 December
@@ -553,6 +600,9 @@ requried", "only admin", then "go, add it to this build".
   [Looking up a LocalSend transfer](../sop/localsend-transfer-lookup.md).
 - **Setting** (Thin Client Profile Settings, System Manager): `localsend_retention_days`, default 365, 30 to 3650;
   older records are deleted by a daily job.
+- **Ticket age (P350):** a report is taken only with a Work ticket younger than `ticket_max_hours` (24 by default),
+  counted from the session's start; a report the thin client could not send within that time is refused
+  (`tc_old_ticket`) and dropped by the thin client.
 - **In the code:** `www/place_holder.html` (`savedNote` in the P326 model; `lsApi.saved(fid, note)`);
   `integrations/drive/workspace.js` (`saveDownload` adds `fileId`). Tests: `tests/test_desk_localsend.py`
   (`savedNote`, Drive's `fileId`), `tests/test_thinclient_sessions.py` (`LocalSendRecord`).

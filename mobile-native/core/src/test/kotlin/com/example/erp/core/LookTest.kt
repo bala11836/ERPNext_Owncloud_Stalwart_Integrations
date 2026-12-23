@@ -69,6 +69,13 @@ class PaletteTest {
             assertTrue("${look.name}: the selected icon on its pill", Contrast.ratio(look.accent, look.soft) >= strong)
             assertTrue("${look.name}: the progress bar on its track", Contrast.ratio(look.accent, look.track) >= 3.0)
             assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
+            // b144, the fence map (spec 13): the line and the corner discs on their casing (white; at night the page),
+            // the problem line on the same casing, the picked corner's ring on its core, the "Map data" words on a panel.
+            val casing = if (look.name == "dark") look.ground else 0xFFFFFF
+            assertTrue("${look.name}: the fence line on its casing", Contrast.ratio(look.accent, casing) >= 3.0)
+            assertTrue("${look.name}: the problem line on its casing", Contrast.ratio(look.bad, casing) >= 3.0)
+            assertTrue("${look.name}: the picked corner's ring", Contrast.ratio(if (look.name == "outdoor") 0x000000 else look.accent, look.warnSoft) >= 3.0)
+            assertTrue("${look.name}: Map data on a map panel", Contrast.ratio(look.accent, look.surface) >= strong)
             // Tasks: the open card's line (the accent) on the page.
             assertTrue("${look.name}: the open card's line on the page", Contrast.ratio(look.accent, look.ground) >= 3.0)
             // The design delta of 5 Dec, the pairs it draws. A line on a highlight (a selected card, the own chat bubble).
@@ -128,6 +135,31 @@ class PaletteTest {
         assertEquals(0xFCE0E0, Palettes.OUTDOOR.badSoft)
     }
 
+    /** The admin's start page and settings (22 Dec 2026): each pair they draw. No new colour. */
+    @Test
+    fun theAdminConsolesPairsAreReadable() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            for ((what, ink, ground) in listOf(
+                Triple("the padlock's words on their quiet chip", look.muted, look.track),
+                Triple("the value now on its box", look.text, look.track),
+                Triple("the value after, and its mark, on its box", look.accent, look.soft),
+                Triple("the chosen group's words", look.text, look.soft),
+                Triple("the chosen group's second line", look.muted, look.soft),
+                Triple("a row's words on its card", look.text, look.surface),
+                Triple("a row's second line on its card", look.muted, look.surface),
+                Triple("what waits, on its pill", look.warn, look.warnSoft),
+                Triple("what could not be read, on its pill", look.bad, look.badSoft),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(ink, ground) >= strong)
+            for ((what, edge, ground) in listOf(
+                Triple("the locked card's edge", look.line, look.track),
+                Triple("the box of the value after", look.accent, look.surface),
+                Triple("the bar beside the chosen group", look.accent, look.soft),
+                Triple("the foot's line", look.line, look.surface),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(edge, ground) >= 3.0)
+        }
+    }
+
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */
     @Test
     fun okAndFailedDifferWithoutColour() {
@@ -166,12 +198,12 @@ class FormatTest {
 
     @Test
     fun datesAreNeverAmbiguous() {
-        assertEquals("26 Nov 2026", Format.date(LocalDate.of(2026, 11, 26)))
-        assertEquals("5 Jan 2027", Format.date(LocalDate.of(2027, 1, 5)))
+        assertEquals("26-Nov-26", Format.date(LocalDate.of(2026, 11, 26)))
+        assertEquals("05-Jan-27", Format.date(LocalDate.of(2027, 1, 5)))
         assertEquals("Today, 08:57", Format.dateTime(LocalDateTime.of(2026, 11, 26, 8, 57), now))
         assertEquals("Yesterday, 17:02", Format.dateTime(LocalDateTime.of(2026, 11, 25, 17, 2), now))
-        assertEquals("3 Nov, 09:00", Format.dateTime(LocalDateTime.of(2026, 11, 3, 9, 0), now))
-        assertEquals("30 Dec 2025, 23:59", Format.dateTime(LocalDateTime.of(2025, 12, 30, 23, 59), now))
+        assertEquals("03-Nov, 09:00", Format.dateTime(LocalDateTime.of(2026, 11, 3, 9, 0), now))
+        assertEquals("30-Dec-25, 23:59", Format.dateTime(LocalDateTime.of(2025, 12, 30, 23, 59), now))
     }
 
     @Test

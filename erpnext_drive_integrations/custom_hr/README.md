@@ -142,7 +142,7 @@ value written around the form gives way to it), and nobody approves their own re
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
 - **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
-  `Reject`). A rejected entry makes no HR attendance, cannot be captured or corrected again (an own check-in too),
+  `Reject`). A rejected entry makes no HR attendance, cannot be captured, sent or corrected again (an own check-in too),
   and the person who recorded it is told that the day is not counted. **A rejection needs no reason** (owner,
   1 December 2026, replacing the rule of 30 November); remarks stay optional, at most 2,000 characters. **Every
   rejection opens an attendance exception** for HR and the admin (P156, below).
@@ -182,14 +182,22 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
   in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
   `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
-  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  link must be for the rejected entry's employee and date and submitted (`attendance_not_submitted`). Nothing creates attendance
   automatically. P243 (R18): while the owner-only setting `exception_record_day_on_phone` is yes (no by default), HR
   may do the same from the key phone (`attendance_exception_record_day`, a signed decision): a new Attendance
   (Present or Half Day) inserted and submitted as the signed-in person under Frappe HR's own rules, or one already
   recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
   and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
-  (`attendance_exception.allows_hr_attendance`).
+  (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
+  exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
+  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; On Leave
+  or a Half Day with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`;
+  On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody submit. The other
+  half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance
+  tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -211,8 +219,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
   exception is final. The first review of an open one puts it Under review.
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
-  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
-  written (`Process`, `Technical`, `Other`).
+  `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
+  (`Process`, `Technical`, `Other`).
+- **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
+  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  Heads and the site's HR Execs, checked on this exception and only those `allows_hr_attendance` lets record that day,
+  never the one who rejected): bell plus an `inform` record (reason
+  `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
+  that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
+  failing the rejection.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
@@ -697,8 +712,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks **in a row** mean
   "mark by hand" (P155: of a capture session, see below; the worker's own count in a row, since their last recorded
   recognition, last hand mark or last confirmed registration, with no time window, only informs), and the project
-  manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
-  re-registration too.
+  manager is told. `hand_marks_before_reregistration` marks by hand within the rolling `face_count_window_days`
+  (7 by default) open re-registration too.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
   added as a self-update template, up to `adaptive_templates`, the oldest replaced first. The registration's templates
@@ -827,14 +842,16 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `match_margin` (owner) | 0.05 | 0.02 to 0.20 | how far the best worker must lead the next one |
 | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the match line | a picked name from here up to the line is accepted and counted as a failed attempt |
 | `adaptive_templates` (owner) | 3 | 0 to 10 | self-update templates per worker; 0 switches the self-update off |
+| `report_close_margin` (owner) | 0.05 | 0.01 to 0.20 | P355: the face check report shows a failed check as "Close" when its best score lies within this much under the match line, else "Far"; the score itself is never shown. Not in `settings`. |
 | `reregistration_attempts` | 3 | 2 to 10 | failed attempts that open re-registration |
 | `reregistration_days` | 7 | 1 to 30 | the days they are counted over |
 | `reregistration_min_hours` | 1 | 0 to 48 | hours between the first and the last attempt |
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
 | `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and a picked name); P155 |
-| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
-| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
+| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker within `face_count_window_days` that open re-registration; P155 |
+| `face_count_window_days` | 7 | 7 to 30 | **Owner only.** The rolling days hand marks are counted over (re-registration, on the phone too, and the supervisor review); P310 |
+| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) within `face_count_window_days`, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone hides and locks its face data (no wipe for days alone; owner, 6 December 2026) |
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
@@ -900,6 +917,7 @@ list.
 | `payslips` | yes | yes or no | Payslips in the app. |
 | `tasks_small_step_fingerprint` | no | yes or no | Fingerprint for a small task step. |
 | `tasks_count` | overdue, today, to_confirm | overdue, today, to_confirm | What the Tasks number counts. |
+| `tasks_soon_days` | 7 | 1 to 30 | Days that count as "due soon" and "this week" for tasks: the server's task numbers and groups and the app's lists; also the due date the app suggests for a new task. |
 | `chat_one_to_one` | no | yes or no | One-to-one chats: a display choice the app applies; no server of ours enforces it. |
 | `chat_announcement_posters` | HR User | roles that exist | Roles that post announcements: a role that does not exist on the site is left out. |
 | `chat_pin_announcements` | yes | yes or no | Pin announcements. |
@@ -926,7 +944,7 @@ list.
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
-| `date_format` | d MMM yyyy | d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "26 Nov 2026" by default. |
+| `date_format` | dd-MMM-yy | dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "22-Dec-26" by default. |
 | `time_format` | 24h | 24h, 12h | How the app writes times: 24h: 18:04; 12h: 6:04 pm. |
 | `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
 | `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
@@ -960,6 +978,7 @@ list.
 | `decision_web_view_unsigned` (owner) | no | yes or no | P217, O3 (the owner, 11 December 2026: keep no): a web page on the key phone (a cookie session, not the app's token) cannot sign. `no`: only the app's own screens verify, approve and pay; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. `yes`: a web page on the key phone still may, unsigned. An Apple-exception sign-in follows `apple_signin_approvals` instead (O2). Not in `settings`. |
 | `late_signature_kinds` (owner) | correction, check_out, tasks | correction, check_out, tasks | P217 (S10), BG-S11: the saves kept on the phone that may go out on the signature the phone key made when they were saved (with the send-only token while the phone is locked, and a correction without its own check-in signature). One left out is refused `late_signature_off` and waits for the open app; with the open app's session and its own signature, late fields are ignored as before (BG-S12). Empty means all three. |
 | `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager only if the owner adds it; Administrator, Guest, All and Desk User never, whatever the list says. Not sent to the phone (`admin_users` answers `assignable`). |
+| `face_report_roles` (owner) | System Manager, HR Manager | System Manager, HR Manager | P355: the roles that may open the face check report (Desk report **Face Check Results**); the owner may narrow it to one, never add another role; the server refuses everyone else (`not_allowed`). Not sent to the phone. |
 | `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
 | `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
 | `private_network_roles` | empty | roles that exist | P241: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |
@@ -970,6 +989,14 @@ list.
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
 | `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
+| `drawn_max_area_m2` | 200000 | 10000 to 500000000 | P298 (owner and MD, 22 December 2026): the largest zone drawn on the map, in m² (20 hectares); a larger drawing is refused `area_too_large`. Never above the site config's `max_area_m2`, which walked zones and circles keep. The admin. Not in `settings`: the phone gets it in `drawn_zones`. A limit that cannot be used switches off drawing only (`drawn_zones` null, `drawing_off`), logged once in 30 days, again after a correction. |
+| `test_reports_per_hour` | 6 | 1 to 60 | P331 (owner and the MD, 21 December 2026): reports one phone may send in an hour, refused ones counted too; more wait on the phone (`report_rate_limited`, 429), so a crash loop cannot fill the disk. The admin. Not in `settings`. |
+| `test_reports_per_day` | 20 | 1 to 100 | P331: reports one phone may send in a day; more wait on the phone (`report_rate_limited`, 429). The admin. Not in `settings`. |
+| `test_reports_kept_per_phone` | 5 | 1 to 10 | P331: reports kept per phone (per person); the oldest is deleted when a new one arrives. The admin. Not in `settings`. |
+| `test_report_store_mb` | 1024 | 100 to 4096 | P331: the largest store of reports on the site; a report that would pass it waits on the phone (`report_store_full`, 429). The admin. Not in `settings`. |
+| `phone_report_screens` | yes | yes or no | P331 (the owner's agent, 21 December 2026): no: reports carry only the log, stored screens are deleted and none is served (`screens_off`); the log part is untouched. The owner only; every change is in the version history and a settings version. Not in `settings`. |
+| `speed_record` | yes | yes or no | P336, step 1 (owner and the MD, 22 December 2026): phones record the times, sizes and counts of the app's own calls and send them once a day; no: nothing is recorded or taken (`speed_off`), and what a phone has kept is deleted at its next start. The owner only. The phone is told the word that holds for its own person. |
+| `speed_record_people_off` | (empty) | user accounts | P336: people whose phones record no speed (their phone is told `speed_record` no); a name newly put on the list must be an enabled account (`user_unknown`). The owner only. Not in `settings`: the list never goes to a phone. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
@@ -1055,6 +1082,13 @@ changes them in the site form or from the phone with `zone_settings`):
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
 | `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
 | `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
+| `drawn_needs_site_confirm` (P298) | on (`1`; also for a site saved before P298) | `1`, `0` | a zone drawn on the map counts for attendance only once confirmed on site (a corner walk, or a check-in inside it by its drawer or a project manager); off: it counts once approved |
+
+**Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
+made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
+`custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
+is kept, never the token) and `max_mb` (default 25, 1–256, the largest file taken; 25 is Frappe's own limit too: API.md "Site map"). Tests: `tests/test_site_map.py`,
+`tests/test_site_map_maker.py` (offline, no network).
 
 ### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
 
@@ -1113,6 +1147,13 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
   check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
+- `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
+  One run at a time; no notice, mail or push of the run leaves it:
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`
+
+The four live runs refuse any site that is not a marked test copy (`CLOUD_DEPLOYMENT_TIER=test` and `cloud_test_copy`).
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

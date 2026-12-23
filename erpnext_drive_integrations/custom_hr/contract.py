@@ -29,13 +29,16 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
            # NP-1 (10 December 2026): the boundary walk's calls, so the app can tell a server that takes `seq`.
            'custom_hr/site_boundary_service.py',
            # P215 (10 December 2026): the zones of a site, the walk invitations list and the people search.
-           'custom_hr/site_zones.py')
+           'custom_hr/site_zones.py',
+           # P298 (19 December 2026): each site's map file for drawing a zone on the map.
+           'custom_hr/site_map.py')
+# P331: the reader calls in `phone_app/test_reports.py` are left out on purpose: only the agents' reader account calls them.
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'b931936690b6'  # renewed 21 December 2026: P316 (a cause with Reject, a tapped `action_choice`) merged with the owner's main 8bcfa2bb (P313 `checkout_outside_fence`, 72a591ce189d); additive, no minimum raised.
+FINGERPRINT = 'd9f69f66ef7c'  # renewed 22 December 2026: P298 ('253800c10e1c': a zone drawn on the map, its shape checks and its own largest area) merged with the owner's main 73357ddca (P352/P353, '38d2e50222a1'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

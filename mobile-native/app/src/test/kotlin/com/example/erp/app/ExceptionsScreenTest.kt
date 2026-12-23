@@ -242,7 +242,7 @@ class ExceptionsScreenTest {
     private fun walk(palette: Palette, wide: Boolean = false) {
         show(palette)
         // Each kind in words, the person (never the supervisor's user ID), the site, how long open, the state in mark and words.
-        shown("Worker One's day was rejected, 2 Dec 2026")
+        shown("Worker One's day was rejected, 02-Dec-26")
         shown("Site A - open 4 days")
         shown("The supervisor marked 6 of 50 workers by hand")
         shown("Site B - opened today")
@@ -254,7 +254,7 @@ class ExceptionsScreenTest {
         if (wide) shown("A problem you open is shown here.")
         checkLayout("${palette.name} / the list")
         tap("Worker One's day was rejected")
-        shown("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026 by Ravi (Project Manager).")
+        shown("Worker One: the day of 02-Dec-26 was rejected on 03-Dec-26 by Ravi (Project Manager).")
         // P316: at most three facts; the rest one tap away.
         shown("Site: Site A")
         shown("Marked: present")
@@ -615,7 +615,7 @@ class ExceptionsScreenTest {
     @Test
     fun aSupervisorReview_inWords_withoutAReview() {
         show(open = "FAX-2")
-        shown("The supervisor marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.")
+        shown("The supervisor marked 6 of 50 workers by hand (12 %) between 01-Dec-26 and 07-Dec-26.")
         shown("Waiting for a fix. Opened today")
         shown("You cannot review this one.")
         absent("sup@example.com")
@@ -781,5 +781,39 @@ class ExceptionsScreenTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /**
+     * P316 follow-up: a page read again starts a fresh answer, however fast the read comes back. The clock is held so no
+     * frame ever shows the page empty between the two reads (the case that left the half-filled cause in place).
+     */
+    @Test
+    fun x2_aPageReadAgainStartsAFreshAnswerEvenWithNoFrameBetween() {
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        waitFor("Done - with your fingerprint")
+        // Someone else's review of it is under way, then ends: the page is read again (ExceptionPageView's LaunchedEffect(sending)).
+        compose.runOnUiThread { ExceptionIds.sending = true }
+        compose.waitForIdle()
+        val before = read.count { it.method == Exceptions.DETAIL }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread { ExceptionIds.sending = false }
+            // Frames only until the page is asked again; the answer (at once, never waiting) lands before the next one.
+            val until = System.currentTimeMillis() + WAIT_MS
+            while (read.count { it.method == Exceptions.DETAIL } == before) {
+                check(System.currentTimeMillis() < until) { "the page was never read again" }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                Thread.sleep(100)
+            }
+            Thread.sleep(300)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            ExceptionIds.sending = false
+        }
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent("Done - with your fingerprint")
     }
 }

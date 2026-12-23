@@ -18,6 +18,7 @@
     "next_try",
     "last_answer",
     "device",
+    "token_hash",
     "record",
     "alert_id",
     "message"
@@ -82,7 +83,15 @@
       "label": "Phone",
       "fieldtype": "Data",
       "read_only": 1,
-      "description": "The Mobile Device record; its push address is read from there at each try and never copied here."
+      "description": "The Mobile Device record of the last try. Each try goes to the person's current phone (P352); its push address is read from there and never copied here."
+    },
+    {
+      "fieldname": "token_hash",
+      "label": "Address fingerprint",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1,
+      "description": "P352: a fingerprint of the push address of the last try, so Google's 'address gone' removes only that phone, never a newer one."
     },
     {
       "fieldname": "record",

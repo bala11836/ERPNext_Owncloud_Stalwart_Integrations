@@ -82,9 +82,6 @@ import com.example.erp.app.Look
 import com.example.erp.app.TopBar
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /*
  * The face trial's screens, copied from its `MainActivity` (MD, 1 Dec 2026: "exactly like the face trial"). Changed
@@ -370,4 +367,4 @@ private fun Results(attempts: List<JSONObject>, onBack: () -> Unit) {
     }
 }
 
-private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
+private fun clock(t: Long): String = com.example.erp.core.Format.dayTime(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t), java.time.ZoneId.systemDefault()))

@@ -207,8 +207,10 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
     reason, and the exception links to it; nothing is created here).
 
     `found` is the linked Attendance as {employee, attendance_date, docstatus}, or None when there is none. It must
-    be for the rejected entry's employee and date, and not cancelled; a link needs a reason (at most 500
-    characters). Only a rejection has an attendance to correct."""
+    be for the rejected entry's employee and date, and submitted: a draft counts for nothing in HR, and nobody may
+    submit it once the exception is closed (guards.validate_attendance). A link needs a reason (at most 500
+    characters). Only a rejection has an attendance to correct. Asked at every review, so an exception that a draft
+    was linked to earlier is not closed until HR submits it or the link is replaced or removed."""
     record = str(attendance_record or '').strip() or None
     reason = str(reason or '').strip()
     if len(reason) > CORRECTION_LIMIT:
@@ -226,6 +228,8 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
     if found.get('employee') != employee or str(found.get('attendance_date')) != str(attendance_date):
         raise RuleError('The attendance record must be for the same employee and date as the rejected entry.',
                         'attendance_mismatch')
+    if int(found.get('docstatus') or 0) != 1:
+        raise RuleError('Only a submitted attendance record can be linked.', 'attendance_not_submitted')
     return record, reason
 
 
@@ -324,6 +328,11 @@ SUPERVISOR_TITLE = 'Many workers marked by hand: a supervisor review to do'
 SUPERVISOR_ALERT_TITLE = 'Supervisor review: an exception to review'
 NO_LOCATION_TITLE = 'Many check-ins or check-outs without a location: a review to do'
 NO_LOCATION_ALERT_TITLE = 'No-location review: an exception to review'
+# P325 (owner and MD, 21 December 2026): HR's notice when a rejection closes its exception at once as the supervisor's
+# mistake; the sentence carries the next step and names nobody. The reason is the one word the phone app knows it by.
+HR_CLOSED_TEXT = ("A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it "
+                  'before payroll.')
+HR_CLOSED_REASON = 'supervisor_mistake'
 
 
 def opened_title(kind):

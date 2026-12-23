@@ -178,9 +178,23 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **A support session needs the person's consent** (owner, 7 December 2026). No VNC password: a connection starts only
   after the person at the thin client accepts "Support wants to see your screen: Accept / Decline"; a banner with **End
   now** shows while it runs; declined or unanswered is refused; every request and answer is logged (who, device, when,
-  the answer). The tag (`tag:admin` only) and the private network stay the outer gates. Why: the person is the lock and
-  it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody can look
-  at a thin client nobody is sitting at; for those the answer is a reload of the image.
+  the answer). ~~The tag (`tag:admin` only) and the private network stay the outer gates.~~ (replaced 21 December
+  2026, below: the administrator's own sign-in and the private network are the outer gates). Why: the person is the
+  lock and it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody
+  can look at a thin client nobody is sitting at; for those the answer is a reload of the image.
+- **Who looks, with what, and view-only** (owner, 21 December 2026, P348; decision log "the support screen is viewed
+  with UltraVNC's viewer"): a signed-in administrator looks, on whatever computer they use; what they reach comes from
+  their own sign-in to the private network through the sign-in service (`group:admins`), not from the computer, which
+  carries no tag ("dont go by devices. its always the logged user and his previleges"). Administrators view for now; a
+  support role with a narrower privilege comes later. The viewer is the UltraVNC Viewer (Windows, "Viewer Only"),
+  started with `/viewonly`; TigerVNC's viewer is the alternative. View-only is the baseline ("only the screen is
+  shared. remote admin can't operate or execute any commands in the remote session. thats the baseline"); the thin
+  client itself refuses keys and clicks (wayvnc with its input disabled) from the next thin-client update, so the
+  baseline does not rest on the viewer's switch. Steps: SOP `thin-client-image.md`, "Support with the person's
+  consent".
+- **A support session is view-only** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate
+  or execute any commands in the remote session. thats the baseline"). The thin client itself refuses the viewer's
+  keys, clicks and pasted text (wayvnc `--disable-input`), so it does not depend on the viewer. See section 20.
 - **The image holds no operational values; they come from a signed settings file** (owner, 7 December 2026): the image
   carries only the file's address and the public key that signs it. The Desk, hosts, printers, control server, consent
   rules and update address are in the file, fetched at every start and every few minutes, applied only with a good
@@ -245,6 +259,29 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   for saved networks, and the page showed although the network was saved. `thinclient-vault.service` now starts after
   `thinclient-settings.service` (which reads only the last good copy on the disk, no network), so saved networks are
   back before iwd starts.
+- **A desktop whose vault file is missing makes it again** (P203 follow-up; owner, 22 December 2026: "read and build in
+  this"). Found on a laptop with the thin client next to Windows: its `vault.img` had been moved off TC_DATA by hand
+  (20 December 2026), and nothing made it again, so every start ran without a vault: `wifi-start.log` said "vault not
+  open, 0 saved network(s) put back", no network was kept, and the node state and the enrolment lay on TC_DATA in the
+  clear. Both installers write the file; the start now writes it again when it is missing (`thinclient-tailnet`
+  `vault_file_wanted`, `make_vault_file`), and then makes the vault in it as at a first start (sealed to the TPM 2.0,
+  or bound to the hardware fingerprint without one). Only when all of these hold, else the start runs as before and
+  logs why:
+  - an office desktop (`tc_route=desktop`); a stick or a whole-disk PC keeps its vault partition (TC_VAULT);
+  - the data folder is mounted from the desktop's own TC_DATA, the partition its start menu names by ID (`tc_data=`);
+    never a plugged-in stick's TC_DATA, never any other partition of the PC (Windows' included);
+  - no file named `vault.img` is there, whatever its size: an existing file is never replaced;
+  - not a weak PC without a TPM 2.0 (P227): such a PC keeps no vault, unchanged;
+  - not a trial start (or a start that cannot tell): a vault sealed to a trial that falls back would not open at the
+    good start; it is made at the next start that is not a trial;
+  - TC_DATA keeps 64 MB free after the 64 MB file (the installers' size), so an update still has room.
+
+  The file is written under a temporary name and renamed when complete, so a stop part-way never leaves a short
+  `vault.img`. Once the vault is open, a node state and an enrolment the desktop kept on TC_DATA without a vault
+  (`tailscale`, `enrolment`, `enrolment-node.json`) move into it, before the enrolment is read, so the PC keeps its
+  approval and its company; the copies on TC_DATA are overwritten with zeros and removed. All or nothing: if the copy
+  fails, everything stays on TC_DATA as it was; a vault that already holds any of them is never overwritten. No
+  screen text changes: the Wi-Fi page and the approval page are the ones of every PC.
 - **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
   regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
   production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only
@@ -906,7 +943,7 @@ closing anyone's pages. Mice behave as before whatever is set.
   in the signed settings with Windows' behaviour as the default. Ignoring the touchpad while typing and the two-finger
   right click are fixed: nobody is helped by a palm moving the cursor.
 - *Touchpads only:* every command names sway's `input type:touchpad`; mice and other pointers are never set, so a USB
-  mouse keeps its scroll direction.
+  mouse keeps its scroll direction. (The pointer speed is set for both, fixed in the image: section 20.)
 - *Applied live:* a change is sent to the running sway (`swaymsg input type:touchpad ...`) instead of restarting the
   kiosk, which would end the person's session. sway keeps the values for a touchpad plugged in later.
 - *Older images:* the signing tool leaves the `touchpad` group out of the file while it holds its defaults. A file that
@@ -1029,6 +1066,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/sbin/thinclient-menu`, `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`, `thinclient-stick` (`staged`) | The start menu (P296, section 15.2): the one line on the loader's screen, our menu's lines, the tools in the same start, the update from a stick; tests `tests/test_thinclient_menu.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob` (+ timer), `windows/boot-guard.ps1` (`Run-Job`) | Windows jobs (owner, 21 December 2026, section 26): a job only Windows can do, by a restart into Windows and back; tests `tests/test_thinclient_winjob.py` |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
 | `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4, no list or key on a release stick 5, a system layer the list does not name 6); unsafe start options stop the start; written to `/run/thinclient-verify` (with `release=1` on a release stick) and the console. Release marks: `build_stick.sh --signed-list`, `thinclient-stick` (update, install drive), both installers |
@@ -1064,12 +1102,13 @@ client](../sop/thin-client-approval.md).
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
-`language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
+`locale` (section 24), `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
 `printers`, `default_printer`, `printer_retry_seconds` (60, 15 to 3600), `time_wait_seconds` (15, 0 to 120),
 `debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`, `tailnet.login_server`
 ("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
-**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
+**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `locale`, `language`, `timezone`,
+`keyboard_layout`,
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
 `support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report),
@@ -1243,8 +1282,10 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 - Saved downloads stay in the folder until Close or the wipe, so a site can take a file back (owner, 10 December 2026).
 - Unsaved downloads are deleted at the next start after a browser restart without the sign-out button (owner,
   10 December 2026).
-- Idle: no key or mouse in the Web window for `web.idle_minutes` (15) ends the Web session after the Desk has saved
-  the downloads (owner, 10 December 2026). The time counts from the last input.
+- Idle: no key or mouse in the Web window for `web.idle_minutes` ends the Web session after the Desk has saved
+  the downloads (owner, 10 December 2026). The time counts from the last input. 15 minutes until the session lock,
+  60 since (owner, 21 December 2026: "15min is too short. when we're planning a locked session, make it something
+  bigger, say 1hr?"; replaced value kept here for the record); see "The session lock".
 - No extra keyboard shortcut: the Desk bar switches (owner, 10 December 2026; the Web bar's "← Desk" is gone since
   P231). sway has no key bindings at all: no key switches workspaces, reloads sway, ends it or switches to another
   console (design). **Changed** by P276 (owner, 16 December 2026, "agreed, go"): Alt+PageUp / Alt+PageDown move
@@ -1328,7 +1369,7 @@ Refusal codes of the helper: `not-allowed` (403: wrong host, origin, user or tok
 `no-room` (507, the folder is full), `not-running` (503), `failed` (500).
 
 Settings (in the signed file; who changes them: the operator, with the owner's approval for sites):
-`web.sites` (`[]`, 0 to 20 sites, 1 to 20 hosts each, 100 in all), `web.idle_minutes` (15, 5 to 240),
+`web.sites` (`[]`, 0 to 20 sites, 1 to 20 hosts each, 100 in all), `web.idle_minutes` (60, 5 to 240; 15 until the session lock),
 `web.save_seconds` (60, 10 to 300), `web.handover_mb` (256, 32 to 1024), `web.memory_max_mb` (1200, 400 to 3000),
 `web.ports` (`[80, 443]`, 1 to 10 ports), `web.pdf_download` (`true`).
 
@@ -2083,9 +2124,19 @@ build VM last) for one update.
 ### Workflow
 
 - **The person at the PC:** nothing changes, nothing is shown. While a build runs the PC may be a little slower; the
-  person always comes first, and the PC does not power itself off while the VM runs (the monitor still goes dark).
-- **The thin client, by itself:** on a PC installed on its own disk with virtualization, once an admin key is in the
-  signed settings, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
+  person always comes first: signing in takes the VM's memory back (or stops it, mid-build). A PC that offers the
+  build VM never powers itself off (the monitor still goes dark).
+- **The person setting up a PC next to Windows:** `install.cmd` asks, after the desks' question, **"This PC can also
+  be a build machine for your organization when nobody is using it. It needs 60 GB on this disk. Take 60 GB from
+  Windows (C:) for it? Type 1 for yes, 2 for no"** (agreed, 22 December 2026, Table 2), on desktops only and only on a
+  PC that passes the desks' processor and memory checks (4 cores, virtualization on, 8 GB). Yes: C: gives `-BuildVmGB`
+  (60 GB) more; No: the build VM stays off on this PC. C: cannot give it: **"Windows (C:) cannot give 60 GB for the
+  build machine: it is not set up on this PC."** An upgrade of a PC that was not asked yet asks too, also at the same
+  version: on yes only C: shrinks, then **"Done. Restart the PC: the build machine is set up at its next start."**
+  A failed shrink: "It did not work. Nothing was changed." and "Run install.cmd again, or tell IT."
+- **The thin client, by itself:** on a desktop PC (never a laptop) installed on its own disk, or next to Windows where
+  the build VM was chosen, with virtualization, once an admin key is in the signed settings, at every start before
+  anyone signs in, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
   and downloads the VM's own system once from the update server (signed like an update), at the lowest priority. Then
   only a socket waits.
 - **The admin, once per fleet:** gives the admin's build machine a private-network key with `tag:admin-builder` and
@@ -2112,7 +2163,8 @@ build VM last) for one update.
   2026; it replaced `thinclient-host-build.slice` under P281's `thinclient-host.slice`, where the idle weight counted
   only against the desks).
 - On by default (owner: "set switchon as default"), and still only where every condition holds, checked in this order:
-  on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
+  on for this thin client; not a laptop; next to Windows, chosen at the setup; started from this PC's own disk, never a
+  stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
   the same disk and at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`); at least 1024 MB for the VM;
   the VM's system on `TC_BUILD`.
 - `TC_BUILD` is made only when everything else but the VM's system holds (an admin key and enough memory included, so a PC nobody could use gives up no disk space; 18 December 2026), and only in free space: one GPT entry of exactly
@@ -2121,6 +2173,32 @@ build VM last) for one update.
 - The VM's system is fetched only when every other condition holds, so a PC that cannot run it never downloads it:
   the list signed by the thin client's own update key, every file by its SHA-256 (17 December 2026; replaces "the image
   comes later").
+- **The rules of 21 December 2026** (owner: "i) buildvm not available on laptops / ii) on desktops, it gives us
+  choice and if opted, it makes space / iii) its default on TC only systems subject to processor /memory compatibility
+  ofcourse / iv) when enabled, buildvm should always be available even before anyone signsin / v) suspend is set to off
+  on systems with buildvm enabled. only screen off."). This changes the agreement of 16 December 2026 (build VM only on
+  thin clients on their own disk) to: also on desktops next to Windows by choice, never on laptops.
+  - Laptops: the firmware's chassis type (DMI: portable, laptop, notebook, hand held, sub notebook, tablet, convertible,
+    detachable) refuses it, on the thin client and in the Windows installer alike; unknown counts as a desktop.
+  - Next to Windows: the installer (`install-thinclient.ps1`, at a setup and at an upgrade that was not asked yet,
+    also at the same version since 22 December 2026; only where `Test-CanRunDesks` holds) asks; on yes C: gives `-BuildVmGB` (default 60, as `builds.disk_gb`) left unallocated next to the thin client's
+    room, and the mark `build-vm` = `yes` goes on TC_DATA. The thin client makes `TC_BUILD` there as on any PC. The
+    removal deletes `TC_BUILD` (a Linux data partition wholly inside the recorded room, counted together with the desks'
+    room when the two touch) before C: grows back. The stick's own install and upgrade never shrink Windows, so they
+    do not ask (a PC set up from the stick gets the question at its next `install.cmd` upgrade).
+  - Thin-client-only PCs: on by default within the virtualization, processor (desks' minimums) and memory checks, as
+    before.
+  - Before sign-in: the check runs at every start (`multi-user.target`), not with the kiosk; still started on demand
+    and stopped when idle (16 December agreement kept).
+  - No power-off: P251's idle power-off is never applied on a PC that offers the build VM (`/run/thinclient/buildvm-on`,
+    written by the check); the screen still goes off. No suspend exists on thin clients (the lid switch is ignored).
+- **Memory follows sign-in** (owner, 21 December 2026: "At night, with nobody working, it isn't competing with anyone.
+  / then it can get maximum, say 7gb", then "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB,
+  measured first), and is stopped if a person signs in mid-build"). Nobody signed in and no desks running: the ceiling
+  is the PC's memory less `builds.host_reserve_mb`. Someone signs in: a VM that is working is stopped; otherwise the
+  balloon gives memory back down to `builds.memory_percent` within `builds.give_back_minutes`, or it is stopped. With
+  desks running (each desk has its own sign-in) or the sign-in state unknown, the day share stays. Never swap or zram
+  (owner, 21 December 2026: "ok" to `MemorySwapMax=0`).
 - One list of admin keys (17 December 2026, at the merge with P287): the build VM takes `admin.ssh_keys`; a leaver's key
   is removed once. `builds.admin_keys` (draft of 16 December) was never released and is gone.
 - The VM's own private-network machine (17 December 2026): `tag:builder`, never the thin client's identity, from a
@@ -2155,7 +2233,9 @@ build VM last) for one update.
 | `thinclient-buildvm-proxy.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
 | `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority in `tcbuildvm.slice` (top level, idle weight); the idle check every minute while it runs |
 | `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`; P287's `admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json`, the keys file |
-| `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |
+| `tcpower.py` (`BUSY_UNITS`, `BUILDVM_ON_FILE`) | The idle power-off waits while the VM runs, and never happens on a PC that offers it |
+| `tcbuildvm.py` (`LAPTOP_CHASSIS`, `chassis_type`, `desktop_chosen`, `wants_night`, `memory_step`, `working`) and `thinclient-buildvm` (`facts`, `mark_offered`, `signed_in`, `follow_signin`, `balloon`) | The rules of 21 December 2026: laptops, the choice next to Windows, the PC kept on, memory following sign-in |
+| `windows/install-thinclient.ps1` (`-BuildVm`, `-BuildVmGB`, `Test-Laptop`, `Ask-BuildVm`, `Shrink-ForBuildVm`, `Write-BuildVmChoice`), `windows/uninstall-thinclient.ps1` | The question next to Windows, the room, the mark on TC_DATA; the removal of `TC_BUILD` |
 | `thinclient-settings` (`RESTART['builds']`, `RESTART['admin']`) | A change of either group runs the check again |
 | `thinclient-support-report` | "Build VM (P279)": on or not, `/dev/kvm`, disk space, system, keys, join key waiting, shares, waiting, running, why not; the units' log |
 | `buildvm/build_builder.sh`, `build_builder_inside.sh`, `customize_builder.sh`, `fetch_pinned.py`, `builder-lock.json`, `builder_manifest.py`, `buildvm/rootfs/` | The VM's own system: built in the pinned container from the pinned Debian snapshot and downloads, its signed list, its own units (data disk, keys, join, SSH, Tailscale) and `builder-android-sdk` |
@@ -2169,13 +2249,19 @@ build VM last) for one update.
 | `builds.cpu_percent` | 50 | 10 to 90 | the same |
 | `builds.disk_gb` | 60 | 30 to 200 (the size `TC_BUILD` is made at) | the same |
 | `builds.idle_stop_minutes` | 10 | 5 to 120 | the same |
+| `builds.host_reserve_mb` | 1792 (provisional: measured on a real 8 GB desktop first) | 1024 to 16384 | the same |
+| `builds.give_back_minutes` | 3 | 1 to 15 | the same |
+| `install-thinclient.ps1 -BuildVm` | Ask | Ask, Yes, No | whoever runs `install.cmd` |
+| `install-thinclient.ps1 -BuildVmGB` | 60 | 30 to 200 (as `builds.disk_gb`) | the same |
 | `admin.ssh_keys` (P287) | `[]` (nothing offered) | 0 to 10 SSH public keys | the operator, in the deployment profile |
 
-Fixed in code (not settings): port 2222, the VM's SSH forward 22220, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
+Fixed in code (not settings): port 2222, the VM's SSH forward 22220, the laptop chassis types, 64 MB of slack for the
+balloon's target, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
 VM to answer, 20 GB of `TC_BUILD` kept for two system versions (data disk at least 10 GB), the daily look for a newer
 system.
 
-Reasons (journal and report): `builds are switched off`, `not for this thin client`, `the device this thin client
+Reasons (journal and report): `builds are switched off`, `not for this thin client`, `a laptop (chassis type N)`,
+`next to Windows, and the build VM was not chosen`, `the device this thin client
 started from is not known`, `started from a stick or USB disk`, `no virtualization on this PC (/dev/kvm is missing ...)`,
 `QEMU is not in this image`, `no build VM disk (TC_BUILD) ... yet`, `... has no GPT to make one in`, `the build VM disk
 ... less than`, `no admin SSH key in the settings (admin.ssh_keys)`, `too little memory`, `the build VM's system is not
@@ -2185,6 +2271,11 @@ on TC_BUILD yet`. Fetch refusals: `the list is not signed by our update key`, `t
 Tests: `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.py`.
 
 ### Not in this version (planned, each with the owner)
+
+- ~~The installer's question and its "no room" line (`TEXT_PENDING_OWNER` in `install-thinclient.ps1`): agreed with
+  the owner as a text table before the build that carries them.~~ (done: agreed 22 December 2026, Table 2; section
+  20.6.)
+- `builds.host_reserve_mb` measured on a real 8 GB desktop before its default is fixed.
 
 - Admin screens (each agreed as a table first).
 - Counting direct connections to `builder-<6 hex>` as use (today only connections through port 2222 count).
@@ -2280,7 +2371,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   powers itself off (P251 inside the desk); a key on its keyboard starts it again ("Desk 2 is starting…"). When every
   desk is asleep and nothing is being written, the PC powers off.
 - **A monitor plugged in later:** that desk starts by itself and shows its first-start page (or its sign-in page when
-  it was set up before). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
+  it was set up before). Since 21 December 2026 on any free port, also when the PC started with one monitor
+  (section 14.1). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
   the monitor comes back.
 - **A desk that cannot start:** its monitor shows "Desk 2 could not start. The other desks keep working. Restart the
   PC, or tell IT."; the other desks are not affected. The reason is in the PC's own support report ("Desks (P281)").
@@ -2302,7 +2394,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   a copy of the system in memory, never from TC_DATA; replaces "not the office desktop option next to Windows");
   virtualization (`/dev/kvm`) and QEMU; memory at least
   `host.min_memory_gb` as sold (MemTotal at least 90 % of it); at least `host.min_cpu_cores` processor cores (4;
-  cores, not threads) and at least `host.min_monitors` monitors connected at the start (2) (owner, 19 December 2026,
+  cores, not threads) and at least `host.min_monitors` monitors connected at the start (~~2~~ 1 since 21 December
+  2026, section 14.1) (owner, 19 December 2026,
   "go, iii and iv as proposed", after an old 2-core PC with 7.4 GB and one VGA monitor ran one desk as a virtual PC:
   about 75 s more at every start and a core kept busy); graphics that drive at least two monitors at once
   (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
@@ -2455,6 +2548,10 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   4 GB each); a desk gives unused memory back (balloon free page reporting).
 - **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
   PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
+  One exception, for LocalSend (P326; owner, 21 December 2026: "i dont see v15 on my windows localsend. why?"): one port
+  of the PC per desk (`host.localsend_port` + desk − 1) is forwarded to that desk's LocalSend port, and the PC announces
+  the desk on the office network and opens that port to it only while someone is signed in on the desk (the
+  [LocalSend guide](thin-client-localsend.md), "Desks").
 - **Only what the desks use** (owner, 18 December 2026, the correction of exception PP23): a desk's QEMU has only the
   devices named in `tchost.qemu_command` (`-nodefaults`: no 9p file sharing, SD card, smart card or QXL; no guest
   agent; VAPIC off), and the image carries none of QEMU's optional parts that no desk or build VM loads (the other
@@ -2531,10 +2628,13 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
 - First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
 - Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
-  `host.min_memory_gb` (8, 8-64), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (2, 2-4; connected at the
-  start), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
+  `host.min_memory_gb` (8, 8-64), `host.second_desk_memory_gb` (16, 8-64, not under `host.min_memory_gb`; 21 December
+  2026), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (1, 1-4; connected at the start; 2, 2-4 until
+  21 December 2026), `host.zram_percent` (50, 0-100; 21 December 2026), `host.swap_gb` (32, 0-64; 21 December 2026),
+  `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
   `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
-  Bluetooth for a phone sign-in); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
+  Bluetooth for a phone sign-in), `host.localsend_port` (53318, 1025-65532: the PC's port for desk 1's LocalSend, desk N
+  this + N − 1; applies at the next start); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
   carries it passes and the value is left out (`tcsettings.RETIRED`). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
   the number of desks and memory apply at the next start, pins within seconds.
 - Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
@@ -2563,7 +2663,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 ### Setup checklist
 
 1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
-2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
+2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB (16 GB for a second desk, section
+   14.1) and two monitor ports.
 3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
 4. Desk 1 then starts and shows its own approval code: approve it in "Thin clients waiting". Plug in the second
    monitor, keyboard and mouse; desk 2 starts and shows its code: approve it too. Once per desk; later starts need no
@@ -2574,6 +2675,147 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
    If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
 7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
+
+### 14.1 Changes of 21 December 2026: memory, swap, faster desks, the touchpad, desk 2 plugged in later
+
+Owner, 21 December 2026, after a day on an 8 GB laptop with two desks: "desk1 is starting / desk2 is starting / these
+screens took a long time / anyway to decrease the time? ... like instantly"; "lets make 16gb min. criteria for having
+multiple desks", then "if 8gb, one desk and one buildvm with the desk priority rule, if 16gb, second desk is
+available"; "i dont want the need for configuration chnage when i add more ram"; "keep swap at 32gb"; "on lenovo v15
+trackpad isn't working"; "i connected hdmi but it wouldn't show d1 / it needs to be connected at startup? if yes, its
+not acceptable", then "yes" to a second desk started by plugging in a monitor and pressing a key, in place of a
+user-menu button.
+
+**Workflow**
+
+- **8 GB PC:** it is a host with desk 1 alone (a desk VM), and the build VM has its place beside it (its own rules,
+  section 17). Memory added later brings desk 2 at the next start, with no setting changed. A second monitor plugged
+  in shows **"A second desk needs 16 GB of memory in this PC. Ask IT."** across that monitor (agreed, 22 December
+  2026, Table 3 option B; `tchost.TEXT_NO_SECOND_DESK`, the number from `host.second_desk_memory_gb`). This replaces
+  the 21 December line "a second monitor shows the same picture": the image has no mirroring tool.
+- **A host that already runs all its desks** (`host.desks_max`, or as many monitors as its graphics drive): one more
+  monitor shows **"This PC already runs all the desks it can."** (`tchost.TEXT_ALL_DESKS`).
+- **A PC that runs one desk directly** (no virtualization, under 4 cores, under 8 GB, graphics for one monitor, a stick
+  start, or `host.enabled: false`): a second monitor shows **"This PC can run one desk only."** (`tchost.TEXT_ONE_DESK`).
+  The person does nothing (unplug the monitor, or ask IT). Memory added later and a restart: no text, desk 2 starts.
+- **16 GB and up:** desk 2 as before. The PC may start with one monitor; desk 2 starts when a monitor is plugged into
+  any free port, asks for its keyboard on its own monitor ("Desk 2: press any key on the keyboard for this screen.",
+  the agreed text of 18 December 2026) and shows its own sign-in page; desk 1 is not touched.
+- **Laptop:** the PC's own touchpad works on desk 1 (the desk with the PC's own keyboard), with the desk's own
+  touchpad settings (tap, scroll).
+- **Swap:** nothing to do. On a PC that runs desks the host sets up compressed memory and an encrypted swap file at
+  every start; the support report's "Desks (P281)" section shows them (`swap (...)`).
+
+**Logic**
+
+- **Desk 2 from `host.second_desk_memory_gb` (16) as sold** (`tchost.desk_count`, `second_desk_floor_mb`): under it the
+  host runs desk 1 alone (`decide`'s reason "desk 1 only: ... (host.second_desk_memory_gb)"); `host.min_memory_gb` (8)
+  stays the host's own floor. This replaces "8 GB: two desks and a build VM" of 16 December 2026. `host.desks_max: 1`
+  still means one desk directly on the PC, as before.
+- **The memory split counts what the PC holds** (`desk_memory(..., used_mb)`): the PC's shared memory at the start
+  (`tchost.shared_mb`, `Shmem`: chiefly the running system copied into memory next to Windows) and, next to Windows,
+  the desks' system copy still to be made, come off before the rest is shared out. On the 8 GB laptop the host used
+  about 2 GB, 1.7 GB of it shared, which the split did not count; desk 2 was ended three times by the out-of-memory
+  killer.
+- **Compressed memory and swap** (`thinclient-host` `memory_room`, once per start in the host service): zram of
+  `host.zram_percent` of the memory (zstd, priority 100), then a swap file of `host.swap_gb` on TC_DESKS (priority
+  10) on a loop device, opened with plain dm-crypt and a 512-bit key read from `/dev/urandom` at every start: the key
+  is only in memory, so nothing in the swap is readable after power-off. TC_DESKS is made 1 GB + `host.swap_gb` when
+  the disk's free space holds it (`desks_part_mb`), else 1 GB as before; an older 1 GB TC_DESKS has no room (zram
+  only); with less room a smaller file, none under 1 GB (`swap_mb`). The build VM stays out of swap
+  (`MemorySwapMax=0`).
+- **Desks start faster:** the desk's kernel line no longer has `live-media-timeout=30`. Debian 13's live-boot does not
+  look for its medium before that many seconds have passed (`find_livefs` in `9990-misc-helpers.sh`: "don't start
+  autodetection before timeout has expired"), so every desk waited 30 s before its system ran: the 32 s measured on
+  desk 1 before its own log began. Without it live-boot looks at once and again every second, up to 60 s. A host's
+  own `live-media-timeout` is never passed to a desk (`HOST_ONLY_KEYS`).
+- **The PC's own touchpad** (`tchost.builtin_touchpads`): a multi-touch pointer device (`INPUT_PROP_POINTER`, not a
+  touch screen) that is not on USB. QEMU's `input-linux` passes only keys and relative motion, so the touchpad goes
+  whole to the desk that has the PC's own keyboard (`touchpad_desk`, desk 1 by default) as a `virtio-input-host-pci`
+  device on that desk's QEMU line, when the desk starts.
+- **Desk 2 plugged in later** (`host.min_monitors` 1; this changes P281 iii/iv of 19 December 2026, "desks only with
+  two monitors at the start"): at the start the ports with a monitor come first (`desk_outputs`), so the one
+  connected monitor is desk 1's whichever port it is on. A monitor plugged into a port no desk has moves the lowest
+  desk above 1 that is not running and has no monitor to that port (`follow_monitors`; pinned desks and ports never
+  move): the host screen's configuration is written again and reloaded (`swaymsg reload`; the running desks' windows
+  stay), then the desk starts as its monitor is connected.
+
+**Code**
+
+- `tchost.py`: `second_desk_floor_mb`, `shared_mb`, `desk_count(cfg, monitors, mem_mb, second_floor_mb)`,
+  `desk_memory(..., used_mb)`, `decide`, `desks_part_mb`, `desks_partition_command(..., size_mb)`, `zram_mb`,
+  `swap_mb`, `swap_file_command`, `swap_commands`, `zram_commands`, `swaps_active`, `SWAP_FILE`, `SWAP_NAME`,
+  `SWAP_MIN_MB` (1024), `ZRAM_PRIORITY`/`SWAP_PRIORITY`, `desk_cmdline`, `HOST_ONLY_KEYS`, `builtin_touchpads`,
+  `touchpad_desk`, `touchpad_args`, `qemu_command(..., touchpads)`, `desk_outputs`, `follow_monitors`,
+  `TEXT_NO_SECOND_DESK`, `TEXT_ALL_DESKS`, `TEXT_ONE_DESK`, `SPARE_MEMORY`/`SPARE_FULL`, `sway_config(..., spare,
+  spare_kind, second_gb)`, `spare_text`, `spare_line`, `centred_line`, `onedesk_wanted`, `onedesk_plan`,
+  `onedesk_line`, `ONEDESK_BAR`, `report(..., swaps, touchpads)`.
+- `thinclient-host`: `cmd_mode` (memory facts, `memory_held`), `make_desks_partition(f, cfg)`, `write_sway` (every
+  port no desk has gets the spare bar; its text by `memory_held`), `memory_room`, `Host.follow_monitors`, `cmd_desk`
+  (the touchpad), the commands `spare WIDTH KIND GB`, `onedesk-watch` and `onedesk`.
+- The kiosk's `sway/config`: the bar `onedesk` (on no monitor at the start: `output thinclient-no-output`) and `exec
+  thinclient-host onedesk-watch`. On a PC that runs one desk directly the watcher adds every active output but the
+  one holding the Desk's workspace to that bar (`bar onedesk height H`, `bar onedesk output NAME`; sway 1.10 adds
+  outputs to a bar at run time and swaybar re-reads them, but cannot take one off), then shows it (`mode overlay`).
+  When the Desk itself lands on an output of the bar (its own monitor unplugged), the bar is hidden everywhere, so the
+  text never covers the Desk. Not tried on a real PC yet (the image round).
+- `thinclient-check-pc`: `SECOND_DESK_MEMORY_GB` (16) in `desk_count` (the full result only; no screen text).
+- Settings: `host.second_desk_memory_gb` (16, 8-64), `host.zram_percent` (50, 0-100), `host.swap_gb` (32, 0-64),
+  `host.min_monitors` (1, 1-4).
+- Tests: `tests/test_thinclient_desks_1221.py`.
+- Not checked on a real PC yet: the time saved per desk; the touchpad inside a desk (virtio-input-host); a monitor
+  plugged into another port and the host screen's reload; swap and zram setup on the PC.
+- Not in this change, waiting for the owner: the Windows installer's desks question for 33 GB (its agreed texts say
+  1 GB; a new table first), the text for a second monitor under 16 GB, and the texts for "no keyboard", "could not
+  start" and "PC cannot run desks" in the plug-in flow (the agreed texts of 17-18 December 2026 stay until then).
+
+### 14.2 Changes of 22 December 2026: desks on screen sooner
+
+Owner, 21 December 2026: "desk1 is starting / desk2 is starting / these screens took a long time / anyway to decrease
+the time? ... like instantly"; 22 December 2026: "in this build. do it now". Measured on a laptop's desk: 32 s before
+the desk's own system ran, 10 s more to its screen, and at a desk's first start 1 min 35 s between its enrolment and its
+node name. Aim: each desk on its screen about 15 s after the PC's own start. Not wanted: keeping a desk's memory on disk.
+
+**Workflow:** nothing to do. No screen and no text changes.
+
+**Logic**
+
+- **The 32 s** was `live-media-timeout=30` on the desk's kernel line (14.1, removed on 21 December 2026); this update
+  carries that change to the PCs. Nothing else on a desk's own start waits by design: QEMU starts the desk's kernel
+  itself (`-kernel`: no boot menu, no firmware looking for a disk), the line has `quiet`, the host's own start and
+  console options are not passed on (`HOST_ONLY_KEYS`), and a desk has no serial port (`-serial none`).
+- **The desks start as soon as the host screen is up.** QEMU's window cannot open before it (found on the virtual PC,
+  18 December 2026), so that is the earliest point; the host service itself starts right after the start's mode is
+  decided, not after any desktop. While the host screen starts, the host looks every 0.25 s (`SCREEN_TICK`) instead
+  of every 2 s (`TICK`).
+- **Next to Windows, the desks' system is copied into memory from the host service's start**, in the background while
+  the host screen starts (`Host.system_early`), instead of when desk 1 starts. Only on a PC that is set up (no page of
+  its own to show first). A failure is logged and desk 1's start tries again, as before; the copy is checked the same.
+- **A desk's first start, enrolment to node name.** A new desk gives itself a private network only when its first
+  signed settings arrive. Applying them restarted the changed parts one after the other, in the order of their names,
+  each waited for: the kiosk, then the printers (`thinclient-printers` gives each printer that does not answer 45 s),
+  and only then the private network that names the node. Now the private network is restarted first, and the kiosk,
+  the printers and the private network are restarted without waiting for them (`systemctl --no-block`; systemd still
+  starts the support screen after the private network). A join that waits for its approval no longer holds the later
+  parts (touchpad, USB block, Web) until an administrator approves either.
+- **Measured and expected.** Measured (laptop, 21 December 2026, before these changes): 32 s, 10 s, 1 min 35 s.
+  Expected, from the code, not measured: about 30 s less per desk start (the timeout); up to 1.75 s less waiting for
+  the host screen; next to Windows, the copy's time overlapped with the host screen's start; at a desk's first start,
+  the kiosk's stop and 45 s per printer that does not answer less (which of these made the 1 min 35 s was not checked:
+  the desk's log was not read). Still in that window: the wait for the network (at most 30 s) and the settings fetch
+  (at most 20 s, again after 30 s when it fails).
+
+**Code**
+
+- `thinclient-settings`: `RESTART` (`kiosk`, `printers`, `tailnet` with `--no-block`), `FIRST`, `restart_order`,
+  `step`.
+- `thinclient-host`: `SCREEN_TICK`, `Host.round` (`screen_wait`), `Host.loop`, `Host.system_early`.
+- `tchost.py`: `desk_cmdline`, `HOST_ONLY_KEYS`, `qemu_command` (unchanged here).
+- Tests: `tests/test_thinclient_settings.py` (`RestartOrder`), `tests/test_thinclient_host.py` (`DesksStartSooner`),
+  `tests/test_thinclient_desks_1221.py` (`FasterStart`).
+- Not checked on a real PC yet: every time above. Found, not changed (it is the PC's own start, not the desks'): the
+  kiosk waits for `thinclient-profile-ctl`, which waits for the network (`network-online.target`, at most 30 s), so a
+  PC without a network shows its first page up to 30 s later.
 
 Written with AI assistance (Claude Code).
 
@@ -2648,8 +2890,8 @@ multiple desks in the report also. if all goes nice, you let me install in the s
 | `rootfs/usr/local/sbin/thinclient-make-stick` (`own_device`, `start_known`) | the early-plugged stick |
 | `rootfs/usr/local/sbin/tc-diag` (`pci_devices`, `storage_mode`, sections) | reused for the controllers and the full result |
 
-No new setting: the desk rules read P281's defaults (`host.desks_max` 2, `host.min_memory_gb` 8; tchost's monitor count
-when the image carries it).
+No new setting: the desk rules read P281's defaults (`host.desks_max` 2, `host.min_memory_gb` 8,
+`host.second_desk_memory_gb` 16 since 21 December 2026; tchost's monitor count when the image carries it).
 
 Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py` (the early-plugged stick).
 
@@ -3098,7 +3340,14 @@ built again from scratch, which nobody had started before it was signed. Now the
 - **One build, one set of bytes** (decision 1): what the round tested is what is signed. The squashfs is not
   byte-identical across rebuilds, so a second build could never be "the tested image".
 - **Test parts only in the add-on** (decision 2): a second start-up image, `tc-test-addon.img`, that only a test
-  stick's boot lines load after the release start-up image. Linux unpacks both into one start-up file system. It
+  stick's boot lines load next to the release start-up image: on systemd-boot's lines as the **first** initrd line,
+  before `initrd.img` (23 December 2026), on GRUB's after it. Linux unpacks both into one start-up file system. First
+  on systemd-boot's lines because systemd-boot pads every initrd but the last to 4 bytes when it joins them, while the
+  vault seal's prediction of PCR 9 (`thinclient-stick` `seal_starts()`) joins them without padding; the add-on is
+  padded to 512 bytes, so with it first the prediction holds whatever the size of `initrd.img` (20261222-b91c841's is
+  2 bytes over a multiple of 4, and its TPM delta check failed with the add-on last). The add-on brings no file the
+  release start-up image has (only the folders `etc`, `etc/thinclient` and `scripts`, with the same mode), so the
+  order loses nothing. A release boot line has one initrd line and is not affected either way. It
   brings the test key's **public** part (`/etc/thinclient/update-keyring-test.gpg`, read by the start-time image
   check next to the production key) and a step that runs once the system is mounted (initramfs-tools' live-bottom
   folder, which the release start-up image does not have) and writes into the running system's **memory** only: the
@@ -3206,16 +3455,26 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
 ### 18.4 Desks next to Windows
 
 - **Workflow:**
-  - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, when the disk has no
-    1 GB free: **"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"**
-    (agreed, 20 December 2026). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
-    right after TC_DATA. No, or a C: that cannot give it (**"Windows (C:) cannot give 1 GB for desks: the thin client
-    runs without desks."**, agreed, 20 December 2026): the setup goes on as before, and the PC runs one desk.
+  - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, only on a PC that can
+    run desks (4 processor cores, virtualization on, 8 GB of memory as sold; `Test-CanRunDesks`) and when the disk
+    has no 33 GB free: **"Desks need 33 GB on this disk. Take 33 GB from Windows (C:) for them? Type 1 for yes, 2 for
+    no"** (agreed, 22 December 2026, Table 1; it replaces the 1 GB text agreed on 20 December 2026: the room now holds
+    the desks' disks, 1 GB, and the disk memory, 32 GB: owner, 21 December 2026, "keep swap at 32gb"). Yes: C: gives
+    33 GB more than the thin client's data needs, left free right after TC_DATA ("Shrinking C: by <n> MB", the total).
+    No, or a C: that cannot give it (**"Windows (C:) cannot give 33 GB for desks: the thin client runs without
+    desks."**): the setup goes on as before, and the PC runs one desk. A PC that cannot run desks is not asked and
+    sees no text.
   - *A PC that has the thin client already (an upgrade from Windows):* the same question, before anything changes;
-    C: gives the 1 GB at the end of the upgrade, once the new version is in place. `-Desks Yes` or `-Desks No` answer
-    it without asking. Not asked when the disk already has 1 GB free, or when the room was given before.
+    C: gives the room at the end of the upgrade, once the new version is in place. **At the same version too** when
+    the room is missing (before 22 December 2026 it said "nothing to do" and stopped): on 1 only C: shrinks, the
+    system is not touched, then **"Done. Restart the PC: the desks are set up at its next start."**; on 2 "This PC
+    already has version <v>: nothing to do." A failed shrink: "It did not work. Nothing was changed." and "Run
+    install.cmd again, or tell IT." `-Desks Yes` or `-Desks No` answer it without asking. Not asked when the disk
+    already has the room free, or when the room was given before (a PC given the 1 GB room of 20 December keeps it:
+    its TC_DESKS has no room for the swap file and runs with compressed memory only).
   - *At the thin client's next start* on a PC that can run desks (section 14's conditions: 4 cores, 2 monitors
-    connected, 8 GB, virtualization), it makes TC_DESKS (1 GB, its own file system) in that free space once, and the
+    connected, 8 GB, virtualization), it makes TC_DESKS (33 GB: 1 GB and `host.swap_gb`, `tchost.desks_part_mb`; its
+    own file system) in that free space once, and the
     desks start as on a whole-disk PC, each with its own approval code.
   - *Removing the thin client* (from Windows or from the stick) deletes TC_DESKS too; from Windows, C: grows back
     over it.
@@ -3250,11 +3509,13 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
   `rootfs/usr/local/sbin/thinclient-host` (`facts`, `cmd_mode`, `desk_system`, `Host.system_ready`, `cmd_desk_system`,
   `cmd_desk`);
   `rootfs/etc/systemd/system/thinclient-desk@.service` (no `ExecStartPre`; `TimeoutStartSec=300`);
-  `windows/install-thinclient.ps1` (`-Desks`, `$desksMB`, `$desksAskText`, `$desksNoRoomText`, `Ask-Desks`,
-  `Shrink-ForDesks`); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
+  `windows/install-thinclient.ps1` (`-Desks`, `-SwapGB` (32, 0 to 64, as `host.swap_gb`), `$desksGB`, `$desksMB`,
+  `$desksAskText`, `$desksNoRoomText`, `$desksDoneText`, `$deskCores` (4) and `$deskMemoryGB` (8) as
+  `host.min_cpu_cores` and `host.min_memory_gb`, `$memorySoldShare` (90, as `tchost.MEMORY_SOLD_SHARE`),
+  `Test-CanRunDesks`, `Ask-Desks`, `Shrink-ForDesks`, `Add-Room` (the same-version shrink)); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
   `linux/uninstall-thinclient.sh` (TC_DESKS by name and type). Tests `tests/test_thinclient_desks_windows.py`,
-  `tests/test_thinclient_host.py`, `tests/test_thinclient_desktop.py`. No new setting: the room is TC_DESKS' fixed
-  size (`tchost.DESKS_PART_MB`).
+  `tests/test_thinclient_host.py`, `tests/test_thinclient_desktop.py`. The room follows TC_DESKS' size: the desks'
+  disks (`tchost.DESKS_PART_MB`) and `-SwapGB` (`host.swap_gb`).
 - **Setup checklist:** (1) the PC meets section 14's conditions; (2) run `install.cmd` (new setup or upgrade) in
   Windows and answer 1; (3) restart into the thin client: the log says "making TC_DESKS" and "the desks' system is
   ready in memory"; each desk shows its own approval code.
@@ -3379,8 +3640,8 @@ the placeholders of the same day.
 
 | Where | Situation | Text |
 |---|---|---|
-| Windows installer | the disk has no 1 GB free for desks | "Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no" |
-| Windows installer | C: cannot give 1 GB | "Windows (C:) cannot give 1 GB for desks: the thin client runs without desks." |
+| Windows installer | the disk has no 1 GB free for desks | ~~"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"~~ (replaced 22 December 2026 by the 33 GB text, section 20.6) |
+| Windows installer | C: cannot give 1 GB | ~~"Windows (C:) cannot give 1 GB for desks: the thin client runs without desks."~~ (replaced 22 December 2026, section 20.6) |
 | Stick menu, update | an older installed version: two restarts | "Done. The new version starts after the PC has restarted twice. Press Enter to restart." |
 | Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
 | Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
@@ -3422,7 +3683,9 @@ in one". The lines below were agreed before and saved for the next build; this u
     then (20261209-f6000dd v1.1 to 20261219-635a278 v1.12); the update now being built is therefore "v1.13 test" until
     it is published as v1.13.
   - **The release step adds the line** (`python3 integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py add
-    <build ID>`) before it signs the update's list, and commits it with the release record. An image cannot carry its
+    <build ID>`) before it signs the update's list, and commits it with the release record. From the update after
+    20261220-02b4f65 this is enforced (section 20.5): the list is signed with `--release` and checked with
+    `--check-short`. An image cannot carry its
     own line (its build ID names the commit it was built from), so the number reaches the PCs with the release:
     `stick_manifest.py` writes it into the signed list (`latest.json`, key `short`, covered by the signature; images
     from before ignore it), and `build_stick.sh` and `build_desktop.sh` write it beside the build ID (`short-version`).
@@ -3701,6 +3964,9 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
   cases grub-enter, grub-other and bootscreen-windows read the four lines; grub-space uses the hidden screen); tests
   `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
   `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
+- **Replaced in part (owner, 21 December 2026, "ok"; screens agreed 22 December 2026, Table 5):** the line now shows
+  from the start-up image's first step, through the image check, not only for the 3 seconds after it; see section
+  21.1.
 
 ## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P327)
 
@@ -3714,7 +3980,12 @@ signature keys (usb) work".
 | Printer | yes |
 | Wi-Fi / Bluetooth dongle, network adapter | yes |
 | USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked); pcscd, libccid and OpenSC's PKCS#11 module are in the image for Chromium's certificate store |
-| USB stick, USB disk, phone as storage, camera, anything else | blocked, in the session and on every desk |
+| USB camera (webcam, video class 0e) | yes, on the PC itself; never on a desk (owner, 22 December 2026) |
+| USB stick, USB disk, phone as storage, still camera, anything else | blocked, in the session and on every desk |
+
+The camera line replaces "camera ... blocked" for webcams (video class 0e) of 20 December 2026 (owner, 22 December 2026,
+"yes" to allowing USB cameras on the PC itself; they still never pass to desks). Still cameras and phones (class 06)
+stay blocked.
 
 Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start
 menu, before anyone signs in, can still use a new stick; (3) USB sound devices (headsets) are allowed. A blocked device
@@ -3723,7 +3994,8 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Workflow
 
 - **Person at the PC:** plugs in a keyboard, mouse, printer, headset, network or Wi-Fi/Bluetooth dongle or signature
-  token: it works as before. A stick, disk, phone (as storage) or camera does nothing; no message appears.
+  token: it works as before; a USB camera works on the PC itself (since 22 December 2026). A stick, disk, phone (as
+  storage) or still camera does nothing; no message appears.
 - **Making a new stick** (start menu, before sign-in): "Make a new stick" lists sticks as before; while its screen is
   open, sticks work; when it ends (done, back, failed), they are blocked again.
 - **Administrator:** sees each blocked device in the support report and in `tc-diag` (section "USB devices (P309)",
@@ -3733,8 +4005,8 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Logic
 
 - **By USB interface class**, per interface, so a keyboard with a card reader keeps its keys and loses the card reader:
-  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), e0 wireless
-    controller (Bluetooth, RNDIS): `usb.allow_classes`;
+  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), 0e video
+    (USB cameras, on the PC itself; 22 December 2026), e0 wireless controller (Bluetooth, RNDIS): `usb.allow_classes`;
   - vendor-specific (ff): only when the kernel has a network or Bluetooth driver for that interface (its modalias
     matches a module under `drivers/net/` or `drivers/bluetooth/`: USB Wi-Fi such as the TP-Link 0bda:c820 (rtw88),
     USB Ethernet such as r8152 or ax88179), or when the device's ID is in `usb.allow_ids` (a signature token without a
@@ -3742,8 +4014,10 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   - a Wi-Fi adapter in its "driver CD" mode (an ID that usb_modeswitch's own udev rules list, such as Realtek's
     0bda:1a2b): its storage interface is authorized without a driver, so usb_modeswitch can switch it (P248 keeps
     working); usb-storage is never bound by us;
-  - blocked: mass storage 08 and still image 06 (cameras, phones' PTP/MTP), which no class setting can allow; video
-    0e and everything else not listed.
+  - blocked: mass storage 08 and still image 06 (still cameras, phones' PTP/MTP), which no class setting can allow;
+    everything else not listed. (Video 0e was in this line until 22 December 2026.)
+  - desks: a desk is given a USB device only whole, and only when every interface is sound, HID, smart card or
+    Bluetooth (`tcusb.DESK_CLASSES`), so a USB camera stays with the PC itself and never reaches a desk.
 - **A storage driver bound by ID is taken off again** (review, 20 December 2026): usb-storage and uas (and their
   `ums-*` helpers) also bind by vendor and product ID, whatever class an interface declares (a device that says it is a
   smart card with a storage maker's ID), and a driver-CD interface authorized for usb_modeswitch must never become a
@@ -3804,7 +4078,7 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   | Setting | Default | Range | Who |
   |---|---|---|---|
   | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P327 | owner only |
-  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
+  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "0e", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
   | `usb.allow_ids` | `[]` | 0 to 32 IDs `vvvv:pppp` (lower-case hex): their vendor-specific interfaces are allowed (storage stays blocked) | admin |
 
 - Tests: `tests/test_thinclient_usb.py` (the rule, the kernel's lists, the system stick, the new-stick window, udev,
@@ -3814,8 +4088,726 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Setup checklist
 
 1. Nothing to set: the block is on by default in every image from P327.
-2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
+2. A company that needs another class adds it to `usb.allow_classes` in the signed settings (webcams, 0e, are in the
+   default since 22 December 2026; a company that does not want them leaves 0e out of its list);
    a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
+
+## 20. Start, pointer speed, view-only support, sign-in reload and the version name (update after 20261220-02b4f65)
+
+Lines of the next-build list for the thin-client update after 20261220-02b4f65 (owner, 21 December 2026). None of
+them adds a text a person sees. None adds a setting: the owner asked for the pointer speed fixed in the image, and the
+others have no number to set.
+
+### 20.1 The start no longer waits for the logo
+
+- **Workflow:** at every start the logo still comes together (`start_screen.seconds`, default 4, range 1 to 10,
+  unchanged), but the thin client looks for the page it is to open (the Desk, the Wi-Fi page or the approval page)
+  from the first moment and opens it as soon as it is ready, even before the logo is complete. On a slow network the
+  logo keeps playing as before, with the same messages at the same moments.
+- **Logic:** owner, 21 December 2026: "are you holding up booting to let user see the logo animation?", then "yes" to
+  putting the change on the list. Before, `go()` ran only after the animation (about 4.9 s every start). This changes
+  the agreement of 7 December 2026 ("the logo comes together ..., then the page the kiosk is to open follows"): the
+  logo no longer has to finish first. The messages under the logo ("Starting", "Waiting for the network",
+  "Getting your options") still wait until the logo is complete, and "Waiting for the network" still shows 8 seconds
+  after that, so a start that is not ready looks as it did.
+- **Code:** `rootfs/usr/share/thinclient/pages/start.html` (`go()` at load; `say` holds a message until `logoDone`).
+  Test: `tests/test_thinclient_start_screen.py`.
+
+### 20.2 Pointer speed a quarter step up, mice and touchpads
+
+- **Workflow:** nothing to set. Every mouse and touchpad moves the pointer faster than libinput's default.
+- **Logic:** owner, 21 December 2026: "the mouse is bit slow. its too much to build a setting in TC what we do instead
+  is increase the mouse speed by lets say 25%", and touchpads too ("both"). Fixed in the image, no setting, as the
+  owner asked. libinput's speed runs from -1 to 1 and is not a percentage; 0.25 is a quarter step up from its default
+  0, with its adaptive acceleration kept (a flat profile would give exactly 1.25 times but no acceleration). Before,
+  mice kept libinput's defaults ("Mice are never set here") and touchpads set only tap and scroll (P247).
+- **Code:** `rootfs/usr/share/thinclient/sway/config` (`input type:pointer pointer_accel 0.25`,
+  `input type:touchpad pointer_accel 0.25`); `tctouchpad` never sends `pointer_accel`. Test:
+  `tests/test_thinclient_sway.py`. Whether 0.25 feels right is checked on a real PC.
+
+### 20.3 Support sessions are view-only
+
+- **Workflow:** unchanged for the person (Accept or Decline, the banner, End now). The administrator sees the screen
+  and cannot type, click or paste into it, whatever viewer is used.
+- **Logic:** owner, 21 December 2026: "only the screen is shared. remote admin can't operate or execute any commands
+  in the remote session. thats the baseline", then "yes. add this item to next build". Before, sway gave wayvnc
+  screen capture and input, so an accepted session let the viewer type and click. Enforced on the thin client, so it
+  does not rest on the viewer's own view-only switch.
+- **Code:** `rootfs/usr/local/sbin/thinclient-vnc` starts `wayvnc --disable-input` ("Disable all remote input",
+  wayvnc `src/main.c`; present in 0.9.1, the version in Debian 13, checked 21 December 2026 against
+  packages.debian.org and the upstream tag): wayvnc binds no seat, virtual pointer, virtual keyboard or clipboard.
+  Test: `tests/test_thinclient_consent.py` (`ViewOnly`). The image test: an accepted session where the viewer types
+  and clicks and nothing reaches the thin client.
+
+### 20.4 The sign-in page reloads itself once when a part fails to load
+
+- **Workflow:** nothing to do the first time. If the sign-in page stops because one of its parts did not load (seen
+  on a laptop whose network came up late), it loads again by itself, once, with no text. If it fails again, the page
+  shows **"The sign-in page did not load. Check the network, then press Try again."** with a **"Try again"** button
+  (agreed, 22 December 2026, Table 8): the person checks the network and presses it; the page loads again, and shows
+  the same text if it fails once more. A page that loads shows the sign-in page as before.
+- **Logic:** owner, 21 December 2026: "yes" to putting it on the list. Seen on the second start of v1.13:
+  "Failed to fetch dynamically imported module: .../flow/stages/identification/chunks/....js"; the file loaded a
+  moment later. Once per sign-in: a mark in the tab's session storage, cleared when the page is opened afresh and kept
+  across the reload it makes, so a part that fails again shows the agreed text instead of reloading (no loop); "Try
+  again" reloads with the mark kept. The text covers the whole page (the page itself is broken), its styles inline. Only the sign-in
+  service's flow pages (`/if/flow/...`), top frame, and only the page's own parts (same origin).
+- **Code:** `rootfs/usr/share/thinclient/consent-extension/signin-reload.js` (page world, document start) and its
+  entry in `manifest.json`; no new permission. Test: `tests/test_thinclient_consent.py` (`SignInReload`).
+
+### 20.5 The version name: "v1.13", not "v1.13 test"
+
+- **Workflow (release step):** before signing the update's list, the release script adds the new build to a copy of
+  `versions.txt` (`tcshort.py add <build ID> --list <copy>`), signs with `stick_manifest.py ... --release --versions
+  <copy>`, and checks the signed list with `stick_manifest.py --out <dir> --version <build ID> --check-short <list
+  folder>` after signing, on the release stick's list and before publishing. After the release the line is committed
+  to `integrations/thinclient/versions.txt` with the release record.
+- **Logic:** owner, 21 December 2026: "the version-name fix: in next build". The release of 20261220-02b4f65 signed
+  its list before its line was in `versions.txt`, so every PC showed "v1.13 test". Its line is now in the list
+  (`20261220-02b4f65 v1.13`), so images from this update name it v1.13. `--release` refuses (writes nothing) a
+  version that is not in the list; `--check-short` refuses a list without `short`, with "v1.N test", for another
+  version, or (with `--versions`) with another number than the list gives. Whether PCs already on 20261220-02b4f65
+  correct their name without a new update: not checked.
+- **Code:** `integrations/thinclient/versions.txt`; `stick_manifest.py` (`release_short`, `short_problems`,
+  `check_short`, `--release`, `--check-short`). Test: `tests/test_thinclient_menu.py` (`ShortNumbers`).
+
+### 20.6 Texts agreed for this update (owner, 22 December 2026)
+
+Agreed by the owner on 22 December 2026 ("agree all eight screens and option a"); Table 3 is option B (a short text,
+no mirrored picture); Decision 3 option a: only `install.cmd` takes the 33 GB and the 60 GB from Windows. They replace
+the `TEXT_PENDING_OWNER` markers of 21 December 2026 (none is left).
+
+| Where | Situation | Text | What the person can do |
+|---|---|---|---|
+| Windows installer (Table 1) | the PC can run desks, no room yet, C: can give 33 GB (setup, upgrade, or the same version) | "Desks need 33 GB on this disk. Take 33 GB from Windows (C:) for them? Type 1 for yes, 2 for no" | 1 or 2 |
+| Windows installer (Table 1) | C: cannot give 33 GB | "Windows (C:) cannot give 33 GB for desks: the thin client runs without desks." | none; setup carries on |
+| Windows installer (Table 1) | the PC cannot run desks | no question, no text | none |
+| Windows installer (Table 1) | same version, answer 1 | "Shrinking C: by <n> MB", then "Done. Restart the PC: the desks are set up at its next start." | restart |
+| Windows installer (Table 1) | same version, answer 2 | "This PC already has version <v>: nothing to do." | none |
+| Windows installer (Table 2) | a desktop that passes the checks, no build room, C: can give 60 GB | "This PC can also be a build machine for your organization when nobody is using it. It needs 60 GB on this disk. Take 60 GB from Windows (C:) for it? Type 1 for yes, 2 for no" | 1 or 2 |
+| Windows installer (Table 2) | C: cannot give 60 GB (after the desks' 33 GB, if taken) | "Windows (C:) cannot give 60 GB for the build machine: it is not set up on this PC." | none |
+| Windows installer (Table 2) | a laptop, or the checks fail | no question, no text | none |
+| Windows installer (Table 2) | same version, answer 1 | "Done. Restart the PC: the build machine is set up at its next start." | restart |
+| Windows installer (Tables 1, 2) | shrinking fails | "It did not work. Nothing was changed." + "Run install.cmd again, or tell IT." | run again, or tell IT |
+| Second monitor (Table 3) | 8 to 15 GB, the PC otherwise runs desks | "A second desk needs 16 GB of memory in this PC. Ask IT." | unplug the monitor, or ask IT |
+| Second monitor (Table 3) | the PC cannot run desks at all | "This PC can run one desk only." | nothing |
+| Second monitor (Table 3) | the PC already runs its most desks | "This PC already runs all the desks it can." | nothing |
+| Second desk (Table 4) | unchanged, agreed 17 to 19 December 2026 | "Desk 2: press any key on the keyboard for this screen.", "Then this desk shows its approval code.", "Desk 2: plug in a keyboard and mouse for this screen.", "Desk 2 is starting…", "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." | as before |
+| Sign-in page (Table 8) | a part fails to load the first time | nothing: the page reloads itself once | wait |
+| Sign-in page (Table 8) | it fails again | "The sign-in page did not load. Check the network, then press Try again." and a "Try again" button | press Try again |
+
+The numbers in the installer's texts come from its parameters (`-SwapGB` 32 + 1, `-BuildVmGB` 60) and the second
+monitor's from `host.second_desk_memory_gb` (16): with the defaults the screen shows exactly the agreed text.
+
+**Memory compression without a new package (Decision 9).** zram is set up with `zramctl` (Debian 13: `/usr/sbin/zramctl`
+in `util-linux`, an essential package in every image; checked 22 December 2026 on packages.debian.org), `mkswap`,
+`swapon` and `losetup` (also `util-linux`) and `cryptsetup` (`cryptsetup-bin`, already in `CORE_PACKAGES` since
+P194); the `zram` kernel module is in `drivers/block`, which `drop_module_dirs` does not drop. No package was added
+(`thinclient.py` `CORE_PACKAGES` unchanged on this update).
+
+## 21. The stick's start screen from power-on, and desk room made by the stick (update after 20261220-02b4f65)
+
+Two lines of the next-build list (owner, 21 December 2026); their screens were agreed on 22 December 2026 ("agree all
+eight screens and option a": Tables 5 and 7 and Decision 4).
+
+### 21.1 "Press Space for the start menu" from the first second (P330 follow-up)
+
+- **Workflow:** a stick's start shows **"Starting the thin client… Press Space for the start menu"** from the start-up
+  image's first step, through the image check (about 25 s on the Lenovo V15 G4, where the screen was blank before),
+  and for `boot_menu.stick_seconds` (default 3, 0 to 10) after it. A Space counts as soon as the PC's keyboard is
+  ready (a Space held down counts once the keyboard is found): the start menu opens right after the check. Without a
+  Space the screen then shows **"Starting the thin client…"** until the approval, Wi-Fi or sign-in page. No keyboard:
+  as no Space. A check that refuses the system shows its texts as before ("The system in slot … was not started" and
+  the stick lines), on a cleared screen.
+
+  | Situation | Text shown | What the person can do |
+  |---|---|---|
+  | From the first second, through the image check | "Starting the thin client… Press Space for the start menu" | press Space |
+  | Space before the keyboard is ready | the same line; a Space counts once the keyboard is ready | wait |
+  | Space pressed | the start menu | pick a line |
+  | No Space, 3 s after the check | "Starting the thin client…" until the next page | wait |
+  | No keyboard | as no Space | wait |
+  | The image check refuses the system | unchanged texts | as before |
+- **Logic:** owner, 21 December 2026 ("ok"), replacing the 3-second window agreed on 20 December 2026 (P330): the
+  Lenovo's stick journal showed ~25 s of blank screen during the image check, the prompt for 3 s, then ~26 s blank,
+  and "no Space within 3 s" on both tries. The image check's own line ("Image check, slot A: …", an internal name) is
+  no longer written to the screen: it goes to the kernel log (the journal kept on TC_DATA) and to a serial console
+  when the start line names one (the virtual PC's test rounds read it there). The screen is shown only where the
+  running system's screen is: a line with `tc_slot=` and `tc_keywait=` above 0, never with `tc_mode=`, `tc_menu=`,
+  `tc_desk` or `tc_route=desktop`.
+- **Code:** `rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key` (new: draws the line, a background
+  helper reads the keyboard with busybox's `read -s -n 1 -t 1`, redraws every second, and on Space writes
+  `/run/thinclient-start-key.space`, kept into the running system), `init-bottom/thinclient-start-key` (new: ends the
+  helper before the running system starts), `rootfs/usr/lib/live/boot/0031-thinclient-verify` (`Tc_log`,
+  `Tc_screen_free`), `rootfs/usr/local/sbin/thinclient-start-key` (`EARLY`, `WAITING`, `draw`, `space_within(tick=)`),
+  `customize.sh` (the two steps executable). Tests: `tests/test_thinclient_start_key.py` (`FromTheFirstSecond`,
+  `WhenItShows`), `tests/test_thinclient_verify.py`.
+- **Not proven on a real PC yet:** how soon a laptop's own keyboard and a USB keyboard answer in the start-up image,
+  and whether the console font draws "…" (the start-up image has no font of its own; the running system's line had
+  the same character).
+
+### 21.2 Desk room made by the stick on PCs installed before v1.13 (P281 extension)
+
+- **Workflow:** an admin starts the PC from a stick and picks **"Update the installed thin client from this stick"**.
+  On a PC installed next to Windows that can run desks (processor cores, memory, virtualization, graphics for two
+  monitors; the monitors connected are not counted) but has no desk room (no `TC_DESKS`) and no 1 GB free on its
+  disk, the update is followed by **"Making room for desks…"**: the thin client's own data partition (TC_DATA,
+  4 GB) gives its last 1 GB to `TC_DESKS`; Windows is not touched. Done: the usual end text ("Done. The new version
+  starts at the next restart. Press Enter to restart.", or the "restarted twice" one). Not done: **"The thin client is
+  updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart."** When the stick and the
+  installed thin client have the same version, the stick's menu offers **"Set up desks on this PC"** instead (after
+  "Check this PC"), which does only the room and ends with its own texts (owner, 22 December 2026, "yes, agree all four
+  texts"): **"Done. The desks are set up at the next restart. Press Enter to restart."** or **"Desks could not be set up
+  on this PC; it runs one desk. Press Enter to restart."** Elsewhere nothing extra is shown.
+
+  | Situation | Text shown | What the person can do |
+  |---|---|---|
+  | Desks possible, no room, no free space: after the copy | "Making room for desks…" | wait |
+  | Room made | the usual end text | Enter |
+  | Room not made, update done | "The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart." | Enter |
+  | The PC cannot run desks, or has the room | nothing extra | as before |
+  | The update itself fails | "The update did not work. The installed thin client was not changed. Press Enter to go back." | Enter |
+  | "Set up desks on this PC": room made | "Done. The desks are set up at the next restart. Press Enter to restart." | Enter |
+  | "Set up desks on this PC": room not made | "Desks could not be set up on this PC; it runs one desk. Press Enter to restart." | Enter |
+- **Logic:** owner, 21 December 2026: "no. add this functionality to stick updates instead", then "A it is" (the room
+  from TC_DATA, 4 GB -> 3 GB, when the disk has no free space; this changes the agreement of 20 December 2026, where
+  the 1 GB came from free space or from shrinking Windows). Decision 4 (22 December 2026): PCs next to Windows normally
+  update over the network and a stick of the same version showed no update line, so the room has its own line at the
+  same version. Facts of 21 December 2026 (Lenovo V15 G4): TC_DATA 4083 MB, 1527 MB in use (two versions 710 + 704 MB,
+  journal 48 MB, an older copy 65 MB). The steps (`tcdeskroom`):
+  1. **Looked at, nothing changed if any fails:** both copies of the partition table whole and the same; the TC_DATA
+     partition is the one the menu found (its name and where it starts; a start the kernel does not tell is refused),
+     not mounted and held open by the stick alone (`O_EXCL`, until the partition table is written, so nothing can mount
+     it meanwhile), of the type the installer gives it (systemd-boot's XBOOTLDR since P305, or a basic data partition
+     with P296's hidden and no-letter attributes: Windows mounts neither, so a Windows resumed from Fast Startup cannot
+     write an old copy of it back), FAT32 by its own boot sector (and `vfat` by lsblk), its backup boot sector in the
+     reserved sectors, its two FATs the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a
+     free-cluster count, are accepted); no `TC_DESKS` and no 1 GB free; the clusters in use plus
+     `host.desk_room_margin_mb` fit in what TC_DATA keeps; no cluster beyond the new end is in use by no file. Every
+     file's SHA-256 is taken.
+  2. **TC_DATA made smaller in place:** each cluster in use beyond the new end is copied to a free one before it and
+     read back from the disk itself (the kernel's cached copy dropped first, `BLKFLSBUF`, so a failing or fake-capacity
+     disk is caught); then the files, folders and the first folder are pointed at the copies; the old clusters are
+     freed last. At every moment every file reads the same. A stop part-way leaves clusters in use by no file (the
+     copies, or the old clusters), whose chain may end in a cluster of a live file; `fsck.fat` frees them one by one,
+     and so does the next run of this step: when `fsck.fat -n`'s only finding is such clusters ("Reclaimed ... unused
+     clusters") and the stick's own walk finds them too, they are freed and logged, then the step runs again. (A stop
+     between the two FATs' copies of one sector, or between the boot sector and its backup, is refused at the next
+     run, nothing changed; a disk check repairs it.) Then every file's SHA-256 is compared, read again from the disk,
+     and `fsck.fat -n` runs again, and only then is the file system's size lowered. Its ID (`tc_data=` on the start
+     lines), label and files do not change. A refusal after anything was changed counts as a failure, never as
+     "nothing was changed".
+  3. **The partition table:** TC_DATA's entry ends 1 GB earlier (type, ID, name, attributes unchanged), `TC_DESKS` (a
+     Linux data partition, whole MiB) takes the room; both copies, the backup first. The kernel is told (`partx`) and
+     `TC_DESKS` gets ext4; if that last part does not work, the PC makes the file system at its next start
+     (thinclient-host does so for a `TC_DESKS` without one).
+  A failure in steps 2 or 3 leaves the files as they were (checked) and shows the "could not be set up" text. Only
+  PCs next to Windows (TC_DATA with the slots as folders) are concerned; a PC with the stick's layout on its disk has
+  its free space after its partitions.
+- **Setting:** `host.desk_room_margin_mb`, default 512, 256 to 2048: how much more than TC_DATA's files must still fit
+  in what TC_DATA keeps (room for the next versions' growth). The stick reads it from its own applied settings, else
+  the default.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcdeskroom.py` (new: `Fat32` with `walk`, `hashes`, `relocate`,
+  `shrink`, `drop_cache`, `lost`, `free`; `read_table`, `write_table`, `plan`, `needed`, `windows_leaves_alone`,
+  `make_room`, `fsck_fine`, `fsck_state`), `rootfs/usr/local/sbin/thinclient-menu`
+  (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `DESKS_DONE`, `DESKS_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
+  `do_desks`, `lines`, `facts`), `tchost.DESKS_PART_MB` (1024), `tcsettings.py` (`host.desk_room_margin_mb`). Tests:
+  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk;
+  one and eight sectors per cluster, 512-byte and 4K sectors, long names, a stop part-way and the run after it),
+  `tests/test_thinclient_menu.py`.
+- **Not proven on a real PC yet:** the whole step on a PC next to Windows (the Lenovo V15 G4 is the first), and how
+  long the move takes there. A later Windows `install.cmd` Upgrade still makes a TC_DATA under 4 GB that sits right
+  after C: 4 GB again by taking about 1 GB more from C: (its P222 step; `TC_DESKS` is not touched by it).
+
+## 22. The PC's clock next to Windows, and the time from our server
+
+Found 21 December 2026 on a laptop with the thin client installed next to Windows: its report lines were stamped about
+5.5 hours ahead (IST is UTC+5:30). The owner, 21 December 2026: "detect and correct time to local in next update"; the
+approach was agreed with the owner on 22 December 2026 (below). No screen and no text: nothing a person sees changes,
+except that the time is right.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do. The default wait for the internet time (30 seconds) suits
+  an office whose network lets the internet time through. Where it is blocked, a shorter wait can go into the company's
+  settings profile (`"clock": {"server_wait_seconds": 10}`, 5 to 600) and be signed with `sign_settings.py` as any
+  other setting.
+- **Every start (nobody does anything):** before the network comes up, the thin client looks at the PC's own disks.
+  With Windows on them it reads the PC's hardware clock as local time, as Windows keeps it; without Windows it reads it
+  as UTC, as before. Once the network is up, the usual internet time corrects the clock; if it has not arrived within
+  `clock.server_wait_seconds`, the clock is taken from our own server.
+- **Back in Windows:** Windows finds its clock as it left it. The thin client never writes the hardware clock on a PC
+  with Windows.
+- **Exceptions:** no internet time and no answer from our servers for about five minutes: the clock stays as the
+  hardware clock gave it, and the support report says so.
+
+### Logic
+
+- **Windows present: the hardware clock is local time, read and never written** (agreed 22 December 2026). Windows
+  keeps the hardware clock in local time and changes it at its own time sync; a thin client that wrote UTC into it
+  (the kernel's 11-minute copy, which systemd-timesyncd turns on when it is in UTC mode) would leave Windows' clock off
+  by the zone's offset. "Windows present" means a partition on one of the PC's own disks (not removable, not USB) that
+  is a Microsoft reserved or Windows recovery partition, or holds NTFS or BitLocker. It is checked at every start,
+  so a stick started on a Windows PC is covered as well as an install next to Windows.
+- **The thin client only: UTC, as before** (agreed 22 December 2026). Such a PC keeps the hardware clock in UTC, and
+  the internet time keeps it right as before.
+- **The local zone is the image's time zone** (the build profile's `timezone`). A Windows set to another zone, or a
+  Windows told to keep the hardware clock in UTC, starts the thin client off by the difference until the network
+  corrects it.
+- **Then the network at every start** (agreed 22 December 2026): the usual internet time (systemd-timesyncd, Debian's
+  pool or the profile's `ntp_servers`); when it is blocked, the time our own server gives over its normal secure
+  connection: the Date of an HTTPS answer from the settings file's address, the Desk's or the updates' (https only, the
+  certificate checked as for any request). The clock is moved only when it is off by more than 3 seconds. A PC whose
+  clock is so far off that our server's certificate is not yet or no longer valid cannot use this step; the internet
+  time still corrects it.
+- **One setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `clock.server_wait_seconds` | 30 | 5 to 600 | the company's administrator, in the signed settings |
+
+  Thirty seconds lets the internet time arrive on a slow start (Wi-Fi, DHCP) before our server is asked.
+- **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
+- **What it replaced:** before, every PC read the hardware clock as UTC (no `/etc/adjtime`), and when the internet time
+  was blocked nothing corrected it.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcclock.py` | Windows present or not (`windows_present`, `is_windows_part`), the hardware clock read as local time (`rtc_as_local`), `/etc/adjtime`'s two texts, our server's Date (`http_date`, `server_time`, `needs_step`, `server_urls`) |
+| `rootfs/usr/local/sbin/thinclient-clock` (`rtc`, `net`, `status`) | The two start steps; `status` prints Windows found or not, the mode and whether the internet time is in use |
+| `rootfs/etc/systemd/system/thinclient-clock-rtc.service` | Early in every start, before `systemd-timesyncd.service` and `time-set.target` |
+| `rootfs/etc/systemd/system/thinclient-clock-net.service` | After the start; nothing waits for it |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['clock']`, `LIMITS['clock.server_wait_seconds']`, `check`, `files`), `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`), `thinclient-settings` (`RESTART['clock']`) | The setting, its range and `/etc/thinclient/clock.json` (group `clock`: nothing restarts) |
+| `customize.sh` | Enables both units; the image has no `/etc/adjtime` of its own |
+| `thinclient-support-report` | Carries both units' lines |
+
+The log lines ("Windows found (...): the hardware clock is local time (...) and is never written; the clock moved by
+... s", "no Windows on this PC: the hardware clock is read as UTC", "the internet time is in use", "no internet time:
+the clock was set from our server (...), moved by ... s") are in the support report. What systemd must keep doing is in
+the register, `docs/upstream-customizations.md`, THINCLIENT-18. Tests: `tests/test_thinclient_clock.py`.
+
+### Setup checklist
+
+1. Nothing for the defaults. Where the office network blocks the internet time, check that the thin client reaches
+   the settings file's address over HTTPS (it must anyway).
+2. **On a real PC next to Windows** (not covered by the tests): start the thin client, check `thinclient-clock status`
+   (over the admins' SSH) shows `"mode": "LOCAL"` and the clock matches a phone; start Windows and check its clock is
+   still right; back in the thin client after more than 11 minutes, check again.
+3. **On a PC with the thin client only:** `"mode": "UTC"`, the clock right.
+4. **With the internet time blocked** (a test network that drops port 123): the support report says "set from our
+   server" and the clock is right.
+
+Written with AI assistance (Claude Code).
+
+## 23. Speaker, microphone and camera; the Desk bar's clock, volume and calculator (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small calendar /
+make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give speaker icon to
+left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker / bring it in
+Alt+tab rotation along with other apps". The Desk page's half (the bar, the calendar, the calculator) is in
+`docs/guides/desk-portal.md`, "The Desk bar's clock, volume and calculator"; this section is the thin client's half.
+
+### Workflow
+
+1. The PC starts. `thinclient-sound` sets the level kept for this PC (or 70 the first time) on its sound card, turns the
+   other playback controls (PCM, Speaker, Headphone, Front) on at 0 dB and the microphone (Capture) on, and does it
+   again whenever a sound card comes or goes (a USB headset plugged in, a USB sound device the PC lends a desk).
+2. The person signs in. The Desk page shows the calculator, the speaker (only when the thin client says it has a sound
+   card) and the date and time before the person's icon.
+3. The person moves the volume slider. The page asks the consent extension, the extension its helper
+   (`thinclient-consent-host`, `{"type": "volume", "level": N}`), the helper `thinclient-sound` over
+   `/run/thinclient/sound.sock`. The level applies at once and is kept on `TC_DATA` (`sound.json`), so the PC starts
+   with it next time. 0 switches the card's playback off (mute).
+4. A call in the Desk's chat (Matrix, in a later version) uses the camera and the microphone without Chromium's question,
+   because the Desk's host and the chat's host (`media.hosts`) are in `VideoCaptureAllowedUrls` and
+   `AudioCaptureAllowedUrls`.
+
+### Logic
+
+- **Where the sound goes.** No sound server runs: Chromium plays to and records from ALSA's "default" card itself, so
+  the kiosk user is in the `audio` group (and, as before, `video` for `/dev/video*`).
+  - On a PC without desks: the PC's own card.
+  - In a desk VM: the desk's own card. Desk 1 has the PC's own sound as an emulated Intel HD Audio card (QEMU's
+    `-audiodev alsa` with `hda-duplex`: speaker and microphone); QEMU scales the desk's sound by the desk's own level
+    before it reaches the PC's card (its mixing engine; its ALSA output has no volume of its own), so each desk sets its
+    own level on its own card. Desks 2 and up have sound only from a USB headset or speaker on their seat, which the PC
+    lends them whole (as before, P281); the level then applies on that device inside the desk.
+  - The PC under its desks keeps its card at its own stored level (70 until set; nobody sets it from a page there).
+- **The level is kept per PC**, across restarts. On `TC_DATA` when the data partition is mounted; otherwise in memory until the next start. A desk keeps its
+  own on its own data disk.
+- **Drivers.** Before 22 December 2026 the default profile left out all of `kernel/sound` and
+  `kernel/drivers/media/usb`, so no PC and no desk had a speaker, a microphone or a webcam driver (and `thinclient-host`
+  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the USB TV tuners are left out;
+  the PCs' own sound (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that
+  sets `drop_module_dirs` itself must leave them out of its list too.
+- **Laptop built-in microphones** (owner, 22 December 2026: "go as recommended"). Most Intel laptops from about 2020,
+  and some AMD ones, record from their built-in microphones through the audio DSP (Intel's SOF, AMD's ACP), whose
+  drivers are under `sound/soc` and which loads its firmware from Debian's `firmware-sof-signed`. Until this change
+  `sound/soc` was left out and that firmware was not in the image, so such a microphone had no driver. Now
+  `sound/soc` (with `sound/hda/ext` and the SoundWire bus in `drivers/soundwire`, never left out) stays and
+  `firmware-sof-signed` is in the default `firmware_packages`. Size, measured from Debian's packages (not from a
+  built image; Debian 13's kernel 6.12.117 and `firmware-sof-signed` 2025.01-1): the drivers under `sound/soc` are
+  3.6 MB (181 modules, already compressed); the firmware is 35 MB as files, 290 different ones, about 9 MB compressed;
+  so about 13 MB more in the image, estimated, not checked on a build.
+- **USB cameras work on the PC itself** (owner, 22 December 2026, "yes"): video class `0e` is in the default
+  `usb.allow_classes` (section 19), replacing the line of the USB table of 20 December 2026 that blocked them; the
+  webcam's microphone (audio class `01`) works as before. A desk never gets a webcam: a desk takes a USB device only
+  whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a webcam has
+  a video interface.
+- **Chromium.** The Desk's browser: `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list the Desk's host and
+  the hosts in `media.hosts` (the chat's host), each exactly (`https://<host>`, no `[*.]`). Each host in `media.hosts`
+  must be one of ours: the Desk's host or under one of `allowed_hosts` (else the signed file is refused). Review of
+  22 December 2026 (within the owner's "our own sites"): before, every allowed host with its subdomains had them, which
+  reached any site under our domains. Any other page that can open at all still asks the person (the kiosk may not
+  show Chromium's question, so a chat on a host not listed has no camera). This changes P235's "ask first" ("no page gets the camera without the person's yes"; until
+  15 December 2026 for the enrolment page's QR code), kept by the owner on 22 December 2026 ("yes"). The Web window (government sites) and Personal are unchanged: no camera, no
+  microphone (`AudioCaptureAllowed`/`VideoCaptureAllowed` false in the Web window).
+- **No package is added.** ALSA's library (`libasound.so.2`, already there for Chromium and QEMU) is called through
+  `ctypes`; `alsa-utils` (amixer, alsactl) is not in the image.
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsound.py` (the level, the mixer, the store, the watch),
+  `rootfs/usr/local/sbin/thinclient-sound` (`serve`, `apply`), `rootfs/etc/systemd/system/thinclient-sound.service`
+  (enabled in `customize.sh`; the kiosk user joins `audio` there).
+- `thinclient-consent-host` (`volume_answer`), the consent extension's `background.js` (`volumeWaiters`, the Desk's
+  origin only) and `content.js` (`thinclient-volume-ask` / `thinclient-volume` with the page).
+- `tcsettings.chromium_policy` (`VideoCaptureAllowedUrls`, `AudioCaptureAllowedUrls`); `thinclient.py`
+  `DEFAULTS['drop_module_dirs']`, `MODULE_DIR` (a `kernel/sound/...` folder may be named).
+- Settings: `media.hosts` (default `[]`: the Desk's host only; at most 10 host names, each exactly, each one of ours;
+  in the signed file, set by the company's administrator; left out of the file while empty; a change rewrites the
+  kiosk's policy, group `kiosk`, so the kiosk starts again) in `tcsettings` (`DEFAULTS['media']`, `media_errors`,
+  `media_urls`) and `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`). `DEFAULT_LEVEL` (70) and the
+  microphone's level (80) are constants in `tcsound.py` for now.
+- Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
+  extension's check, the drivers and the laptop microphones' driver and firmware, the policy);
+  `tests/test_thinclient.py` (the module check with the new default).
+
+### What only a real PC shows (not checked)
+
+- That the PC's own card plays and records at the levels set (the card's control names vary: the volume is the first of
+  Master, PCM, Speaker, Headphone, Headset).
+- Newer laptops whose sound goes through the audio DSP (`sound/soc`, `firmware-sof-signed`): that the driver loads,
+  that the speaker plays and that the built-in microphone records. On such laptops the built-in microphone is often a
+  separate recording device of the card (Intel: "DMIC", usually device 6) or a card of its own (AMD: `acp6x`), while
+  Chromium and desk 1's QEMU record from ALSA's "default" (the first card's first device), and no sound server picks
+  the microphone. Not checked whether the default then reaches the built-in microphone; if it does not, making it the
+  default is a further change for the owner.
+- A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
+- Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
+- A USB webcam on a PC without desks, in a Desk call; and on a PC with desks, that it stays with the PC.
+- Whether Chromium in the kiosk shows its own question for a page outside the list.
+
+### Setup checklist
+
+1. Nothing to set for the speaker and the microphone: every image from this change carries the drivers, the service and
+   the policy.
+2. Nothing to set for webcams: `0e` is in the default `usb.allow_classes` (section 19); a company without webcams may
+   leave it out of its list.
+3. After a new image, on a real PC: play a sound on the Desk, move the slider to 0 and back, restart and check that the
+   level stayed; on a PC with desks, the same in desk 1 and with a USB headset on desk 2.
+
+Written with AI assistance (Claude).
+
+## 24. The locale: India by default; dates as dd-MMM-yy (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "build 'locale' as configurable item with default set to india / force date format
+in dd-mmm-yy format as far as possible".
+
+### Workflow
+
+1. Nothing to set for India: every image from this change starts in English (India) and the time zone Asia/Kolkata.
+2. Another company sets `locale` in its profile (for the image) or in the signed settings (for PCs already out). The
+   time zone changes at once; the browsers' language at the kiosk's next start.
+3. Where one value must differ (a branch in another time zone), `timezone` or `language` is set and wins over the
+   locale.
+
+### Logic
+
+- **Two locales for now, checked in code** (`tcsettings.LOCALES`): `india` = `en-IN` and `Asia/Kolkata` (the default);
+  `uk` = `en-GB` and `Europe/London`. A new one is a line there and a test. Before 22 December 2026 the defaults were
+  `en-US` and `UTC`.
+- **What it sets:** Chromium's `--lang` for the Desk, the Web window and Personal (Chromium shows its own screens in
+  British English for en-IN; its en-GB language pack is kept in every image); the PC's time zone (`/etc/localtime`,
+  `/etc/timezone`), which the Desk bar's clock, the ERP's restricted hours (`tcsession.timezone`) and the logs use.
+- **Not the system's own locale.** The system stays on `C.UTF-8`: the image has no locale data (Debian's `locales`
+  package would be a new package, the owner's tool choice) and nothing on the thin client prints dates through it.
+- **Dates as dd-MMM-yy, as far as possible.** Every date the thin client itself shows people is in that form: today
+  only the Desk bar's second line ("22-Dec-26"). A search of the image found no other date shown to people; the logs,
+  the support report and the file names keep ISO dates (2026-12-22) because they are for machines and sorting.
+  Pages (the ERP, the Drive, government sites) format their own dates: Chromium's en-IN gives them 22/12/2026, and no
+  browser setting forces dd-MMM-yy on a page. The ERP's own date format is the ERP's system setting, outside the thin
+  client.
+- **PCs with older images.** The signed file carries the language the locale gives (`en-IN`), and leaves out `locale`
+  at its default and an empty `timezone` (`thinclient.leave_out_defaults`), so images built before this change still
+  take it. A signed file made before this change carries `language: en-US`, which wins until the file is signed again.
+- **The build cache.** `TC_LANGUAGE` is part of the base layer's key (it chooses the language packs), so the first
+  image after this change builds the base again once; the packs it keeps are the same (en-US, en-GB).
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsettings.py`: `LOCALES`, `DEFAULTS['locale']`, `language()`, `timezone()`,
+  `point_localtime()`, `files()` (`etc/timezone`, group `locale`), the checks; `thinclient-settings` (`RESTART['locale']`:
+  nothing restarts); `thinclient.py` (`DEFAULTS`, `check_profile`, `operational`, `build_env`); `thinclient-profile-ctl`
+  (`kiosk_look`).
+- Settings:
+
+  | Setting | Default | Range | Who |
+  |---|---|---|---|
+  | `locale` | `india` | `india`, `uk` | admin |
+  | `language` | `""` (the locale's) | `""` or a tag such as `en-IN` | admin |
+  | `timezone` | `""` (the locale's) | `""`, `UTC` or `Area/City` | admin |
+
+- Refusals: "locale must be one of india, uk", "language must look like en-IN, or be "" (the locale's)",
+  "timezone must be UTC or Area/City, or "" (the locale's)".
+- Tests: `tests/test_thinclient_locale.py`.
+
+### What only a real PC shows (not checked)
+
+- That Chromium already running follows a new time zone from the signed settings without a restart.
+- Pointing `/etc/localtime` is tested only where the test machine makes symbolic links (Linux).
+
+### Setup checklist
+
+1. India: nothing to set.
+2. Elsewhere: `locale` in the profile or the signed settings; `timezone` or `language` only for an exception.
+3. After a new image: the Desk bar shows the local time, and Chromium's own screens are in English.
+
+## 25. The session lock, unlocked with the person's passkey (owner, 21 December 2026; screens agreed 22 December 2026)
+
+The owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again"; "setup
+win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off time and
+switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say 1hr? if
+someone want it desparately, they just can restart pc". Screens (Table 6) agreed 22 December 2026 ("agree all eight
+screens and option a"), with the first name shown and no sign-out button. Decision 2 the same day: the phone-app unlock
+"build but dont apply until mobile app is ready".
+
+### Workflow
+
+- **Locking.** A signed-in person presses Win+L, or nobody touches the keyboard, mouse or touchpad for 15 minutes
+  (`lock.idle_minutes`). The screen shows the organization's logo, "Locked. <first name> is signed in." and **Unlock**.
+  Nothing of the Desk or the Web window is visible, and no key does anything but type into the lock.
+- **Unlocking.** The person presses **Unlock**: the sign-in service's passkey page opens, as at sign-in (phone or
+  key). With their own passkey they are back exactly where they were; nothing was closed.
+- **Someone else.** Another person's passkey: "Only <first name> can unlock this screen. To use this PC now, restart
+  it." Restarting the PC ends the session; nothing of it is shown.
+- **It did not work.** Cancelled, timed out or failed: "Unlock did not work. The screen is still locked." and
+  **Unlock** again. On a PC with several desks where the phone cannot be used now: "Phone sign-in is not available on
+  this PC right now. Ask your administrator." (agreed 18 December 2026, shown by the sign-in page as at sign-in).
+- **An hour away.** One hour without input (`web.idle_minutes`, 60): the session ends. The Web window is saved and
+  wiped (as before, now at 60 minutes), and the sign-in page shows, with no extra text.
+- **Nobody signed in.** Win+L does nothing and nothing locks by itself.
+- **Several desks.** Each desk locks on its own; the others are not affected.
+- The monitor still goes off after `power.screen_off_minutes` (10) and the PC powers off at the sign-in page after
+  `power.poweroff_minutes` (60), as before.
+
+| Situation | Text shown | What the person can do |
+|---|---|---|
+| Signed in, Win+L, or 15 min without input | the organization's logo, "Locked. <first name> is signed in." and "Unlock" | press Unlock |
+| Unlock pressed | the sign-in service's passkey prompt, as at sign-in | use the phone or key |
+| The same person's passkey | back exactly where they were | work |
+| Locked, no name known (the Desk did not say, no e-mail) | the organization's logo, "Locked." and "Unlock" (owner, 22 December 2026) | press Unlock |
+| Another person's passkey | "Only <first name> can unlock this screen. To use this PC now, restart it." | restart the PC |
+| Another person's passkey, no name known | "Only the person who is signed in can unlock this screen. To use this PC now, restart it." (owner, 22 December 2026) | restart the PC |
+| Passkey cancelled, timed out or failed | "Unlock did not work. The screen is still locked." and "Unlock" | press Unlock again |
+| Phone sign-in not available (desks, Bluetooth) | "Phone sign-in is not available on this PC right now. Ask your administrator." | ask the administrator |
+| 1 hour without input | the session ends; the sign-in page | sign in |
+| Nobody signed in | Win+L does nothing; no lock | none |
+
+### Logic
+
+- **Who may unlock** (owner, 21 December 2026: "unlocking by the passkey again"): only the person whose session is open.
+  Checked by `thinclient-lock` itself, never by a page: after the passkey the lock window is on the sign-in service's
+  "who am I" (`/api/v3/core/users/me/`); the service takes that browser's cookies and asks the sign-in service; the
+  answer's e-mail must equal the session's user (the business system's user, which the business system makes from the
+  sign-in service's e-mail at sign-in), compared without regard to case, and the answer must be from the same sign-in
+  account: `thinclient-profile-ctl`'s session holds only the e-mail, so the account's number (authentik's `pk`) is noted
+  at the session's first unlock and every later unlock must give the same one. An answer given while an administrator
+  acts as someone else (authentik's `original`) never unlocks. No answer, an inactive user, no account number or any
+  other e-mail or account keeps the screen locked. The lock browser's cookies (and with them any sign-in it got) are
+  deleted after every answer and every time the lock page is shown again, whatever brought it back (review of
+  22 December 2026). The lock browser starts without extensions (the kiosk's flags less `--load-extension`, plus
+  `--disable-extensions`), so the consent extension cannot send its page to the Desk.
+- **The lock never signs in to the business system.** A second sign-in of the same person from another browser on a
+  second device ends the first (one second device at a time, P172, `portal/sso.py`), so the lock window talks only to
+  the sign-in service. Its address is found by following the Desk's own redirects without cookies (the gateway sends a
+  stranger to the sign-in service, which names its sign-in flow); the flow is the one the Desk's sign-in uses. The
+  sign-in service's login stage does not end other sessions (`terminate_other_sessions: false` in the blueprint), so
+  the passkey check leaves the Desk's sign-in as it was (live sign-in service: not checked).
+- **Never unlocked by a failure** (owner's rule for this build): the lock browser ending, its window missing for 3
+  seconds (or not there 30 seconds after the lock), or the lock service starting while the screen was locked all end
+  the session: the kiosk starts again on the sign-in page. Until then the empty lock workspace stays, with no binding.
+  The same when `thinclient-profile-ctl` says the session is no longer open (or another one is). When it does not
+  answer, nothing is known and the screen stays locked (review of 22 December 2026: before, no answer was read as "no
+  session" and dropped the lock without ending the session). The lock is let go only by the unlock (sway's default
+  mode and the person's workspace) or, after the session's end, once no session or a new one is open (sway's default
+  mode; the workspace is left to the new kiosk, so the ended Desk never comes back).
+- **Nothing else comes forward.** While locked, sway is in a binding mode without any acting binding (Win+L does
+  nothing there), the lock window is full screen over every monitor with the keyboard and is put back in front at
+  once if anything else gets it, and every other service's sway commands leave out focus, full screen and workspace
+  switches. Alt+Tab is not a sway binding: in the lock window it reaches only the lock page. The keys that close a
+  Chromium window or tab or quit it (Ctrl+W, Ctrl+Shift+W, Ctrl+F4, Ctrl+Q, Ctrl+Shift+Q, Alt+F4) are bound to "nop"
+  in the lock's mode, so sway takes them and a passer-by cannot end someone's session from the lock screen (review of
+  22 December 2026; before, Ctrl+W closed the lock browser and ended the session). A page cannot cancel these keys and
+  Chromium has no policy for them. If the lock browser still ends, the session ends (as a restart would), never an
+  unlock. Not checked on a real PC: that sway matches the Shift forms with `--to-code`.
+- **The first name** is the first word of the full name the Desk shows on its user button (handed over by the kiosk's
+  extension, for the Desk's own address only), else the part of the e-mail address before "@".
+- **The session's end after an hour** replaces "the session never ends by idle on the thin client" (before this
+  build only the Web window ended, after 15 minutes). `web.idle_minutes` 15 -> 60, range 5 to 240 kept.
+- **Phone-app unlock** (Decision 2): built switched off (`lock.phone_unlock`, default false). Table 9's texts are not
+  agreed (`tclock.TEXT_PENDING_OWNER`); with the switch on, the lock page shows the pending line with two digits and
+  nothing answers it yet. It is switched on only after the phone app and its server part exist and the owner has
+  agreed the texts.
+
+### Code
+
+| Where | What |
+|---|---|
+| `rootfs/usr/local/sbin/thinclient-lock`, `thinclient-lock.service` | The root service: `now` (Win+L), `name`, `status` on `/run/thinclient/lock.sock` (kiosk user and root); the idle lock and the session's end; the lock window, its control pipe and the unlock check; the watchdog |
+| `rootfs/usr/local/lib/thinclient/tclock.py` | The texts (`TEXTS`, `TEXT_PENDING_OWNER`), `same_person`, `account`, `signin_url`, `whoami`, `due`, the lock state for `tcwindow` (`locked_pid`, `while_locked`), `Cdp` |
+| `rootfs/usr/share/thinclient/pages/lock.html` | The lock page: logo, text, Unlock |
+| `rootfs/usr/share/thinclient/sway/config` | `bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now`; the mode `thinclient-lock` (Win+L and the closing keys bound to `nop`) |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` | `Sway.locked`, `is_lock_window`; `command` filtered while locked |
+| `consent-extension/content.js`, `background.js`, `sbin/thinclient-consent-host` | `tc-name`: the Desk's full name and user to the lock |
+| `tcsettings.py` (`DEFAULTS['lock']`, `LIMITS`, `lock_settings`, `files`), `thinclient.py` (`leave_out_defaults`) | The settings and `/etc/thinclient/lock.json` (group `lock`: nothing restarts) |
+
+Settings (in the signed file; who changes them: the company's administrator):
+
+| Setting | Default | Range |
+|---|---|---|
+| `lock.idle_minutes` | 15 | 1 to 120 |
+| `lock.unlock_seconds` | 120 | 30 to 600 |
+| `lock.phone_unlock` | false | true or false (keep false until the phone app exists) |
+| `web.idle_minutes` (the session's end) | 60 | 5 to 240 |
+
+Tests: `tests/test_thinclient_lock.py`; `tests/test_thinclient_sway.py` (the one binding); `tests/test_thinclient_web.py`.
+
+### Setup checklist
+
+1. Nothing to set: the lock is in the image and on by default (Win+L and 15 minutes).
+2. A different idle time: `"lock": {"idle_minutes": 10}` in the company's settings profile, then sign the file.
+3. After the update, on a real PC (cannot be tested without one): sign in, press Win+L, unlock with the own passkey;
+   try another person's passkey; cancel the passkey prompt; leave the lock for 2 minutes on the passkey page; wait 15
+   minutes without input; on a PC with two desks, lock one desk and use the other.
+
+Written with AI assistance (Claude).
+
+## 26. Windows jobs: a restart into Windows for what only Windows can do, and back (owner, 21 December 2026)
+
+The owner, 21 December 2026: "if you ever have to do install or something in booted os, can you automate the process
+like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to adding it; 22 December
+2026: "in this build. do it now". Only on a PC where the thin client is installed next to Windows (the office desktop
+option, set up from Windows with `install.cmd`); not for desks, sticks, or a PC set up from Linux. No text of ours on
+the screen: a person sees the PC restart, Windows' own start screen, Windows' own restart and the thin client again.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do while the jobs stay off. A PC set up with `install.cmd` from this bundle (or brought
+  up to date by running `install.cmd` again, which renews Windows' task) can take jobs once they are switched on.
+  **Shipped off** (owner, 22 December 2026: "go, ship windows jobs off by default"): the default is 0, so no PC restarts
+  into Windows by itself. The administrator switches it on in the company's settings profile
+  (`"update": {"windows_job_idle_minutes": 10}`, 1 to 240 minutes without input; 0 turns the restarts off again) and
+  signs it with `sign_settings.py` as any other setting, only after one check on a real PC with Windows: the
+  firmware's one-time start (BootNext) reaches Windows and comes back, and BitLocker does not ask for its recovery key
+  on that restart.
+- **When a job is needed (nobody does anything):** every 3 minutes the thin client looks whether the PC needs a job of
+  a kind on its list (below) and whether Windows' task said it can do that kind. At a safe moment it writes the job
+  note on TC_DATA (`windows-job.json`), sets the firmware's one-time start (BootNext) to Windows Boot Manager, and
+  restarts. Windows starts; its task `ThinClientBootOrder` (SYSTEM, at every Windows start) does the job, writes the
+  result into the note, sets Windows' one-time start to the thin client and restarts. The thin client starts again and
+  writes the result to `windows-job.log` on TC_DATA, which the support report carries.
+- **The jobs (the fixed list, `tcwinjob.KINDS`; what our code needs Windows for today):**
+  - `entry-name`: the firmware boot entry made by Windows (`bcdedit`) still has an old name (the brand name of before
+    15 December 2026). The thin client leaves entries that Windows manages alone, so until now it kept that name until
+    `install.cmd` ran again. Windows renames it "Thin Client".
+  - `boot-order`: the thin client's entry is not first in the firmware's start order. Windows' task puts it first (it
+    does so at every Windows start anyway, P305); the job is a Windows start so that it runs.
+  No other kind exists yet (no Secure Boot key, firmware or driver job is in our code); a new kind needs a new image and
+  a new Windows task, both with it on their list.
+- **Exceptions:**
+  - **Someone signs in to Windows in the meantime** (or Windows signs someone in by itself): the job is done, the PC is
+    not restarted, and the result says so. The thin client stays first in the start order, so the next restart reaches
+    it.
+  - **Windows' task does not answer** (an older task, a Windows that did not start, an update screen): the next thin
+    client start counts it as a failed try and tries once more; after the second, the job is given up.
+  - **A job given up:** its line goes to `windows-job.log` and the support report is sent at once. No job starts while it
+    is given up and still needed; it is cleared by itself once it is no longer needed (for example after someone started
+    Windows and its task did the job then). The admin reads the report and follows the SOP.
+  - **A note that cannot be read:** no job starts; reported once each start; the admin removes the note (SOP).
+
+### Logic
+
+- **Windows does only kinds from its own list** (a rule of this build, 22 December 2026: no command ever comes from
+  the note or the network). The note names a kind, never a command; the boot entry is the
+  one in Windows' own record (`install.json`), never one from the note. A note with an unknown kind, a field too many or
+  missing, or out of range is refused ("failed", "refused by Windows: ...") and nothing is run.
+- **The thin client starts only kinds Windows says it can do** (`windows-jobs-ready.json`, written by the task at every
+  run while TC_DATA is well). A PC whose task is older than this never gets a job, so it is never left in Windows.
+- **No loop, ever:** one job at a time; at most 2 tries (2 restarts into Windows) per job; a try fails when Windows
+  wrote no result, wrote "failed", or did the job and the need is still there; after the second the job is given up and
+  reported; a new job starts only 7 days after the last one began. These numbers are rules, not settings.
+- **A safe moment only:** nobody signed in (the profile service's presence, as for the power-off, P251), no key, mouse
+  or touchpad input for `update.windows_job_idle_minutes`, nothing being written (an update, boot files, an install, a
+  new stick, the build VM: `tcpower.busy`), not a version on trial (its two tries are its own), and the PC runs one desk
+  (never a host for desk VMs: a restart would end every desk's session). Windows restarts only when nobody is signed in
+  to Windows. Anything in doubt: no restart.
+- **The setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `update.windows_job_idle_minutes` | 0 (off) | 0 to 240 (0 = no job restarts) | the company's administrator, in the signed settings |
+
+  Shipped off (owner, 22 December 2026: "go, ship windows jobs off by default"), switched on by the administrator's signed
+  setting after one check on a real PC with Windows (the firmware's one-time start, BitLocker). 10 minutes is the
+  suggested value when it is switched on: long enough that a person who just walked away or is about to sign in is not
+  caught by the restart.
+- **While the setting is 0 (the default), P258's "The PC never restarts by itself" holds unchanged.** Once the
+  administrator switches it on, **this changes the restart notice's rule of 15 December 2026 (P258) for these jobs
+  only:** "The PC never restarts by itself" stays true for updates; a Windows job restarts the PC by itself, at the sign-in page with nobody signed in
+  and no input for the set time (owner's yes to the proposal, 21 December 2026).
+- **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
+- **What it replaced:** a job only Windows could do waited until someone started Windows (the boot order) or ran
+  `install.cmd` again (the entry's name).
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py` | The note (`new`, `parse`, `dump`, `FIELDS`, `KINDS`, `Refused`), the Windows side's list (`ready_kinds`), the rules (`step`, `MAX_TRIES`, `WINDOW_SECONDS`), what the PC needs (`needed`), Windows Boot Manager's entry (`windows_entry`), the safe moment (`safe`) |
+| `rootfs/usr/local/sbin/thinclient-winjob` (`round`, `status`) | One look: the result logged, a job started (note, `efibootmgr -n`, `systemctl reboot`), a give-up sends the support report (`thinclient-support-report.service`) |
+| `rootfs/etc/systemd/system/thinclient-winjob.service`, `.timer` | Five minutes after the start, then every 3 minutes; only with `tc_route=desktop`, never in a desk VM, a tool's start or the start menu, never on a host |
+| `windows/boot-guard.ps1` (`Run-Job`, `Job-Refusal`, `Signed-In`, `$jobKinds`) | Windows' side, in the task `ThinClientBootOrder`: the ready note, the job, the result, `bcdedit /set {fwbootmgr} bootsequence` and `shutdown /r /t 0` when nobody is signed in |
+| `rootfs/usr/local/sbin/thinclient-support-report` | The section "Windows jobs (windows-job.log and the job note)" and the unit's journal lines |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['update']`, `LIMITS['update.windows_job_idle_minutes']`, `check`) | The setting (in `/etc/thinclient/update-notice.json`, group `update`: nothing restarts) |
+| `customize.sh` | Enables the timer |
+
+Files on TC_DATA: `windows-job.json` (the note: `format`, `id`, `kind`, `created`, `tries`, `state` waiting, done, failed
+or gave-up, `result`, `finished`, `reported`), `windows-jobs-ready.json` (written by Windows: `format`, `kinds`),
+`windows-job.log` (the thin client's lines). Log lines: "job ID (kind), try N of 2: restarting into Windows (firmware
+entry NNNN) for it", "...: done: ...", "...: failed: ...", "...: given up: no more restarts into Windows for it", "the job
+note cannot be read (...)"; Windows' side writes "boot-guard: Windows job ID (kind): done, ..." to
+`C:\ProgramData\ThinClient\install-errors.log`. Tests: `tests/test_thinclient_winjob.py` (the note, the refusals, no
+loop, the round), `tests/test_thinclient_desktop.py` (`WindowsFlows`: the task with its fakes).
+
+### What only a real PC shows (not checked)
+
+The tests fake the firmware, Windows' commands and the restarts. Not checked on a real PC: that the firmware honours
+BootNext into Windows Boot Manager and Windows' `bootsequence` back; that the task's start trigger runs before anyone
+signs in; that Windows' FAT driver writes the note on TC_DATA through its partition device from the task (the installer
+does so today); that BitLocker on C: does not ask for its recovery key on such a start (the start menu's "Windows" line
+uses the same BootNext); and how long the round trip takes.
+
+### Setup checklist
+
+1. Nothing for the defaults. PCs set up before this version: run `install.cmd` again (Upgrade, or "nothing to do" at the
+   same version), so Windows' task can take jobs; until then no job starts on them.
+2. **On a real PC next to Windows** (a test PC): put Windows Boot Manager first (`efibootmgr -o` over the admins' SSH)
+   or leave an entry with an old name; sign out, leave it 10 minutes; check the PC goes to Windows and back, and that
+   `thinclient-winjob status` and the support report show the job done.
+3. With someone signed in to Windows by itself (auto sign-in): the result says "not restarted", the PC stays in Windows.
 
 Written with AI assistance (Claude Code).

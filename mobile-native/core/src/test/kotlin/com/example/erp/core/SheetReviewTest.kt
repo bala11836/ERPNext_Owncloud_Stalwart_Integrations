@@ -121,21 +121,36 @@ class SheetReviewTest {
         // P215 (S8): `review_many` answers such an entry `skipped: true`, code `review_one_by_one` (the rule the same).
         val skipped = mapOf("name" to "A", "ok" to false, "error" to "Outside every zone", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
         val got = SheetReview.results(listOf(skipped, mapOf("name" to "B", "ok" to true, "code" to "done")), listOf("A", "B"))
-        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), got[0])
+        // P332: no `warnings` named (an older server): the plain words.
+        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true), got[0])
         assertTrue(got[1].done)
         assertFalse(SheetReview.allDone(got))
         assertEquals("1 approved. 1 to approve on its own: open it below.", SheetReview.summary(got))
         // By the server's fields: `skipped` alone, or the code alone.
         assertTrue(SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().onItsOwn)
-        // A bare `skipped` gets the plain words: the zone sentence only for `review_one_by_one`.
+        // A bare `skipped` gets the plain words too.
         assertEquals(
             SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true),
             SheetReview.results(listOf(skipped + ("code" to "refused")), listOf("A")).single(),
         )
-        assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().sentence)
+        assertEquals(SheetReview.ON_ITS_OWN_PLAIN, SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().sentence)
         val two = SheetReview.results(listOf(skipped, skipped + ("name" to "B")), listOf("A", "B"))
         assertEquals("2 to approve on their own: open each below.", SheetReview.summary(two))
         assertTrue("an older server never sends the field: warnings not known", "outside_zones" in SheetReview.WARNING_FIELDS)
+    }
+
+    @Test
+    fun s13_theZoneWordsOnlyWhenTheServerNamesOutsideEveryZoneAlone() {
+        // P332: the server keeps an entry out for any warning and names them in `warnings`; an older server sends none.
+        val skipped = mapOf("name" to "A", "ok" to false, "error" to "x", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
+        fun said(vararg warnings: String) = SheetReview.results(listOf(skipped + ("warnings" to warnings.toList())), listOf("A")).single()
+        for (w in listOf(arrayOf("hand_photo_check"), arrayOf("outside_fence"), arrayOf("outside_fence", "outside_zones", "location_missing"), arrayOf("checkout_outside_fence"))) {
+            assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true), said(*w))
+        }
+        // Outside every zone alone (the server sends `outside_fence` with it): today's zone words.
+        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), said("outside_fence", "outside_zones"))
+        assertEquals(SheetReview.ON_ITS_OWN, said("outside_zones").sentence)
+        assertEquals("an older server names none: the plain words", SheetReview.ON_ITS_OWN_PLAIN, SheetReview.results(listOf(skipped), listOf("A")).single().sentence)
     }
 
     @Test
@@ -257,5 +272,44 @@ class SheetReviewTest {
         assertTrue(SheetReview.mayHaveMore(SheetReview.rows(List(SheetReview.MOST) { row("E$it") })!!))
         assertFalse(SheetReview.mayHaveMore(SheetReview.rows(List(SheetReview.MOST - 1) { row("E$it") })!!))
         assertFalse(Regex("web|computer").containsMatchIn(SheetReview.MORE_WAIT))
+    }
+
+    /** P319 (Opus): the server answers a sheet 200 also when it left entries out: the outbox says how many were not changed (P315, the owner's words). */
+    @Test
+    fun s16_aKeptSheetIsToldByItsResultPerEntry() {
+        val names = listOf("A", "B", "C").map { mapOf("name" to it, "revision" to 2) }
+        fun done(name: String) = mapOf("name" to name, "ok" to true, "code" to "done")
+        val skipped = mapOf("name" to "B", "ok" to false, "code" to "review_one_by_one", "skipped" to true)
+        val refused = mapOf("name" to "C", "ok" to false, "code" to "changed")
+        assertEquals(Told("r", "Approval sent.", ok = true), SheetReview.told("r", names, listOf(done("A"), done("B"), done("C"))))
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names, listOf(done("A"), skipped, refused)),
+        )
+        assertEquals(
+            "Sent. 1 worker was not changed. Read the sheet again.",
+            SheetReview.told("r", names.take(2), listOf(done("A"), skipped)).sentence,
+        )
+        // All refused: never "Approval sent.".
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names.drop(1), listOf(skipped, refused)),
+        )
+        // An entry with no result, no readable answer, or names that cannot be read: never said to be approved.
+        for (answer in listOf(listOf(done("A"), done("B")), listOf(done("A"), skipped), emptyList<Any?>(), "not a list", null)) assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", names, answer))
+        assertEquals(SheetReview.SENT_NOT_KNOWN, SheetReview.told("r", null, listOf(done("A"))).sentence)
+    }
+
+    /** P319 (Opus): `request_status` keeps a sheet's first answer as the bare list. */
+    @Test
+    fun s17_theFirstAnswerOfALostSheetIsRead() {
+        val results = listOf(mapOf("name" to "A", "ok" to true, "code" to "done"))
+        fun found(answer: Any?, method: String = "review_many") = listOf(mapOf("what" to "record", "entry" to "A"), mapOf("what" to "call", "method" to method, "answer" to answer))
+        assertEquals(results, SheetReview.firstAnswer(found(results)))
+        assertEquals("under `results`, as the call answers", results, SheetReview.firstAnswer(found(mapOf("results" to results))))
+        assertNull("another call", SheetReview.firstAnswer(found(results, "review")))
+        assertNull("no answer yet", SheetReview.firstAnswer(found(null)))
+        assertNull(SheetReview.firstAnswer("[]"))
+        assertNull(SheetReview.firstAnswer(null))
     }
 }

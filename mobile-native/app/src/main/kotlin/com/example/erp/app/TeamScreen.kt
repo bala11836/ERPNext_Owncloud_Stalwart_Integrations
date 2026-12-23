@@ -330,10 +330,10 @@ fun TeamScreen(
         }
         send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what, doc = key, captureId = draft.id("capture|$key")), onward) {
             // K15 counts saved hand marks only (counted in send(), T31).
-            val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
+            val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration, settings.faceCountWindowDays)
             noteKind = StatusKind.OK
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
-                (if (reregister) " " + reregisterWords(target.employeeName, settings.handMarksBeforeReregistration) else "")
+                (if (reregister) " " + reregisterWords(target.employeeName, settings.handMarksBeforeReregistration, settings.faceCountWindowDays) else "")
             onward()
         }
     }
@@ -564,7 +564,8 @@ internal const val PAUSED_TEAM = "The company has paused this app for now. It is
 internal fun heldForSend(name: String) = "$name: waiting for a saved change of this worker. It can be sent for approval after it arrives."
 
 /** K15: the line once a worker reached the hand marks before re-registration. */
-internal fun reregisterWords(who: String, limit: Int) = "$who has had $limit or more hand marks in 7 days: the face must be registered again."
+/** [days]: the server's `face_count_window_days` (P310). */
+internal fun reregisterWords(who: String, limit: Int, days: Int = SettingsInUse.now.faceCountWindowDays) = "$who has had $limit or more hand marks in $days days: the face must be registered again."
 
 /** Walk R11: a search that finds nobody says so, with what was typed. */
 internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."

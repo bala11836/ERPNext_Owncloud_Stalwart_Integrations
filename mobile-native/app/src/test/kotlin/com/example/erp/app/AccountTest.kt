@@ -4,10 +4,12 @@ import android.content.Context
 import com.example.erp.core.AppSettings
 import com.example.erp.core.CrashReport
 import com.example.erp.core.Door
+import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.Outcome
 import com.example.erp.core.Reply
+import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.SignInConfig
@@ -15,6 +17,7 @@ import com.example.erp.core.SignInFailure
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
 import com.example.erp.core.Welcome
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
@@ -46,10 +49,18 @@ import org.robolectric.annotation.Config
 class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
+    private val eraserBefore = Account.eraser
+    private val freeBefore = Account.freeBytes
+    private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+    private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
     private var running = 50_000L
     private val ping = "frappe.ping"
     private val callId = "req_0123456789abcdef"
+
+    init {
+        Account.reportsContact = "" // no reports' notice but where a test asks for it, whatever this build's private values
+    }
 
     private class Request(val path: String, val head: String, val body: String) {
         val bearer: String? get() = head.lineSequence().firstOrNull { it.startsWith("Authorization:", ignoreCase = true) }?.substringAfter("Bearer ")?.trim()
@@ -102,11 +113,17 @@ class AccountTest {
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
         @Volatile var renewGate: java.util.concurrent.CountDownLatch? = null
 
+        /** How long [renewGate] holds at most, in seconds; then the renewal gets a 503 and no pair. */
+        @Volatile var renewGateS = 5L
+
         /** Holds the answer to a ping until opened, to play a call that is still on its way. */
         @Volatile var pingGate: java.util.concurrent.CountDownLatch? = null
 
         /** Holds the answer to one function until opened, to play a call that is still on its way. */
         @Volatile var gate: Pair<String, java.util.concurrent.CountDownLatch>? = null
+
+        /** How long [gate] holds at most, in seconds. */
+        @Volatile var gateS = 5L
 
         /** How many calls waited at [gate]: a test proves its call was really held. */
         val gateWaits = java.util.concurrent.atomic.AtomicInteger()
@@ -135,6 +152,9 @@ class AccountTest {
         /** S34: the server's own time for `bootstrap`'s `server_now_utc` (by default the test's `wall`); null: not sent. */
         @Volatile var serverNow: (() -> Long)? = { wall }
 
+        /** P321: `bootstrap`'s `time_zone`. */
+        @Volatile var zone = "Asia/Kolkata"
+
         private fun issue(): String {
             issued++
             owners["access-$issued"] = user
@@ -157,7 +177,7 @@ class AccountTest {
                         else -> 400 to refused
                     }
                     "refresh_token" -> when {
-                        renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
+                        renewGate?.await(renewGateS, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
                         beforeRenewal != null -> {
                             val first = beforeRenewal!!
                             beforeRenewal = null
@@ -174,14 +194,14 @@ class AccountTest {
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
-            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+            gate?.let { (held, latch) -> if (method.substringBefore('?') == held) { gateWaits.incrementAndGet(); latch.await(gateS, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
             scripted[method.substringBefore('?')]?.let { queue -> synchronized(queue) { queue.removeFirstOrNull() } }?.let { return it }
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
-                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
+                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}, "time_zone": "$zone"}}"""
                 SignIn.REVOKE -> {
                     revoked++
                     valid -= request.form["token"].orEmpty() // that token only, as the server does
@@ -258,6 +278,7 @@ class AccountTest {
     private companion object {
         /** The test's clock at its start, a plausible time (2026-12-01): the server's own time is read only within 2020-2200. */
         const val START_MS = 1_796_083_200_000L
+        const val CONTACT = "A Person, 00000 00000"
         const val MAILBOXES = """["office@example.com", "site-a@example.com"]"""
         const val DOWNLOAD = "https" + "://erp.example.com/app-download"
         const val OFFICE = "\"office@example.com\""
@@ -275,24 +296,32 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
+    /** Runs after a call left, before its answer is handed on, by its method; what it gives is the answer instead, null: the server's own. */
+    @Volatile private var onTheWay: (String) -> Reply? = { null }
+
     /** Runs while a picture is on its way (cleanup 2.40). */
     @Volatile private var duringPicture: () -> Unit = {}
 
+    /** P333: each test's own threads for calls, as many as the app's; idle ones end by themselves. */
+    private fun pool(size: Int) = java.util.concurrent.ThreadPoolExecutor(size, size, 1, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r -> Thread(r).apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
+    private val calls = pool(4)
+    private val first = pool(2)
+
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
-            object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }) {
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, busyPause = { busyPauses += it; onBusyPause(it) }, transport = { base, v ->
+            object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }, calls = calls, first = first) {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer, streamed)
 
-                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
-                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
+                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean, go: () -> Boolean): Reply =
+                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start, go).let { onTheWay(method) ?: it }
 
-                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: (((String) -> String?, Long) -> Unit)?): Fetched =
-                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
+                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, go: () -> Boolean, seen: (((String) -> String?, Long) -> Unit)?): Fetched =
+                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, go, seen)
 
                 // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
-                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (com.example.erp.core.Reply.Answer) -> Unit): ByteArray? =
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, go: () -> Boolean, refused: (com.example.erp.core.Reply.Answer) -> Unit): ByteArray? =
                     duringPicture().let { "JPEG".toByteArray() }
             }
         })
@@ -337,6 +366,18 @@ class AccountTest {
         SettingsInUse.now = settingsBefore
         forgetHrDraft()
         forgetTaskDraft()
+        Account.afterWipeStep = {}
+        Account.wipeStepFault = {}
+        Safe.wipeFault = {}
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
+        Account.noteWritten = { _, run -> run() }
+        Account.noteStuck = false
+        Account.noteSaved = false
+        Account.eraseReady = false
+        Account.eraser = eraserBefore
+        Account.freeBytes = freeBefore
+        oneAccount.set(null, oneBefore)
+        Account.reportsContact = BuildConfig.REPORTS_CONTACT
     }
 
     /**
@@ -384,6 +425,80 @@ class AccountTest {
         Unit
     }
 
+    /** SD17 with P311 (SD15): a payment (0 hours) answered `busy` is sent again online, but never kept, not even before the waits. */
+    @Test
+    fun sd17_aBusyPaymentIsTriedAgainButNeverKept() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("payments" to 0, "purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Payment Entry" to "payments", "Purchase Order" to "purchases"), "by_document" to "by_document",
+        ))
+        try {
+            armedNow()
+            busyPauses.clear()
+            val busy = 409 to """{"code": "busy"}"""
+            server.scripted[method] = ArrayDeque(List(com.example.erp.core.SignedDecision.BUSY_TRIES + 1) { busy })
+            val args = mapOf("doctype" to "Payment Entry", "name" to "PE-1", "action" to "Approve", "request_id" to callId)
+            val said = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
+            assertEquals(com.example.erp.core.SignedDecision.BUSY_TRIES + 1, server.requests.count { it.path.endsWith(method) })
+            assertFalse("never kept", said.kept)
+            // Owner's review of P319: its own words, not the "needs signal" ones (signal is not the problem).
+            assertEquals(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, said.sentence)
+            assertEquals("Someone else is deciding this right now. Try again in a minute.", said.sentence)
+            assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+        Unit
+    }
+
+    /**
+     * P333 review: [block] while four saves, stuck at the server, hold all 4 ordinary threads; they are still stuck after it.
+     * A thread [block] adds to its list is joined once the saves are released, so nothing of it runs into the next test.
+     */
+    private fun besideFourStuckSaves(block: (Account, Pretend, MutableList<Thread>) -> Unit) = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = ping to held
+        val stuck = (1..4).map { thread { account.transport.call(ping, emptyMap(), callId) } }
+        val more = mutableListOf<Thread>()
+        try {
+            until("four saves are at the server") { server.gateWaits.get() == 4 }
+            server.requests.clear()
+            block(account, server, more)
+            assertTrue("the saves are still stuck", stuck.all { it.isAlive })
+        } finally {
+            held.countDown()
+            (stuck + more).forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333 review: a decision's token is refused while four saves are stuck. The whole path (the decision, the start call
+     * for the 401's code, the renewal, the decision again) runs on the 2 kept threads, so four transfers never push it
+     * past its signature's life (120 s by default).
+     */
+    @Test
+    fun aRefusedDecisionFinishesWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, _ ->
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.valid.clear()
+        val reply = account.transport.call(method, mapOf("name" to "PE-1", "action" to "Approve", "request_id" to callId), callId)
+        assertEquals(200, (reply as Reply.Answer).status)
+        assertEquals(listOf(method, SignIn.BOOTSTRAP, SignIn.TOKEN, method), server.asked)
+    }
+
+    /** P333 review: the start call, a sign-in's last step, reaches the server while four saves are stuck. */
+    @Test
+    fun aStartIsAskedWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, more ->
+        // Off this thread: after the answer the start goes on to ordinary calls, which wait for the saves.
+        more += thread(isDaemon = true) { account.start() }
+        val end = System.currentTimeMillis() + 2_000 // the saves are held for 5 s
+        while (SignIn.BOOTSTRAP !in server.asked && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertEquals(listOf(SignIn.BOOTSTRAP), server.asked.take(1))
+    }
+
     /** P311 (SD15): a kind with 0 hours (payments) is never kept; a lost answer and `signature_expired` say so in the phone's own words. */
     @Test
     fun sd15_aPaymentThatNeedsSignalIsNotKeptAndSaysSo() = Pretend().use { server ->
@@ -425,6 +540,434 @@ class AccountTest {
     }
 
     private fun signedHeader(r: Request) = r.head.lineSequence().firstOrNull { it.startsWith("X-Signed-Decision:") }?.substringAfter(":")?.trim()
+
+    /** b137: the waits before a `busy` decision is sent again (none really waited). */
+    private val busyPauses = mutableListOf<Long>()
+
+    /** b137: what happens meanwhile, during a wait before a `busy` decision is sent again. */
+    private var onBusyPause: (Long) -> Unit = {}
+
+    /** SD17 (b137): online, `busy` is sent again by itself with the same ID and header, and its later answer stands. */
+    @Test
+    fun sd17_busyOnlineIsTriedAgainBySelfWithTheSameSignature() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        busyPauses.clear()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertEquals(com.example.erp.core.Outcome.SAVED, result.outcome)
+        assertFalse(result.kept)
+        val calls = server.requests.filter { it.path.endsWith(method) }
+        assertEquals("sent twice, no button", 2, calls.size)
+        assertEquals("the same header", signedHeader(calls[0]), signedHeader(calls[1]))
+        assertEquals("the same body (and request ID)", calls[0].body, calls[1].body)
+        assertEquals(listOf(com.example.erp.core.SignedDecision.BUSY_WAIT_MS), busyPauses)
+        assertTrue(OutboxStore.of(app).waiting.isEmpty())
+    }
+
+    /**
+     * SD17 (b137): still `busy` after the tries: kept (SD6); the outbox's resend meeting `busy` again keeps it (never
+     * "Not accepted"), with the same ID and header, until it is carried out.
+     */
+    @Test
+    fun sd17_busyAfterTheTriesGoesToTheOutboxAndStaysThere() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        busyPauses.clear()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val busy = 409 to """{"code": "busy"}"""
+        server.scripted[method] = ArrayDeque(List(com.example.erp.core.SignedDecision.BUSY_TRIES + 1) { busy })
+        val first = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertTrue("kept: it sends by itself", first.kept)
+        assertEquals(com.example.erp.core.SignedDecision.KEPT, first.sentence)
+        assertEquals(com.example.erp.core.SignedDecision.BUSY_TRIES + 1, server.requests.count { it.path.endsWith(method) })
+        assertEquals(listOf(2_000L, 4_000L), busyPauses)
+        val box = OutboxStore.of(app)
+        val signed = box.decisionHeader(callId)!!
+        DECISIONS.forget()
+        val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(10) { notReceived })
+        server.scripted[method] = ArrayDeque(List(3) { busy } + listOf(200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        // The outbox's own pass never waits: each busy answer keeps it for the next pass.
+        repeat(5) { if (box.waiting.isNotEmpty()) box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {}) }
+        assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
+        val calls = server.requests.filter { it.path.endsWith(method) }
+        assertTrue("every resend with the same header", calls.all { signedHeader(it) == signed })
+        assertTrue("and the same request ID", calls.all { org.json.JSONObject(it.body).getString("request_id") == callId })
+        assertEquals(com.example.erp.core.SignedDecision.SENT, box.told.single().sentence)
+        assertTrue(box.waiting.isEmpty())
+        box.forget()
+        Unit
+    }
+
+    /** Opus b137 (1): `busy`, then `signature_used` on the retry: SD9's status check runs; not done: kept, never "Do it again". */
+    @Test
+    fun sd17_busyThenSignatureUsedGoesThroughTheStatusCheck() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        busyPauses.clear()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 417 to """{"code": "signature_used"}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "in_progress", "keep_days": 90}}"""))
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertTrue("kept: it sends by itself", result.kept)
+        assertEquals(com.example.erp.core.SignedDecision.KEPT, result.sentence)
+        assertEquals("the status was asked", 1, server.requests.count { it.path.contains(com.example.erp.core.Requests.STATUS) })
+        assertEquals(2, server.requests.count { it.path.endsWith(method) })
+        assertEquals(callId, OutboxStore.of(app).keptDecision(callId)?.id)
+        OutboxStore.of(app).forget()
+        // Done: the same call once more gives the first answer, and what this call kept goes.
+        val other = "req_" + "2".repeat(16)
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 417 to """{"code": "signature_used"}""", 200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "done", "keep_days": 90}}"""))
+        val second = Saver(Tracer(), account.transport).save(other, "Decide approval", method, mapOf("name" to "PE-2", "request_id" to other))
+        assertEquals(com.example.erp.core.Outcome.SAVED, second.outcome)
+        assertFalse(second.kept)
+        assertTrue(OutboxStore.of(app).waiting.isEmpty())
+        Unit
+    }
+
+    /** Opus b137 (4): locked between the tries: nothing more is sent; what was kept before the wait stays for the next unlock. */
+    @Test
+    fun sd17_aLockBetweenTheTriesStopsTheRetryAndKeepsIt() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(List(3) { 409 to """{"code": "busy"}""" })
+        onBusyPause = { Session.lock() }
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertTrue("said kept", result.kept)
+        assertEquals("sent once, nothing while locked", 1, server.requests.count { it.path.endsWith(method) })
+        onBusyPause = {}
+        open(account)
+        assertEquals("kept before the wait", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** P319 with P331: signed out while a `busy` decision waits for its next try: not sent again, nothing written after the wipe. */
+    @Test
+    fun sd17_aSignOutBetweenTheTriesSendsNothingAndWritesNothingBack() = signOutBetweenTheTries { _, _ -> }
+
+    /** The same, and someone is signed in again before the wait ends: the decision never goes under that sign-in (owner's review, 30 Nov). */
+    @Test
+    fun sd17_aDecisionThatWaitedNeverGoesUnderTheNextSignIn() = signOutBetweenTheTries { account, server ->
+        signIn(account, server)
+        open(account)
+        assertTrue("the next one is in", account.door is Door.In)
+    }
+
+    private fun signOutBetweenTheTries(then: (Account, Pretend) -> Unit) = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 200 to """{"message": {"code": "done", "state": "Approved"}}"""))
+        busyPauses.clear()
+        onBusyPause = {
+            assertEquals("kept before the wait", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+            assertNotNull("with its reminder", jobs.getPendingJob(DecisionReminder.LATE_ID))
+            account.signOut()
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+            then(account, server)
+        }
+        try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        assertEquals("one wait", 1, busyPauses.size)
+        assertEquals("sent once, before the sign-out", 1, server.requests.count { it.path.endsWith(method) })
+        assertFalse("nor asked about", server.requests.any { it.path.contains(com.example.erp.core.Requests.STATUS) })
+        // Locked, nothing kept can be read: then the safe itself holds no outbox.
+        if (Session.isOpen) assertTrue("the outbox stays empty", OutboxStore.of(app).waiting.isEmpty()) else assertNull("no outbox in the safe", Safe(app).sealed(OutboxStore.NAME))
+        for (job in listOf(DecisionReminder.NETWORK_ID, DecisionReminder.LATE_ID, DecisionReminder.END_ID)) assertNull("no reminder", jobs.getPendingJob(job))
+        assertEquals("nor its times", emptyMap<String, Any?>(), plain("decision-reminder"))
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** A decision's try left and ends without a usable answer: no connection, or a busy server. */
+    private val lostEnds = listOf(Reply.NoConnection("reset"), Reply.Answer(503), Reply.Answer(429))
+
+    /**
+     * P319 (Opus B1): the decision of [callId] is `busy` until its [last] try, which left; [meanwhile] happens before that
+     * try ends as [end]. Then [after], with what the page was told.
+     */
+    private fun meanwhileOnTheWay(last: Int, end: Reply, meanwhile: (Account, Pretend) -> Unit, after: (Account, Pretend, SaveResult) -> Unit) = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(List(last - 1) { 409 to """{"code": "busy"}""" })
+        var tries = 0
+        onTheWay = { m ->
+            if (m == method && ++tries == last) {
+                meanwhile(account, server)
+                end
+            } else null
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onTheWay = { null }
+        }
+        assertEquals("$end: its last try", last, tries)
+        after(account, server, said)
+        account.signOut() // the next case starts on an empty phone
+        Unit
+    }
+
+    private fun nothingWaits(case: String, said: SaveResult) {
+        assertTrue("$case: open, so the outbox can be read", Session.isOpen)
+        assertEquals("$case: nothing kept", emptyList<String>(), OutboxStore.of(app).waiting.map { it.id })
+        assertNull("$case: no reminder", app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(DecisionReminder.LATE_ID))
+        assertFalse("$case: nor said to be kept", said.kept)
+    }
+
+    /** P319 (Opus B1): signed out while a try is on its way, the next person (or the same one) in with a new key: never kept for them. */
+    @Test
+    fun sd6_aDecisionOnItsWayAtTheSignOutIsNeverKeptForTheNextSignIn() {
+        for (next in listOf("b@example.com", "a@example.com")) for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                account.signOut()
+                server.user = next
+                signIn(account, server)
+                app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.WRAPPED, "the-next-locked-data-key").commit()
+                Session.open(ByteArray(32) { 9 })
+                assertTrue(account.opened())
+                assertEquals(next, account.user)
+            }) { _, server, said ->
+                nothingWaits("$next, try $last, $end", said)
+                assertEquals("only what left before", last, server.requests.count { it.path.endsWith(com.example.erp.core.OtherApprovals.DECIDE) })
+            }
+        }
+    }
+
+    /** P319 (Opus B1): the account switched off meanwhile: the outbox was erased, key and user stay; the decision does not come back. */
+    @Test
+    fun sd6_aDecisionOnItsWayAsTheAccountIsSwitchedOffIsNotKeptAgain() {
+        for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                server.valid.clear()
+                server.tokenCode = "account_disabled"
+                account.transport.call(ping, emptyMap(), "req_" + "5".repeat(16))
+                assertFalse(account.door is Door.In)
+            }) { _, _, said -> nothingWaits("try $last, $end", said) }
+        }
+    }
+
+    /** P319 (Opus B1), the other way: the server only ended the sign-in: the decision is kept, and goes once the same person signs in again. */
+    @Test
+    fun sd6_aDecisionOnItsWayAsTheServerEndsTheSignInIsKeptAndSentAtTheNext() {
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                serverEndsIt(server, account)
+                assertTrue(account.door is Door.Out)
+            }) { account, server, said ->
+                val box = OutboxStore.of(app)
+                assertTrue("try $last, $end: said kept", said.kept)
+                val header = box.decisionHeader(callId)
+                assertNotNull("try $last, $end: kept", header)
+                signIn(account, server)
+                assertTrue(open(account))
+                server.requests.clear()
+                server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
+                box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+                assertEquals("sent, with its own header", listOf(header), server.requests.filter { it.path.endsWith(method) }.map { signedHeader(it) })
+                assertTrue(box.waiting.isEmpty())
+            }
+        }
+    }
+
+    /**
+     * P319 (Opus B1): whether the decision may be kept is asked and the decision written under the lock a wipe holds from
+     * its first step to its last, so no wipe fits between the two.
+     */
+    @Test
+    fun sd6_keepingADecisionWaitsForTheLockOfTheWipe() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val answered = java.util.concurrent.CountDownLatch(1)
+        onTheWay = { m -> if (m == method) Reply.NoConnection("reset").also { answered.countDown() } else null }
+        val box = OutboxStore.of(app)
+        val save = thread(start = false) { Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId)) }
+        try {
+            synchronized(account) {
+                save.start()
+                assertTrue(answered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                save.join(500)
+                assertTrue("it waits", save.isAlive)
+                assertTrue("nothing written yet", box.waiting.isEmpty())
+            }
+            save.join(10_000)
+            assertEquals("then kept", callId, box.waiting.single().id)
+        } finally {
+            onTheWay = { null }
+            save.join(10_000)
+            box.forget()
+        }
+        Unit
+    }
+
+    /**
+     * P319 (Opus S2): the server ends the sign-in between the tries with a 401 that carries a code (here a header's): that is
+     * about the sign-in, not the decision, so the kept decision and its reminder stay.
+     */
+    @Test
+    fun sd17_a401WithACodeKeepsTheKeptDecision() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}"""))
+        onBusyPause = {
+            server.valid.clear()
+            server.acceptsWhatItIssues = false
+            server.refusalHeader = """WWW-Authenticate: Bearer error="invalid_token""""
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        assertTrue("the sign-in ended", account.door is Door.Out)
+        assertTrue("said kept", said.kept)
+        assertEquals("still kept", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+        assertNotNull("with its reminder", app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(DecisionReminder.LATE_ID))
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** The same with `account_disabled`: the unsent work goes, the kept decision too, and nothing says it is kept. */
+    @Test
+    fun sd17_a401OfAnAccountSwitchedOffStillErasesTheKeptDecision() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}"""))
+        onBusyPause = {
+            assertEquals("kept before the wait", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        nothingWaits("account_disabled", said)
+    }
+
+    /** Opus b137 recheck: after `busy`, an answer not final by the outbox's rule (unsafe, a gateway's code-less 403) leaves it kept. */
+    @Test
+    fun sd17_busyThenAnAnswerThatIsNotFinalStaysKept() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val box = OutboxStore.of(app)
+        // Busy, then the connection is not safe: nothing was decided, the kept decision stays.
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}"""))
+        onBusyPause = { callUnsafe = { m, _ -> m == method } }
+        Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertEquals("unsafe: still kept", callId, box.keptDecision(callId)?.id)
+        callUnsafe = { _, _ -> false }
+        box.forget()
+        // Busy, then a gateway's 403 with no code: not final either, kept and said so.
+        val other = "req_" + "3".repeat(16)
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 403 to "{}"))
+        onBusyPause = {}
+        val result = Saver(Tracer(), account.transport).save(other, "Decide approval", method, mapOf("name" to "PE-2", "request_id" to other))
+        assertTrue("said kept", result.kept)
+        assertEquals("a code-less 403: still kept", other, box.keptDecision(other)?.id)
+        // A coded refusal is final: what the call kept goes.
+        box.forget()
+        val third = "req_" + "4".repeat(16)
+        armedNow()
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 403 to """{"code": "not_allowed"}"""))
+        Saver(Tracer(), account.transport).save(third, "Decide approval", method, mapOf("name" to "PE-3", "request_id" to third))
+        assertNull("final: gone", box.keptDecision(third))
+        box.forget()
+        Unit
+    }
+
+    /** Coordinator, P319 review: the outbox's pass sends a busy item without the inline tries' waits and keeps it for the next pass. */
+    @Test
+    fun sd17_theOutboxPassNeverWaitsOnBusyAndKeepsBoth() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val busy = 409 to """{"code": "busy"}"""
+        val box = OutboxStore.of(app)
+        val second = "req_0123456789abcde2"
+        for (id in listOf(callId, second)) {
+            armedNow()
+            server.scripted[method] = ArrayDeque(List(com.example.erp.core.SignedDecision.BUSY_TRIES + 1) { busy })
+            assertTrue(Saver(Tracer(), account.transport).save(id, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to id)).kept)
+        }
+        DECISIONS.forget()
+        busyPauses.clear()
+        val before = server.requests.count { it.path.endsWith(method) }
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(10) { 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}""" })
+        server.scripted[method] = ArrayDeque(List(10) { busy })
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertEquals("no waits in the outbox's pass", emptyList<Long>(), busyPauses)
+        // Once per round of the pass (OutboxStore.ROUNDS, 3; spread by the pass's own pause, as `in_progress`), never inline.
+        assertEquals("each sent once per round, no inline tries", 2 * 3, server.requests.count { it.path.endsWith(method) } - before)
+        assertEquals("both stay kept", setOf(callId, second), box.waiting.map { it.id }.toSet())
+        assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
+        box.forget()
+        Unit
+    }
+
+    /**
+     * Opus b137 (5): kept before the first wait; the outbox sends it meanwhile (the app's pass) and the retry sends it
+     * again: the server does one request ID once, the kept item goes, both sends carry the same ID and header.
+     */
+    @Test
+    fun sd17_theOutboxSendingDuringTheWaitIsHarmless() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val done = 200 to """{"message": {"code": "done", "state": "Approved"}}"""
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", done, done))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(5) { 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}""" })
+        val box = OutboxStore.of(app)
+        var keptDuringWait: String? = null
+        onBusyPause = {
+            keptDuringWait = box.decisionHeader(callId)
+            box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        }
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertEquals(com.example.erp.core.Outcome.SAVED, result.outcome)
+        assertNotNull("kept before the wait", keptDuringWait)
+        val calls = server.requests.filter { it.path.endsWith(method) }
+        assertEquals(3, calls.size)
+        assertTrue("one request ID", calls.all { org.json.JSONObject(it.body).getString("request_id") == callId })
+        assertTrue("one header", calls.all { signedHeader(it) == keptDuringWait })
+        assertTrue("nothing left", box.waiting.isEmpty())
+        assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
+        box.forget()
+        Unit
+    }
 
     /** S10, SD9: `signature_used`, `request_status` says done: the same call once more, with the same header, gives the first answer. */
     @Test
@@ -573,15 +1116,35 @@ class AccountTest {
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
         // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
-        // last word, yes or no.
+        // last word, yes or no. P321: the site's time zone name, for the closed app's check.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "last-answer-time-zone", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
         val before = server.requests.size
         assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
         assertEquals(before, server.requests.size)
+    }
+
+    /**
+     * P321: the times kept with the last list count in the site's own zone: a start answer naming another zone makes them
+     * unknown (a later alert then rings); the marks stay. A sign-out takes the zone.
+     */
+    @Test
+    fun p321_anotherSiteZoneForgetsTheKeptTimes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val (one, two) = listOf("%032x".format(1), "%032x".format(2))
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("listed", setOf("$one=1000", two)).commit()
+        account.start()
+        assertEquals("the same zone: kept", setOf("$one=1000", two), plain("alerts")["listed"])
+        server.zone = "Asia/Dubai"
+        account.start()
+        assertEquals(setOf(one, two), plain("alerts")["listed"])
+        assertEquals(java.time.ZoneId.of("Asia/Dubai"), account.siteZone())
+        account.signOut(null)
+        assertFalse(plain(Account.FILE).containsKey(Account.SITE_ZONE))
+        assertNull(account.siteZone())
     }
 
     @Test
@@ -976,11 +1539,13 @@ class AccountTest {
             val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
             OutboxStore.of(app).keep(waitingCheckIn()) // false after the first round: the same item waits already
             assertNotNull(code, Safe(app).sealed(OutboxStore.NAME))
+            val maps = keptSiteMap()
             server.requests.clear()
             server.valid.clear()
             server.renewStatus = 401
             server.renewCode = code
             account.reader.call(ping, emptyMap(), callId)
+            assertFalse("$code: the kept site maps go (P298)", maps.exists())
             assertEquals(code, Door.Out(why.sentence), account.door)
             assertEquals(code, listOf(ping, SignIn.TOKEN), server.asked)
             assertNull(code, stored(Account.TOKENS))
@@ -1000,6 +1565,7 @@ class AccountTest {
         for ((code, _) in SignIn.ENDING_CODES) Pretend().use { server ->
             OutboxStoreTest.newStore()
             val chip = PlayedChip()
+            val chipBefore = SendSafe.chip
             SendSafe.chip = chip
             try {
                 val account = signedInAndOpen(server)
@@ -1019,7 +1585,12 @@ class AccountTest {
                 assertFalse("$code: the send key goes", chip.made)
                 assertTrue("$code: the job goes", app.getSystemService(android.app.job.JobScheduler::class.java).allPendingJobs.isEmpty())
             } finally {
-                SendSafe.wipe(app)
+                // The chip as it was before, also when the wipe throws.
+                try {
+                    SendSafe.wipe(app)
+                } finally {
+                    SendSafe.chip = chipBefore
+                }
             }
         }
     }
@@ -1027,18 +1598,34 @@ class AccountTest {
     /** BG-1: `account_disabled` takes the whole second safe, the token and the copies. */
     @Test
     fun bg1AccountDisabledTakesTheSecondSafe() = Pretend().use { server ->
+        val chipBefore = SendSafe.chip
         SendSafe.chip = PlayedChip()
         try {
             switchedOff(server) { account ->
                 seedSecondSafe()
+                val maps = keptSiteMap()
                 server.valid.clear()
                 server.tokenCode = "account_disabled"
                 account.reader.call(ping, emptyMap(), callId)
                 assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
+                assertFalse("P298: the kept site maps go", maps.exists())
             }
         } finally {
-            SendSafe.wipe(app)
+            // The chip as it was before, also when the wipe throws.
+            try {
+                SendSafe.wipe(app)
+            } finally {
+                SendSafe.chip = chipBefore
+            }
         }
+    }
+
+    /** P298 (Opus review of fd78b039): a kept site map, its info and an open copy, as the draw page leaves them. */
+    private fun keptSiteMap() = ServerSiteMaps.dir(app).also { folder ->
+        java.io.File(folder, "open").mkdirs()
+        java.io.File(folder, "a.map").writeText("sealed")
+        java.io.File(folder, "a.info").writeText("sealed")
+        java.io.File(folder, "open/x.pmtiles").writeText("plain")
     }
 
     private fun seedSecondSafe() {
@@ -1059,17 +1646,25 @@ class AccountTest {
         com.example.erp.face.TeamMarks.wipe(app)
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            // P319 (S1): a decision kept with its reminder; the sign-in ends, the decision stays, so its reminder does too.
+            val decision = "req-p319-000000001"
+            assertTrue(OutboxStore.of(app).keepDecision(com.example.erp.core.OtherApprovals.DECIDE, mapOf("doctype" to "Leave Application", "name" to "LA-1", "action" to "Approve", "request_id" to decision), decision, "eyJ1Ijoi.MEUCIQ"))
             assertTrue(keepTeamMark())
+            PhoneReportsTest.seed(app)
             server.valid.clear()
             server.acceptsWhatItIssues = false
             server.tokenCode = "refresh_reused"
             assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
             assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
+            assertFalse("P331: a server's ending code takes the unsent phone reports", PhoneReportsTest.anyHeld(app))
             assertFalse("the downloaded faces go", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            val jobs = app.getSystemService(android.app.job.JobScheduler::class.java)
+            assertNotNull("and the reminder of its decision", jobs.getPendingJob(DecisionReminder.LATE_ID))
             // The withdrawal, never the sign-out's FaceKit.forget: the team's unsent marks survive a safety sign-out.
             assertTrue("the team's unsent marks stay", com.example.erp.face.TeamMarks.anyWaiting(app))
         } finally {
+            DecisionReminder.cancel(app)
             held.deleteRecursively()
             com.example.erp.face.TeamMarks.wipe(app)
         }
@@ -1237,10 +1832,15 @@ class AccountTest {
         assertFalse(account.waiting)
     }
 
-    /** b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. */
+    /**
+     * b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. The renewal is
+     * held until the sign-out is over, however slow the computer (5 s was not always enough: then the server gave no pair and
+     * there was nothing to end); a sign-out that waited for the renewal would find no pair ended here either.
+     */
     @Test
     fun aSignOutDuringARenewalWithACallWaitingKeepsNothing() = Pretend().use { server ->
         val account = signedInAndOpen(server)
+        server.renewGateS = 60
         val replies = CopyOnWriteArrayList<Reply>()
         val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
         account.signOut(null)
@@ -1414,6 +2014,7 @@ class AccountTest {
         Safe(app).put("test-note", "a note")
         app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("deciding", setOf("mark-1")).commit()
         app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).putString(TEXT_SIZE_KEY, TextSize.LARGER.name).commit()
+        BatteryAsk(app).apply { ask { true }; card(true) }
         SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.REMIND_HOURS, 9)!!
         val leave = StandInDraft.requestId
         val task = StandInTaskDraft.requestId
@@ -1449,7 +2050,7 @@ class AccountTest {
         assertNotEquals("the next task action is a new request", taskAction, TaskIds.of("TASK-1|3|start"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
-        assertEquals("the phone's own Outdoor switch and text size (P317) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER"), plain("display"))
+        assertEquals("the phone's own Outdoor switch, text size (P317) and battery questions (P334) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER", BatteryAsk.ASKED to true, BatteryAsk.CARD_DONE to true), plain("display"))
         assertEquals(Welcome.NeedsSignIn(Account.SIGNED_OUT), screen(KeyState.NONE, false, account))
 
         tellServer()
@@ -1532,6 +2133,23 @@ class AccountTest {
         assertEquals(2, server.asked.count { it == SignIn.REGISTER_PHONE })
         account.start()
         assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
+    }
+
+    /** P353: the registration's answer says alerts wait for a retry (a count): the open app reads its Inbox again; none waiting, nothing. */
+    @Test
+    fun alertsWaitingSendsAtRegistrationRefreshTheInbox() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var refreshed = 0
+        account.onSendsWaiting = { refreshed++ }
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 0}}"""))
+        account.alertsAt("delivery-address-1")
+        assertEquals("nothing waits: the Inbox is not read again", 0, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 2}}"""))
+        account.alertsAt("delivery-address-2")
+        assertEquals("alerts wait: the Inbox is read again, once", 1, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true}}"""))
+        account.alertsAt("delivery-address-3")
+        assertEquals("an older server without the count: nothing", 1, refreshed)
     }
 
     /**
@@ -1749,6 +2367,7 @@ class AccountTest {
         server.boot = bootAt1dd261c8(mailbox = true)
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
+        assertEquals("P321: the zone `seq` is counted in", java.time.ZoneId.of("Asia/Kolkata"), account.siteZone())
         val door = account.door as Door.In
         val person = door.person
         assertEquals("Worker A (Supervisor)", person.label)
@@ -2024,9 +2643,11 @@ class AccountTest {
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
         val chat = chatHeld()
+        PhoneReportsTest.seed(app)
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
+        assertFalse("P331: the unsent phone reports go", PhoneReportsTest.anyHeld(app))
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
         chatGone(chat) // review of b60, L1: chat goes with a deactivation
@@ -2100,11 +2721,13 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         mailKept()
+        val maps = keptSiteMap()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         mailGone()
+        assertFalse("P298: the kept site maps go on `no_access` too", maps.exists())
     }
 
     @Test
@@ -2129,6 +2752,7 @@ class AccountTest {
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
             val chat = chatHeld()
+            PhoneReportsTest.seed(app)
             server.valid.clear()
             server.tokenCode = "account_disabled"
             server.requests.clear()
@@ -2137,6 +2761,7 @@ class AccountTest {
             assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
             assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
             assertFalse("the downloaded faces go", faces.exists())
+            assertFalse("P331: the unsent phone reports go", PhoneReportsTest.anyHeld(app))
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
@@ -2282,6 +2907,63 @@ class AccountTest {
             callUnsafe = { _, _ -> false }
             held.deleteRecursively()
         }
+    }
+
+    /** P370 row 6 (the owner, 23 Dec 2026): switched off, and the outbox cannot be read: it goes all the same, the team's waiting marks with it, and the person is told. */
+    @Test
+    fun p300_switchedOffErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
+        assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+        assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED)), account.door)
+    }
+
+    /** P370 row 6: `no_access` at a start while the app is open. */
+    @Test
+    fun p300_noAccessAtAStartErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED), retry = false), account.door)
+        assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
+        assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+    }
+
+    /** P370 row 6: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
+    @Test
+    fun p300_anEraseDueWhileLockedTakesWorkThatCannotBeReadAtTheNextOpening() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("outbox-erase-due", true).commit()
+        Session.lock()
+        assertNull("locked: nothing goes", OutboxStore.of(app).forget())
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        Session.open(ByteArray(32) { 7 })
+        account.opened()
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertFalse(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse(prefs.getBoolean("outbox-erase-due", false))
     }
 
     /** Opus S-2: switched off while locked: the unsent work is erased at the next opening, counted and told; sign-out clears the mark. */
@@ -2827,6 +3509,35 @@ class AccountTest {
         chatGone(store)
     }
 
+    /** Chat C24: a sign-out, and an earlier person's wipe, tell the chat server after the wipe with the session read before it. */
+    @Test
+    fun chatEveryWipeOfAnOpenPhoneTellsTheChatServer() = Pretend().use { server ->
+        val told = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
+        val stillThere = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        val real = ChatStore.tell
+        ChatStore.tell = { s, a -> stillThere += ChatStore.SESSION in storedRaw().keys; told += s.access to a }
+        fun session(n: Int) = com.example.erp.core.ChatSession("@a:chat.example.com", "D", "access-$n", null, "https" + "://chat.example.com", null).sealed()
+        try {
+            val account = signedInAndOpen(server)
+            account.alertsAt("address-1") // the ERP's address is the chat server's too
+            chatHeld()
+            assertTrue(Safe(app).put(ChatStore.SESSION, session(1)))
+            account.signOut()
+            until("told at the sign-out") { told.size == 1 }
+            signIn(account, server)
+            open(account)
+            chatHeld()
+            assertTrue(Safe(app).put(ChatStore.SESSION, session(2)))
+            account.forgetEarlier("someone.else")
+            until("told for another person") { told.size == 2 }
+            Thread.sleep(100)
+            assertEquals(listOf("access-1" to "address-1", "access-2" to "address-1"), told.toList())
+            assertEquals("after the wipe", listOf(false, false), stillThere.toList())
+        } finally {
+            ChatStore.tell = real
+        }
+    }
+
     /** S24: chat held by an earlier person (left after an ending that kept it) goes before the next person is in. */
     @Test
     fun chatAnotherPersonWipesTheChatStoreFirst() = Pretend().use { server ->
@@ -2862,7 +3573,7 @@ class AccountTest {
         assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
         assertTrue(store.exists())
         assertEquals("a chat session", stored(ChatStore.SESSION))
-        ChatStore.forget(app)
+        assertTrue(ChatStore.forget(app))
     }
 
     /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */
@@ -3372,5 +4083,1773 @@ class AccountTest {
         running += 2 * 3_600_000L
         assertTrue(open(account))
         assertTrue(account.door is Door.In)
+    }
+
+    /** P323: the app stopped by the phone after a step of the wipe (played by this exception from the step's end). */
+    private class Stopped : RuntimeException()
+
+    /** How many steps a wipe has: counted on a sign-out of its own. */
+    private fun wipeSteps(server: Pretend): Int {
+        val account = signedInAndOpen(server)
+        var steps = 0
+        Account.afterWipeStep = { steps = it + 1 }
+        account.signOut(null)
+        Account.afterWipeStep = {}
+        return steps
+    }
+
+    /** P336: every kind of file the speed records have. */
+    private fun speedFiles() = PhoneReports.speedDir(app).let { dir ->
+        dir.mkdirs()
+        for (name in listOf("state", "pause", "1-5-rows.bin", "batch-1-5.bin")) File(dir, name).writeText("x")
+    }
+
+    /** What a finished wipe leaves: nothing of the person, no note, and no sign-in that can be taken up again. */
+    private fun assertWiped(next: Account, why: String) {
+        assertFalse("$why: the note is gone", Account.wipeDue(app))
+        assertNull("$why: nobody", next.user)
+        assertEquals("$why: the safe is empty", nothing, storedRaw())
+        assertEquals("$why: the plain file is empty", nothing, plain(Account.FILE))
+        assertFalse("$why: the lock's key is gone", plain("lock").containsKey(PhoneLock.WRAPPED))
+        assertNull("$why: the sign-up's record is gone", SignupStore(app).name)
+        assertFalse("$why: the speed records are gone (P336)", PhoneReports.speedDir(app).exists())
+        assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
+        assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
+        // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
+        assertFalse("$why: no sign-in resumes", open(next))
+        assertTrue("$why: the door is out", next.door is Door.Out)
+    }
+
+    /** P323: a wipe stopped after any one of its steps is finished at the next start, before the account is used. */
+    @Test
+    fun p323_aWipeStoppedAfterAnyStepIsFinishedAtTheNextStart() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        assertTrue("the wipe has its steps: $steps", steps >= 20)
+        for (stop in 0 until steps) {
+            val account = signedInAndOpen(server)
+            SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            speedFiles()
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
+            Account.afterWipeStep = { if (it == stop) throw Stopped() }
+            assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
+            Account.afterWipeStep = {}
+            assertTrue("step $stop: the note stays", Account.wipeDue(app))
+            Session.lock() // the process is gone: nothing open, nothing in memory of that account
+            assertWiped(account(server), "stopped after step $stop")
+        }
+    }
+
+    /** P323: a sign-out that ends normally leaves no note, and every step ran. */
+    @Test
+    fun p323_aNormalSignOutLeavesNoNote() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var ran = -1
+        Account.afterWipeStep = { ran = it }
+        account.signOut(null)
+        assertFalse(Account.wipeDue(app))
+        assertEquals(Account.SIGNED_OUT, (account.door as Door.Out).why)
+        assertEquals("every step ran", wipeSteps(server) - 1, ran)
+    }
+
+    /** P323: a start without a note changes nothing: the person stays signed in. */
+    @Test
+    fun p323_aStartWithoutANoteChangesNothing() = Pretend().use { server ->
+        signedInAndOpen(server)
+        Session.lock()
+        val next = account(server)
+        assertFalse(Account.wipeDue(app))
+        assertEquals("a@example.com", next.user)
+        assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
+        assertTrue("the sign-in is taken up again", open(next))
+    }
+
+    /**
+     * P323 (owner's condition 2): the app's process start ([ErpApp], which Android runs before any screen, the send job,
+     * an alert or a receiver) finishes a stopped wipe by itself, before anything asks for the account.
+     */
+    @Test
+    fun p323_theProcessStartFinishesTheWipeBeforeAnyPartRuns() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+        Account.afterWipeStep = { if (it == 0) throw Stopped() }
+        assertTrue(runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
+        Account.afterWipeStep = {}
+        Session.lock()
+        assertTrue("left: the tokens", storedRaw().isNotEmpty())
+        // A new process: no account made yet.
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        one.set(null, null)
+        try {
+            (app as ErpApp).onCreate()
+            assertFalse("finished at the process start", Account.wipeDue(app))
+            assertEquals("the safe is empty", nothing, storedRaw())
+            assertEquals("the plain file is empty", nothing, plain(Account.FILE))
+            assertNull("the sign-up's record is gone", SignupStore(app).name)
+            assertNull("the send-only token is gone", SendBox.token(app))
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /** P323 (round-2 audit R2-2): a step that throws, played by this exception from inside the step. */
+    private class Broken : RuntimeException()
+
+    /**
+     * P323 (round-2 audit R2-2, proposal H): a step that throws, at a sign-out and again at every start, never stops the
+     * app nor the other steps; the note stays, so the wipe runs again at the next start and finishes once the step works.
+     */
+    @Test
+    fun p323_aThrowingStepNeverCrashesTheStartAndTheOtherStepsStillRun() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        for (bad in 0 until steps) {
+            val account = signedInAndOpen(server)
+            SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
+            val ran = mutableListOf<Int>()
+            Account.afterWipeStep = { ran += it }
+            Account.wipeStepFault = { if (it == bad) throw Broken() }
+            account.signOut(null) // does not throw
+            assertEquals("step $bad broken: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
+            // P298 (Opus review of 00ba1dffb, 2 and 3): without the lock's step, which empties the safe and all that goes with
+            // it, the account's own steps do it.
+            if (bad == 1) {
+                assertFalse("the maps' own step", ServerSiteMaps.dir(app).exists())
+                assertEquals("the memory's own step", 0, DrawnWaiting.count)
+            }
+            assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
+            // The next start, with the step still broken: no crash, every step runs again, the note stays.
+            Session.lock()
+            ran.clear()
+            account(server)
+            assertEquals("step $bad broken at the start: every step ran", (0 until steps).toList(), ran)
+            assertTrue("step $bad broken at the start: the note stays", Account.wipeDue(app))
+            // The start after, with the step working again: the wipe is finished.
+            Account.afterWipeStep = {}
+            Account.wipeStepFault = {}
+            Session.lock()
+            assertWiped(account(server), "step $bad broken, then working")
+        }
+    }
+
+    /**
+     * P323 (Opus review of 73c687413): the safe's wipe stops half-way with an error, after the key went and before the
+     * safe's file is cleared. In the same process nothing of the earlier person is handed out or taken up again, the door
+     * stays out, and the next start finishes the wipe.
+     */
+    @Test
+    fun p323_aWipeStoppedHalfWayInTheLockLeavesNothingToTakeUp() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Safe.wipeFault = { throw Broken() }
+        try {
+            account.signOut(null)
+        } finally {
+            Safe.wipeFault = {}
+        }
+        assertTrue("the note stays", Account.wipeDue(app))
+        assertEquals("the sign-out says it is not finished", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
+        assertNull("no pair handed out", tokens.invoke(account))
+        assertFalse("no sign-in taken up", account.opened())
+        assertTrue("the door stays out", account.door is Door.Out)
+        assertFalse("not even with the fingerprint matched", open(account))
+        assertTrue("the door still out", account.door is Door.Out)
+        Session.lock()
+        assertWiped(account(server), "stopped half-way in the lock")
+    }
+
+    /**
+     * P323 (Opus re-review of a508a5c75, 1): a wipe that cannot finish starts no sign-in, in the same process and at the
+     * next start: each new sign-in runs it again first, the door says it is not finished (no endless "Busy"), and the
+     * sign-in starts once the step works again.
+     */
+    @Test
+    fun p323_anUnfinishedWipeStartsNoSignInUntilItIsFinished() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        var runs = 0
+        Account.afterWipeStep = { if (it == 0) runs++ }
+        assertNull("same process: no sign-in started", account.begin())
+        assertEquals("the wipe ran again first", 1, runs)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        Session.lock()
+        val next = account(server)
+        assertEquals("next start: the wipe ran again", 2, runs)
+        assertEquals("next start: the door says so", Account.SIGNOUT_UNFINISHED, (next.door as Door.Out).why)
+        assertNull("next start: no sign-in started", next.begin())
+        Account.wipeStepFault = {}
+        assertNotNull("the step works again: the wipe finishes, then the sign-in starts", next.begin())
+        assertFalse(Account.wipeDue(app))
+        assertTrue(next.door is Door.Out)
+    }
+
+    /** P323 (Opus re-review of a508a5c75, 1): a sign-in's return while a wipe cannot finish signs nobody in. */
+    @Test
+    fun p323_aReturnWhileAWipeCannotFinishSignsNobodyIn() = Pretend().use { server ->
+        val account = account(server)
+        val address = account.begin()!!
+        server.challenge = param(address, "code_challenge")
+        // A wipe left unfinished meanwhile (its note), with a step that still fails.
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertNull("nobody signed in", account.user)
+        assertFalse("the code was never exchanged", SignIn.TOKEN in server.asked)
+        assertTrue(Account.wipeDue(app))
+    }
+
+    /** P323 (Opus re-review of a508a5c75, 1): no key for another person while the earlier person's wipe cannot finish. */
+    @Test
+    fun p323_noKeyForAnotherPersonWhileTheWipeCannotFinish() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        assertFalse(account.forgetEarlier("b@example.com"))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue(Account.wipeDue(app))
+        Account.wipeStepFault = {}
+        assertTrue("finished first; nobody is left", account.forgetEarlier("b@example.com"))
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus re-review of a508a5c75, 4): the lock's forget never ran (its step failed), so the safe keeps its file;
+     * with the app opened again the safe can be read, and still no pair and no kept start are handed out.
+     */
+    @Test
+    fun p323_nothingIsHandedOutWhileAWipeIsDueEvenWithTheSafeReadable() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 1) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        assertFalse("no sign-in taken up", open(account))
+        assertNotNull("the safe is readable: the old pair is still in it", stored(Account.TOKENS))
+        val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
+        assertNull("no pair handed out", tokens.invoke(account))
+        assertNull("no kept start handed out", account.keptStart())
+    }
+
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 2): another person's start answer while the earlier person's wipe fails: nothing
+     * of the new person is written or kept, and their new pair is ended at the server.
+     */
+    @Test
+    fun p323_anotherPersonThroughAFailingWipeIsNeverSignedInAndTheirPairIsEnded() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        serverEndsIt(server, account)
+        val revokedBefore = server.revoked
+        server.user = "b@example.com"
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        signIn(account, server)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertNotEquals("never the new person's", "b@example.com", account.user)
+        fun field(name: String) = Account::class.java.getDeclaredField(name).apply { isAccessible = true }.get(account)
+        assertNull("no pair kept", field("fresh"))
+        assertNull("no start kept", field("freshStart"))
+        assertTrue(Account.wipeDue(app))
+        val told = System.currentTimeMillis() + 5_000
+        while (server.revoked == revokedBefore && System.currentTimeMillis() < told) Thread.sleep(10)
+        assertEquals("the new pair was ended on the server", revokedBefore + 1, server.revoked)
+    }
+
+    /**
+     * P323 (owner's review of 3086bd617, 1): a storage that refuses the note (full): every step still runs, the sign-out
+     * says it did not finish, and nobody signs in on this run until a wipe writes and removes the note. The note is really
+     * never written here, so only what this run remembers holds it (Opus review of cfa697fe8, 2).
+     */
+    @Test
+    fun p323_aNoteTheStorageRefusesStillWipesEveryStepAndHoldsThisRun() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        val again = signedInAndOpen(server)
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        val ran = mutableListOf<Int>()
+        Account.afterWipeStep = { ran += it }
+        again.signOut(null)
+        assertEquals("every step ran", (0 until steps).toList(), ran)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (again.door as Door.Out).why)
+        assertEquals("the storage has no note", nothing, plain(Account.WIPING))
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertNull("nobody signs in on this run", again.begin())
+        Account.noteWritten = { _, run -> run() }
+        assertNotNull("the storage takes it again: the wipe finishes, then the sign-in starts", again.begin())
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (owner's review of 3086bd617, 2): a note the storage keeps after the wipe (its removal refused) would erase the
+     * next person's work at the next start: nobody signs in on this run, and the sign-out says it did not finish.
+     */
+    @Test
+    fun p323_aNoteTheStorageKeepsLetsNobodySignInThisRun() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.noteWritten = { writing, run -> run() && writing } // the phone forgets the note, its storage does not
+        Account.freeBytes = { 0 }
+        account.signOut(null)
+        assertFalse("the storage has the note: closing the app does not end the tries", Account.storageFull)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertNull("nobody signs in on this run", account.begin())
+        Account.noteWritten = { _, run -> run() }
+        assertNotNull("the note can go: the wipe finishes, then the sign-in starts", account.begin())
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /** P323: the space the page's sentence asks about is the phone's own count, and "full" is Android's own 1 MB. */
+    @Test
+    fun p323_theFreeSpaceIsThePhonesOwnCount() {
+        assertEquals(app.dataDir.usableSpace.toDouble(), Account.freeBytes(app).toDouble(), 256.0 * (1L shl 20)) // other work on this computer writes too
+        assertEquals(1_048_576L, Account.FULL_BYTES)
+    }
+
+    private fun prefsFile(name: String) = File(app.dataDir, "shared_prefs/$name.xml")
+
+    /**
+     * P323 (Opus review of cfa697fe8, 2 and 5): a refused note is tried again at once, and once more after the kept copies'
+     * file and the opened files are deleted to make room; taken then, the sign-out ends as any other.
+     */
+    @Test
+    fun p323_aRefusedNoteIsTriedAgainAndOnceMoreAfterMakingRoom() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertTrue(Safe(app, Safe.COPIES).put("copy-1", "{}"))
+        val opened = File(DriveOpen.root(app), "one/plan.pdf").apply { parentFile!!.mkdirs(); writeText("x") }
+        val there = mutableListOf<Pair<Boolean, Boolean>>()
+        var mark = true // the sign-out's own mark (P331) is written first
+        Account.noteWritten = { writing, run ->
+            if (!writing || mark) run().also { mark = false } else {
+                there += prefsFile(Safe.COPIES).exists() to opened.exists()
+                there.size == 3 && run()
+            }
+        }
+        account.signOut(null)
+        assertEquals("the copies' file and the opened file at each try", listOf(true to true, true to true, false to false), there)
+        assertEquals("taken before the steps: an ordinary sign-out", Account.SIGNED_OUT, (account.door as Door.Out).why)
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 1): a note refused before the steps is written after them, so the next start finishes
+     * the wipe although this run's memory is gone.
+     */
+    @Test
+    fun p323_aNoteRefusedBeforeTheStepsIsWrittenAfterThemForTheNextStart() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var tries = -1 // the sign-out's own mark (P331) is written first
+        Account.noteWritten = { writing, run -> if (writing && ++tries in 1..3) false else run() }
+        Account.wipeStepFault = { if (it == 1) throw Broken() } // so something is left for the next start
+        Account.freeBytes = { 0 }
+        account.signOut(null)
+        assertFalse("written after the steps", Account.storageFull)
+        assertEquals("three tries before the steps, one after", 4, tries)
+        assertEquals("the storage has the note", true, plain(Account.WIPING)[Account.WIPE_STARTED])
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("left: the tokens", storedRaw().isNotEmpty())
+        Account.wipeStepFault = {}
+        Account.noteStuck = false // the process is gone, and what it remembered
+        Session.lock()
+        assertWiped(account(server), "noted after the steps")
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 1): "the account names a person and the lock's key is gone" is also what these
+     * ordinary phones look like, so it is never taken for a wipe that is due: nothing is wiped at their start.
+     */
+    @Test
+    fun p323_aPhoneWithoutTheLocksKeyIsNeverTakenForADueWipe() = Pretend().use { server ->
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        fun starts(why: String, user: String?) {
+            Session.lock()
+            val next = account(server)
+            assertFalse("$why: no key", PhoneLock.hasKey(app))
+            assertFalse("$why: no wipe due", Account.wipeDue(app))
+            assertEquals("$why: no step ran", 0, ran)
+            assertEquals("$why: the person stays", user, next.user)
+        }
+        starts("newly installed", null)
+        signIn(account(server), server)
+        starts("signed in, the app closed before the key was made", "a@example.com")
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.LOSS, KeyLoss.MISSES.name).commit()
+        starts("the key erased", "a@example.com")
+        PhoneLock(app).forgetLoss()
+        starts("a new key asked for, not made yet", "a@example.com")
+    }
+
+    /** A folder that cannot be deleted whole: a folder in it lets nothing go (Linux, not as root: the build machines). Returns its end. */
+    private fun stuck(dir: File): () -> Unit {
+        val held = File(dir, "held").apply { mkdirs() }
+        File(held, "left").writeText("x")
+        held.setWritable(false)
+        return { held.setWritable(true) }
+    }
+
+    /** A plain file whose writes the storage really refuses (a folder stands in its place). Returns its end. */
+    private fun refusing(name: String): () -> Unit {
+        plain(name) // read before: only the writes fail
+        val xml = prefsFile(name)
+        val backup = File(xml.path + ".bak")
+        xml.delete()
+        File(xml, "left").mkdirs()
+        backup.mkdirs()
+        return { backup.delete(); xml.deleteRecursively() }
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 3): each part of the wipe that really could not be done keeps the note and the
+     * sign-out says so; once it can, the next start finishes.
+     */
+    @Test
+    fun p323_aPartThatCouldNotBeDoneKeepsTheNoteAndTheSignOutSaysSo() = Pretend().use { server ->
+        val parts = mapOf(
+            "the safe" to { refusing(Safe.FILE) },
+            "the private network's folder" to { stuck(File(app.noBackupFilesDir, "pn")) },
+            "the proof photos" to { stuck(File(app.noBackupFilesDir, "proof-photos")) },
+            "the send copies" to { stuck(File(app.noBackupFilesDir, "send-items")) },
+            "the face folder" to { stuck(File(app.filesDir, "face")) },
+            "the downloaded faces' folder" to { stuck(File(app.noBackupFilesDir, "face-phone")) },
+            "the downloaded faces' last step" to { refusing("face-phone") },
+            "the chat store" to { stuck(ChatStore.dir(app)) },
+            "the account's plain file" to { refusing(Account.FILE) },
+            "the opened files" to { stuck(DriveOpen.root(app)) },
+            "the speed records" to { speedFiles(); stuck(PhoneReports.speedDir(app)) }, // P336
+            "the phone reports" to { stuck(File(app.noBackupFilesDir, "phone-reports")) },
+            "the kept site maps (P298)" to { stuck(ServerSiteMaps.dir(app)) },
+        )
+        for ((part, block) in parts) {
+            val account = signedInAndOpen(server)
+            val end = block()
+            try {
+                account.signOut(null)
+            } finally {
+                end()
+            }
+            assertEquals("$part: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertTrue("$part: the note stays", Account.wipeDue(app))
+            Session.lock()
+            assertWiped(account(server), "$part, then possible")
+        }
+    }
+
+    /**
+     * P323 (Opus review of cfa697fe8, 4): the safe's wipe throws; the app's sign-in key, the lock's file and the alerts
+     * (after the receiver's key) go all the same, and the sign-out is not called done.
+     */
+    @Test
+    fun p323_theKeysAndTheAlertsGoEvenWhenTheSafesWipeThrows() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val files = listOf(AppKey.FILE, "alerts")
+        for (file in files) app.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        Safe.wipeFault = { throw Broken() }
+        account.signOut(null)
+        for (file in files) assertEquals("$file is empty", nothing, plain(file))
+        assertFalse("the lock's key is gone", PhoneLock.hasKey(app))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("the note stays", Account.wipeDue(app))
+    }
+
+    /**
+     * P323 with P331 (Opus review of 9cd367587): a sign-out's wipe that failed keeps the sign-out's mark, and nothing else of
+     * the person. The next start then wipes again although the storage never took the wipe's note, and says it is done.
+     * Another person's wipe has no mark and stays silent.
+     */
+    @Test
+    fun p323_aFailedSignOutKeepsItsMarkSoTheNextStartFinishesAndSaysSo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        account.signOut(null)
+        assertEquals("the mark alone", mapOf<String, Any?>(Account.SIGN_OUT_DUE to true), plain(Account.FILE))
+        assertNull("no note", plain(Account.WIPING)[Account.WIPE_STARTED])
+        Account.wipeStepFault = {}
+        Account.noteWritten = { _, run -> run() }
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        startAgain()
+        assertTrue("wiped again", ran > 0)
+        assertEquals(Door.Out(Account.SIGNED_OUT), (oneAccount.get(null) as Account).door)
+        assertFalse(Account.signOutDue(app))
+        assertEquals(nothing, plain(Account.FILE))
+
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        startAgain()
+        assertEquals("no mark of its own", nothing, plain(Account.FILE))
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        assertEquals("another person's: silent", Door.Out(null), (oneAccount.get(null) as Account).door)
+    }
+
+    /** P323: the app's process starts again: nothing of the last one is in memory. */
+    private fun startAgain() {
+        Session.lock()
+        Account.noteStuck = false
+        Account.eraseReady = false
+        oneAccount.set(null, null)
+        (app as ErpApp).onCreate()
+    }
+
+    /** P323: a sign-out whose wipe cannot finish: the lock's and the send safe's steps fail, so the safe keeps its file. */
+    private fun signOutStuck(server: Pretend): Account {
+        val account = signedInAndOpen(server)
+        assertTrue(Safe(app).put(OutboxStore.NAME, "[]"))
+        Account.wipeStepFault = { if (it == 1 || it == 3) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        return account
+    }
+
+    private fun failedStarts() = plain(Account.WIPING)[Account.FAILED_STARTS]
+
+    /** P323, the erase button: not after the sign-out nor 1 or 2 failed starts, after 3 and every one after it; a wipe that finishes ends it and the count. */
+    @Test
+    fun p323_theEraseIsOfferedAfterThreeFailedStartsAndACleanWipeEndsTheCount() = Pretend().use { server ->
+        signOutStuck(server)
+        assertFalse("not at the sign-out", Account.eraseOffered(app))
+        for (start in 1..2) {
+            startAgain()
+            assertFalse("not after start $start", Account.eraseOffered(app))
+            assertEquals(start, failedStarts())
+        }
+        for (start in 3..5) {
+            startAgain()
+            assertTrue("after start $start", Account.eraseOffered(app))
+        }
+        // The wipe is still tried at each start: once it can, the phone is as after any sign-out and nothing is offered.
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse("finished", Account.wipeDue(app))
+        assertFalse(Account.eraseOffered(app))
+        assertEquals("note and count are gone", nothing, plain(Account.WIPING))
+        // The next failed sign-out counts from nothing.
+        signOutStuck(server)
+        for (start in 1..2) {
+            startAgain()
+            assertFalse("the next sign-out, start $start", Account.eraseOffered(app))
+        }
+    }
+
+    /** P323: finished inside the same run (a sign-in's own try): the offer ends at once, and a later failed sign-out of that run is not offered it. */
+    @Test
+    fun p323_aWipeFinishedLaterInTheSameRunEndsTheOffer() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        assertTrue(Account.eraseOffered(app))
+        Account.wipeStepFault = {}
+        assertNotNull(account(server).begin())
+        assertFalse(Account.eraseOffered(app))
+        signOutStuck(server)
+        assertFalse("a new sign-out has no failed start yet", Account.eraseOffered(app))
+    }
+
+    /**
+     * P323: one start counts once, whatever runs the wipe again in it. It is counted before its wipe runs (security review
+     * of 22 December 2026), so one that ends before its wipe did counts too.
+     */
+    @Test
+    fun p323_oneStartCountsOnceAlsoWhenItEndsBeforeItsWipe() = Pretend().use { server ->
+        signOutStuck(server)
+        startAgain()
+        assertEquals(1, failedStarts())
+        repeat(3) {
+            Account.of(app) // a screen made again (rotation), a second activity
+            assertNull(account(server).begin()) // each runs the wipe again, which fails again
+            Account.finishWipe(app)
+        }
+        assertEquals("the same process", 1, failedStarts())
+        assertFalse(Account.eraseOffered(app))
+        Account.afterWipeStep = { if (it == 5) throw Stopped() }
+        for (start in 2..3) {
+            assertTrue(runCatching { startAgain() }.exceptionOrNull() is Stopped)
+            assertEquals("the process ended half-way", start, failedStarts())
+        }
+        Account.afterWipeStep = {}
+        startAgain()
+        assertTrue("three starts did not finish it", Account.eraseOffered(app))
+    }
+
+    /**
+     * P323 (the same review): a wipe that never comes back: after three such starts the fourth no longer waits for it. The
+     * signed-out person's lock is still there then, and an approval's signal shows nothing.
+     */
+    @Test
+    fun p323_aWipeThatHangsIsOfferedTheEraseAtTheFourthStart() = Pretend().use { server ->
+        signOutStuck(server)
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit() // the phone ended them
+        val alerts = app.getSystemService(android.app.NotificationManager::class.java)
+        org.robolectric.Shadows.shadowOf(app as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        alerts.cancelAll()
+        val answer = java.util.concurrent.CountDownLatch(1)
+        Account.wipeStepFault = { if (it == 1) answer.await(30, java.util.concurrent.TimeUnit.SECONDS) } // the chip does not answer; at most so long, so a broken check fails and never blocks the run
+        try {
+            startAgain()
+            assertTrue(Account.eraseOffered(app))
+            assertEquals(4, failedStarts())
+            assertNull("the wipe still holds the account", oneAccount.get(null))
+            assertTrue(PhoneLock.hasKey(app))
+            val alert = com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "approval")
+                .addData("needs", "decide").addData("mark", STAND_IN_PAYMENT).addData("about", "payment").build()
+            org.robolectric.Robolectric.setupService(AlertService::class.java).apply {
+                onMessageReceived(alert)
+                onNewToken("another-address")
+                onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("kind", PhoneReports.KIND).build())
+            }
+            assertNull("a phone report asks for nobody", PhoneReports.signIn(app, 0))
+            assertEquals("no alert for a person who signed out", 0, alerts.activeNotifications.size)
+            assertNull("nothing waited for the account", oneAccount.get(null))
+        } finally {
+            answer.countDown()
+        }
+        // It answers after all: the wipe finishes and the offer ends.
+        val until = System.currentTimeMillis() + 20_000
+        while (oneAccount.get(null) == null && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertFalse("finished", Account.wipeDue(app))
+        assertFalse(Account.eraseOffered(app))
+    }
+
+    /** P323 (the same review): from the fourth start on an error of the machine itself (out of memory) leaves the app standing, with the page. */
+    @Test
+    fun p323_aWipeOutOfMemoryAtTheFourthStartLeavesTheErasePage() = Pretend().use { server ->
+        signOutStuck(server)
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putInt(Account.FAILED_STARTS, 3).commit()
+        Account.wipeStepFault = { if (it == 1) throw OutOfMemoryError() }
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val ended = CopyOnWriteArrayList<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> ended += e } // on a phone this ends the app
+        try {
+            startAgain()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(emptyList<Throwable>(), ended)
+        assertTrue(Account.eraseOffered(app))
+    }
+
+    /** P323: a storage that takes no count: never offered on a fresh note, and offered once the note is a day old, so nobody waits for ever. */
+    @Test
+    fun p323_aCountThatCannotBeWrittenFallsBackOnTheNotesAge() = Pretend().use { server ->
+        signOutStuck(server)
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        val note = prefsFile(Account.WIPING)
+        assertTrue(note.exists())
+        repeat(4) {
+            startAgain()
+            assertFalse("a fresh note", Account.eraseOffered(app))
+        }
+        assertNull("nothing was counted", failedStarts())
+        assertTrue(note.setLastModified(System.currentTimeMillis() - Account.ERASE_AFTER_MS + 600_000L))
+        startAgain()
+        assertFalse("almost a day", Account.eraseOffered(app))
+        for (off in listOf(-Account.ERASE_AFTER_MS - 60_000L, Account.ERASE_AFTER_MS + 600_000L)) { // a day old; a clock since set back
+            assertTrue(note.setLastModified(System.currentTimeMillis() + off))
+            startAgain()
+            assertTrue("$off", Account.eraseOffered(app))
+        }
+    }
+
+    /** P331 with P323: a sign-out the app was closed in before its wipe is a start to count too, and no early offer when it cannot be. */
+    @Test
+    fun p323_aSignOutClosedBeforeItsWipeIsCountedAndNotOfferedEarly() = Pretend().use { server ->
+        fun closedInTheSignOut() {
+            signedInAndOpen(server)
+            app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+            Account.wipeStepFault = { if (it == 3) throw Broken() }
+        }
+        closedInTheSignOut()
+        for (start in 1..3) {
+            startAgain()
+            assertEquals("start $start", start, failedStarts())
+            assertEquals("start $start", start == 3, Account.eraseOffered(app))
+        }
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        // The storage takes neither note nor count: the mark's file says how old it is, not the empty file that an earlier
+        // finished wipe left (Opus review of 80b0b78e7), nor one that is not there.
+        for (left in listOf(true, false)) {
+            Account.wipeStepFault = {}
+            Account.noteWritten = { _, run -> run() }
+            startAgain()
+            closedInTheSignOut()
+            if (left) assertTrue(prefsFile(Account.WIPING).setLastModified(System.currentTimeMillis() - 2 * 24 * 3_600_000L))
+            else assertTrue(app.deleteSharedPreferences(Account.WIPING))
+            Account.noteWritten = { writing, run -> if (writing) false else run() }
+            val mark = prefsFile(Account.FILE)
+            // A failed wipe writes the mark's file again; it keeps its time, or the day would start anew at every start.
+            val at = System.currentTimeMillis() / 1_000 * 1_000 - Account.ERASE_AFTER_MS + 3_600_000L
+            assertTrue(mark.setLastModified(at))
+            for (start in 1..2) {
+                startAgain()
+                assertTrue(Account.wipeDue(app))
+                assertFalse("start $start, the old file left: $left", Account.eraseOffered(app))
+                assertEquals("start $start: still when the sign-out was noted", at, mark.lastModified())
+            }
+            assertTrue(mark.setLastModified(at - 2 * 3_600_000L))
+            for (start in 3..4) {
+                startAgain()
+                assertTrue("a day after the sign-out, start $start", Account.eraseOffered(app))
+            }
+        }
+    }
+
+    /** P323: everything went but the note, whose refused removal has already taken note and count from memory: still counted. */
+    @Test
+    fun p323_aNoteThatCannotBeTakenAwayIsCountedToo() = Pretend().use { server ->
+        signOutStuck(server)
+        Account.wipeStepFault = {}
+        Account.noteWritten = { writing, run -> run() && writing }
+        for (start in 1..3) {
+            startAgain()
+            assertEquals("start $start", start == 3, Account.eraseOffered(app))
+        }
+    }
+
+    /** P323: a write Android refused leaves no account file until the next one: its time is then unknown, and the day begins now, never in 1970. */
+    @Test
+    fun p323_aMarkWhoseFileWasGoneIsNotADayOld() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = {
+            prefsFile(Account.FILE).delete() // before every step, so also before the last
+            if (it == 3) throw Broken()
+        }
+        account.signOut(null)
+        assertTrue("the mark was written again", prefsFile(Account.FILE).exists())
+        startAgain()
+        assertTrue(Account.wipeDue(app))
+        assertFalse("minutes after the sign-out", Account.eraseOffered(app))
+    }
+
+    /** P323 (review of #486): a write that throws instead of being refused is a failed wipe too, never a finished one, and the app starts. */
+    @Test
+    fun p323_aWriteThatThrowsIsAFailedWipeAndTheAppStarts() = Pretend().use { server ->
+        val unfinished = Door.Out(Account.SIGNOUT_UNFINISHED)
+        for (writing in listOf(true, false)) {
+            signOutStuck(server)
+            Account.wipeStepFault = {}
+            Account.noteWritten = { w, run -> if (w == writing) error("the file could not be loaded") else run() }
+            startAgain()
+            assertEquals("writing $writing", unfinished, (oneAccount.get(null) as Account).door)
+            assertTrue("writing $writing", Account.wipeDue(app))
+            Account.noteWritten = { _, run -> run() }
+            startAgain()
+            assertFalse("writing $writing", Account.wipeDue(app))
+        }
+        // The tap itself: every step runs all the same.
+        val account = signedInAndOpen(server)
+        Account.noteWritten = { _, _ -> error("the file could not be loaded") }
+        account.signOut(null)
+        assertEquals(unfinished, account.door)
+        assertFalse("the lock went", PhoneLock.hasKey(app))
+    }
+
+    /** P323: with someone signed in, or no wipe due, nothing is offered and nothing is erased, whatever the flag says. */
+    @Test
+    fun p323_nothingIsErasedWhileNoWipeIsDue() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var asked = 0
+        Account.eraser = { asked++; true }
+        Account.eraseReady = true
+        assertTrue(account.door is Door.In)
+        assertFalse(Account.eraseOffered(app))
+        assertFalse(Account.eraseApp(app))
+        Account.eraseReady = false
+        signOutStuck(server)
+        assertFalse("due, but before the third start", Account.eraseApp(app))
+        assertEquals("Android was never asked", 0, asked)
+    }
+
+    /** P323: the phone refuses the erase (an answer of false, or an error): the block stays, and the work with it. */
+    @Test
+    fun p323_aRefusedEraseKeepsTheBlock() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        for (refusal in listOf<(Context) -> Boolean>({ false }, { throw SecurityException("protected") })) {
+            Account.eraser = refusal
+            assertFalse(Account.eraseApp(app))
+            assertTrue("still blocked", Account.wipeDue(app))
+            assertTrue(Account.eraseOffered(app))
+            assertNull("no sign-in", account(server).begin())
+        }
+        assertTrue("nothing else was erased", storedRaw().containsKey(OutboxStore.NAME))
+    }
+
+    /** P323: the unsent work is there until the erase, which is Android's own "clear data" (played here by Robolectric, which only notes the call). */
+    @Test
+    fun p323_theEraseIsAndroidsOwnAndNothingGoesBeforeIt() = Pretend().use { server ->
+        signOutStuck(server)
+        repeat(3) { startAgain() }
+        val android = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.ActivityManager::class.java))
+        assertTrue("the unsent work is still there", storedRaw().containsKey(OutboxStore.NAME))
+        assertFalse(android.isApplicationUserDataCleared)
+        Account.eraseApp(app)
+        assertTrue(android.isApplicationUserDataCleared)
+    }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): each of the phone's keys the chip does not delete, or says it
+     * deleted and still lists: the sign-out is not called done, the note stays, the other keys go, and the start after
+     * the chip answers again finishes. A key that is not there is no failure (every other test here).
+     */
+    private fun leftInTheChip(key: String) = Pretend().use { server ->
+        val keys = setOf(PhoneLock.ALIAS, SendSafe.ALIAS, ReceiverChip.ALIAS, AppKey.PREFIX + "x", com.example.erp.face.ChipKey.ALIAS, PhoneReports.KeyStoreLock.ALIAS)
+        for (answers in listOf(false, true)) {
+            val why = "$key, ${if (answers) "still listed" else "no answer"}"
+            val account = signedInAndOpen(server)
+            PlayedKeys.names += keys
+            if (answers) PlayedKeys.stays = setOf(key) else PlayedKeys.silent = setOf(key)
+            account.signOut(null)
+            assertEquals("$why: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+            assertTrue("$why: the note stays", Account.wipeDue(app))
+            assertEquals("$why: the other keys went", setOf(key), PlayedKeys.names.toSet())
+            assertNull("$why: nobody signs in", account.begin())
+            PlayedKeys.stays = emptySet()
+            PlayedKeys.silent = emptySet()
+            Session.lock()
+            assertWiped(account(server), "$why, then possible")
+            assertTrue("$why: every key went", PlayedKeys.names.isEmpty())
+        }
+    }
+
+    /** P323: what waits for the number check could not be cleared: the receiver's forget says so, its key gone all the same. */
+    @Test
+    fun p323_theReceiversForgetSaysWhenItsMessagesStay() {
+        app.getSharedPreferences("safe-receiver", Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        PlayedKeys.names += ReceiverChip.ALIAS
+        val end = refusing("safe-receiver")
+        try {
+            assertFalse(ReceiverChip.forget(app))
+        } finally {
+            end()
+        }
+        assertTrue(PlayedKeys.names.isEmpty())
+        app.getSharedPreferences("safe-receiver", Context.MODE_PRIVATE).edit().putString("left", "x").commit()
+        assertTrue(ReceiverChip.forget(app))
+    }
+
+    @Test
+    fun p323_theLocksKeyLeftInTheChipKeepsTheNote() = leftInTheChip(PhoneLock.ALIAS)
+
+    @Test
+    fun p323_theSendKeyLeftInTheChipKeepsTheNote() = leftInTheChip(SendSafe.ALIAS)
+
+    @Test
+    fun p323_theReceiversKeyLeftInTheChipKeepsTheNote() = leftInTheChip(ReceiverChip.ALIAS)
+
+    @Test
+    fun p323_aSignInKeyLeftInTheChipKeepsTheNote() = leftInTheChip(AppKey.PREFIX + "x")
+
+    @Test
+    fun p323_theFaceKeyLeftInTheChipKeepsTheNote() = leftInTheChip(com.example.erp.face.ChipKey.ALIAS)
+
+    /**
+     * P323 (the owner's agent's re-review of 7bf1241f1): a sign-in key that was not deleted, and a chip whose list is empty
+     * (Android's is, when it cannot list): the next start does not call the wipe done; one with a working chip does.
+     */
+    @Test
+    fun p323_aSignInKeyTheChipDoesNotListIsStillDeletedByItsName() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val records = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        records.edit().putString("x", "y").commit()
+        PlayedKeys.names += AppKey.PREFIX + "x"
+        PlayedKeys.silent = setOf(AppKey.PREFIX + "x")
+        PlayedKeys.blind = true
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        startAgain()
+        assertTrue("the key is still in the chip", Account.wipeDue(app))
+        PlayedKeys.silent = emptySet()
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        assertTrue("the key went", PlayedKeys.names.isEmpty())
+        assertTrue("then its record", records.all.isEmpty())
+    }
+
+    /**
+     * P323 (the owner's agent's review of 7b9ecc983): the storage refuses the wipe's note: the key that stayed keeps no
+     * record, although an earlier wipe's note was saved. With a saved note it keeps it (the test above).
+     */
+    @Test
+    fun p323_aRefusedNoteLeavesNoRecordOfAKeyThatStayed() = Pretend().use { server ->
+        signedInAndOpen(server).signOut(null)
+        val account = signedInAndOpen(server)
+        val records = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        records.edit().putString("x", "y").commit()
+        PlayedKeys.names += AppKey.PREFIX + "x"
+        PlayedKeys.silent = setOf(AppKey.PREFIX + "x")
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        account.signOut(null)
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertTrue("the key stayed", AppKey.PREFIX + "x" in PlayedKeys.names)
+        assertTrue("its record went", records.all.isEmpty())
+    }
+
+    /** P323: a chip that never lets the lock's key go is a wipe that keeps failing: the erase button is the way out. */
+    @Test
+    fun p323_aChipThatNeverLetsAKeyGoIsOfferedTheErase() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        PlayedKeys.silent = setOf(PhoneLock.ALIAS)
+        account.signOut(null)
+        repeat(2) { startAgain() }
+        assertFalse(Account.eraseOffered(app))
+        startAgain()
+        assertTrue(Account.eraseOffered(app))
+    }
+
+    @Test
+    fun p323_theReportsKeyLeftInTheChipKeepsTheNote() = leftInTheChip(PhoneReports.KeyStoreLock.ALIAS)
+
+    /**
+     * P331 (Opus review of ff313ac48): while the next person's sign-in waits for its start answer, the number is already
+     * theirs and the kept person still the earlier one: a phone report is then neither taken nor sent.
+     */
+    @Test
+    fun p331_aPhoneReportNeverGoesWithTheNextPersonsToken() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead()
+        assertEquals(account.signInNumber to "a@example.com", account.signedInAs())
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        val before = account.signInNumber
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.user = "b@example.com"
+        server.gate = SignIn.BOOTSTRAP to held
+        val next = Thread { signIn(account, server) }.apply { start() }
+        until("B's sign-in waits for its start answer") { account.signInNumber != before && server.gateWaits.get() > 0 }
+        assertEquals("a@example.com", account.user)
+        // The app comes to the front meanwhile: A's kept start answer opens the door again, the number already B's.
+        account.opened()
+        assertEquals("a@example.com", person(account.door))
+        assertNull(account.signedInAs())
+        assertNull(PhoneReports.signedIn(app, account))
+        held.countDown()
+        next.join(5_000)
+        server.gate = null
+        // Whatever follows, the earlier person is never paired with the new number.
+        assertTrue(account.signedInAs()?.second in setOf(null, "b@example.com"))
+    }
+
+    /** The [i]th report's ID, in the form [HttpTransport] takes for a tracking number (16 to 80; a real one is a UUID). */
+    private fun reportId(i: Int) = "report-000000000$i"
+
+    /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
+        if (read) noticeRead()
+        val lockBefore = PhoneReports.lock
+        val limitBefore = PhoneReports.lastSendMs
+        val lock = PlayedReportLock()
+        PhoneReports.forget(app)
+        PhoneReports.lock = lock
+        PhoneReports.lastSendMs = limitMs
+        try {
+            val now = System.currentTimeMillis()
+            repeat(n) {
+                val text = org.json.JSONObject().put("report_id", reportId(it)).put("kind", "crash").toString()
+                PhoneReports.keep(app, PhoneReports.hashOf(app, person), text, now - n + it)
+            }
+            java.io.File(app.noBackupFilesDir, "phone-report-exits-seen.txt").writeText("1\nowner\n1")
+            assertEquals(n, PhoneReports.kept(app).size)
+            run(lock)
+        } finally {
+            PhoneReports.forget(app)
+            PhoneReports.lock = lockBefore
+            PhoneReports.lastSendMs = limitBefore
+        }
+    }
+
+    /** The person signed in has read the reports' notice, in a build that names whom to ask. */
+    private fun noticeRead() {
+        Account.reportsContact = CONTACT
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
+    }
+
+    private fun noReportLeft(lock: PlayedReportLock) {
+        assertEquals("the reports, the mark file and the name key are gone", emptyList<String>(), PhoneReportsTest.left(app))
+        assertFalse("the reports' own key is gone", lock.made)
+    }
+
+    private fun sending() = Thread.getAllStackTraces().keys.any { it.name == "phone-report-last" }
+
+    private fun sentReports(server: Pretend) = server.requests.filter { it.path.endsWith(PhoneReports.METHOD) }
+
+    /**
+     * P331, a sign-out (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports, then deletes
+     * whatever is left, along with their mark file and name key"; the MD the same day: "ok"). With signal: each is sent
+     * once under the session that ends, before the server is told of the sign-out, also within the pause after a failure.
+     */
+    @Test
+    fun p331_aSignOutSendsTheUnsentReportsThenDeletesThem() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            java.io.File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
+            val tellServer = account.signOut(null)
+            val sent = sentReports(server)
+            assertEquals(listOf(reportId(0), reportId(1)), sent.map { org.json.JSONObject(it.body).getString("report_id") })
+            assertEquals("under the session that ends", setOf<String?>("access-1"), sent.map { it.bearer }.toSet())
+            noReportLeft(lock)
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+            assertEquals("nothing else of the person stays", nothing, storedRaw())
+            tellServer()
+            assertTrue("the session ends after the reports went", server.asked.indexOf(SignIn.REVOKE) > server.asked.lastIndexOf(PhoneReports.METHOD))
+        }
+    }
+
+    /** P331: without signal the reports are deleted unsent, and nothing about them is shown. */
+    @Test
+    fun p331_aSignOutWithoutSignalDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.close()
+            account.signOut(null)
+            noReportLeft(lock)
+            assertEquals("no word of it", Door.Out(Account.SIGNED_OUT), account.door)
+            assertEquals(nothing, storedRaw())
+        }
+    }
+
+    /** P331: a busy server: one attempt, then the reports are deleted. */
+    @Test
+    fun p331_aSignOutWithABusyServerDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
+            account.signOut(null)
+            assertEquals("one attempt, stopped at the first failure", 1, sentReports(server).size)
+            noReportLeft(lock)
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+        }
+    }
+
+    /**
+     * P331: a slow server holds the sign-out no longer than the limit; its late answer brings nothing back. No clock: the
+     * limit ends once the report is at the server, and the server answers only after the sign-out returned.
+     */
+    @Test
+    fun p331_aSlowServerHoldsTheSignOutNoLongerThanTheLimit() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports(limitMs = { until("the report is at the server") { server.gateWaits.get() == 1 }; 1L }) { lock ->
+            val held = java.util.concurrent.CountDownLatch(1)
+            server.gateS = 30
+            server.gate = PhoneReports.METHOD to held
+            server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
+            try {
+                account.signOut(null)
+                assertEquals("the report was at the server", 1, server.gateWaits.get())
+                assertTrue("the sign-out did not wait for the server's answer", sending())
+                assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+                assertFalse(PhoneLock.hasKey(app))
+                noReportLeft(lock)
+            } finally {
+                held.countDown()
+            }
+            until("the late sending ends") { !sending() }
+            assertEquals("the second report is never sent", 1, sentReports(server).size)
+            noReportLeft(lock)
+        }
+    }
+
+    /**
+     * P331 (the owner's review of 259da64e4): the app is closed while the last reports are being sent. The next start of
+     * its process ([Account.finishWipe], which [ErpApp] calls before any screen, job, alert or receiver) signs the
+     * person out: everything goes, nothing more is sent, and the sign-in cannot be taken up again. The next start is
+     * played inside the wait, where the wipe of the closed run has not begun; what it left is written down there, before
+     * that run goes on in this test. Not the whole `ErpApp.onCreate`: its look at the kept reports would wait here for the
+     * hanging send, which a new process does not have. The wipe itself waits for no send: that one still hangs after it.
+     */
+    @Test
+    fun p331_aSignOutWhoseAppIsClosedWhileSendingIsDoneAtTheNextStart() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val held = java.util.concurrent.CountDownLatch(1)
+        val seen = mutableListOf<Pair<String, Any?>>()
+        val nextStart = {
+            until("the report is at the server") { server.gateWaits.get() == 1 }
+            seen += "still the person's until the next start" to storedRaw().containsKey(Account.TOKENS)
+            Session.lock() // the process is gone: nothing open, no account made yet
+            one.set(null, null)
+            Account.finishWipe(app)
+            val next = one.get(null) as Account?
+            seen += "the sending still hangs" to sending()
+            seen += "the door" to next?.door
+            seen += "nobody" to next?.user
+            seen += "the safe" to storedRaw()
+            seen += "the plain file, the mark in it" to plain(Account.FILE)
+            seen += "the lock's key" to PhoneLock.hasKey(app)
+            seen += "the reports" to PhoneReportsTest.left(app)
+            seen += "calls for the reports" to sentReports(server).size
+            seen += "taken up again" to next?.let(::open)
+            1L
+        }
+        withReports(limitMs = nextStart) {
+            server.gateS = 30
+            server.gate = PhoneReports.METHOD to held
+            try {
+                account.signOut(null)
+            } finally {
+                held.countDown()
+                one.set(null, before)
+            }
+            until("the closed run's sending ends") { !sending() }
+            assertEquals(
+                listOf(
+                    "still the person's until the next start" to true, "the sending still hangs" to true, "the door" to Door.Out(Account.SIGNED_OUT), "nobody" to null,
+                    "the safe" to nothing, "the plain file, the mark in it" to nothing, "the lock's key" to false,
+                    "the reports" to emptyList<String>(), "calls for the reports" to 1, "taken up again" to false,
+                ),
+                seen,
+            )
+        }
+    }
+
+    /**
+     * P331 (the review of 4a238991e): a wipe that fails at the next start (played at the sign-up's file, after the lock and
+     * the safe) neither keeps the app from starting nor leaves anyone signed in, and the start after it does the wipe.
+     */
+    @Test
+    fun p331_aWipeThatFailsAtTheStartStartsTheAppAndIsDoneAtTheNextOne() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        var failed = 0
+        val failing = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == SignupStore.FILE && !PhoneLock.hasKey(app)) { failed++; throw IllegalStateException("played") }
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+        try {
+            one.set(null, null)
+            Account.finishWipe(failing)
+            assertTrue("the wipe failed", failed > 0)
+            val next = one.get(null) as Account
+            assertEquals(Door.Out(Account.SIGNOUT_UNFINISHED), next.door)
+            assertEquals("no sign-in left to open", nothing, storedRaw())
+            assertTrue("the wipe's note stays", Account.wipeDue(app))
+            one.set(null, null)
+            Account.finishWipe(app)
+            assertFalse("the wipe is done", Account.wipeDue(app))
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
+            assertEquals("done: the plain file, the mark in it", nothing, plain(Account.FILE))
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /**
+     * P331 (the review of 53682cd03): the wipe fails at the next start before the safe is emptied. The sign-in is still
+     * on the phone, but an unlock does not take it up; the start after it wipes it.
+     */
+    @Test
+    fun p331_anUnlockAfterAFailedWipeSignsNobodyIn() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        val failing = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == Safe.FILE && Thread.currentThread().stackTrace.any { it.methodName == "wipe" }) throw IllegalStateException("played")
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+        try {
+            one.set(null, null)
+            Account.finishWipe(failing)
+            val next = one.get(null) as Account
+            assertTrue("the sign-in is still there", storedRaw().containsKey(Account.TOKENS))
+            assertFalse("not taken up", open(next))
+            assertEquals(Door.Out(Account.SIGNOUT_UNFINISHED), next.door)
+            Session.lock()
+            one.set(null, null)
+            Account.finishWipe(app)
+            assertFalse("the wipe is done", Account.wipeDue(app))
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
+            assertEquals(nothing, storedRaw())
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /**
+     * P331 (the same review): the phone's storage refuses the mark (full): no attempt to send, the wipe comes at once. The
+     * app still runs, so the server is told as at every sign-out: the alert address removed, then the token ended.
+     */
+    @Test
+    fun p331_aSignOutThatCannotBeMarkedWipesAtOnceWithoutSending() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        var waited = false
+        withReports(limitMs = { waited = true; 1L }) { lock ->
+            Account.noteWritten = { writing, _ -> !writing }
+            val tellServer = account.signOut("this-phones-address")
+            assertFalse("no attempt", waited)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+            // P323: the storage refused the wipe's note too, so it is not called done and nobody signs in on this run.
+            assertEquals(Door.Out(Account.SIGNOUT_UNFINISHED), account.door)
+            assertEquals(nothing, storedRaw())
+            tellServer()
+            assertTrue("the address, then the token", server.asked.indexOf(SignIn.FORGET_PHONE) in 0 until server.asked.indexOf(SignIn.REVOKE))
+        }
+    }
+
+    /** P331 (the owner, 22 Dec 2026): the reports' notice once for each person on this phone, only in a build with a contact. */
+    @Test
+    fun p331_theReportsNoticeIsDueOnceForEachPerson() = Pretend().use { server ->
+        val contact = "A Person, 00000 00000"
+        val account = account(server)
+        assertFalse("nobody signed in", account.reportsNoticeDue(contact))
+        signIn(account, server)
+        open(account)
+        assertTrue(account.reportsNoticeDue(contact))
+        assertFalse("a build that names nobody sends no reports", account.reportsNoticeDue(""))
+        account.reportsNoticeRead()
+        assertFalse(account.reportsNoticeDue(contact))
+        Account.reportsContact = contact
+        assertFalse("P336: today's text does not name the speed records, so its OK allows none", Account.speedAllowed(app))
+        Account.reportsContact = ""
+        // The next start of the app, and the same person signing in again after the server ended the sign-in.
+        val later = account(server)
+        assertTrue(later.opened())
+        assertFalse("said once: the next start", later.reportsNoticeDue(contact))
+        serverEndsIt(server, later)
+        signIn(later, server)
+        assertEquals("a@example.com", person(later.door))
+        assertFalse("said once: the same person again", later.reportsNoticeDue(contact))
+        // Another person on the same phone reads it too.
+        serverEndsIt(server, later)
+        server.user = "b@example.com"
+        signIn(later, server)
+        assertEquals("b@example.com", person(later.door))
+        assertTrue(later.reportsNoticeDue(contact))
+    }
+
+    /**
+     * P331 (the reviews of a697b1608 and b33d59e38): the sign-in ends just after [PhoneReports.signedIn] read who it is (played
+     * at that very read). The notice is then not due, as nobody is in, and still nothing is allowed: it was not read.
+     */
+    @Test
+    fun p331_aSignInThatChangesLetsNoReportThroughBeforeTheOk() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        Account.reportsContact = CONTACT
+        fun field(name: String) = Account::class.java.getDeclaredField(name).apply { isAccessible = true }
+        val real = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        var changed = false
+        field("prefs").set(account, object : android.content.SharedPreferences by real {
+            override fun getString(key: String?, defValue: String?): String? = real.getString(key, defValue).also {
+                if (key == "user") { field("door").set(account, Door.Out()); changed = true }
+            }
+        })
+        assertNull(PhoneReports.signedIn(app, account))
+        assertTrue("it changed inside the read", changed)
+        assertFalse("nobody is in: not due", account.reportsNoticeDue())
+    }
+
+    /** The mark a sign-out sets before its few seconds of sending phone reports. */
+    private fun signOutAsked(due: Boolean) = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, due).commit()
+
+    /** Runs [work] while the server holds [method]'s answer; a sign-out is asked for meanwhile. */
+    private fun askedDuring(server: Pretend, method: String, work: () -> Unit) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        server.gateWaits.set(0)
+        server.gate = method to latch
+        val run = thread { work() }
+        try {
+            until("$method is on its way") { server.gateWaits.get() == 1 }
+            signOutAsked(true)
+        } finally {
+            server.gate = null
+            latch.countDown()
+            run.join(10_000)
+        }
+        assertFalse("it ended", run.isAlive)
+    }
+
+    /**
+     * P331 (the review of b33d59e38): one item can make two calls. A tried check-in asks `request_status` first; the sign-out
+     * is asked for during it: the check-in itself does not go, and nothing after it. Before the mark it was ready to go.
+     */
+    @Test
+    fun p331_aTriedItemIsNotSentWhenTheSignOutComesDuringItsQuestion() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val box = OutboxStore.of(app)
+        val status = com.example.erp.core.Requests.STATUS
+        val checkIn = com.example.erp.core.Attendance.CHECK_IN
+        val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
+        val flush = { box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {}) }
+        fun sent(method: String) = server.asked.count { it.substringBefore('?') == method }
+        assertTrue(box.keep(waitingCheckIn().copy(tried = true))) // its first send had no answer
+        server.scripted[status] = ArrayDeque(List(20) { notReceived })
+        askedDuring(server, status, flush)
+        assertEquals("only its question", 1 to 0, sent(status) to sent(checkIn))
+        signOutAsked(false)
+        flush()
+        assertEquals("it was ready to go", 1, sent(checkIn))
+        box.forget()
+        Unit
+    }
+
+    /**
+     * P331 with P333's lanes: a call that passed the guard waits for its turn behind calls on their way; the sign-out is asked
+     * for (or even done, the mark cleared again) meanwhile. When its turn comes it does not leave: ordinary calls and decisions.
+     */
+    @Test
+    fun p331_aCallThatWaitedForItsTurnDoesNotLeaveAfterTheSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        server.gateS = 60
+        fun held(method: String, lane: java.util.concurrent.ThreadPoolExecutor, size: Int, signOut: () -> Unit) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            server.requests.clear()
+            server.gateWaits.set(0)
+            server.gate = method to latch
+            fun call(i: Int) = account.transport.call(method, mapOf("name" to "PE-$i", "request_id" to "req_00000000000000$i"), "req_00000000000000$i")
+            val ahead = (1..size).map { i -> thread { call(i) } }
+            var last: Reply? = null
+            try {
+                until("the lane is full") { server.gateWaits.get() == size }
+                val waiter = thread { last = call(9) }
+                until("the next one waits for its turn") { lane.queue.size == 1 }
+                signOut()
+                latch.countDown()
+                waiter.join(60_000)
+            } finally {
+                latch.countDown()
+                server.gate = null
+                ahead.forEach { it.join(60_000) }
+            }
+            assertTrue("no connection, nothing sent: $last", (last as? Reply.NoConnection)?.sent == false)
+            assertEquals("only those on their way", size, server.asked.count { it == method })
+        }
+        held(ping, calls, 4) { signOutAsked(true) }
+        signOutAsked(false)
+        held(com.example.erp.core.OtherApprovals.DECIDE, first, 2) { signOutAsked(true) }
+        signOutAsked(false)
+        held(ping, calls, 4) { account.signOut() }
+        assertFalse("the mark was cleared before its turn came", account.signOutDue)
+    }
+
+    /**
+     * P336: the same for the speed batch, which uses the reports' own call: one that waited for its turn, also after a renewal
+     * of the pair, does not leave once the sign-out is asked for. A report in the same place still goes.
+     */
+    @Test
+    fun p336_aSpeedBatchThatWaitedForItsTurnDoesNotLeaveAfterTheSignOutAndAReportDoes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        /** The upload's answer and how many reached the server; the mark comes while it waits behind four others. */
+        fun waited(kind: String, renewed: Boolean): Pair<Reply?, Int> {
+            server.requests.clear()
+            val renewal = java.util.concurrent.CountDownLatch(1)
+            val turn = java.util.concurrent.CountDownLatch(1)
+            fun fill() {
+                repeat(4) { calls.execute { turn.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                until("the lane is full") { calls.activeCount == 4 && calls.queue.isEmpty() }
+            }
+            if (renewed) { server.valid.clear(); server.renewGate = renewal } else fill()
+            var last: Reply? = null
+            val upload = thread { last = account.transport.call(PhoneReports.METHOD, mapOf("kind" to kind), java.util.UUID.randomUUID().toString()) }
+            try {
+                if (renewed) {
+                    until("refused once, the renewal is on its way") { SignIn.TOKEN in server.asked }
+                    fill()
+                    renewal.countDown()
+                }
+                until("it waits for its turn") { calls.queue.size == 1 }
+                signOutAsked(true)
+            } finally {
+                renewal.countDown()
+                turn.countDown()
+                upload.join(60_000)
+                server.renewGate = null
+                signOutAsked(false)
+            }
+            return last to sentReports(server).size
+        }
+        for (renewed in listOf(false, true)) {
+            val before = if (renewed) 1 else 0 // the refused one, sent before the mark
+            val (batch, batches) = waited(Speed.KIND, renewed)
+            assertTrue("no connection, nothing sent: $batch", (batch as? Reply.NoConnection)?.sent == false)
+            assertEquals("no batch at the server after the mark (renewed: $renewed)", before, batches)
+            val (report, reports) = waited("crash", renewed)
+            assertEquals("a report goes (renewed: $renewed)", 200 to before + 1, (report as? Reply.Answer)?.status to reports)
+        }
+    }
+
+    /** P331 (the same review): an approval whose signature was used asks `request_status`, then is sent once more: not after the mark. */
+    @Test
+    fun p331_anApprovalIsNotSentAgainWhenTheSignOutComesDuringItsQuestion() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": true, "state": "done", "keep_days": 90}}"""))
+        askedDuring(server, com.example.erp.core.Requests.STATUS) {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        }
+        assertEquals("sent once", 1, server.asked.count { it == method })
+        signOutAsked(false)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** P331 (the same review): the one guard: every call and every file is held back, but a phone report and the start call go. */
+    @Test
+    fun p331_onceASignOutIsAskedForOnlyThePhoneReportsGo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        signOutAsked(true)
+        server.requests.clear()
+        val refused = Reply.Answer(401)
+        assertEquals(refused, account.transport.call(ping, emptyMap(), callId))
+        assertEquals(refused, account.reader.call(ping, emptyMap(), callId))
+        assertEquals(Fetched.Refused(401, null), account.fetch("face_file", emptyMap(), java.io.File(app.cacheDir, "p331.part"), 10, {}))
+        assertNull(account.picture("entry_photo", emptyMap()))
+        assertTrue("nothing left the phone", server.requests.isEmpty())
+        account.transport.call(PhoneReports.METHOD, emptyMap(), callId)
+        account.reader.call(SignIn.BOOTSTRAP, emptyMap(), callId)
+        assertEquals(listOf(PhoneReports.METHOD, SignIn.BOOTSTRAP), server.asked)
+        assertTrue("held back is not signed out", account.door is Door.In)
+        signOutAsked(false)
+        assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+    }
+
+    /**
+     * P331 (the same review): the wipe failed at the start and the mark stays; the SAME person signs in again. Their sign-in does
+     * that wipe first, so the mark neither holds back what they do from now on nor erases it at the next start.
+     */
+    @Test
+    fun p331_theSamePersonsNewSignInFinishesTheWipeThatFailed() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        signedInAndOpen(server)
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        val next = account(server) // the next start; its wipe failed, played by the mark that stays
+        signOutAsked(true)
+        assertFalse(next.opened())
+        signIn(next, server)
+        assertEquals("a@example.com", person(next.door))
+        assertFalse("the mark is gone", next.signOutDue)
+        assertNull("what waited is gone", Safe(app).sealed(OutboxStore.NAME))
+        assertTrue("the new sign-in is taken up", open(next))
+        assertEquals("and its work goes", 200, (next.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+    }
+
+    /** P331 (the review of ca72f927c): that wipe fails once more: no crash at the sign-in; it says so, and the next try does it. */
+    @Test
+    fun p331_aWipeThatFailsAgainAtTheNewSignInSaysSo() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val next = account(server)
+        signOutAsked(true)
+        next.onWipe = { throw IllegalStateException("played") }
+        signIn(next, server)
+        assertEquals(Door.Out(Account.SIGNOUT_UNFINISHED), next.door)
+        assertTrue("the wipe is still due", next.signOutDue)
+        next.onWipe = null
+        signIn(next, server)
+        assertEquals("a@example.com", person(next.door))
+        assertFalse(next.signOutDue)
+    }
+
+    /**
+     * P331 (the same review): every call carries the waiting check-in itself in a header (OB7). Once a sign-out is asked for the
+     * two calls that still go, a phone report and the start call, carry it no more.
+     */
+    @Test
+    fun p331_theLastReportCarriesNoWaitingCheckIn() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn().copy(header = "eyJ1Ijoi.AQID")))
+        fun carried(): List<Boolean> {
+            server.requests.clear()
+            account.transport.call(PhoneReports.METHOD, emptyMap(), callId)
+            account.reader.call(SignIn.BOOTSTRAP, emptyMap(), callId)
+            return server.requests.map { "X-Unformat-Pending-Check-In: eyJ1Ijoi.AQID" in it.head }
+        }
+        assertEquals("before: both carry it", listOf(true, true), carried())
+        signOutAsked(true)
+        assertEquals("after: neither", listOf(false, false), carried())
+        signOutAsked(false)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** P331 (the same review): the sign-out is asked for while the call's token is renewed, before its first send or after a 401: it does not go (again). */
+    @Test
+    fun p331_aCallWhoseRenewalMeetsTheSignOutDoesNotGo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        server.renewGateS = 60
+        for (refused in listOf(false, true)) {
+            server.requests.clear()
+            if (refused) server.valid.clear() else wall += 3_600_000 // refused by the server, or due by the clock
+            val gate = java.util.concurrent.CountDownLatch(1)
+            server.renewGate = gate
+            val call = thread { account.transport.call(ping, emptyMap(), callId) }
+            try {
+                until("the renewal is on its way") { SignIn.TOKEN in server.asked }
+                signOutAsked(true)
+            } finally {
+                gate.countDown()
+                call.join(60_000)
+                server.renewGate = null
+            }
+            assertEquals("refused first: $refused", if (refused) 1 else 0, server.asked.count { it == ping })
+            signOutAsked(false)
+            assertEquals("the sign-in goes on", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        }
+    }
+
+    /** P331: a start answer that comes while a sign-out is sending its reports does not wipe before it: the reports still go. */
+    @Test
+    fun p331_aStartAnswerDuringTheSendingDoesNotWipeBeforeIt() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        one.set(null, account) // the app's one account, as in the app: another one made now would do the wipe itself
+        try {
+            withReports(limitMs = { 30_000 }) { lock ->
+                val latch = java.util.concurrent.CountDownLatch(1)
+                server.gate = PhoneReports.METHOD to latch
+                val out = thread { account.signOut() }
+                until("the first report is on its way") { server.gateWaits.get() == 1 }
+                account.start()
+                assertTrue("the mark stays", account.signOutDue)
+                assertTrue("nothing is wiped yet", PhoneReportsTest.left(app).isNotEmpty())
+                latch.countDown()
+                out.join(40_000)
+                assertEquals("both went", 2, sentReports(server).size)
+                assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+                noReportLeft(lock)
+            }
+        } finally {
+            one.set(null, before)
+        }
+    }
+
+    /** P331 (the same review): chat has a queue and a connection of its own: closed as soon as the sign-out is asked for. */
+    @Test
+    fun p331_chatIsClosedBeforeTheReportsAreSent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports(limitMs = { 30_000 }) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val closed = java.util.concurrent.atomic.AtomicInteger()
+            ChatStore.hold(java.lang.reflect.Proxy.newProxyInstance(ChatClient::class.java.classLoader, arrayOf(ChatClient::class.java)) { _, m, _ ->
+                if (m.name == "close") closed.incrementAndGet()
+                if (m.name == "pusher") false else null
+            } as ChatClient)
+            server.gate = PhoneReports.METHOD to latch
+            val out = thread { account.signOut() }
+            until("the first report is on its way") { server.gateWaits.get() == 1 }
+            assertEquals("chat is closed already", 1, closed.get())
+            latch.countDown()
+            out.join(40_000)
+            assertNull(ChatStore.client())
+        }
+    }
+
+    /** P331 (the same review): a build that names nobody to ask sends no report, whatever was read. */
+    @Test
+    fun p331_withoutAContactNoReportIsTakenOrSent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead()
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        Account.reportsContact = ""
+        assertNull(PhoneReports.signedIn(app, account))
+    }
+
+    /** P336: from the tap on "Sign out" on no speed row is kept and no batch goes, also one already handed to the connection. */
+    @Test
+    fun p336_onceASignOutIsAskedForNoSpeedRecordIsKeptOrSent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead()
+        SpeedCatcher(app).use { speed ->
+            fun record() { Speed.ended(Speed.begin("frappe.ping", java.util.UUID.randomUUID().toString())); Speed.flush(waitMs = 5_000) }
+            fun upload(kind: String) = PhoneReports.signedIn(app, account)!!.transport.call(PhoneReports.METHOD, mapOf("kind" to kind), java.util.UUID.randomUUID().toString())
+            record()
+            val kept = speed.files().map { it.name }
+            assertEquals(1, kept.size)
+            signOutAsked(true)
+            record()
+            Speed.stopped()
+            Speed.install(app) // a new process before the wipe is done
+            record()
+            speed.day++
+            speed.start()
+            assertEquals("nothing new, and no batch made", kept, speed.files().map { it.name })
+            assertTrue(speed.uploads.isEmpty())
+            assertEquals(Reply.Answer(401), upload(Speed.KIND))
+            assertTrue("no batch reached the server", sentReports(server).isEmpty())
+            upload("crash")
+            signOutAsked(false)
+            assertEquals("the reports' last try still goes", 1, sentReports(server).size)
+        }
+    }
+
+    /** P331 (the same review): the face work of a sign-in stops once its sign-out is asked for. */
+    @Test
+    fun p331_theFaceWorkStopsOnceASignOutIsAskedFor() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val line = com.example.erp.face.FaceLine.of(account)
+        assertTrue(line.sameSignIn())
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        assertFalse(line.sameSignIn())
+    }
+
+    /**
+     * P331 (the review of 53682cd03): read first, then send. Before the person's OK on the notice a start and a push take
+     * no report, draw no picture and call no server; what is kept stays. The OK itself sends it, not only the next start.
+     */
+    @Test
+    fun p331_nothingIsTakenOrSentBeforeTheNoticeIsRead() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val screens = PhoneReports.screenNow
+        val logs = PhoneReports.logOf
+        val pictures = java.util.concurrent.atomic.AtomicInteger()
+        val working = { Thread.getAllStackTraces().keys.any { it.name == "phone-report" || it.name == "phone-report-start" } }
+        val push = mapOf("kind" to PhoneReports.KIND)
+        until("the start's own look ends") { !working() }
+        withReports(read = false) {
+            try {
+                one.set(null, account)
+                Account.reportsContact = "A Person, 00000 00000"
+                PhoneReports.screenNow = { pictures.incrementAndGet(); PhoneReports.Shot(null, null, PhoneReports.NOT_OPEN) }
+                PhoneReports.logOf = { _, _ -> "" }
+                PhoneReports.afterStart(app)
+                assertTrue(PhoneReports.onPush(app, push))
+                until("the start and the push end") { !working() }
+                assertEquals("no picture", 0, pictures.get())
+                assertTrue("no call", sentReports(server).isEmpty())
+                assertEquals("no new report, and the kept ones stay", 2, PhoneReports.kept(app).size)
+                account.reportsNoticeRead()
+                until("the kept reports go at the OK") { !working() && sentReports(server).size == 2 }
+                assertTrue(PhoneReports.kept(app).isEmpty())
+                assertTrue(PhoneReports.onPush(app, push))
+                until("a push takes one now") { !working() && sentReports(server).size == 3 }
+                assertEquals(1, pictures.get())
+            } finally {
+                until("nothing runs on") { !working() }
+                PhoneReports.screenNow = screens
+                PhoneReports.logOf = logs
+                one.set(null, before)
+            }
+        }
+    }
+
+    /** P331 (the same review): one sign-out at a time in the process, and the screen in use is told of its end. */
+    @Test
+    fun p331_theSignOutStateIsTheProcessesAndItsEndIsTold() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        main.idle()
+        assertTrue(account.beginSignOut())
+        assertFalse("a second tap, from any screen", account.beginSignOut())
+        account.signOut(null)
+        account.signOutEnded()
+        assertTrue("until the screen's own step", account.signingOut)
+        var told: Boolean? = null
+        account.onChange = { told = account.signingOut }
+        main.idle()
+        assertEquals("the screen is told once it has ended", false, told)
+        assertTrue("the next one can begin", account.beginSignOut())
+    }
+
+    /** P331: nothing kept: a sign-out makes no call for the reports and never begins to wait. */
+    @Test
+    fun p331_aSignOutWithNoReportsDoesNotWait() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        var waited = false
+        withReports(n = 0, limitMs = { waited = true; 1L }) { lock ->
+            account.signOut(null)
+            assertFalse("no wait", waited)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331: the pair the sending renewed is the one ended at the server, never the one before it. */
+    @Test
+    fun p331_aPairRenewedByTheSendingIsTheOneEnded() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { _ ->
+            server.valid.clear() // the first report's call is refused once and renews the pair
+            account.signOut(null)()
+            assertEquals("both went after the renewal", setOf(reportId(0), reportId(1)), sentReports(server).filter { it.bearer == "access-2" }.map { org.json.JSONObject(it.body).getString("report_id") }.toSet())
+            assertEquals("one renewal, by the sending", 2, server.issued)
+            assertEquals("access-2", server.requests.last { it.path.endsWith(SignIn.REVOKE) }.form["token"])
+        }
+    }
+
+    /** P331: another person signs in: the earlier person's reports go, never sent under the new sign-in. */
+    @Test
+    fun p331_anotherPersonsSignInDeletesTheEarlierPersonsReportsUnsent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            server.user = "b@example.com"
+            signIn(account, server)
+            assertEquals("b@example.com", account.user)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331: the sign-in ended elsewhere (a refused renewal, no code): no session is left to send with; the reports go. */
+    @Test
+    fun p331_aSignInEndedByTheServerDeletesTheReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            serverEndsIt(server, account)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            noReportLeft(lock)
+        }
+    }
+
+    /** P331 (the Opus recheck of 20b86538e): a wipe while the person is being read: no name key is written after it. */
+    @Test
+    fun p331_noNameKeyIsWrittenAfterAForget() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        withReports { lock ->
+            val reading = synchronized(account) {
+                thread { PhoneReports.signedIn(app, account) }.also { waiting ->
+                    until("it waits for the account") { waiting.state == Thread.State.BLOCKED }
+                    PhoneReports.forget(app)
+                }
+            }
+            reading.join(5_000)
+            noReportLeft(lock)
+        }
     }
 }

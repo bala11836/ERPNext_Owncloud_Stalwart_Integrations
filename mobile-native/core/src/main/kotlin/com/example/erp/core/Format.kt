@@ -4,6 +4,8 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.temporal.ChronoField
 import java.util.Locale
 
 /**
@@ -12,12 +14,26 @@ import java.util.Locale
  */
 object Format {
     /** The ways in use: the server's `date_format` and `time_format` (S2 on #225), else the defaults. */
-    private class Ways(val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
+    private class Ways(val pattern: String, val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
 
     /** Each allowed `date_format` and its form without the year (AppSettings.DATE_FORMATS). */
     // The ISO date keeps its year: "12-03" alone reads as 12 March (second review of 19c7660).
-    private val SHORT = mapOf("d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "yyyy-MM-dd")
-    private val DEFAULT = ways("d MMM yyyy", "24h")!!
+    private val SHORT = mapOf("dd-MMM-yy" to "dd-MMM", "d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "yyyy-MM-dd")
+
+    /** P363: the month's three letters, fixed: language data may say "Sept" (British English) or "Dez.". */
+    private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec").withIndex().associate { (i, name) -> i + 1L to name }
+    private val DEFAULT = ways("dd-MMM-yy", "24h")!!
+
+    /** P363: [TWO_DIGITS] is 2000 to 2099 only; another year is written whole, so 1926 or 2126 never reads as 2026. */
+    private const val TWO_DIGITS = "dd-MMM-yy"
+    private val WHOLE_YEAR = pattern("dd-MMM-yyyy")
+
+    internal fun pattern(text: String, locale: Locale = Locale.ENGLISH): DateTimeFormatter = DateTimeFormatterBuilder().apply {
+        text.split("MMM").forEachIndexed { i, part ->
+            if (i > 0) appendText(ChronoField.MONTH_OF_YEAR, MONTHS)
+            appendPattern(part)
+        }
+    }.toFormatter(locale)
 
     private fun ways(date: String, time: String): Ways? {
         val short = SHORT[date] ?: return null
@@ -27,7 +43,7 @@ object Format {
             else -> return null
         }
         return try {
-            Ways(DateTimeFormatter.ofPattern(date, Locale.ENGLISH), DateTimeFormatter.ofPattern(short, Locale.ENGLISH), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
+            Ways(date, pattern(date), pattern(short), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
         } catch (e: IllegalArgumentException) {
             null // a pattern the formatter does not take: the defaults (S2: a safe fallback)
         }
@@ -41,10 +57,13 @@ object Format {
         ways = ways(date, time) ?: DEFAULT
     }
 
-    /** 26 Nov 2026 (or the server's `date_format`) */
-    fun date(day: LocalDate): String = ways.day.format(day)
+    /** 26-Nov-26 (or the server's `date_format`) */
+    fun date(day: LocalDate): String = ways.let { if (it.pattern == TWO_DIGITS && day.year !in 2000..2099) WHOLE_YEAR else it.day }.format(day)
 
-    /** "3 Dec 18:04": the short date and the time, for lists (the face pages). */
+    /** "12-Dec": the short date (or the server's `date_format` without the year), inside a sentence (P325). */
+    fun dayShort(day: LocalDate): String = ways.dayShort.format(day)
+
+    /** "03-Dec 18:04": the short date and the time, for lists (the face pages). */
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 
     /** 18:04, or 6:04 pm with `time_format` 12h. */
@@ -53,14 +72,14 @@ object Format {
     /** [dateTime] inside a sentence: "as of today, 20:30" (walk F9). */
     fun inSentence(moment: LocalDateTime, now: LocalDateTime): String = dateTime(moment, now).replaceFirstChar { it.lowercaseChar() }
 
-    /** "Today, 08:57", "Yesterday, 17:02", "26 Nov, 08:57", and with the year when it is not this year. */
+    /** "Today, 08:57", "Yesterday, 17:02", "26-Nov, 08:57", and with the year when it is not this year. */
     fun dateTime(moment: LocalDateTime, now: LocalDateTime): String {
         val day = moment.toLocalDate()
         val prefix = when {
             day == now.toLocalDate() -> "Today"
             day == now.toLocalDate().minusDays(1) -> "Yesterday"
             day.year == now.year -> ways.dayShort.format(day)
-            else -> ways.day.format(day)
+            else -> date(day)
         }
         return "$prefix, ${time(moment)}"
     }

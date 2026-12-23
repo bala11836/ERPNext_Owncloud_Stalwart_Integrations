@@ -14,6 +14,9 @@ Two kinds open an exception:
   approval screen names, the same way as a supervisor review; at most one per person in seven days. It has no
   entry.
 
+P325: an exception closed at the rejection as the supervisor's mistake tells HR (`tell_hr_closed`): HR may still
+record that worked day until payroll.
+
 HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
 service, P108, when it is on) and the admin's alert inbox carries it (P72). The texts name no person. `remind`
 (daily) reminds them of an exception still open after the days the admin set. `listing`, `read` and `review` are
@@ -141,29 +144,56 @@ def may_see_entry(entry, user):
     return bool(row) and may_see(row, user)
 
 
-def allows_hr_attendance(employee, attendance_date, user, paid=None):
+def allows_hr_attendance(employee, attendance_date, user, paid=None, exception=None):
     """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
     P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
     employee and date is open (Open or Under review) or closed at the rejection as the supervisor's mistake (P316),
     and only while payroll for that day is not done; never a project manager (they approve, they do not record), the person
-    who marked it or the worker. The project manager's review then links it."""
+    who marked it or the worker. The project manager's review then links it.
+
+    P325 (owner, 22 December 2026, #225): any matching exception of that worker and day counts (the Desk guard), so
+    one site's open problem never keeps another site's HR Exec from recording a day closed at their own site;
+    `exception` (record_day, the notice) asks about that one exception only. Never a person who captured or verified
+    any of that worker's entries of that day, at any site, whichever exception they use (`own_record`)."""
+    return hr_attendance_refusal(employee, attendance_date, user, paid, exception) is None
+
+
+def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=None):
+    """Why this person may not record that day (`allows_hr_attendance`): None when they may; `own_record` when only
+    their own capture or check of the worker that day stands against it; else `not_allowed`. The one place the app's
+    record_day, the Desk guard and the notice to HR all ask."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not user or user == 'Guest' or project_manager_anywhere(user):
-        return False
+        return 'not_allowed'
     where = {'kind': rules.REJECTION, 'employee': employee, 'attendance_date': attendance_date}
     # P316: or one closed at the rejection as the supervisor's mistake, before payroll (`_day_recordable`).
-    name = (frappe.db.get_value(DOCTYPE, {**where, 'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
-            or frappe.db.get_value(DOCTYPE, {**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
-                                             'cause': ['in', list(rules.NO_FOLLOW_UP)]}, 'name'))
-    if not name:
-        return False
-    doc = frappe.get_doc(DOCTYPE, name)
-    if not _day_recordable(doc, paid):
-        return False
-    if user in set(concerned(doc)) - {None, ''}:
-        return False
-    return is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)
+    rows = (frappe.get_all(DOCTYPE, filters={**where, 'state': ['in', list(rules.NOT_CLOSED)]}, fields=['name'])
+            + frappe.get_all(DOCTYPE, filters={**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
+                                               'cause': ['in', list(rules.NO_FOLLOW_UP)]}, fields=['name']))
+    names = [row['name'] for row in rows if exception in (None, row['name'])]
+    if not names:
+        return 'not_allowed'
+    if paid is None:
+        paid = _paid(employee, attendance_date)
+    for name in names:
+        doc = frappe.get_doc(DOCTYPE, name)
+        if (_day_recordable(doc, paid) and user not in set(concerned(doc)) - {None, ''}
+                and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user))):
+            return 'own_record' if _own_mark(employee, attendance_date, user) else None
+    return 'not_allowed'
+
+
+def _own_mark(employee, attendance_date, user):
+    """Whether this person captured or verified any of the worker's entries of that day, at any site, in any state."""
+    return any(user in (row.get('captured_by'), row.get('verified_by')) for row in frappe.get_all(
+        'Field Attendance Entry', filters={'employee': employee, 'attendance_date': attendance_date},
+        fields=['captured_by', 'verified_by']))
+
+
+def refuse_own_mark():
+    """The refusal of `own_record`, in the words and with the code of the entry's own review."""
+    service.stop(domain.OWN_RECORD, 'own_record', frappe.PermissionError)
 
 
 def _paid(employee, day):
@@ -217,6 +247,8 @@ def _insert(values):
     doc.insert(ignore_permissions=True)
     if doc.state != rules.CLOSED:  # P316: one closed at once waits for nobody
         tell_opened(doc)
+    elif doc.get('closed_at_reject'):  # P325: but HR may still record the worked day
+        tell_hr_closed(doc)
     return doc.name
 
 
@@ -323,6 +355,50 @@ def tell_opened(doc):
         from erpnext_drive_integrations.notifications import service as notices
         notices.notify(people, notice_rules.DECIDE, DOCTYPE, doc.name, reason=INBOX_REASON, site=doc.get('site'))
     alert(doc)
+
+
+def hr_to_tell(doc):
+    """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and this site's HR
+    Execs who may record that worked day, checked against this exception itself and through `allows_hr_attendance`
+    for this exception (as `record_day` checks it), so only people who can record it are told; payroll is asked once
+    in `tell_hr_closed`. Never a project manager, the person who rejected it, the person who marked it or the
+    worker."""
+    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
+    site = doc.get('site')
+    if not _day_recordable(doc, paid=False):
+        return []
+    execs = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
+                                                         'team_role': HR_EXEC, 'enabled': 1},
+                           pluck='user') if site else []
+    about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
+    return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
+                  if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p))
+                  # P325: this exception only, so another site's open one that day never hides it (owner, 22 Dec).
+                  and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False,
+                                           exception=doc.name))
+
+
+def tell_hr_closed(doc):
+    """P325 (owner and MD, 21 December 2026): an exception closed at the rejection as the supervisor's mistake tells
+    HR, who may still record the worked day: their bell and Inbox ("For my information", silent, in the 4-hour mail
+    when unread), once. Nothing when payroll for that day is done. A failure here never fails the rejection: what it
+    wrote is rolled back and logged."""
+    frappe.db.savepoint('hr_closed_notice')
+    try:
+        if _paid(doc.get('employee'), doc.get('attendance_date')):
+            return
+        people = hr_to_tell(doc)
+        for person in people:
+            service.notify(person, rules.HR_CLOSED_TEXT, _link(doc))
+        if _feature('notifications'):
+            from erpnext_drive_integrations.notifications import rules as notice_rules
+            from erpnext_drive_integrations.notifications import service as notices
+            notices.notify(people, notice_rules.INFORM, DOCTYPE, doc.name, reason=rules.HR_CLOSED_REASON,
+                           state=rules.CLOSED, site=doc.get('site'), text=rules.HR_CLOSED_TEXT)
+    except Exception:
+        frappe.db.rollback(save_point='hr_closed_notice')
+        frappe.log_error(title="HR not told of a day closed as the supervisor's mistake")
 
 
 def _alert_key(name):
@@ -577,17 +653,19 @@ def may_record_day(doc, user):
     """Whether this person may record the exception's day from the phone: the setting on, a rejection of a known
     worker, not closed (or closed at the rejection as the supervisor's mistake before payroll, P316), nothing linked
     yet, and HR's own rule for recording that day by hand (`allows_hr_attendance`: the site's HR Exec or the HR Head,
-    never a project manager or the people it is about)."""
-    return not doc.get('attendance_record') and _may_record(doc, user)
+    never a project manager, the people it is about or who marked or verified the worker that day)."""
+    return not doc.get('attendance_record') and _record_refusal(doc, user) is None
 
 
-def _may_record(doc, user, paid=None):
+def _record_refusal(doc, user, paid=None):
+    """None when this person may record the exception's day, else the refusal's code (`hr_attendance_refusal`)."""
     # OWNER-AGENT: a rejected face capture's exception is refused: its `employee` is only the server's suggestion, and
     # no field records that HR confirmed who it was. HR records such a day in the Attendance screen until the owner
     # decides how a confirmed worker is recorded.
-    return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
-                and not doc.get('face_capture') and _day_recordable(doc, paid)
-                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user, paid))
+    if not (record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
+            and not doc.get('face_capture') and _day_recordable(doc, paid)):
+        return 'not_allowed'
+    return hr_attendance_refusal(doc.get('employee'), doc.get('attendance_date'), user, paid, exception=doc.get('name'))
 
 
 def record_day(name, status=None, reason=None, revision=None, attendance_record=None):
@@ -596,7 +674,7 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     signed-in person, so Frappe HR's own permissions and Attendance rules (and guards.validate_attendance) decide; or,
     with `attendance_record`, one HR already recorded. Either is linked to the exception with the `reason` under the
     same rules as a review (`checked_correction`); the exception's state stays for the project manager's review. Written
-    in the Activity Log. Refusals: record_day_off, not_allowed, changed, already_linked, status_unknown,
+    in the Activity Log. Refusals: record_day_off, not_allowed, own_record, changed, already_linked, status_unknown,
     attendance_exists (with `attendance_record` and `attendance_docstatus` beside it), attendance_not_submitted,
     version_needed, status_or_record, correction_reason_needed,
     correction_reason_too_long and the link's codes."""
@@ -612,7 +690,10 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     # Two records at once: the link as it is under the lock, not as an earlier read of this request saw it.
     doc.attendance_record = frappe.db.get_value(DOCTYPE, name, 'attendance_record', for_update=True)
     # Permission first (payroll left out), so only HR who may record learn that a salary slip covers the day.
-    if not may_see(doc, user) or not _may_record(doc, user, paid=False):
+    refusal = _record_refusal(doc, user, paid=False) if may_see(doc, user) else 'not_allowed'
+    if refusal == 'own_record':
+        refuse_own_mark()
+    if refusal:
         service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
     if _paid(doc.get('employee'), doc.get('attendance_date')):
         from erpnext_drive_integrations.custom_hr import hr_writes
@@ -653,9 +734,6 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         attendance.submit()
         attendance_record = attendance.name
     record, reason = service.fail_rule(checked_correction, doc, attendance_record, reason)
-    # OWNER-AGENT: only a submitted Attendance is linked from the phone (a draft counts for nothing in HR).
-    if int((_attendance(record) or {}).get('docstatus') or 0) != 1:
-        service.stop('Only a submitted attendance record can be linked.', 'attendance_not_submitted')
     doc.attendance_record, doc.correction_reason = record, reason
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
@@ -693,7 +771,7 @@ def desk_review(doc):
         doc.attendance_record, doc.correction_reason = checked_correction(before, doc.get('attendance_record'),
                                                                           doc.get('correction_reason'))
     except domain.RuleError as error:
-        frappe.throw(str(error))
+        service.stop(str(error), error.code)
     if doc.cause != before.get('cause'):
         _clear_choice(doc)
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()

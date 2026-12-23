@@ -175,7 +175,7 @@ sealed interface LateAnswer {
  * | PK20 | sign in after a fingerprint was added (the chip says the key is destroyed) | key and record deleted, Gone |
  * | PK21 | the chip fails at making or signing for another reason | Trouble; a key already made is kept |
  * | PK22 | two keys of the same relying party, and the server names none | Trouble, nothing signed |
- * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here |
+ * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here. P323: while a wipe is due, a key that stayed keeps its record for the rerun, and no record is given out ([stored]) |
  * | PK24 | a damaged record | Trouble, nothing signed; cleared when a new key is confirmed |
  * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
  * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
@@ -239,6 +239,9 @@ class AppKey internal constructor(
     internal enum class Purpose(val prefix: String) {
         CHECK_IN("unformat-check-in-v1\n"),
         BOUNDARY("unformat-boundary-v1\n"),
+
+        /** P298: a zone's fence drawn on the map (the server's site_boundary.DRAWN_CONTEXT); a walk's never passes for it. */
+        DRAWN_ZONE("unformat-drawn-zone-v1\n"),
         LATE_SELF_CORRECT("unformat-late-self-correct-v1\n"),
         LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
         LATE_TASK_ADD("unformat-late-task-add-v1\n"),
@@ -576,21 +579,36 @@ class AppKey internal constructor(
     }
 
     /**
-     * PK23: every sign-in key of this app and every record go, also a key whose record was lost. A key the chip does
-     * not let go of now is logged; it is unusable without its record and goes at the next wipe.
+     * PK23: every sign-in key of this app and every record go, also a key whose record was lost. P323: false when a
+     * record, a counter or a key could not be removed, or the chip still lists a key or does not answer; each is tried all
+     * the same. While a wipe is due ([Account.wipeDue]) and its note is on the storage ([Account.noteSaved]) the keys go
+     * first and the records only when every key is gone (the owner's agent's re-review of 7bf1241f1): the rerun then deletes
+     * a key that stayed by its name (Android's list is empty also when it cannot list), and [stored] gives no record out
+     * meanwhile. Otherwise the records go first, whatever becomes of the keys, so a key that stayed has no record and is
+     * unusable; a rerun then finds it only in the chip's list. So it is at the lock's erase, which is not run again, and at a
+     * wipe whose note was refused before its steps (his review of 7b9ecc983), also when an earlier start's note is still on
+     * the storage or the note is written after the steps: that is not known yet here.
      */
-    internal fun forget() {
-        val inChip = try {
-            chip.aliases().filter { it.startsWith(PREFIX) }
-        } catch (e: Exception) {
-            Log.e(TAG, "the chip did not list its keys", e)
-            emptyList()
-        }
+    internal fun forget(): Boolean {
+        val inChip = listed().orEmpty()
         val named = records.all.keys.map { PREFIX + it }
-        // A wipe deletes the keys whatever happens to the records: without its key a record names nothing usable.
-        if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
-        if (!synchronized(Counters) { counters.clear() }) Log.e(TAG, "the sign-in counters could not be cleared")
-        (inChip + named).toSet().forEach(::deleteKey)
+        fun clear() = records.edit().clear().commit()
+        val early = !(Account.wipeDue(app) && Account.noteSaved) && clear()
+        val counted = synchronized(Counters) { counters.clear() }
+        if (!counted) Log.e(TAG, "the sign-in counters could not be cleared")
+        val deleted = (inChip + named).toSet().map(::deleteKey)
+        val gone = deleted.all { it } && listed()?.isEmpty() == true
+        val cleared = early || (gone && clear())
+        if (!cleared) Log.e(TAG, "the sign-in key records stay")
+        return gone && counted && cleared
+    }
+
+    /** The sign-in keys the chip lists; null when it does not answer. */
+    private fun listed(): List<String>? = try {
+        chip.aliases().filter { it.startsWith(PREFIX) }
+    } catch (e: Exception) {
+        Log.e(TAG, "the chip did not list its keys", e)
+        null
     }
 
     /**
@@ -607,14 +625,15 @@ class AppKey internal constructor(
         return true
     }
 
-    private fun deleteKey(alias: String) {
-        try {
-            chip.delete(alias)
-        } catch (e: Exception) {
-            // Not fatal: callers remove the record too, so no route can reach this key again, and forget() retries
-            // every `passkey-` key the chip still lists at the next wipe.
-            Log.e(TAG, "a sign-in key could not be deleted", e)
-        }
+    private fun deleteKey(alias: String): Boolean = try {
+        chip.delete(alias)
+        true
+    } catch (e: Exception) {
+        // No route can reach this key again: callers remove the record too, and while a wipe is due, when forget() keeps it,
+        // stored() gives none out. The next wipe tries every key again that has a record or that the chip lists (P323: it
+        // stays unfinished until they are gone).
+        Log.e(TAG, "a sign-in key could not be deleted", e)
+        false
     }
 
     private fun outcome(result: LockResult): KeyOutcome<Nothing> = when (result) {
@@ -629,8 +648,11 @@ class AppKey internal constructor(
         val name: String, val credentialId: ByteArray, val rpId: String, val userHandle: ByteArray, val fresh: Boolean, val madeAt: Long, val damaged: Boolean,
     )
 
-    /** `<credential ID>` -> `<relying party> <user handle>`, and ` new <made at, ms>` until [confirmed]. */
-    private fun stored(): List<Stored> = records.all.map { (name, value) ->
+    /**
+     * `<credential ID>` -> `<relying party> <user handle>`, and ` new <made at, ms>` until [confirmed]. P323: none while a
+     * wipe is due: a record it kept is the signed-out person's, and only [forget] may use it, to delete its key.
+     */
+    private fun stored(): List<Stored> = if (Account.wipeDue(app)) emptyList() else records.all.map { (name, value) ->
         val parts = (value as? String)?.split(' ')
         val id = decode(name)
         val handle = parts?.getOrNull(1)?.let(::decode)
@@ -684,7 +706,7 @@ class AppKey internal constructor(
         fun scope(): KeyScope? = KeyScope.of(BuildConfig.SIGN_IN_HOST)
 
         /** Sign-out, a different person, the set misses, a new fingerprint: called by [PhoneLock] only. */
-        fun forget(context: Context) = AppKey(context).forget()
+        fun forget(context: Context): Boolean = AppKey(context).forget()
     }
 }
 
@@ -736,6 +758,8 @@ internal class KeystoreChip(context: Context) : KeyChip {
 internal class Counters(private val file: java.io.File) {
     companion object
 
+    private val next = java.io.File(file.parentFile, file.name + ".new")
+
     /** Null when the file's content is damaged; empty when there is none. Throws when it could not be read this time. */
     @Throws(java.io.IOException::class)
     fun read(): Map<String, Long>? {
@@ -766,22 +790,20 @@ internal class Counters(private val file: java.io.File) {
 
     fun remove(name: String): Boolean = change { all -> all.orEmpty() - name }
 
-    fun clear(): Boolean = !file.exists() || file.delete()
+    /** P323: also what a write stopped half-way left. */
+    fun clear(): Boolean = listOf(file, next).map { !it.exists() || it.delete() }.all { it }
 
-    private fun write(all: Map<String, Long>): Boolean {
-        val next = java.io.File(file.parentFile, file.name + ".new")
-        return try {
-            java.io.FileOutputStream(next).use { out ->
-                out.write(all.entries.joinToString("") { "${it.key} ${it.value}" + "\n" }.toByteArray())
-                out.fd.sync()
-            }
-            // Replaces the old file in one step (File.renameTo refuses an existing target on some systems).
-            java.nio.file.Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            syncFolder()
-            true
-        } catch (e: java.io.IOException) {
-            false
+    private fun write(all: Map<String, Long>): Boolean = try {
+        java.io.FileOutputStream(next).use { out ->
+            out.write(all.entries.joinToString("") { "${it.key} ${it.value}" + "\n" }.toByteArray())
+            out.fd.sync()
         }
+        // Replaces the old file in one step (File.renameTo refuses an existing target on some systems).
+        java.nio.file.Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        syncFolder()
+        true
+    } catch (e: java.io.IOException) {
+        false
     }
 
     /** The move itself is kept through a power cut only once the folder is synced. Best effort: the file is whole either way. */

@@ -219,7 +219,8 @@ class StartUpImage(unittest.TestCase):
                 .replace('$(cat /proc/cmdline)', f'$(command cat {root}/cmdline)')
                 .replace('/usr/local/lib/thinclient/tc-verify-slot', str(fake))
                 .replace('/run/thinclient-verify', f'{root}/run/thinclient-verify')
-                .replace('> /dev/console', f'>> {root}/console'))
+                .replace('> /dev/console', f'>> {root}/console')
+                .replace('> /dev/kmsg', f'>> {root}/kmsg'))
         step = root / 'step'
         step.write_text(text, encoding='utf-8', newline='\n')
         script = ('mount () { return 1; }; umount () { :; }; sync () { :; }; sleep () { :; }; '
@@ -230,7 +231,10 @@ class StartUpImage(unittest.TestCase):
         done = subprocess.run([SH, '-c', script, 'sh', str(step), str(medium)], capture_output=True, text=True,
                               env=keep)
         console = (root / 'console').read_text(encoding='utf-8') if (root / 'console').exists() else ''
-        return console.splitlines() + done.stdout.split(), (medium / 'grubenv').read_text(encoding='utf-8')
+        kmsg = (root / 'kmsg').read_text(encoding='utf-8') if (root / 'kmsg').exists() else ''
+        self.last_console = console
+        return console.splitlines() + kmsg.splitlines() + done.stdout.split(), \
+            (medium / 'grubenv').read_text(encoding='utf-8')
 
     @unittest.skipUnless(SH and os.name != 'nt', 'needs a POSIX sh')
     def test_a_tool_start_checks_its_image_and_fails_closed_as_a_normal_start(self):
@@ -244,6 +248,9 @@ class StartUpImage(unittest.TestCase):
                 out, _ = self.run_check(line)
                 self.assertIn('rc=0', out)
                 self.assertTrue(any('Image check, slot A: verified v1' in o for o in out), out)
+                # owner, 22 December 2026 (Table 5): the result goes to the log, never to the PC's screen
+                self.assertNotIn('Image check', self.last_console)
+                self.assertTrue(any(o.startswith('<5>thinclient-verify: Image check, slot A') for o in out), out)
                 # a refused image is not started; the other slot is started when it checks out
                 out, env = self.run_check(line, bad=('live',))
                 self.assertTrue(any('slot A was not started' in o for o in out), out)

@@ -340,6 +340,7 @@
       "used_in": [
         "deployment",
         "website",
+        "chat",
         "thinclient"
       ],
       "status": "adopted",
@@ -853,6 +854,17 @@
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {
+      "name": "MapLibre Native Android (OpenGL ES build)",
+      "repo": "https://github.com/maplibre/maplibre-native",
+      "licence": "BSD-2-Clause",
+      "used_in": [
+        "mobile-native (draw a zone's fence on the site's map, b144)"
+      ],
+      "status": "adopted",
+      "note": "org.maplibre.gl:android-sdk-opengl 13.8.0 (Maven Central; tag android-v13.8.0, commit 6f1f9a8e; SHA-256 in gradle/verification-metadata.xml; advisories checked: none open, 22 December 2026, OSV and the project's GitHub advisories, for android-sdk-opengl 13.8.0, android-sdk 13.8.0, android-sdk-geojson 6.0.1 and android-sdk-turf 6.0.1): shows the site's own map file (a raster PMTiles file from the company server) and the fence drawn by the app's own code; only MapLibreFenceMap.kt uses it, with local sources only, so its network stack is never used; the OpenGL ES build because the default android-sdk is the Vulkan build and requires Vulkan; arm64 libmaplibre.so 11 MB, 16 KB-aligned; brings android-sdk-geojson and android-sdk-turf 6.0.1 (Apache-2.0), maplibre-android-gestures 0.0.4 (BSD-2-Clause), OkHttp 4.12.0, Timber 5.0.1 and okio 3.6.0; its Wi-Fi state permission is removed in the app's manifest. Chosen over Google's map SDK, whose terms forbid tracing outlines from its pictures (coordinator, 19 December 2026); adopted 19 December 2026",
+      "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
+    },
+    {
       "name": "Android key attestation sample library",
       "repo": "https://github.com/google/android-key-attestation",
       "licence": "Apache-2.0",
@@ -1096,6 +1108,26 @@
       ],
       "status": "evaluating",
       "note": "Let's Encrypt's ACME test server, for a local rehearsal of the certificate switch (P11) only; not shipped. v2.10.3 (11 Nov 2026), release checksums verified."
+    },
+    {
+      "name": "noiseprotocol",
+      "repo": "https://github.com/plizonczyk/noiseprotocol",
+      "licence": "MIT",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): makes the fixed-key Noise handshake vector the QR route's tests check against; not run by checkAll. 0.3.1 (PyPI, 3 Mar 2020). OSV (PyPI, 0.3.1): no known advisories (21 Dec 2026). Not actively maintained: last release March 2020, last commit May 2023, not archived; acceptable for a one-off test vector."
+    },
+    {
+      "name": "cryptography (Python)",
+      "repo": "https://github.com/pyca/cryptography",
+      "licence": "Apache-2.0 OR BSD-3-Clause",
+      "used_in": [
+        "P322"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): P-256 for noiseprotocol. 51.0.1 (PyPI). OSV (PyPI, 51.0.1): no known advisories (21 Dec 2026). Maintained (PyCA)."
     },
     {
       "name": "Synapse",
@@ -1363,6 +1395,41 @@
       ],
       "status": "evaluating",
       "note": "thin clients (P194): VNC server for wlroots compositors (sway), the administrator's support screen, on the private network only; the Debian 13 package from the image's snapshot"
+    },
+    {
+      "name": "UltraVNC Viewer",
+      "repo": "https://github.com/ultravnc/UltraVNC",
+      "licence": "GPL-3.0 (LICENSE file, the GPL v3 text; source files GPL-3.0-or-later; read 21 December 2026)",
+      "used_in": [
+        "P348",
+        "P194"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://uvnc.com"
+      ],
+      "not_watched": "installed by hand on a signed-in administrator's Windows computer, not in an image, a lock or a server; no GitHub releases to watch (builds are published on the official site). Its release page, SHA-256 and signature are checked at every install and update, and its advisories at the quarterly recovery check (SOP thin-client-image.md, \"Support with the person's consent\")",
+      "note": "thin clients (P348, owner 21 December 2026: \"ok, go\"): the viewer an administrator uses to see a thin client's screen in a support session the person accepted (P194), view-only (/viewonly), with the \"None\" security type the gate uses. 1.8.3.2 x64 installer, \"UltraVNC Viewer Only\"; SHA-256 ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7 as on the official 1.8.3.2 page, Authenticode signature valid (21 December 2026). Advisories: none open at 1.8.3.2 for the viewer (NVD, OSV, GitHub; CVE-2026-128321 fixed in 1.8.3.0). Alternative on record: TigerVNC viewer. Decision log, 21 December 2026"
+    },
+    {
+      "name": "TigerVNC viewer",
+      "repo": "https://github.com/TigerVNC/tigervnc",
+      "licence": "GPL-2.0 (LICENCE.TXT, the GPL v2 text; read 21 December 2026)",
+      "used_in": [
+        "P348"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P348): the alternative on record to the UltraVNC Viewer for the support screen, considered 21 December 2026: 1.16.2 (26 March 2026), several maintainers, Windows, macOS and Linux, ViewOnly switch; CVE-2026-34352 (its server, fixed in 1.16.2), none for the viewer. Not chosen: no release in the last three months. Not installed"
+    },
+    {
+      "name": "noVNC",
+      "repo": "https://github.com/novnc/noVNC",
+      "licence": "MPL-2.0 for the core (LICENSE.txt; other parts under their own licences, listed there; read 21 December 2026)",
+      "used_in": [
+        "P348"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P348): a VNC viewer in the browser, considered 21 December 2026 and set aside: it needs a web page and a WebSocket bridge to be served and kept, where a viewer on the administrator's computer needs nothing on our servers. 1.7.0 (28 April 2026). Not installed"
     },
     {
       "name": "iPXE",
@@ -1758,6 +1825,108 @@
       "not_watched": "a Debian 13 package from the build VM's pinned snapshot (builder-lock.json); its Debian security tracker and OSV entries are read whenever the snapshot moves"
     },
     {
+      "name": "rasterio",
+      "repo": "https://github.com/rasterio/rasterio",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "1.5.2; reads the downloaded Sentinel-2 picture (checked against its published SHA-256) and only the needed parts of the relief (HTTP range requests through GDAL), and warps them to web-map tiles",
+      "not_watched": "pinned in tools/site_map/requirements.txt; OSV and GitHub advisories read at every pin change (none open for the pinned version, 19 December 2026)"
+    },
+    {
+      "name": "GDAL",
+      "repo": "https://github.com/OSGeo/gdal",
+      "licence": "MIT",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "3.12.2, inside the rasterio wheels; GHSA-h9rh-5ffh-h669 (HDF4 reader) does not reach us: the tool opens only GeoTIFF (driver GTiff) from two fixed public addresses",
+      "not_watched": "comes with the pinned rasterio wheels; its version is read from rasterio's release notes at every pin change"
+    },
+    {
+      "name": "NumPy",
+      "repo": "https://github.com/numpy/numpy",
+      "licence": "BSD-3-Clause (bundled parts 0BSD, MIT, Zlib, CC0-1.0)",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "2.5.5; the relief (hillshade) arithmetic",
+      "not_watched": "pinned in tools/site_map/requirements.txt; OSV and GitHub advisories read at every pin change (none open for the pinned version, 19 December 2026)"
+    },
+    {
+      "name": "Pillow",
+      "repo": "https://github.com/python-pillow/Pillow",
+      "licence": "MIT-CMU",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)",
+        "the repository checks (CI)"
+      ],
+      "status": "adopted",
+      "note": "13.0.0; JPEG tiles and the relief blend",
+      "not_watched": "pinned in tools/site_map/requirements.txt; OSV and GitHub advisories read at every pin change (none open for the pinned version, 19 December 2026); the CI pin is in .github/workflows/check.yml"
+    },
+    {
+      "name": "PMTiles (format specification v3)",
+      "repo": "https://github.com/protomaps/PMTiles",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "the file is written by our own few lines from the v3 specification (no package); checked once against the official pmtiles 3.8.2 reader (tiles, header, metadata read back identically); the app reads it with MapLibre",
+      "not_watched": "a stable file format, written from its specification; re-read when the app's MapLibre adds a newer version"
+    },
+    {
+      "name": "Sentinel-2 Level-2A (Copernicus), through Earth Search",
+      "repo": "https://registry.opendata.aws/sentinel-2-l2a-cogs/",
+      "licence": "Copernicus Sentinel data terms: free, also for business; credit \"Contains modified Copernicus Sentinel data <year>\"",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://earth-search.aws.element84.com/v1"
+      ],
+      "note": "collection sentinel-2-c1-l2a, the `visual` true-colour picture (10 m); the public STAC search needs no account",
+      "not_watched": "open data read at each run; the collection name is checked when the catalogue changes"
+    },
+    {
+      "name": "Copernicus DEM GLO-30",
+      "repo": "https://registry.opendata.aws/copernicus-dem/",
+      "licence": "Copernicus WorldDEM-30 licence: free, reproduction, distribution and modification allowed, with the notice of article 6",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "30 m ground height for the relief; the notice \"produced using Copernicus WorldDEM-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved\" and the no-liability sentence are in every file",
+      "not_watched": "open data read at each run"
+    },
+    {
+      "name": "Microsoft Global ML Building Footprints",
+      "repo": "https://github.com/microsoft/GlobalMLBuildingFootprints",
+      "licence": "CDLA-Permissive-2.0",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "building outlines and measured heights for the box, read with the standard library (quadkey index, gzip GeoJSON lines); release 2026-11-12. Alternative on record: Overture Maps buildings",
+      "not_watched": "open data read at each run; the index address names the release and is moved by hand when a new one is out"
+    },
+    {
+      "name": "Overture Maps buildings",
+      "repo": "https://github.com/OvertureMaps/data",
+      "licence": "ODbL-1.0 (buildings theme)",
+      "used_in": [
+        "custom-hr (P298, alternative)"
+      ],
+      "status": "evaluating",
+      "note": "the alternative to Microsoft's footprints for P298: merges OpenStreetMap, Microsoft and Google outlines with heights and floors, but comes as GeoParquet (needs DuckDB or PyArrow) and is share-alike (ODbL); not used"
+    },
+    {
       "name": "LocalSend protocol (v2)",
       "repo": "https://github.com/localsend/protocol",
       "licence": "no licence file in the repository (read 20 December 2026); the LocalSend app is Apache-2.0 (https://github.com/localsend/localsend, v1.19.1 of 12 December 2026)",
@@ -1769,8 +1938,8 @@
       "note": "thin clients (P326, owner 20 December 2026): our own implementation of the published protocol description (README, version 2: multicast discovery, register, info, prepare-upload, upload, cancel), in tclocalsend.py and thinclient-localsend, so ordinary LocalSend apps exchange files with a thin client. It is a protocol, not copied code: no LocalSend source or text is in this repository",
       "not_watched": "a protocol description, not something we run or pin; re-read at a new protocol version (its CHANGELOG.md) or when a LocalSend app release stops working with the thin client on the test site",
       "credit": "LocalSend (its open file-sharing protocol)"
-      },
-      {
+    },
+    {
       "name": "PCSC lite (pcscd)",
       "repo": "https://github.com/LudovicRousseau/PCSC",
       "licence": "BSD-3-Clause, parts MIT, ISC and GPL-3.0-or-later (tools not shipped) (Debian copyright file of pcscd 2.3.3-1, read 20 December 2026)",

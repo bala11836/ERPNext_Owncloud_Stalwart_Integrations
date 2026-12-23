@@ -83,7 +83,7 @@ class Units(unittest.TestCase):
         self.assertIn("'runuser', '-u', 'kiosk'", gate)
         self.assertNotIn('0.0.0.0', gate)
         script = (MODULE / 'rootfs/usr/local/sbin/thinclient-vnc').read_text(encoding='utf-8')
-        self.assertIn('exec /usr/bin/wayvnc --unix-socket "$sock_path"', script)
+        self.assertIn('exec /usr/bin/wayvnc --disable-input --unix-socket "$sock_path"', script)   # view-only
         self.assertNotIn('0.0.0.0', script)
 
 
@@ -627,6 +627,232 @@ class Vault(unittest.TestCase):
         self.assertIn('-c 5:TC_VAULT', text)
         for pkg in ('cryptsetup-bin', 'systemd-cryptsetup', 'libtss2-tcti-device0t64'):
             self.assertIn(pkg, tc.packages(tc.check_profile({'stick': True})))
+
+
+class DesktopVaultFile(unittest.TestCase):
+    """P203 follow-up (owner, 22 December 2026: "read and build in this"): an office desktop (the thin client next to
+    Windows) whose vault file is missing on TC_DATA makes it again, so a saved Wi-Fi network survives a restart. Found
+    on a laptop next to Windows whose vault.img had been moved off TC_DATA: no vault at any start since."""
+
+    UUID = '1A2B-3C4D'
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        conf = self.root / 'tailnet.json'
+        self.data, self.run = self.root / 'data', self.root / 'run'
+        self.data.mkdir()
+        self.run.mkdir()
+        conf.write_text(json.dumps({'login_server': 'https://vpn.example.com'}), encoding='utf-8')
+        self.mod = load(conf, self.data, self.run)
+        self.tpm = self.root / 'tpmrm0'
+        self.tpm.write_bytes(b'')
+        self.mod.TPM_DEVICE = str(self.tpm)
+        self.mod.VAULT_PART = str(self.root / 'no-vault-part')
+        self.mod.VAULT = str(self.root / 'vault')
+        self.mod.DATA_LABEL = f'/dev/disk/by-uuid/{self.UUID}'
+        self.cmdline = self.root / 'cmdline'
+        self.desktop(True)
+        patcher = mock.patch.dict(os.environ, {'THINCLIENT_CMDLINE': str(self.cmdline)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name, value in (('data_mounted', True), ('mount_source', self.mod.DATA_LABEL)):
+            patcher = mock.patch.object(self.mod, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.free = 1024 * self.mod.MIB
+        patcher = mock.patch.object(self.mod.shutil, 'disk_usage', side_effect=lambda _: mock.Mock(free=self.free))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.vault_file = self.data / 'vault.img'
+
+    def desktop(self, yes):
+        self.cmdline.write_text('boot=live tc_route=desktop tc_slot=A tc_data=' + self.UUID + '\n' if yes
+                                else 'boot=live tc_slot=A quiet\n', encoding='utf-8')
+
+    def fake(self, trial=1):
+        """subprocess.run: `thinclient-stick trial` answers trial (0 a trial, 1 not, 2 cannot tell); the vault file is
+        not LUKS until luksFormat ran."""
+        calls, state, tokens = [], {'luks': False}, {}
+
+        def run(args, **kwargs):
+            calls.append(list(args))
+            code, out = luks_header(args, tokens)
+            if os.path.basename(args[0]) == 'thinclient-stick':
+                code = trial if args[1:2] == ['trial'] else 1
+            elif args[1:2] == ['isLuks']:
+                code = 0 if state['luks'] else 1
+            elif 'luksFormat' in args:
+                state['luks'] = True
+            return mock.Mock(returncode=code, stdout=out, stderr=b'')
+        return calls, run
+
+    def open_vault(self, trial=1, **patches):
+        calls, run = self.fake(trial)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run):
+            if patches:
+                with mock.patch.multiple(self.mod, **patches):
+                    return self.mod.open_vault(), calls
+            return self.mod.open_vault(), calls
+
+    def assert_nothing_made(self, calls):
+        self.assertFalse(self.vault_file.exists(), 'no vault file is made')
+        self.assertFalse((self.data / 'vault.img.new').exists())
+        self.assertFalse(any('luksFormat' in c for c in calls), 'no vault is made')
+
+    def test_a_desktop_without_its_vault_file_makes_it_and_opens_a_vault(self):
+        status, calls = self.open_vault()
+        self.assertEqual(status, 'open')
+        self.assertEqual(self.vault_file.stat().st_size, 64 * 1024 * 1024, 'the size the installers give it')
+        self.assertFalse((self.data / 'vault.img.new').exists())
+        fmt = [c for c in calls if 'luksFormat' in c][0]
+        self.assertEqual(fmt[-1], str(self.vault_file), 'the vault is made in the file on TC_DATA')
+        self.assertTrue(any(c[0].endswith('systemd-cryptenroll') for c in calls), 'sealed to the PC\'s TPM 2.0')
+        self.assertIn([self.mod.STICK, 'trial'], calls, 'made only after the start was found not to be a trial')
+
+    def test_a_vault_file_that_is_there_is_never_made_again(self):
+        # a short file (not the installers'): kept as it is, whatever it holds
+        self.vault_file.write_bytes(b'keep me')
+        status, calls = self.open_vault()
+        self.assertEqual(status, 'none')
+        self.assertEqual(self.vault_file.read_bytes(), b'keep me')
+        self.assertFalse(any('luksFormat' in c for c in calls))
+
+    def test_never_on_a_stick_start(self):
+        # a stick (or a whole-disk PC) keeps its vault in its TC_VAULT partition; a stick made before the vault keeps
+        # its state on its own TC_DATA as before
+        self.desktop(False)
+        status, calls = self.open_vault()
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+
+    def test_never_on_a_partition_that_is_not_the_desktops_own_tc_data(self):
+        # what is mounted at the data folder is not the partition the start menu named by its ID (a plugged-in
+        # stick's TC_DATA, or any other partition of the PC, Windows' among them): nothing is written there
+        for source in ('/dev/sdb2', '/dev/nvme0n1p3', ''):
+            with self.subTest(source=source), mock.patch.object(self.mod, 'mount_source', return_value=source):
+                status, calls = self.open_vault()
+                self.assertEqual(status, 'none')
+                self.assert_nothing_made(calls)
+        self.mod.DATA_LABEL = '/dev/disk/by-label/TC_DATA'   # no ID on the command line: by label only, never
+        status, calls = self.open_vault(mount_source=mock.Mock(return_value='/dev/disk/by-label/TC_DATA'))
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+        with mock.patch.object(self.mod, 'data_mounted', return_value=False):
+            status, calls = self.open_vault()
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+
+    def test_a_weak_pc_without_a_tpm_still_keeps_no_vault(self):
+        # P227 (owner, 12 December 2026), unchanged: such a PC keeps no vault, by design
+        self.tpm.unlink()
+        status, calls = self.open_vault(fingerprint=mock.Mock(return_value=(b'w' * 32, ['cpu', 'nic_mac'])))
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+
+    def test_a_pc_without_a_tpm_but_enough_ids_gets_a_fingerprint_vault(self):
+        self.tpm.unlink()
+        status, calls = self.open_vault(fingerprint=mock.Mock(return_value=(b'x' * 32, ['product_uuid', 'nic_mac'])))
+        self.assertEqual(status, 'open')
+        self.assertTrue(self.vault_file.exists())
+        self.assertTrue(any(c[1:3] == ['open', '--key-file'] for c in calls), 'bound to the hardware fingerprint')
+
+    def test_never_during_a_trial(self):
+        # a vault sealed to a trial that falls back would not open at the good start; made at the next start
+        for trial in (0, 2):   # a trial, or it cannot be told
+            with self.subTest(trial=trial):
+                status, calls = self.open_vault(trial=trial)
+                self.assertEqual(status, 'none')
+                self.assert_nothing_made(calls)
+
+    def test_not_without_room_on_tc_data(self):
+        self.free = 100 * self.mod.MIB
+        status, calls = self.open_vault()
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+
+    def test_a_write_that_fails_leaves_nothing_behind(self):
+        with mock.patch.object(self.mod.os, 'replace', side_effect=OSError('no space left on device')):
+            status, calls = self.open_vault()
+        self.assertEqual(status, 'none')
+        self.assert_nothing_made(calls)
+
+    def plain_state(self):
+        (self.data / 'tailscale').mkdir()
+        (self.data / 'tailscale' / 'tailscaled.state').write_text('{"node": "key"}', encoding='utf-8')
+        (self.data / 'enrolment').mkdir()
+        (self.data / 'enrolment' / 'enrol.json').write_text('{}', encoding='utf-8')
+        (self.data / 'enrolment-node.json').write_text('{"login_server": "x"}', encoding='utf-8')
+        Path(self.mod.VAULT).mkdir()
+        self.mod.set_vault_status('open')
+
+    def test_the_state_kept_on_tc_data_without_a_vault_moves_into_it(self):
+        # the PC keeps its approval and its company, and no key stays on TC_DATA in the clear
+        self.plain_state()
+        with mock.patch.object(self.mod, 'mounted', return_value=True):
+            self.mod.move_plain_state()
+            self.assertEqual(self.mod.state_dir(), os.path.join(self.mod.VAULT, 'tailscale'))
+        vault = Path(self.mod.VAULT)
+        self.assertEqual((vault / 'tailscale' / 'tailscaled.state').read_text(encoding='utf-8'), '{"node": "key"}')
+        self.assertTrue((vault / 'enrolment' / 'enrol.json').exists())
+        self.assertTrue((vault / 'enrolment-node.json').exists())
+        for name in ('tailscale', 'enrolment', 'enrolment-node.json'):
+            self.assertFalse((self.data / name).exists(), name)
+        self.assertFalse((vault / self.mod.MOVING).exists())
+
+    def test_a_vault_that_holds_a_state_already_is_never_overwritten(self):
+        self.plain_state()
+        (Path(self.mod.VAULT) / 'tailscale').mkdir()
+        with mock.patch.object(self.mod, 'mounted', return_value=True):
+            self.mod.move_plain_state()
+        self.assertFalse((Path(self.mod.VAULT) / 'tailscale' / 'tailscaled.state').exists())
+        self.assertTrue((self.data / 'tailscale' / 'tailscaled.state').exists(), 'TC_DATA left as it is')
+
+    def test_nothing_moves_on_a_stick_or_without_an_open_vault(self):
+        self.plain_state()
+        self.desktop(False)   # a stick made before the vault keeps its state on its own TC_DATA
+        with mock.patch.object(self.mod, 'mounted', return_value=True):
+            self.mod.move_plain_state()
+        self.desktop(True)
+        self.mod.set_vault_status('none')
+        with mock.patch.object(self.mod, 'mounted', return_value=True):
+            self.mod.move_plain_state()
+        self.assertTrue((self.data / 'tailscale' / 'tailscaled.state').exists())
+        self.assertFalse((Path(self.mod.VAULT) / 'tailscale').exists())
+
+    def test_nothing_moves_from_a_partition_that_is_not_the_desktops_own_tc_data(self):
+        # the state there belongs to another device (a plugged-in stick's TC_DATA): never moved, never wiped
+        self.plain_state()
+        with mock.patch.object(self.mod, 'mounted', return_value=True), \
+                mock.patch.object(self.mod, 'mount_source', return_value='/dev/sdz9'):
+            self.mod.move_plain_state()
+        self.assertTrue((self.data / 'tailscale' / 'tailscaled.state').exists())
+        self.assertFalse((Path(self.mod.VAULT) / 'tailscale').exists())
+
+    def test_a_copy_that_fails_leaves_the_state_on_tc_data(self):
+        self.plain_state()
+        with mock.patch.object(self.mod, 'mounted', return_value=True), \
+                mock.patch.object(self.mod.shutil, 'copy2', side_effect=OSError('disk error')):
+            self.mod.move_plain_state()
+        for name in ('tailscale', 'enrolment', 'enrolment-node.json'):
+            self.assertTrue((self.data / name).exists(), name)
+            self.assertFalse((Path(self.mod.VAULT) / name).exists(), 'all or nothing: ' + name)
+
+    def test_the_move_comes_before_the_enrolment_is_read(self):
+        # thinclient-enrol keeps the company where the node keeps its state (state_base, RESET_STATE) and opens the
+        # vault through `prepare` before it reads it: the move is part of `prepare`
+        order = []
+        with mock.patch.object(self.mod, 'open_vault', side_effect=lambda: order.append('open') or 'open'), \
+                mock.patch.object(self.mod, 'move_plain_state', side_effect=lambda: order.append('move')), \
+                mock.patch.object(self.mod, 'wait_for_tpm'), mock.patch.object(self.mod, 'note_ids'), \
+                mock.patch.object(self.mod, 'state_dir', return_value=None):
+            self.mod.cmd_prepare()
+        self.assertEqual(order, ['open', 'move'])
+        enrol = (MODULE / 'rootfs/usr/local/sbin/thinclient-enrol').read_text(encoding='utf-8')
+        self.assertIn("RESET_STATE = (tcenrol.FOLDER, 'tailscale', tcenrol.NODE_NAME)", enrol)
+        lib = (MODULE / 'rootfs/usr/local/lib/thinclient/tcenrol.py').read_text(encoding='utf-8')
+        self.assertIn("FOLDER = 'enrolment'", lib)
+        self.assertIn("NODE_NAME = 'enrolment-node.json'", lib)
+        self.assertEqual(set(self.mod.PLAIN_STATE), {'enrolment', 'tailscale', 'enrolment-node.json'})
 
 
 class Fingerprint(unittest.TestCase):

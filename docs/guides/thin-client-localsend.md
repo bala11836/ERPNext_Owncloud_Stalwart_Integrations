@@ -48,6 +48,11 @@ sends to them.
   green tick: a colleague is verified only when reached over the private network, so without the rule every row would
   show the yellow question mark. Phones, servers and other devices on the private network have no rule for it.
 - **Sign-out** wipes everything held and cancels what is being sent.
+- **Desks on one PC** (P281; owner, 21 December 2026: "i dont see v15 on my windows localsend. why?"). On a PC that runs
+  several desks, each desk is found in LocalSend apps on the office network like a thin client of its own: the PC
+  announces each desk where someone is signed in, under that desk's LS_name, and passes the transfer through to that
+  desk on a port of its own. A desk where nobody is signed in is not announced and its port is closed. Nothing changes
+  for the person: the Accept question, the Drive folder and sending are the desk's own.
 
 ## 4. The rules (logic)
 
@@ -84,6 +89,25 @@ to the PC); with no vault open, one is made for this start only. The fingerprint
 it announced. The private network's other thin clients (peers with the tag `tag:thinclient` in `tailscale status
 --json`: only an administrator's approval gives it, while the name a device reports for itself proves nothing) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network. They can be reached because the private network's access policy (`integrations/headscale/policy.hujson`) has one rule for it: `{"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]}` (owner, 20 December 2026: LocalSend between thin clients only); `tests/test_headscale_module.py` checks it is the only way a thin client reaches another thin client.
 
+**Desks (P326 with P281)**: a desk VM is behind its PC on QEMU's user network (`-netdev user`: outbound only, no
+multicast in or out). Each desk's QEMU forwards one port of the PC to the desk's 53317 (`hostfwd`; desk N:
+`host.localsend_port` + N − 1, so 53318 and 53319 by default; `tchost.localsend_ports`, `tchost.qemu_command`;
+`thinclient-host mode` writes them into `/run/thinclient/host/mode.json` as `localsend_ports`). The PC's own
+`thinclient-localsend` (`tclocalsend.DeskRelay`) asks each desk through its port every 10 seconds (`GET
+/api/localsend/v2/info` from 127.0.0.1, 3-second limit): a desk answers only while someone is signed in there and its
+own settings take files from the office network (receive on, `peers: "all"`). Each desk that answers, with the
+fingerprint its certificate has, is announced on the office network by the PC under the desk's own name and
+fingerprint, with the desk's port: at once when it comes, then every 5 minutes; another device's announcement is
+answered for each desk by a multicast reply (`announce: false`; 20 a minute per address). The other device then talks
+to the desk itself through that port: TLS is end to end (the PC passes encrypted bytes and keeps nothing), and the desk
+sees the device's own address, so registering, the Accept question, the record (P329) and sending back work as on a
+thin client of its own. A desk does not announce itself (`tc_desk=` on its kernel line: its multicast cannot leave the
+PC and would carry the wrong port). Over the private network nothing changes: each desk is its own node and is asked
+there directly. Not chosen: bridging the desks onto the office network (does not work over Wi-Fi); a relay of our own
+on the PC (it would copy every byte for nothing the forward does not do). If a desk's port is taken on the PC when the
+desk starts, QEMU cannot start that desk: change `host.localsend_port` (its range check keeps LocalSend's own port, the
+build VM's SSH forward and the local APIs free).
+
 **Refusals to a sender** (the protocol's codes): 403 declined, no answer in 60 s, a file (or the files together) over
 `max_mb`, a file type not allowed (any one file refuses the whole transfer, before the person is asked), nobody signed in, receive off, or a sender not allowed by `peers`; 409 another transfer is under way; 429 too
 many requests from one address; 400 a body that is not the protocol's; 401 never (no PIN). Upload: 403 wrong
@@ -110,7 +134,10 @@ in Drive under that name.
 **Firewall** (nftables table `inet thinclient_localsend`, input hook): TCP and UDP 53317 are accepted on the office
 network's interfaces (`en*`, `eth*`, `wl*`) and on the private network (`tailscale0`), and dropped everywhere else.
 `peers: "organization"`: on `tailscale0` only. Receive off: TCP is dropped, UDP stays open for discovery while send is
-on. Nobody signed in, both off, or the service stopped: both are dropped.
+on. Nobody signed in, both off, or the service stopped: both are dropped. On a PC that runs desks, each desk's port
+is accepted from the PC itself, from `en*`, `eth*`, `wl*` only while that desk is announced, and dropped everywhere else
+(the private network included); while any desk is announced, UDP 53317 is accepted on the office network too. The
+service's stop closes the desks' ports with the rest.
 
 **Limits:** one incoming transfer at a time; 20 requests a minute from one address; at most twice `max_mb` held in
 memory waiting for the Desk, and at most 160 MB of file bytes in memory at once (incoming, held and going out
@@ -203,8 +230,8 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
   network), `peer_full_name` (verified only). Never the file's bytes. Not reported: requests refused for coming too
   often (the protocol's 20 a minute) or not being the protocol's. **Nobody signed in** and **outside the
   organization** are rare in practice: the firewall closes the port when nobody is signed in and, with `peers:
-  organization`, keeps it open on the private network only; and a report made with nobody signed in has no session
-  ticket, so it waits for one and is dropped after 30 days.
+  organization`, keeps it open on the private network only; and a report made with nobody signed in is stored with
+  an empty user, so no ticket is ever attached to it: it is never sent, and the thin client drops it after 30 days.
 - **Who and where:** the service asks `thinclient-profile-ctl` (verb `work-ticket`, root only) for the open Work
   session's ticket, person and thin client name every 2 seconds, and adds them to each report as it is made, so a
   report keeps the session it happened in (also across a sign-out). A report made before the Desk's ticket came
@@ -212,7 +239,10 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
 - **Kept until the ERP has it:** the reports wait in `reports.json` (0600) under `localsend/` on the data partition
   (TC_DATA, `/run/thinclient-data`; in memory, `/run/thinclient/localsend-reports`, when the PC has none), so a
   restart or a power cut loses nothing. At most 2000 (the oldest go first); a report not sent within 30 days is
-  dropped. They are sent in order to the ERP's `erpnext_drive_integrations.thinclient_sessions.localsend_api.report`
+  dropped. **P350:** the ERP refuses a report whose session ticket is more than 24 hours (`ticket_max_hours`) after the
+  ticket's signed time (the session's start) when the ERP receives it (`tc_old_ticket`, 403), and the thin client drops it on that 403. So a thin client that cannot
+  reach the ERP for more than 24 hours (a weekend outage, for example) loses its queued LocalSend reports and session
+  events for good. They are sent in order to the ERP's `erpnext_drive_integrations.thinclient_sessions.localsend_api.report`
   (POST, JSON, the report with `ticket`, `user`, `device`), from the Desk's own address (`/etc/thinclient/desk-origin`);
   while the ERP does not answer, the wait grows from 15 seconds to 5 minutes. A refusal (400, 403, 404, 409) drops the
   report; anything else is tried again. The ERP's id check makes a resend harmless.
@@ -230,6 +260,15 @@ file while all hold their defaults, so images built before P326 still take the f
 | `localsend.max_mb` | `10` | 1 to 100 | the largest file (and all files of one transfer together) in either direction |
 | `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once; or `["any"]` alone | the file types taken and sent (the table above) |
 | `localsend.peers` | `"all"` | `"all"`, `"organization"` | `all`: anyone on the office network and the private network; `organization`: the private network only (section 4) |
+
+On a PC that runs desks, one more, in the `host` group (it is bound when a desk starts, so it applies at the next start):
+
+| Setting | Default | Allowed | What it does |
+|:--|:--|:--|:--|
+| `host.localsend_port` | `53318` | 1025 to 65532; the four ports from it must not include 53317, 22220 or 8765 to 8770 | the PC's port for desk 1's LocalSend; desk N uses this + N − 1 |
+
+The desks' timing is fixed in `tclocalsend.py` with the protocol's other timings: `DESK_CHECK_SECONDS` (10) and
+`DESK_CHECK_TIMEOUT` (3).
 
 ## 6. SOPs and related guides
 

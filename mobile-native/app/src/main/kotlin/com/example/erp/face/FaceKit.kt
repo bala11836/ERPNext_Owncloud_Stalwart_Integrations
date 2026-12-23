@@ -75,6 +75,8 @@ object FaceKit {
                 o.keys().asSequence().associateWith { o.getString(it) }
             }.getOrDefault(emptyMap())
         }
+        // P310: the face engine's numbers from the stored face download, also after a cold start without signal.
+        runCatching { PhoneFaces.held(app) }
         safe = s
         store = st
         trialStore = trial
@@ -126,11 +128,11 @@ object FaceKit {
      * downloaded faces, key and registration, and the downloaded face files (MD, 2 Dec). Works while locked.
      */
     @Synchronized
-    fun forget(context: Context) {
-        Store.wipe(context.applicationContext)
+    fun forget(context: Context): Boolean {
+        val folders = Store.wipe(context.applicationContext)
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
         // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
-        PhoneFaces.wipe(context, files = true)
+        val phone = PhoneFaces.wipe(context, files = true)
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
@@ -140,6 +142,7 @@ object FaceKit {
             trialStore.forgetInMemory()
             voice.sayAs = emptyMap()
         }
+        return folders && phone // P323: false when a face folder or the face wipe's last step was not done
     }
 
     /**

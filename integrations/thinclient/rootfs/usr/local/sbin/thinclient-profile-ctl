@@ -111,7 +111,7 @@ def personal_settings(path=SETTINGS):
 
 def kiosk_look(path=KIOSK_FLAGS):
     """The language and display scale the kiosk uses (its flags, from the signed settings), for the personal browser."""
-    out = {'language': tcsettings.DEFAULTS['language'], 'display_scale': tcsettings.DEFAULTS['display_scale']}
+    out = {'language': tcsettings.language(tcsettings.DEFAULTS), 'display_scale': tcsettings.DEFAULTS['display_scale']}
     try:
         words = open(path, encoding='utf-8').read().split()
     except OSError:

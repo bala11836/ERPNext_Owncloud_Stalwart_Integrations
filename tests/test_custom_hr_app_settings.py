@@ -33,7 +33,7 @@ class Ranges(unittest.TestCase):
         values = a.resolve({})
         self.assertEqual(values['lock_away_minutes'], 3)
         self.assertEqual(values['modules'], ['cockpit', 'tasks', 'inbox', 'chat', 'mail', 'hr'])
-        self.assertEqual(values['date_format'], 'd MMM yyyy')
+        self.assertEqual(values['date_format'], 'dd-MMM-yy')
         self.assertEqual(values['time_format'], '24h')
         self.assertEqual(values['auto_check_out_hours'], 12)
         self.assertEqual(values['location_max_age_minutes'], 5)
@@ -51,6 +51,78 @@ class Ranges(unittest.TestCase):
         self.assertEqual(a.check(a.BY_KEY['mail_company_domains'], 'Example.COM, b.example.org'),
                          ['example.com', 'b.example.org'])
         self.assertEqual(a.check(a.BY_KEY['chat_pinned_rooms'], '#site-a:chat.example.com'), ['#site-a:chat.example.com'])
+
+    def test_p363_the_date_formats_are_the_apps_in_the_same_order(self):
+        import re
+        kt = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        listed = re.search(r'val DATE_FORMATS = listOf\((.*)\)', kt).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', listed)), a.DATE_FORMATS)
+        self.assertEqual(re.search(r'OneOf\("date_format", "B63", "[^"]+", "([^"]+)"', kt).group(1), a.DEFAULTS['date_format'])
+        for choice in ('dd-MMM-yy', 'd MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd'):
+            self.assertEqual(a.check(a.BY_KEY['date_format'], choice), choice)
+        with self.assertRaises(a.SettingError):
+            a.check(a.BY_KEY['date_format'], 'MM/dd/yyyy')
+        self.assertEqual(a.resolve_leniently({'date_format': 'MM/dd/yyyy'})[0]['date_format'], 'dd-MMM-yy')
+
+    def test_p363_an_untouched_old_default_moves_and_a_choice_stays(self):
+        import importlib
+        from unittest import mock
+        name = 'erpnext_drive_integrations.custom_hr.patches.date_format_new_default'
+
+        def run(stored, *versions):
+            writes = {}
+            frappe = types.ModuleType('frappe')
+            frappe.db = types.SimpleNamespace(set_single_value=lambda doctype, key, v: writes.__setitem__(key, v))
+            frappe.get_all = lambda doctype, fields: [
+                {'name': n, 'settings': v if isinstance(v, str) else json.dumps({'app': v, 'face': {}})}
+                for n, v in enumerate(versions, 1)]
+            frappe.log_error = lambda title, message: logged.append(f'{title} {message}')
+            with mock.patch.dict(sys.modules, {'frappe': frappe}), \
+                    mock.patch.object(a, '_stored', return_value=(stored, [])):
+                sys.modules.pop(name, None)
+                importlib.import_module(name).execute()
+                sys.modules.pop(name, None)
+            return writes
+        logged = []
+        old, new = {'date_format': 'd MMM yyyy'}, {'date_format': 'dd-MMM-yy'}
+        self.assertEqual(run(old, old, {}), new, 'a saved page that never held another format')
+        self.assertEqual(run({}), {}, 'a fresh or never saved page: the default applies')
+        self.assertEqual(run({'date_format': 'dd/MM/yyyy'}, old), {}, 'another choice')
+        self.assertEqual(run(old, {'date_format': 'dd/MM/yyyy'}, old), {}, 'chosen back on purpose')
+        self.assertEqual(run(old, old, new, old), {}, 'run again: a later choice of the old look stays')
+        self.assertEqual(logged, [])
+        # A version that cannot be read never stops the migrate: it is skipped and named, without what it holds.
+        for bad in ('{"app": {"secret-x"', '["secret-x"]', '{"app": "secret-x"}'):
+            logged.clear()
+            self.assertEqual(run(old, old, bad), new, bad)
+            self.assertEqual(len(logged), 1)
+            self.assertTrue(logged[0].endswith('Phone App Settings Version: 2'), logged[0])
+            self.assertNotIn('secret-x', logged[0])
+            self.assertEqual(run(old, bad, {'date_format': 'dd/MM/yyyy'}), {}, 'a choice after a bad row still counts')
+        self.assertIn(name, (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8').splitlines())
+
+    def test_p310_each_value_held_twice_is_one_setting_with_its_default_range_and_refusal(self):
+        # P310 (proposal 9, phase 1): one default (today's value), one range, refused outside it on save, and sent to the
+        # phone in bootstrap's settings, so phone and server can no longer disagree.
+        from erpnext_drive_integrations.custom_hr import face_settings
+        self.assertEqual(a.resolve({})['tasks_soon_days'], 7)
+        self.assertEqual(a.check(a.BY_KEY['tasks_soon_days'], '30'), 30)
+        for raw in (0, 31, '7.5', True):
+            with self.subTest(raw=raw), self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY['tasks_soon_days'], raw)
+        window = face_settings.BY_KEY['face_count_window_days']
+        self.assertEqual((window.default, window.low, window.high, window.owner_only), (7, 7, 30, True))
+        previous = dict(face_settings.DEFAULTS)
+        with self.assertRaisesRegex(face_settings.SettingError, 'only the owner'):
+            face_settings.validate(dict(previous, face_count_window_days=14), previous, owner=False)
+        self.assertEqual(face_settings.validate(dict(previous, face_count_window_days=14), previous, owner=True)['face_count_window_days'], 14)
+        self.assertEqual(face_settings.resolve({})['face_count_window_days'], 7)
+        for raw in (6, 31):
+            with self.subTest(raw=raw), self.assertRaises(face_settings.SettingError):
+                face_settings.resolve({'face_count_window_days': raw})
+        face = face_settings.resolve({'face_count_window_days': '14'})
+        out = a.phone_values(a.resolve({'tasks_soon_days': 10}), face, roles_that_exist=set())
+        self.assertEqual((out['tasks_soon_days'], out['face_count_window_days']), (10, 14))
 
     def test_a_role_that_does_not_exist_is_refused_on_save(self):
         with self.assertRaises(a.SettingError) as caught:
@@ -283,7 +355,8 @@ class PhoneAnswer(unittest.TestCase):
                     s.kind, 'list of texts')
                 self.assertEqual(documented[s.key], kind, s.key)
         for s in face_settings.SETTINGS:
-            self.assertEqual(documented[s.key], 'decimal number' if s.kind is float else 'whole number', s.key)
+            if s.phone:  # P355: a server-only face number (`report_close_margin`) is never sent
+                self.assertEqual(documented[s.key], 'decimal number' if s.kind is float else 'whole number', s.key)
         self.assertEqual(out['mail_company_domains'], ['example.com'])
         self.assertEqual(a.phone_values(a.resolve({'payslips': True, 'leave_apply': '0'}), {})['payslips'], 'yes')
 

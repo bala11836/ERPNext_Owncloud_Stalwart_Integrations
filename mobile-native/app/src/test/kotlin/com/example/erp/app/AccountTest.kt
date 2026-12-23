@@ -333,6 +333,7 @@ class AccountTest {
         val address = account.begin()!!
         server.challenge = param(address, "code_challenge")
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        reportThreadDone()
     }
 
     /** A fingerprint match: the key is there and the app is open. */
@@ -342,7 +343,7 @@ class AccountTest {
         return account.opened()
     }
 
-    private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); reportThreadDone(); open(it) }
+    private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); open(it) }
 
     /**
      * P331: the sign-in's own report thread has ended. It asks for the app's one account, which these tests keep apart from

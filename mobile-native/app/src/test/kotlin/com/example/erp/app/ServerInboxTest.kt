@@ -1181,7 +1181,8 @@ class ServerInboxTest {
             }
             assertTrue("every IO thread is busy", busy.await(30, java.util.concurrent.TimeUnit.SECONDS))
             tap(com.example.erp.core.Notices.OPEN)
-            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.Notices.HEADING).fetchSemanticsNodes().isEmpty() }
+            waitFor("Reading the problem.") // the next page is there, and it cannot read yet either
+            absent(com.example.erp.core.Notices.HEADING)
             assertTrue("not sent yet", sent.none { it.method == com.example.erp.core.Notices.READ })
         } finally {
             free.countDown()

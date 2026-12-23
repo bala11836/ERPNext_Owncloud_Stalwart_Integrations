@@ -425,14 +425,24 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app key on the phone the lock's question as before, and the server refuses the unsigned decision in words. A Try
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
-  saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
+  saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet by its results per entry: how many were not approved, core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
-  server keeps no request ID for them).
+  server keeps no request ID for them). b137: `busy` (another approver at the same moment) is never final: sent
+  again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (from the
+  first `busy` on, a stopped app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
+  accepted" (SD17). A kept decision decided first by someone else is told by its document: "Not
+  accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals page an answer that cannot be read, or a failed
+  check of an earlier decision, and on the attendance, team request and whole sheet pages a lost answer or `in_progress`, is checked with `request_status` by itself
+  ("Checking by itself whether it arrived."), with "Try again" only when the server never got it or its first answer cannot be read either. While kept
+  decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
+  app to send it."; no document, name or amount), once more when a network returns if there was none when the entry was made, and once for each one 2 hours before its window ends
+  (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
+  sends them only while open (SD10).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -521,7 +531,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
     the text size, and whether the battery question and card were answered (P334).
@@ -544,8 +554,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
     with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
-    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
-    first and do nothing. A note the storage refuses: the wipe runs
+    alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    (the waiting decisions' entry and the send job `Account.signOutDue`, which includes the tap on "Sign out") first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
@@ -957,6 +967,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+  `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
+  server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
+  site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
+  `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
+  app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
+  gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
+  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
+  the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
+  its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
+  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
+  for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,
+  `counts`); the server confirms it when its drawer or the project manager checks in inside it, or by a corner walk
+  (`start` with `confirm`, not offered by the app yet).
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
   More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
   this admin must approve now (the others stay on their page; owner, 22 December 2026),
@@ -1062,8 +1088,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
   revision seen and one request ID; Back waits while it is asked or sent ("Sending your decision. Wait for the answer." in place of the
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
-  nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
-  so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
+  nothing; the ID is kept in memory after a lost answer, no connection or 409 `in_progress` (checked by itself
+  with `request_status`, "Try again" only when the server never got it) and after a `busy` the phone could not keep (the page
+  sends the same request again by itself while it is open), so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (the owner's P118; `core`
   `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
@@ -1085,11 +1112,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
   "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
   background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
-  again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
+  again), `busy` (kept and sent by itself; not kept: sent again by the page while it is open; a payment: read again, and the
+  person decides again), `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
-  or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
-  the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
+  or damaged answer keeps the ID; a damaged one is checked by itself, and Try again first asks `request_status` (a done
+  first answer stands, otherwise the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
   app does not know is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
   asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in

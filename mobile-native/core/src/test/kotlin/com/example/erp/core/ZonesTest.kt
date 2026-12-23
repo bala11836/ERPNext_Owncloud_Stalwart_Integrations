@@ -131,6 +131,7 @@ class ZonesTest {
             "reason_needed", "phone_only", "no_check_in", "away_today", "key_suspended", "send_only", "query_too_short", "token_not_open", "token_already_open",
         )) assertTrue(code, Zones.refusal(code)!!.endsWith("."))
         assertEquals("This site already has a zone with this name. Choose another name.", Zones.refusal("zone_label_taken"))
+        assertEquals("This drawing is larger than the limit set now. Ask for a smaller one, or raise the limit in the settings.", Zones.refusal("drawn_too_large"))
         assertNull(Zones.refusal("something_new"))
         assertNull(Zones.refusal(null))
         assertTrue(Zones.stale("zone_not_open"))

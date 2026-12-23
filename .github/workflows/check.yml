@@ -120,6 +120,26 @@ jobs:
           echo "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.9.2/bin" >> "$GITHUB_PATH"
+      - name: Robolectric's Android jars kept between runs (P312)
+        if: steps.changed.outputs.build == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/robolectric-jars
+          key: robolectric-${{ hashFiles('mobile-native/gradle/robolectric-jars.sha256') }}
+      - name: Robolectric's Android jars, checksum checked (downloaded only when not kept)
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          # The folder is named by the hash of the pin list, as app/build.gradle.kts computes it; the build checks the jars again.
+          pins=mobile-native/gradle/robolectric-jars.sha256
+          dir="$HOME/robolectric-jars/$(tr -d '\r' < "$pins" | sha256sum | cut -d' ' -f1)"
+          mkdir -p "$dir"
+          tr -d '\r' < "$pins" | grep -v '^#' | grep . > "$RUNNER_TEMP/jars.sha256"
+          while read -r _ jar; do
+            v="${jar#android-all-instrumented-}"; v="${v%.jar}"
+            [ -f "$dir/$jar" ] || curl -sSfL --retry 5 -o "$dir/$jar" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
+          done < "$RUNNER_TEMP/jars.sha256"
+          (cd "$dir" && sha256sum -c "$RUNNER_TEMP/jars.sha256")
+          echo "ORG_GRADLE_PROJECT_erpRobolectricJars=$HOME/robolectric-jars" >> "$GITHUB_ENV"
       - name: gradle checkAll
         if: steps.changed.outputs.build == 'true'
         working-directory: mobile-native

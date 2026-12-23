@@ -38,8 +38,8 @@ discussion that led to a decision is not repeated here.
     server's own nodes only, written in the config and not left to Headscale's default.
   - **After its second review (22 December 2026):** a removal that fails is tried again until it succeeds, by the
     key service (its pending file) and by the ERP (marks on the key's record, every 5 minutes, an alert after an hour),
-    because nobody would see one log line; a person with an Employee record joins only while one is Active, people
-    without a record stay allowed.
+    because nobody would see one log line; a person with an Employee record joins only while one is Active (without a
+    record: the owner's answer of 23 December 2026, below).
   - **After the security review of that (22 December 2026):** the keys are marked before the service is asked, so a job
     that dies, a setting that is off or wrong and an answer that cannot be read never lose a removal; only taking
     `phone_token` out stops them. Every key of the person is asked for, person by person. A key the service's pending
@@ -51,6 +51,16 @@ discussion that led to a decision is not repeated here.
     library is in the app and the phone can load it; without it `bootstrap` says no, so an app that can never join holds
     no call. It is a statement of the app, no proof: `pn_join` does not read it, and no call is refused without it.
     `private_network_fallback` stays yes until this is tested on the test site (guide, switch-on item 9).
+  - **Owner, 23 December 2026 (7978439811):** "P241: yes. With no Employee record, only a manager or HR may join.
+    This replaces the written line 'people without a record stay allowed'. A site approver without an Employee record is
+    refused until HR makes one, so HR makes the missing records first." Built as `bootstrap` already counts these words
+    (P158, `access.is_hr_or_admin`): HR Manager, HR User, System Manager (and the user Administrator); a project
+    manager is a site approver, not one of them. It closes this way in: a leaver whose user was taken off the Employee
+    record counted as "no record" while the user stayed enabled. Who has a record needs an Active one, HR too. Someone
+    already joined who falls under it (the user taken off the record, the record deleted, or the HR or admin role taken
+    from a person without a record) loses their phone nodes as at a deactivation (`phone.record_changed`). A leaver who
+    held an HR or admin role and is taken off the record still counts as HR or the admin until the role is taken or the
+    user is disabled.
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
@@ -1932,7 +1942,8 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
 - **Who:** only the key phone's own app sign-in (`phone_only`), with the phone key's signature over the request as for
   a decision (P217: a stolen sign-in token alone gets no key), a readable enrolled key, a key not suspended, and a
   person with one of `private_network_roles` when it names roles (admin, default empty: every person with the app on
-  their key phone). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
+  their key phone; since 22 and 23 December 2026 also an Active Employee record, or without a record HR or the admin
+  only). At most `private_network_joins_per_day` keys a person a day (admin, default 6, 1 to 48), counted
   in an atomic per-person, per-day counter in the cache (every ask counts, so calls at once cannot pass the limit
   together), and recorded before the key is made (no record, no key). A key returned without its id is expired and
   refused, and so is a key after any other error before it is returned. The signature counts strictly once

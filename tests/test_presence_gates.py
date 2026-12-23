@@ -1317,6 +1317,7 @@ class SignedDecisions(Site):
                       mock.patch.object(send_token, '_sign_in_ends_at',
                                         return_value=NOW[0] + datetime.timedelta(days=1)),
                       mock.patch.object(presence, 'suspended', return_value=False),
+                      mock.patch.object(phone, '_on_record', return_value=True),
                       mock.patch.object(fake, 'get_roles', create=True, return_value=['Employee'])):
             patch.start()
             self.addCleanup(patch.stop)
@@ -1344,6 +1345,7 @@ class SignedDecisions(Site):
                        created=int(time.time()), device='phone')
         for patch in (mock.patch.object(mobile, 'clients', return_value={'app'}),
                       mock.patch.object(phone, 'frappe', fake),
+                      mock.patch.object(phone, '_on_record', return_value=True),
                       mock.patch.object(fake, 'get_roles', create=True, return_value=['Employee'])):
             patch.start()
             self.addCleanup(patch.stop)
@@ -1391,6 +1393,7 @@ class SignedDecisions(Site):
                       mock.patch.object(send_token, '_sign_in_ends_at',
                                         return_value=NOW[0] + datetime.timedelta(days=1)),
                       mock.patch.object(signin_service, 'phone_public_key', side_effect=gone),
+                      mock.patch.object(phone, '_on_record', return_value=True),
                       mock.patch.object(fake, 'get_roles', create=True, return_value=['Employee'])):
             patch.start()
             self.addCleanup(patch.stop)

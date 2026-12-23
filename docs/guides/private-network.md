@@ -196,8 +196,10 @@ the admin key: without the service configured phones never join, whatever else i
 2. The owner sets **Phones connect through the company's private network** (`private_network`) to yes in Phone App
    Settings. `bootstrap` tells a phone yes only when it can join: the phones' values are valid, the certificate pins are
    set, the request comes from the app on the key phone and the person may join (a role that may, and an Active Employee
-   where the person has an Employee record). Everyone else is told no, and `private_network_fallback` = no holds nothing
-   for them. The admin may name roles in `private_network_roles`; empty means everyone with the app on their key phone.
+   record; **without any Employee record only HR or the admin**: HR Manager, HR User or System Manager; owner, 23 December
+   2026). A site approver without a record is refused until HR makes one. Everyone else is told no, and
+   `private_network_fallback` = no holds nothing for them. The admin may name roles in `private_network_roles`; empty
+   means everyone who may join by that rule, with the app on their key phone.
    **The app says whether it can join**: it sends the header `X-App-Private-Network: 1` only while it carries the node
    library and this phone can load it (arm64). Without the header the answer is no, so an app that can never join holds
    nothing. The header is a statement of the app, no proof: it opens nothing and replaces no check of the server.
@@ -209,7 +211,9 @@ the admin key: without the service configured phones never join, whatever else i
    person (SOP `leaver-offboarding.md`).
 5. A person's phone nodes are removed by the server, by a job on the `short` queue (it needs the site's short-queue
    worker), when all their sessions end (a key suspension, an away-today incident, the admin's block), when the user
-   is disabled or the Employee is no longer Active, and when a new phone key is enrolled. The job asks the key
+   is disabled or the Employee is no longer Active, when a person who is neither HR nor the admin is left without an
+   Employee record (the user taken off it, the record deleted, or the HR or admin role taken from a person who has none;
+   `no_employee_record`), and when a new phone key is enrolled. The job asks the key
    service to expire the person's join keys that may still be used (one stays valid for up to 60 minutes) and then to
    delete the nodes; the Devices page's admin key is not used. It runs at once and again after the commit. A `pn_join` at
    the same moment checks once more, after its key's record is committed, that the person may still join and is still
@@ -225,7 +229,8 @@ the admin key: without the service configured phones never join, whatever else i
    (`phone-nodes-not-removed`), and the entry closes by itself when nothing waits any more. Only the marked keys are
    asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
    on the record).
-   **What does not remove a node:** taking a role out of `private_network_roles`, or a role from a person. They cannot
+   **What does not remove a node:** taking a role out of `private_network_roles`, or one of those roles from a person
+   (except the HR or admin role of a person without an Employee record, above). They cannot
    join again, and the app stops using the network at its next start answer, because the server then says no. Its device
    stays listed until the idle limit; remove it in **Devices** if it must go now.
    A `tag:phone` node for which Headscale names no join key could be anybody's: no removal is finished while one exists,
@@ -256,18 +261,19 @@ the admin key: without the service configured phones never join, whatever else i
 - The kill switch does not remove phone nodes: it is pressed on the key phone, the only phone that holds a node, and
   ends the other sessions; an old phone's node goes at the new key (`rekeyed`).
 
-**In the code.** `private_network/phone.py` (`join`, `people`, `ready`, `remove_nodes_later`,
+**In the code.** `private_network/phone.py` (`join`, `people`, `ready`, `record_changed`, `remove_nodes_later`,
 `remove_nodes_job`, `retry_removals`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,
 `thinclient_approval.Service.phone_key`, `ack_phone_key`, `expire_phone_key` and `remove_phone_nodes` (the ERP's
 side); the key service's phone paths in `integrations/headscale/thinclient_approval.py` (`/phone-key`,
 `/phone-key-ack`, `/phone-key-expire`, `/phone-nodes-remove`), switched on by the drop-in
 `systemd/headscale-thinclient-approval.service.d/phones.conf`; `render.py`'s profile values `relay` and
-`ephemeral_idle` with `compose.relay.yml`. The removal is started from `send_token.end` (`NODES_GO`). Settings:
+`ephemeral_idle` with `compose.relay.yml`. The removal is started from `send_token.end` (`NODES_GO`)
+and, for a person left without an Employee record, from the User and Employee events there. Settings:
 
 | Setting | Where | Default | Range | Who |
 |---|---|---|---|---|
 | `private_network` | Phone App Settings | no | yes, no | owner |
-| `private_network_roles` | Phone App Settings | empty (everyone with the app) | roles that exist | admin |
+| `private_network_roles` | Phone App Settings | empty (everyone with the app and an Active Employee record; HR and the admin also without a record) | roles that exist | admin |
 | `private_network_key_minutes` | Phone App Settings | 10 | 1 to 60 | owner |
 | `private_network_joins_per_day` | Phone App Settings | 6 | 1 to 48 | admin |
 | `private_network_fallback` (B73) | Phone App Settings, sent to the app | yes | yes: the app works the normal way until the phone has joined; no: it waits for the company network (refused `pins_missing` while no pin is set) | owner |
@@ -340,6 +346,9 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    test site.** An app without the node library and a 32-bit phone are told no and hold nothing; an app with it is told
    yes. The gateway passes the header on (it removes only the sign-in service's own headers). Until then the fallback
    stays yes.
+10. **HR makes the missing Employee records first** (owner, 23 December 2026). Every person who uses the app and is
+   neither HR (HR Manager, HR User) nor the admin (System Manager), site approvers included, has an Active Employee
+   record that names their user. Without it their phone is told no and works the normal way.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

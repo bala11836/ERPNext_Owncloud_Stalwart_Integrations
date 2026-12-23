@@ -565,6 +565,25 @@ class WhatEndsIt(SendToken):
             nodes.assert_called_once_with('pm@x', 'user_disabled')
         self.assertEqual(self.row()['end_reason'], 'user_disabled')
 
+    def test_a_user_left_without_an_employee_record_may_have_to_leave_the_private_network(self):
+        # Owner, 23 December 2026 (P241). The send-only token is not touched.
+        with mock.patch('erpnext_drive_integrations.private_network.phone.record_changed') as changed:
+            def saved(before, **now):
+                changed.reset_mock()
+                send_token.employee_changed(Bag(now, get_doc_before_save=lambda: before))
+                return [c.args for c in changed.call_args_list]
+            self.assertEqual(saved(Bag(user_id='pm@x'), user_id=None, status='Active'), [('pm@x',)])
+            self.assertEqual(saved(Bag(user_id='pm@x'), user_id='hr@x', status='Active'), [('pm@x',)])
+            self.assertEqual(saved(Bag(user_id='pm@x'), user_id='pm@x', status='Active'), [])
+            self.assertEqual(saved(None, user_id='pm@x', status='Active'), [])
+            changed.reset_mock()
+            send_token.employee_deleted(Bag(user_id='pm@x'))
+            send_token.user_changed(Bag(name='pm@x', enabled=1))   # a role taken off the user
+            self.assertEqual([c.args for c in changed.call_args_list], [('pm@x',)] * 2)
+        self.assertEqual(self.row()['status'], 'Live')
+        from erpnext_drive_integrations.custom_hr import presence_hooks
+        self.assertEqual(presence_hooks.doc_events['Employee']['after_delete'], send_token.__name__ + '.employee_deleted')
+
     def test_a_suspended_key(self):
         with mock.patch.object(presence, 'suspended', return_value=True):
             self.ended('key_suspended')

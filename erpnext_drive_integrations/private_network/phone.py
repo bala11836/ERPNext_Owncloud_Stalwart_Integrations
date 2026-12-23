@@ -13,9 +13,10 @@ page, never makes a phone's key, so the owner's switch plus a site config can ne
 
 Who gets a key: only the app on the key phone (its own app sign-in, as `send_token.issue`), with the phone key's
 signature over this very request (`X-Signed-Decision`, as every verify, approve and pay: a stolen sign-in token alone
-gets no key), the enrolled phone key readable, a key not suspended, and, when `private_network_roles` names roles, a
-person with one of them. At most `private_network_joins_per_day` keys per person a day, counted for each
-person in an atomic cache counter (every ask counts), and recorded **before** the key is made (a record that cannot be written makes no
+gets no key), the enrolled phone key readable, a key not suspended, an Active Employee record (without any record only
+HR or the admin; owner, 23 December 2026) and, when `private_network_roles` names roles, one of them. At most
+`private_network_joins_per_day` keys per person a day, counted for each person in an atomic cache counter (every ask
+counts), and recorded **before** the key is made (a record that cannot be written makes no
 key; a key the service returns without its id and `createdAt` is refused; the ERP commits the key's record, then
 acknowledges the key to the service, which expires a key not acknowledged in about 2 minutes; any error between making
 the key and returning it expires it by its id). The key is
@@ -28,7 +29,8 @@ blocker 3). The Activity Log row stays as a plain record of the event; nothing t
 never the key.
 
 **Removal (3d):** when the person's sessions are all ended (a key suspension, an away-today incident, the admin's
-`person_block`), the user disabled or the Employee no longer Active, or a new phone key, a job on the `short` queue
+`person_block`), the user disabled or the Employee no longer Active, no Employee record left and neither HR nor the admin
+(`record_changed`), or a new phone key, a job on the `short` queue
 asks the key service to expire the person's join keys that may still be used and then to delete every `tag:phone` node
 whose join key (id and `createdAt`) was made for that person (`remove_nodes_later`, from `send_token.end`). It runs at
 once and again after the commit. A `pn_join` at the same moment: it records its key, commits, and only then checks once
@@ -58,6 +60,7 @@ MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (
 REMOVAL_ALERT = 'phone-nodes-not-removed'  # the alert's key
 REMOVAL_TITLE = 'Phones that should be off the private network are still on it'
 REMOVAL_ALERT_HOURS = 1  # a removal not finished for this long is told in the admin alert inbox
+NO_RECORD = 'no_employee_record'  # why nodes go: no Employee record names the person and they are neither HR nor the admin
 REMOVE_MAX = 200  # key ids sent to the key service in one call (its limit)
 # 3c (#225), decided by the owner on 14 December 2026: only a narrow key service on the Headscale host mints the key,
 # never the ERP with the admin key (integrations/headscale/thinclient_approval.py, its phone paths and its own phone
@@ -152,12 +155,19 @@ def _key_phone():
         mobile.binding_device(binding) == presence_rules.PHONE else None
 
 
-def _allowed(user, values):
-    """Whether this person may be on the private network: a role that may join and, where there is an Employee record,
-    an Active one (a leaver whose user is still enabled may not join again); people without a record stay allowed."""
+def _on_record(user):
+    """Whether the Employee records let this person be on the private network: one of them Active or, with no record at
+    all, only HR or the admin, as in `bootstrap` (owner, 23 December 2026: "With no Employee record, only a manager or HR
+    may join"). So a leaver whose user was taken off the record is refused while the user is still enabled."""
+    from erpnext_drive_integrations.custom_hr import access
     states = frappe.get_all('Employee', filters={'user_id': user}, pluck='status')
-    return (not states or 'Active' in states) and \
-        rules.may_join(frappe.get_roles(user), values['private_network_roles'])
+    return 'Active' in states if states else access.is_hr_or_admin(user)
+
+
+def _allowed(user, values):
+    """Whether this person may be on the private network: by their Employee record (`_on_record`) and by a role that may
+    join."""
+    return _on_record(user) and rules.may_join(frappe.get_roles(user), values['private_network_roles'])
 
 
 def open_to(user, values):
@@ -329,6 +339,17 @@ def remove_nodes_later(user, why):
     after_commit = getattr(frappe.db, 'after_commit', None)
     if after_commit is not None and hasattr(after_commit, 'add'):
         after_commit.add(queue)
+
+
+def record_changed(user):
+    """The person's Employee record or roles were saved (`send_token.user_changed`, `employee_changed`,
+    `employee_deleted`): one who may no longer be on the network by `_on_record` loses their phone nodes, as at a
+    deactivation. Never fails the caller's own save."""
+    try:
+        if user and not _on_record(user):
+            remove_nodes_later(user, NO_RECORD)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='private-network: phone nodes not queued for removal')
 
 
 def _mark(rows, now, before):

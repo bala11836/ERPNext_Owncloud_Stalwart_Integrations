@@ -402,7 +402,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `boundary_corner_offset_max_m` | whole number | 5 to 100 (P302: the longest typed distance to a corner nobody can reach; longer: `offset_too_far`) | `50` |
 | `boundary_corner_offset_manual_max_m` | whole number | 5 to 30 (P302: the longest typed distance with a direction picked by hand; longer needs the compass: `offset_too_far`) | `15` |
 | `boundary_corner_min_stood` | whole number | 3 to 20 (P302, #430: the fewest corners stood on, not typed, in a corner walk; fewer: `close` is refused `too_few_stood`) | `3` |
-| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only to a phone that can join: the site is ready, the pins are set, the request comes from the key phone's app and the person has a role that may join; then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
+| `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only to a phone that can join: the site is ready, the pins are set, the request comes from the key phone's app and the person may join (`pn_join`); then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `private_network_fallback` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B73, owner only: yes, the app works the normal way until the phone has joined; no, it waits for the company network and unsent work goes by itself once joined) | `"yes"` |
 | `private_network_pins` | list of texts | up to 4 pins, each 44 characters of base64 (a certificate key's SHA-256) (P241, B74, owner only; empty: phones never join, `private_network` is answered no and `private_network_fallback` cannot be no) | `[]` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
@@ -3443,11 +3443,13 @@ every live one of the person. **Answers** `ended` (how many).
 
 The app carries its own private-network node (a userspace node, no VPN). Signed in and unlocked, with `private_network`
 (B71) yes in `bootstrap`'s `settings` (yes only to a phone that can join: the switch on, the phones' values, the narrow key service and the pins set, the key
-phone's app saying that it can (`X-App-Private-Network: 1`), a role that may join and, with an Employee record, an
-Active one), it asks once for a join key, joins, and keeps the node sealed on the phone; later starts need no key. It
+phone's app saying that it can (`X-App-Private-Network: 1`), a role that may join and an Active Employee record, or
+without any record the role HR Manager, HR User or System Manager), it asks once for a join key, joins, and keeps the
+node sealed on the phone; later starts need no key. It
 asks again only
 when the kept node was removed (the control server deletes a silent phone node after 30 minutes; the server removes a
-person's phone nodes at a suspension, a deactivation or a new phone key) or after a wipe.
+person's phone nodes at a suspension, a deactivation or a new phone key, and when they are left without an Employee
+record and are neither HR nor the admin) or after a wipe.
 
 **Takes** `request_id`, and is **signed by the phone key like a decision** (P217): the header `X-Signed-Decision` over
 the method `erpnext_drive_integrations.custom_hr.api.pn_join`, the `request_id` and the SHA-256 of the exact body,
@@ -3472,7 +3474,7 @@ owner's `decision_signature` is no. **Answers:**
 | `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `decision_too_old` | 417 | the phone key's signature over this request is missing or does not hold (as for a decision) |
 | `key_check_unavailable` | 417 | the sign-in service could not say which phone key is enrolled |
 | `key_suspended` | 401 | the person's key is suspended |
-| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them, or the person has an Employee record and none is Active |
+| `private_network_not_allowed` | 403 | `private_network_roles` names roles and the person has none of them; or the person has an Employee record and none is Active; or they have no Employee record and are neither HR (HR Manager, HR User) nor the admin (System Manager) (owner, 23 December 2026) |
 | `sign_in_ending` | 401 | the phone sign-in ends within a minute, or it ended while the key was made (the key is expired): sign in again |
 | `too_many_joins` | 417 | `private_network_joins_per_day` keys today already (admin, default 6, 1 to 48) |
 | `control_unavailable` | 417 | the control server could not make a key |

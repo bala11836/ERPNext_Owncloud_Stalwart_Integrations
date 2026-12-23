@@ -589,7 +589,8 @@ class Join(unittest.TestCase):
         frappe.AuthenticationError = type('AuthenticationError', (Refused,), {})
         frappe.local = types.SimpleNamespace(response={})
         frappe.utils = types.SimpleNamespace(now_datetime=lambda: self.NOW)
-        frappe.get_roles = lambda user=None: list(roles)
+        frappe.get_roles = lambda user=None: list(frappe.roles)
+        frappe.roles, frappe._ = roles, str
         frappe.get_request_header = lambda name, default=None: self.headers.get(name, default)
         frappe.enqueued, counters = [], {}
         frappe.cache = types.SimpleNamespace(
@@ -681,7 +682,11 @@ class Join(unittest.TestCase):
         import erpnext_drive_integrations.custom_hr as custom_hr
         import erpnext_drive_integrations.portal as portal
         import erpnext_drive_integrations.private_network as package
-        saved = {name: sys.modules.get(name) for name in list(fakes) + ['frappe', 'erpnext_drive_integrations.private_network.phone']}
+        access = 'erpnext_drive_integrations.custom_hr.access'   # the real one, on this fake site
+        saved = {name: sys.modules.get(name) for name in list(fakes) + [
+            'frappe', access, 'erpnext_drive_integrations.private_network.phone']}
+        kept = custom_hr.__dict__.pop('access', None)
+        sys.modules.pop(access, None)
         for name, parts in fakes.items():
             module = types.ModuleType(name)
             module.__dict__.update(parts)
@@ -698,6 +703,9 @@ class Join(unittest.TestCase):
             for name in fakes:
                 (custom_hr if '.custom_hr.' in name else portal).__dict__.pop(name.rsplit('.', 1)[1], None)
             package.__dict__.pop('phone', None)
+            custom_hr.__dict__.pop('access', None)
+            if kept is not None:
+                custom_hr.access = kept
         self.addCleanup(restore)
         sys.modules.pop('erpnext_drive_integrations.private_network.phone', None)
         package.__dict__.pop('phone', None)
@@ -848,7 +856,7 @@ class Join(unittest.TestCase):
 
     def test_access_that_ends_while_the_key_is_made_expires_the_key(self):
         # Review of #487, 2: the removal job may have read the person's keys just before this one was recorded.
-        for change in ({'active': False}, {'suspended': True}, {'mark': 'e' * 64}, {'employee': ['Left']}):
+        for change in ({'active': False}, {'suspended': True}, {'mark': 'e' * 64}, {'employee': ['Left']}, {'employee': []}):
             phone = self.load()
             self.state['after_record'] = change
             with self.assertRaises(self.frappe.AuthenticationError):
@@ -860,7 +868,7 @@ class Join(unittest.TestCase):
     def test_a_leaver_whose_user_is_still_enabled_joins_no_more(self):
         # Second review of #487, 3.
         values = dict(self.SETTINGS, private_network_pins=['A' * 43 + '='])
-        for states, allowed in ((['Active'], True), ([], True), (['Left', 'Active'], True), (['Left'], False),
+        for states, allowed in ((['Active'], True), ([], False), (['Left', 'Active'], True), (['Left'], False),
                                 (['Inactive', 'Suspended'], False)):
             phone = self.load()
             self.frappe.employee = states
@@ -869,6 +877,48 @@ class Join(unittest.TestCase):
                 self.assertTrue(phone.join()['key'], states)
             else:
                 self.refused(phone, 'private_network_not_allowed')
+
+    def test_without_an_employee_record_only_hr_or_the_admin_joins(self):
+        # Owner, 23 December 2026: "With no Employee record, only a manager or HR may join."
+        values = dict(self.SETTINGS, private_network_pins=['A' * 43 + '='])
+        for role, allowed in (('Employee', False), ('Field Attendance Approver', False), ('Field Supervisor', False),
+                              ('Field Attendance Verifier', False), ('Field Attendance Manager', False),
+                              ('Projects Manager', False), ('HR Manager', True), ('HR User', True),
+                              ('System Manager', True)):
+            phone = self.load(roles=('Employee', role))
+            self.frappe.employee = []
+            self.assertEqual(phone.open_to('worker@example.com', values), allowed, role)
+            if allowed:
+                self.assertTrue(phone.join()['key'], role)
+            else:
+                self.refused(phone, 'private_network_not_allowed')
+            # A record that is not Active refuses whatever the role; an Active one needs no such role.
+            for states, says in ((['Left'], False), (['Active'], True)):
+                phone = self.load(roles=('Employee', role))
+                self.frappe.employee = states
+                self.assertEqual(phone.open_to('worker@example.com', values), says, (role, states))
+        phone = self.load(roles=('Employee', 'HR User'), settings={'private_network_roles': ['HR Manager']})
+        self.frappe.employee = []
+        self.refused(phone, 'private_network_not_allowed')   # the named roles still decide too
+
+    def test_a_joined_person_who_may_not_stay_without_a_record_loses_their_phone_nodes(self):
+        phone = self.load()
+        self.record('17', 'worker@example.com')
+        for states, roles in ((['Active'], ('Employee',)), ([], ('Employee', 'HR User')), ([], ('System Manager',))):
+            self.frappe.employee, self.frappe.roles = states, roles
+            phone.record_changed('worker@example.com')
+            self.assertEqual(self.frappe.enqueued, [], (states, roles))
+        self.frappe.employee, self.frappe.roles = [], ('Employee', 'Field Attendance Approver')
+        phone.record_changed('worker@example.com')
+        phone.record_changed(None)
+        [(job, kwargs)] = self.frappe.enqueued
+        self.assertEqual((job, kwargs['why']), (phone.JOB, 'no_employee_record'))
+        kwargs = {k: v for k, v in kwargs.items() if k in ('user', 'why', 'at')}
+        self.assertEqual((phone.remove_nodes_job(**kwargs), self.marks()), (1, [None]))
+        self.assertEqual(self.maker.removals, [[('17', '2026-12-13T09:59:00Z')]])
+        self.frappe.get_all = mock.Mock(side_effect=RuntimeError('database down'))
+        phone.record_changed('worker@example.com')   # never fails the save it was called from
+        self.assertIn(('private-network: phone nodes not queued for removal', None), self.frappe.logged)
 
     def test_a_key_already_gone_is_no_error(self):
         phone = self.load()

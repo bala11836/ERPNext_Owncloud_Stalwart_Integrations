@@ -4578,6 +4578,8 @@ in dd-mmm-yy format as far as possible".
 
 ## 25. The session lock, unlocked with the person's passkey (owner, 21 December 2026; screens agreed 22 December 2026)
 
+**In use from 23 December 2026 (P373, owner: "disable the lock until phone unlock comes through"):** the company's settings set `lock.idle_minutes` to 120, so the screen does not lock by itself (the session ends at 60 minutes first); Win+L still locks. Until the phone-app unlock exists. The rest of this section describes the lock as built.
+
 The owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again"; "setup
 win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off time and
 switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say 1hr? if

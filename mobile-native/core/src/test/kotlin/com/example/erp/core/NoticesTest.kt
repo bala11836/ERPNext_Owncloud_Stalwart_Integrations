@@ -42,7 +42,7 @@ class NoticesTest {
         assertEquals("3 rejected days were closed as the supervisor's mistake. Record the days the workers worked, before payroll.", Notices.title(rows[0]))
         assertEquals(Notices.EACH, Notices.line(rows[0], null, now))
         assertEquals("A rejected day was closed as the supervisor's mistake", Notices.title(rows[1]))
-        assertEquals("If the worker worked on 12 Dec, record it before payroll.", Notices.line(rows[1], LocalDate.of(2026, 12, 12), now))
+        assertEquals("If the worker worked on 12-Dec, record it before payroll.", Notices.line(rows[1], LocalDate.of(2026, 12, 12), now))
         assertEquals("If the worker worked that day, record it before payroll.", Notices.line(rows[1], null, now))
         assertEquals("another notice keeps the server's sentence", read[4].subject, Notices.title(rows[2]))
         assertEquals("Today, 08:00", Notices.line(rows[2], null, now))

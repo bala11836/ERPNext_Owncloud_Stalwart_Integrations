@@ -16,6 +16,14 @@ def flag(value):
     return value is True or value == 1 or str(value).strip().lower() in ('1', 'true', 'yes')
 
 
+def at_own_path(request, method):
+    """The request's path is exactly the call's own `/api/method/<dotted path>`. Frappe also runs a method named in
+    the query's or the form's `cmd` under any other path (`POST /api/method/frappe.ping` with `cmd=<dotted path>`), and
+    the gateway decides by the path (it never sees a form), so a call that must not be reached that way asks this."""
+    path = getattr(request, 'path', None)
+    return isinstance(path, str) and path == f'/api/method/{method}'
+
+
 def coordinates(latitude, longitude, accuracy):
     try:
         lat, lon, acc = float(latitude), float(longitude), float(accuracy)
@@ -140,6 +148,7 @@ def departments_removed(before, after):
 
 
 OWN_RECORD = 'You cannot approve your own attendance or your own submission.'
+REJECTED_FINAL = 'Attendance for this worker and shift was rejected. A rejection is final.'
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):

@@ -22,6 +22,7 @@ import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
@@ -141,6 +142,13 @@ class ServerApprovalsTest {
         "attachments" to org.json.JSONArray(attachments.map { (file, bytes) -> mapOf("name" to file, "file_name" to file, "file_url" to "/private/files/$file", "size" to bytes.size, "private" to true) } +
             listOfNotNull(bigFile?.let { mapOf("name" to "plan.pdf", "file_name" to "plan.pdf", "file_url" to "/private/files/plan.pdf", "size" to it, "private" to true) })).toString(),
     )
+
+    /** A document is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
+    @org.junit.Before
+    fun unlocked() = Session.open(ByteArray(32) { 7 })
+
+    @org.junit.After
+    fun locked() = Session.lock()
 
     /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
     @Volatile
@@ -405,6 +413,28 @@ class ServerApprovalsTest {
         // What the lock (DriveOpen.sweepAtLock) and every sign-out and wipe (forgetServerFiles) run.
         forgetServerFiles(context)
         assertTrue(!file.exists() && file.parentFile?.exists() == false)
+    }
+
+    /** R11, D8: a viewer still reading when the lock's sweep comes never makes the file again ([ReadOnlyOpen]). */
+    @Test
+    fun r11_readingASweptAttachmentNeverMakesItAgain() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val swept = java.io.File(DriveOpen.folder(DriveOpen.root(context)), "bill.png")
+        assertEquals(null, picture(swept, 4096))
+        assertTrue("a read made the file", !swept.exists())
+    }
+
+    /** R11, D8: an attachment that comes after the lock's one sweep does not stay (as DF14 in ServerFilesTest). */
+    @Test
+    fun r11_anAttachmentFetchedAfterTheLocksSweepDoesNotStay() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val doc = com.example.erp.core.DocFile("bill.png", "/private/files/bill.png", png.size.toLong(), com.example.erp.core.DriveView.PICTURE)
+        Session.lock()
+        DriveOpen.sweep(context)
+        val got = ServerApprovals(reader, writer, Tracer(), fetcher).fetch(doc, DriveOpen.root(context))
+        assertEquals("the file came whole, after the sweep", 1, fetched.size)
+        assertTrue(DriveOpen.root(context).walkTopDown().none { it.isFile })
+        assertEquals(com.example.erp.core.DriveFiles.LOST, (got as com.example.erp.core.DriveGot.No).sentence)
     }
 
     /** R11, D8: leaving the page while a file still comes leaves no file behind. */
@@ -741,11 +771,13 @@ class ServerApprovalsTest {
         waitFor(OtherApprovals.CHECK_FAILED)
         absent("did not reach the company system")
         absent("with your fingerprint")
+        // b137: asked again by itself; the server never got it: only then the person's Try again.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals("exactly the request first sent, with its ID", sent[0].args, sent[1].args)
-        assertEquals(2, read.count { it.method == Requests.STATUS })
+        assertEquals(3, read.count { it.method == Requests.STATUS })
     }
 
     @Test
@@ -760,6 +792,7 @@ class ServerApprovalsTest {
         amount = null
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitFor(OtherApprovals.AMOUNT_MISSING)
         assertEquals(1, sent.size)
@@ -1022,11 +1055,41 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor("Someone else is deciding this right now.")
-        tap("Try again")
+        // P319 (owner's review): not kept here (no outbox in this test): never a "Try again"; the page sends the same
+        // request again by itself at the app's next pass, with no new fingerprint.
+        absent("Try again")
+        assertEquals(1, sent.size)
+        passNow()
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
         assertEquals(sent[0].args, sent[1].args)
+        assertEquals("one fingerprint for both sends", 1, signed.size)
+    }
+
+    /** P319 (Opus review): a busy payment is not kept and never sent again by itself; the page reads it again and the person decides again there. */
+    @Test
+    fun p16_aBusyPaymentIsDecidedAgainOnThePageNeverByItself() {
+        answers += Reply.Answer(409, SignedDecision.BUSY_NOT_KEPT, mapOf("code" to SignedDecision.BUSY_NOT_KEPT_CODE))
+        openItem()
+        val before = read.count { it.method == OtherApprovals.ONE }
+        approve()
+        waitFor(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitUntil(WAIT_MS) { read.count { it.method == OtherApprovals.ONE } > before }
+        waitFor("Title of payment")
+        shown(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        assertEquals(1, signed.size)
+        // Asked again: "I have looked" anew, then a new fingerprint and a new request.
+        absent("with your fingerprint")
+        approve()
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertEquals(2, signed.size)
+        assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
     }
 
     @Test
@@ -1064,6 +1127,7 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor(OtherApprovals.NO_ANSWER_READ)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         reach(compose.onNode(hasText("Try again") and hasClickAction())).assertIsDisplayed()
         // A damaged item: nothing is shown as if it were empty.
         tap("Back to the list")
@@ -1072,6 +1136,56 @@ class ServerApprovalsTest {
         tap("Payment to approve")
         waitFor(OtherApprovals.UNREADABLE)
         absent("with your fingerprint")
+    }
+
+    /** b137 (G5): an answer that cannot be read is checked by itself: `request_status` says done, its first answer stands, no tap. */
+    @Test
+    fun anUnreadableAnswerIsCheckedBySelfAndItsFirstAnswerShown() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        openItem()
+        approve()
+        waitFor("Done: Approve. It is now “Approved”.")
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertEquals("asked about the same request", sent[0].args["request_id"], read.first { it.method == Requests.STATUS }.args["request_id"])
+    }
+
+    /** Opus b137 (4): arrived, but its first answer cannot be read either: stuck, so "Try again" (the same request) is offered. */
+    @Test
+    fun anArrivedDecisionWhoseFirstAnswerIsUnreadableOffersTryAgain() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val doneUnread = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        statuses += doneUnread
+        statuses += doneUnread
+        openItem()
+        approve()
+        waitFor("Try again")
+        assertEquals("nothing sent again by itself", 1, sent.size)
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { sent.size >= 2 }
+        assertEquals("the same request", sent[0].args["request_id"], sent[1].args["request_id"])
+    }
+
+    /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
+    @Test
+    fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        openItem()
+        approve()
+        waitFor(com.example.erp.core.Recovery.ASKING)
+        absent("Try again")
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        passNow()
+        waitFor("Done: Approve.")
+        assertEquals(1, sent.size)
     }
 
     @Test

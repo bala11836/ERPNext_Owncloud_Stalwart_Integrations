@@ -82,7 +82,7 @@ package com.example.erp.core
  * | B60 | key_unused_days                  | 7                  | 14          | 1, 90           | 0 → 1, 91 → 90 | "7"       |
  * | B61 | auto_check_out_hours             | 12                 | 10          | 1, 24           | 0, 25         | "12"       |
  * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
- * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
+ * | B63 | date_format                      | dd-MMM-yy          | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
  * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
  * | B65 | same_network_rule                | no                 | yes         | 1               | 2             | "nein"     |
  * | B66 | same_network_check_minutes       | 15                 | 20          | 15, 30          | 14, 31        | "15"       |
@@ -367,8 +367,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val KEY_UNUSED_DAYS = Whole("key_unused_days", "B60", "Sign in again after the app was not opened for", 7, 1, 90, "days", toNearestLimit = true)
         val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the company system's)", 12, 1, 24, "hours")
         val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the company system's)", "admin", listOf("admin", "all"))
-        val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
-        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
+        val DATE_FORMATS = listOf("dd-MMM-yy", "d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
+        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "dd-MMM-yy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
         /** The owner's switch (round 8): an own check-in without signal is kept on the phone and sent later (core `Outbox`). */
         val CHECK_IN_OFFLINE_ALLOWED = YesNo("check_in_offline_allowed", "B67", "Own check-in without signal, kept on the phone and sent later", true)

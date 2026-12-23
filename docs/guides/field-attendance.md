@@ -36,6 +36,41 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 5. Every person who marks: a **field attendance phone** ([field phones](../sop/field-phones.md)).
 6. Release checks before going live: `service.sites_with_project_managers_who_mark`,
    `service.project_managers_who_mark_anywhere`, `service.teams_outside_departments` (all read-only).
+7. **Once, only for the first deploy that brings the 22 December 2026 change** (P325 follow-up; a new site skips
+   this): before that deploy, on the version still running, settle the draft Attendance records that nobody can submit
+   after it. The two read-only queries below, for `bench --site <site> mariadb`, list them:
+   - The day was worked: HR **submits** the draft, never one who marked or verified that worker that day (the version
+     still running does not check who submits, so HR checks it).
+   - The day is already paid (`payroll_done`: a submitted salary slip covers it): the submit is refused. HR discards
+     the draft, and the pay is put right in the next payroll.
+   - The worker was on leave (an **On Leave** draft without an approved leave application): HR discards the draft; the
+     leave is applied for and approved in Frappe HR, which makes the day's attendance itself.
+   - Any other draft: HR discards it (Frappe's **Discard**; a linked draft cannot be deleted).
+
+   Then both lists are empty. On a version without `closed_at_reject` (before P316) leave out the last `OR (...)` of
+   the second query.
+
+   ```sql
+   -- drafts linked to a closed problem
+   SELECT a.name, a.employee, a.attendance_date, e.name AS problem
+   FROM `tabField Attendance Exception` e JOIN `tabAttendance` a ON a.name = e.attendance_record
+   WHERE e.state = 'Closed' AND a.docstatus = 0;
+
+   -- drafts of field workers with no problem HR may still record (Frappe HR's own leave days left out)
+   SELECT a.name, a.employee, a.attendance_date
+   FROM `tabAttendance` a JOIN `tabEmployee` w ON w.name = a.employee
+   WHERE a.docstatus = 0 AND IFNULL(a.custom_field_entry, '') = ''
+     AND (w.custom_field_attendance_required = 1
+          OR EXISTS (SELECT 1 FROM `tabField Worker Assignment` t WHERE t.employee = a.employee))
+     AND NOT (IFNULL(a.leave_type, '') <> '' AND a.status IN ('On Leave', 'Half Day')
+          AND EXISTS (SELECT 1 FROM `tabLeave Application` l WHERE l.employee = a.employee AND l.docstatus = 1
+                      AND l.status = 'Approved' AND a.attendance_date BETWEEN l.from_date AND l.to_date
+                      AND (a.status = 'Half Day' OR IFNULL(l.half_day, 0) = 0 OR l.half_day_date IS NULL
+                           OR l.half_day_date <> a.attendance_date)))
+     AND NOT EXISTS (SELECT 1 FROM `tabField Attendance Exception` e WHERE e.kind = 'Rejection'
+          AND e.employee = a.employee AND e.attendance_date = a.attendance_date
+          AND (e.state <> 'Closed' OR (e.closed_at_reject = 1 AND e.cause = 'Supervisor')));
+   ```
 
 ## 3. The workflow
 
@@ -171,7 +206,8 @@ the online face checks went, by day and site or one failed check at a time:
   (owner, 1 December 2026).
 
 **Approval and exceptions**
-- **A rejection is final** (owner, 30 November 2026), **needs no reason** (owner, 1 December 2026; ~~a reason on every
+- **A rejection is final** (owner, 30 November 2026; a rejected entry is neither captured nor sent again,
+  `rejected_final`), **needs no reason** (owner, 1 December 2026; ~~a reason on every
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
 - **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
   exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
@@ -185,7 +221,19 @@ the online face checks went, by day and site or one failed check at a time:
   and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
   any of that worker's entries of that day, at any site, is refused (`own_record`) on the phone and in the Desk,
   whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
-  shown to them); an HR Head, or another HR Exec of the site, who did neither records it. The other three open it **Under review** until
+  shown to them); an HR Head, or another HR Exec of the site, who did neither records it. In the
+  Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status
+  (22 December 2026). A leave day is left to Frappe HR and not asked, only while an approved leave application covers
+  that day: **On Leave** (the whole day) or a **Half Day**, with a leave type. Without one, or once it is cancelled, the
+  day is asked, and checked for payroll, like any other (owner, 22 December 2026). A Half Day of leave made or submitted
+  by hand is still asked the two rules below, because its other half is worked. The **other
+  half of a submitted Half Day** (Frappe HR's **Employee Attendance Tool**, or an approved **Attendance Request**, also
+  one that turns the Half Day into a full day) follows
+  the same two rules: not by who captured or verified the worker that day, and not once payroll for the day is done. In
+  the tool one refused person refuses the whole list, by name, and nobody is marked (22 December 2026). **Cancelling** a
+  submitted day by hand follows them too, one day at a time in the list's bulk cancel; cancelling the leave or the
+  attendance request that made the day goes on as before. A day made by an approved field entry cannot be cancelled. A problem links only a **submitted** Attendance
+  (`attendance_not_submitted`): nobody can submit a draft once its problem is closed by a review. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

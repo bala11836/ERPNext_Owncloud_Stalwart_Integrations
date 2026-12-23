@@ -269,6 +269,14 @@ object NumberReceiver {
         else -> "$count messages wait to be handed over."
     }
 
+    /** P370: messages sealed on this phone that cannot be read, and the question before they are removed. */
+    const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over."
+
+    /** [UNREADABLE]; that new ones still go only while the app may receive them ([allowed]). */
+    fun unreadableWords(allowed: Boolean): String = if (allowed) "$UNREADABLE New messages are still handed over." else UNREADABLE
+
+    const val REMOVE_UNREADABLE = "Remove the older messages from this phone? They will not be handed over."
+
     const val ANDROID_WORDS = "Android's question says \"send and view SMS messages\". This app never sends a message and never reads your older ones."
     const val ALLOW = "Allow messages"
     const val NOT_ALLOWED = "This phone cannot hand over any message yet: the app may not receive text messages."

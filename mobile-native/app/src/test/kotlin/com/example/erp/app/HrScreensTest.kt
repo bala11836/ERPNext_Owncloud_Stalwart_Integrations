@@ -181,7 +181,7 @@ class HrScreensTest {
         // The open request of 10 and 11 December.
         repeat(10) { tap("First day later") }
         repeat(10) { tap("Last day later") }
-        shown("You already asked for leave on some of these days (10 Dec 2026 to 11 Dec 2026, waiting).")
+        shown("You already asked for leave on some of these days (10-Dec-26 to 11-Dec-26, waiting).")
         absent("Send with your fingerprint")
         repeat(6) { tap("First day earlier") }
         repeat(6) { tap("Last day earlier") }
@@ -189,7 +189,7 @@ class HrScreensTest {
         shown("This asks for 1 day of Casual Leave.")
         tap("Send with your fingerprint")
         shown("Sent.")
-        assertEquals(listOf("Ask for 1 day of Casual Leave: 4 Dec 2026"), signed)
+        assertEquals(listOf("Ask for 1 day of Casual Leave: 04-Dec-26"), signed)
     }
 
     @Test
@@ -226,12 +226,12 @@ class HrScreensTest {
         tap("Signal: off (stand-in)")
         tap("Send with your fingerprint")
         shown("Sent. Your leave approver decides it")
-        assertEquals(List(2) { "Ask for 1 day of Casual Leave: 2 Dec 2026" }, signed)
+        assertEquals(List(2) { "Ask for 1 day of Casual Leave: 02-Dec-26" }, signed)
         tap("Back to HR")
         heading("HR")
         // The new request is in My requests, waiting.
         tap("Casual Leave, 1 day")
-        shown("2 Dec 2026")
+        shown("02-Dec-26")
         shown("Waiting for your leave approver.")
     }
 
@@ -257,7 +257,7 @@ class HrScreensTest {
         tap("Signal: off (stand-in)")
         tap("Yes, cancel it with your fingerprint")
         shown("Cancelled. Your leave approver no longer has it.")
-        assertEquals(listOf("Cancel leave request: Casual Leave, 10 Dec 2026 to 11 Dec 2026"), signed)
+        assertEquals(listOf("Cancel leave request: Casual Leave, 10-Dec-26 to 11-Dec-26"), signed)
         tap("Back to HR")
         tap("Casual Leave, 2 days")
         shown("Cancelled.")

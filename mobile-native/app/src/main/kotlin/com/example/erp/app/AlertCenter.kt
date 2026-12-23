@@ -202,7 +202,7 @@ object AlertCenter {
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
-    private fun allowed(context: Context) =
+    internal fun allowed(context: Context) = // also DecisionReminder (P319)
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app itself at a place; the fingerprint is asked there before anything is shown. */
@@ -362,8 +362,8 @@ object AlertCenter {
     fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
-        // P323: nor one whose sign-out is not finished: a wipe that hangs still has the key's record.
-        if (Account.wipeDue(context)) return
+        // P323, P331: nor one whose sign-out is asked for or not finished: until the wipe, and in one that hangs, the key is there.
+        if (Account.signOutDue(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = if (once) Alerts.repeatKey(data) else null
         val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
@@ -617,7 +617,7 @@ object AlertCenter {
         if (noReminders(context)) return
         val waiting = state(context)
         val alert = Alerts.remind(waiting, asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(REMIND_ASKED, false))
-        if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)
+        if (!PhoneLock.hasKey(context) || Account.signOutDue(context) || alert !is AlertAction.Show) return stopReminding(context)
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
@@ -744,12 +744,12 @@ class AlertService : FirebaseMessagingService() {
                 AlertCenter.sendWake?.invoke()
                 // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
                 // network is there. Without Google's services this never comes; the job still runs at a network's return.
-                // P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished.
-                if (!Account.wipeDue(this)) SendJob.plan(this)
+                // P323 (Opus re-review of a508a5c75, 2): nothing for a person whose sign-out is not finished; `plan` asks that.
+                SendJob.plan(this)
             }
             return
         }
-        if (Account.wipeDue(this)) return // P323: nobody's alert, and the account may be held by the wipe
+        if (Account.signOutDue(this)) return // P323, P331: nobody's alert, and the account may be held by the wipe
         // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
         // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
         AlertCenter.receive(this, message.data, once = true)

@@ -269,18 +269,6 @@ object NumberReceiver {
         else -> "$count messages wait to be handed over."
     }
 
-    const val ANDROID_WORDS = "Android's question says \"send and view SMS messages\". This app never sends a message and never reads your older ones."
-    const val ALLOW = "Allow messages"
-    const val NOT_ALLOWED = "This phone cannot hand over any message yet: the app may not receive text messages."
-    const val RESTRICTED_TITLE = "If Android says \"Restricted setting\""
-    val RESTRICTED_STEPS = listOf(
-        "Tap Allow messages once. If Android says \"Restricted setting\", tap OK.",
-        "Tap Open this app's settings.",
-        "Tap the three dots at the top right, then Allow restricted settings, and confirm with your PIN or fingerprint.",
-        "Come back here and tap Allow messages again. Tap Allow.",
-    )
-    const val OPEN_SETTINGS = "Open this app's settings"
-
     // Plain truth until the background check-in exists (cleanup 3.58 b): nothing goes while the app is closed or locked.
     const val ON = "Switched on. Keep this app open on this phone: messages are handed over while it is open."
     const val TESTING = "Switched on. The admin still sends this phone its test message."

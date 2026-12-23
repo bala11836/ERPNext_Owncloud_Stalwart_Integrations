@@ -9,6 +9,14 @@ shows only on a phone the admin designated (owner, 5 December 2026).
 **Who:** the **admin** designates the receivers and handles their alerts. Each **receiver** (the person whose phone
 holds the SIM) keeps the app open and the phone charged. Who they are is in the private companion.
 
+**Not in the present app version (owner, 23 December 2026):** the app no longer asks for Android's SMS permission,
+because Google Play Protect then blocks its install from the download page. No phone can receive number checks with
+this version: "Receive number checks" says so, the phone does not check in, and the admin gets the two alerts below.
+Do not add a receiver now: its test message would never arrive in the system. A way without the permission is being
+looked at. Numbers are verified [in person](number-check-in-person.md) meanwhile. The project manager's list in the app
+shows a person only after the day's tries are used up, and a try can start only while a confirmed receiver is switched
+on; the message sent to that receiver is lost.
+
 **When:** when a receiver is added, changed or removed; at once when an alert about a receiver arrives; whenever a
 receiver's phone or SIM changes, or the person leaves.
 
@@ -97,8 +105,7 @@ turns.
 
 ## Not checked yet
 - Whether a SIM's provider puts any condition on receiving verification messages on an ordinary SIM.
-- The app's receiver module on real phones: Android's SMS permission, staying awake for days, and the silent
-  wake-up.
-- Whether the staff app is installed from our own download page; from Google Play the SMS permission is restricted.
+- The app's receiver module on real phones: staying awake for days, and the silent wake-up.
+- A way to receive number checks without the SMS permission: it is being looked at.
 
 AI-assisted by Claude Code.

@@ -187,31 +187,34 @@ class ReceiverScreenTest {
         compose.onNodeWithText(text, substring = true).also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
     }
 
-    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server, allowed: Boolean = false) =
-        compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }, allowedNow = { allowed }) } }
+    /** The page of a version that hears the messages: its check-ins are kept for that. */
+    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server) =
+        compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }, hears = true) } }
 
+    /** The page as the app opens it: it cannot hear, so it says so and the server never takes this phone for a working one. */
     @Test
-    fun withoutThePermissionTheTapAndTheRestrictedStepsAreShown() {
-        show()
-        shown(NumberReceiver.NOT_ALLOWED)
-        shown("send and view SMS messages")
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(NumberReceiver.ALLOW) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        shown(NumberReceiver.RESTRICTED_STEPS[2])
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(NumberReceiver.OPEN_SETTINGS) and hasClickAction()).fetchSemanticsNodes().size == 1 }
+    fun thisVersionSaysItIsNotAvailableAndNeverChecksIn() {
+        key.make(ByteArray(16)) // an updated phone that was a working receiver
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ReceiverScreen(server, onLeave = { left.incrementAndGet() }) } }
+        shown(RECEIVER_TITLE)
+        shown(RECEIVER_OFF)
+        assertEquals(0, compose.onAllNodesWithText("Checking in.").fetchSemanticsNodes().size)
+        Thread.sleep(500) // a check-in would run on another thread
+        compose.waitForIdle()
+        assertTrue("nothing asked, nothing sent", reads.isEmpty() && sent.isEmpty())
     }
 
     @Test
-    fun withThePermissionNothingIsAskedAndOnlyTheCountIsShown() {
+    fun onlyTheCountOfWhatWaitsIsShown() {
         ReceiverInbox.canSend = { false }
         ReceiverInbox.now = { 1_000_000L }
         ReceiverInbox.word = { "VERIFY" }
         ReceiverInbox.follow(RuntimeEnvironment.getApplication(), listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
         ReceiverInbox.heard(RuntimeEnvironment.getApplication(), "+919876543210", listOf("VERIFY ABCD2345"))
         try {
-            show(allowed = true)
+            show()
             shown(NumberReceiver.TESTING)
             shown("1 message waits to be handed over.")
-            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.ALLOW).fetchSemanticsNodes().size)
             assertEquals(0, compose.onAllNodesWithText("+919876543210", substring = true).fetchSemanticsNodes().size)
             assertEquals(0, compose.onAllNodesWithText("ABCD2345", substring = true).fetchSemanticsNodes().size)
         } finally {

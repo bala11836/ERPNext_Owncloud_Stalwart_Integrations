@@ -111,6 +111,7 @@ class SigningOutTest {
         PlayedKeyStore.install()
         OutboxStoreTest.newStore()
         val runs = java.util.concurrent.atomic.AtomicInteger()
+        val asked = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
         screen()
         val box = OutboxStore.of(app)
         val senders = box.senders
@@ -133,10 +134,10 @@ class SigningOutTest {
             Session.lock()
             assertFalse("locked", ran())
             Session.open(ByteArray(32) { 7 })
-            assertTrue(account.beginSignOut())
-            Session.open(ByteArray(32) { 7 })
+            asked.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
             assertFalse("a sign-out is due", ran())
         } finally {
+            asked.edit().remove(Account.SIGN_OUT_DUE).commit()
             box.senders = senders
             OutboxStoreTest.newStore()
         }

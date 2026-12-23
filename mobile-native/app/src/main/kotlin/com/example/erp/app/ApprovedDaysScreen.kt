@@ -22,7 +22,7 @@ import java.time.LocalDate
 
 /*
  * P24 (owner, 22 and 23 December 2026; rules in core ApprovedDays): HR finds an approved day by site and date and cancels it
- * with one fingerprint. The list shows worker, site, date and state only; the photo opens after the cancel, in Attendance
+ * with one fingerprint. The list shows worker, site, date, shift and state only; the photo opens after the cancel, in Attendance
  * problems. Read live as the person, nothing kept, off screenshots (AdminPage).
  */
 
@@ -80,7 +80,7 @@ private fun ApprovedDayPage(writes: ServerAdminLists, sign: SignDay, row: ListRo
     }
 }
 
-/** The day in words, with the Employee number, so two workers of one name are told apart. */
+/** The day in words with its shift, and the Employee number, so two shifts of one date and two workers of one name are told apart. */
 @Composable
 private fun DayFacts(row: ListRow) {
     Text(row.line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

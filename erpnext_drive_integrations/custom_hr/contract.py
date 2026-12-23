@@ -36,7 +36,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'b7da2bf0c9cc'  # renewed 23 December 2026: P24 (`attendance_day_cancel`, `attendance_days_approved`, `attendance_day_cancelled`; new entry state Cancelled and exception kind Approved day cancelled) on '38d2e50222a1'; additive: `attendance_exceptions` sends the new kind only to an app that asks for it (`cancelled_days`).
+FINGERPRINT = '6b6a70fde74a'  # renewed 23 December 2026: P24 (`attendance_day_cancel`, `attendance_days_approved`, `attendance_day_cancelled`; new entry state Cancelled and exception kind Approved day cancelled; `half_day` in `my_attendance`, `team` and `entry`) on '38d2e50222a1'; additive: `attendance_exceptions` sends the new kind only to an app that asks for it (`cancelled_days`).
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

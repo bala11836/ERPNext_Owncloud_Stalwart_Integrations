@@ -206,8 +206,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   is never counted and still blocks the shift: `service.capture`, `submit_entry`, `self_checkout`, the automatic
   check-out and `presence.checked_in` treat it so. Any new code that reads an entry's state must know it.
   HR finds the day with `attendance_days_approved` (one date, their own sites, paged) and its worker opens it from the notice
-  with `attendance_day_cancelled` (owner, 23 December 2026): both answer `DAY_FIELDS` and the site's name only, never the photo
-  or the place. The list leaves out what the cancel would refuse as changed (its Attendance is no longer as the approval left it) and
+  with `attendance_day_cancelled` (owner, 23 December 2026): both answer `DAY_FIELDS` and the site's name only, the list the
+  shift too (`LIST_FIELDS`: two days of one worker on one date), never the photo or the place. `tell_half_day` puts `half_day` on the rows of
+  `my_attendance`, `team` and `entry` once the caller may read them: whether a cancelled day is now a Half Day. The list leaves out what the cancel would refuse as changed (its Attendance is no longer as the approval left it) and
   HR's own day. The worker's notice also writes an `inform` record with the reason `exception_rules.DAY_CANCELLED_REASON`, as
   P325's does: the app opens the notice by that word, and `team_tasks/inbox.py` lets only that notice through to a worker, who has
   no read right on the entry (`own_cancelled`); it never carries a Desk link (`notifications/rules.py`, `APP_ONLY`). `entry_access` is unchanged: HR opens an approved entry itself only after the cancel, through its exception.

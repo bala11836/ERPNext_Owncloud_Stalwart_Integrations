@@ -11,14 +11,14 @@ import org.junit.Test
 class ApprovedDaysTest {
     private val base = mapOf<String, Any?>(
         "name" to "FAE-1", "revision" to 3, "employee" to "HR-EMP-1", "employee_name" to "Worker One", "site" to "qndsirq6it", "site_label" to "Site A",
-        "attendance_date" to "2026-12-21", "state" to "Approved",
+        "attendance_date" to "2026-12-21", "shift" to "Day Shift", "state" to "Approved",
     )
     private val row = ApprovedDays.page(listOf(base), "false")!!.rows.single()
     private val date = Format.date(LocalDate.of(2026, 12, 21))
 
     @Test
     fun cd1TheServerHasThem() {
-        assertTrue(ApprovedDays.server("b7da2bf0c9cc"))
+        assertTrue(ApprovedDays.server("6b6a70fde74a"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(ApprovedDays.CONTRACTS))
         assertTrue("newer: tried, the server decides", ApprovedDays.server("ffffffffffff"))
         assertFalse("the server before P24", ApprovedDays.server("38d2e50222a1"))
@@ -36,9 +36,9 @@ class ApprovedDaysTest {
     fun cd3ARow() {
         assertEquals("FAE-1", row.name)
         assertEquals("Worker One", row.title)
-        assertEquals("Site A \u00b7 $date", row.line)
+        assertEquals("Site A \u00b7 $date \u00b7 Shift: Day Shift", row.line)
         assertEquals("the site's ID and the Employee number are not in the list's words", false, (row.title + row.line).let { "qndsirq6it" in it || "HR-EMP-1" in it })
-        assertEquals(mapOf("revision" to "3", "employee" to "HR-EMP-1", "site" to "Site A", "date" to date), row.facts)
+        assertEquals(mapOf("revision" to "3", "employee" to "HR-EMP-1", "site" to "Site A", "date" to date, "shift" to "Shift: Day Shift"), row.facts)
         assertEquals("no name: the Employee number", "HR-EMP-1", ApprovedDays.page(listOf(base + ("employee_name" to null)), true)!!.rows.single().title)
         assertTrue(ApprovedDays.page(emptyList<Any>(), "true")!!.more)
         val bad = listOf("name", "revision", "employee", "site_label", "attendance_date", "state").map { base - it } +
@@ -46,6 +46,47 @@ class ApprovedDaysTest {
         for (damaged in bad) assertNull(damaged.toString(), ApprovedDays.page(listOf(base, damaged), false))
         assertNull(ApprovedDays.page("no list", false))
         assertNull(ApprovedDays.page(listOf(base), "maybe"))
+    }
+
+    /** Two days of one worker on one date: the shift tells them apart in the list, on the day and in the question; the entry's own name is what is sent. */
+    @Test
+    fun cd10TheShift() {
+        val rows = ApprovedDays.page(listOf(base, base + mapOf("name" to "FAE-2", "revision" to 5, "shift" to "Night Shift")), false)!!.rows
+        assertEquals(listOf("Site A \u00b7 $date \u00b7 Shift: Day Shift", "Site A \u00b7 $date \u00b7 Shift: Night Shift"), rows.map { it.line })
+        val args = ApprovedDays.cancelArgs(rows[1], "half_day", "Technical", "Left early")!!
+        assertEquals("FAE-2" to "5", args["name"] to args["revision"])
+        assertFalse("the server judges by the entry and its revision", "shift" in args)
+        assertEquals("Cancel this day: Worker One, $date, Site A. Shift: Night Shift. The worker worked half a day. Why: Phone or app problem. Reason: Left early", ApprovedDays.says(rows[1], args))
+        for (none in listOf(null, "", "  ")) {
+            val without = ApprovedDays.page(listOf(base + ("shift" to none)), false)!!.rows.single()
+            assertEquals("Site A \u00b7 $date \u00b7 No shift recorded", without.line)
+            assertTrue("Site A. No shift recorded. The worker" in ApprovedDays.says(without, args))
+        }
+        // A server without the field: not "no shift", and the cancel works as before.
+        val older = ApprovedDays.page(listOf(base - "shift"), false)!!.rows.single()
+        assertEquals("Site A \u00b7 $date", older.line)
+        assertTrue("Site A. The worker" in ApprovedDays.says(older, args))
+        assertNull("damaged: never shown as no shift", ApprovedDays.page(listOf(base + ("shift" to listOf("Day"))), false))
+    }
+
+    @Test
+    fun cd11ACancelledDayNotCountedOrAHalfDay() {
+        val worker = mapOf("employee" to "W1", "employee_name" to "Worker One", "entry" to "FAE-1", "state" to "Cancelled")
+        val entry = mapOf("name" to "FAE-1", "employee_name" to "Worker One", "site" to "S-1", "attendance_date" to "2026-12-21", "state" to "Cancelled")
+        for ((sent, mine, team) in listOf(
+            Triple(mapOf("half_day" to true), "HR changed this day to a Half Day. If this is wrong, tell HR.", "HR changed this day to a Half Day. You have nothing to do."),
+            Triple(mapOf("half_day" to false), "HR cancelled this approved day. It is not counted. If this is wrong, tell HR.", "HR cancelled this approved day. It is not counted. You have nothing to do."),
+            // An older server, an entry the person may not open, a damaged value: never "not counted".
+            Triple(emptyMap(), ApprovedDays.WORKER_LINE, ApprovedDays.TEAM_LINE),
+            Triple(mapOf("half_day" to null), ApprovedDays.WORKER_LINE, ApprovedDays.TEAM_LINE),
+            Triple(mapOf("half_day" to "maybe"), ApprovedDays.WORKER_LINE, ApprovedDays.TEAM_LINE),
+        )) {
+            assertEquals(mine, ApprovedDays.ownLine(Attendance.ownDays(listOf(entry + sent))!!.single()))
+            val sheet = Attendance.teamSheet(mapOf("workers" to listOf(worker + sent), "total" to 1, "missing" to 0))!!
+            assertEquals(WorkerAction.OPEN to team, Attendance.workerAction(sheet.workers.single(), "ME"))
+            assertEquals(team, ApprovedDays.teamLine(Attendance.entryPage(entry + sent)!!.halfDay))
+        }
+        assertNull("only for a cancelled day", ApprovedDays.ownLine(Attendance.ownDays(listOf(entry + ("state" to "Approved")))!!.single()))
     }
 
     @Test
@@ -65,7 +106,7 @@ class ApprovedDaysTest {
     fun cd5WhatIsSent() {
         val args = ApprovedDays.cancelArgs(row, "not_there", "Technical", "  Wrong worker marked ")!!
         assertEquals(mapOf("name" to "FAE-1", "what" to "not_there", "cause" to "Technical", "reason" to "Wrong worker marked", "revision" to "3"), args)
-        assertEquals("Cancel this day: Worker One, $date, Site A. The worker was not there. Why: Phone or app problem. Reason: Wrong worker marked", ApprovedDays.says(row, args))
+        assertEquals("Cancel this day: Worker One, $date, Site A. Shift: Day Shift. The worker was not there. Why: Phone or app problem. Reason: Wrong worker marked", ApprovedDays.says(row, args))
         assertTrue(SignedDecision.signs(ApprovedDays.CANCEL) && SignedDecision.resends(ApprovedDays.CANCEL))
         assertEquals(listOf("C70"), Outbox.ROUTES.filter { it.method == ApprovedDays.CANCEL }.map { it.row })
         assertEquals(SendClass.NEVER, Outbox.classOf(ApprovedDays.CANCEL))
@@ -107,7 +148,8 @@ class ApprovedDaysTest {
 
     @Test
     fun cd8TheWorkersDay() {
-        val answer = base.mapValues { it.value.toString() } + ("state" to "Cancelled")
+        // The server sends the worker no shift (API.md): nothing is said of it.
+        val answer = (base - "shift").mapValues { it.value.toString() } + ("state" to "Cancelled")
         assertEquals("Site A \u00b7 $date", ApprovedDays.cancelledDay(answer)!!.line)
         assertNull("only while it is cancelled", ApprovedDays.cancelledDay(answer + ("state" to "Approved")))
         assertNull(ApprovedDays.cancelledDay(answer - "attendance_date"))

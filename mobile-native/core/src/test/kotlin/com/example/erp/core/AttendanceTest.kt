@@ -202,6 +202,8 @@ class AttendanceTest {
         val cancelled = Attendance.ownNow(site, listOf(entry("Cancelled")))
         assertNull(cancelled.action)
         assertEquals(ApprovedDays.WORKER_LINE, cancelled.line)
+        assertEquals(ApprovedDays.WORKER_HALF, Attendance.ownNow(site, listOf(entry("Cancelled").copy(halfDay = true))).line)
+        assertEquals(ApprovedDays.WORKER_NOT_COUNTED, Attendance.ownNow(site, listOf(entry("Cancelled").copy(halfDay = false))).line)
         assertEquals(Tone.PLAIN to "Cancelled", Attendance.ownWord("Cancelled", unapprovedWaiting = true))
         // Closed by the system, not by the person: said so.
         assertEquals("Checked in at 08:57, checked out at 20:57 by the system. Approved.", Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(12), method = "Automatic (12 hours)"))).line)

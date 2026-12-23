@@ -72,6 +72,14 @@ class ApprovedDaysScreenTest {
     @Volatile
     private var empty = false
 
+    /** What the pretend server says of a row's shift; empty: an older server without the field. */
+    @Volatile
+    private var shift: (Int) -> String = { "\"shift\": \"Day Shift\", " }
+
+    /** The first two days are one worker's, on one date. */
+    @Volatile
+    private var twin = false
+
     private val reader = Transport { method, args, _ ->
         when {
             method != ApprovedDays.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
@@ -82,7 +90,7 @@ class ApprovedDaysScreenTest {
                 val start = args["start"]!!.toInt()
                 val end = minOf(21, start + args["limit"]!!.toInt())
                 Reply.Answer(200, fields = mapOf("more" to (end < 21).toString(), "days" to "[" + (start + 1..end).joinToString(",") {
-                    """{"name": "FAE-$it", "revision": 3, "employee": "HR-EMP-$it", "employee_name": "Worker %02d", "site": "qndsirq6it", "site_label": "Site A", "attendance_date": "${args["day"]}", "state": "Approved"}""".format(it)
+                    """{"name": "FAE-$it", "revision": 3, "employee": "HR-EMP-${if (twin && it == 2) 1 else it}", "employee_name": "Worker %02d", ${shift(it)}"site": "qndsirq6it", "site_label": "Site A", "attendance_date": "${args["day"]}", "state": "Approved"}""".format(if (twin && it == 2) 1 else it)
                 } + "]"))
             }
         }
@@ -207,10 +215,50 @@ class ApprovedDaysScreenTest {
         val call = sent.single()
         assertEquals(ApprovedDays.CANCEL, call.method)
         assertEquals(mapOf("name" to "FAE-1", "what" to "not_there", "cause" to "Technical", "reason" to "Wrong worker marked", "revision" to "3", "request_id" to call.id), call.args)
-        assertEquals("Cancel this day: Worker 01, ${Format.date(today)}, Site A. The worker was not there. Why: Phone or app problem. Reason: Wrong worker marked", signed.single())
+        assertEquals("Cancel this day: Worker 01, ${Format.date(today)}, Site A. Shift: Day Shift. The worker was not there. Why: Phone or app problem. Reason: Wrong worker marked", signed.single())
         val reads = listed.size
         tap("Back to the list")
         compose.waitUntil(WAIT_MS) { listed.size > reads }
+    }
+
+    /** One worker, one date, two shifts: the second is opened, asked about by its shift and sent by its own entry; the first is not touched. */
+    @Test
+    fun ofTwoShiftsOnOneDateTheOneTappedIsCancelled() {
+        twin = true
+        shift = { if (it == 2) "\"shift\": \"Night Shift\", " else "\"shift\": \"Day Shift\", " }
+        show()
+        tap(ApprovedDays.TITLE)
+        tap("Site A")
+        shown("${Format.date(today)} \u00b7 Shift: Day Shift")
+        tap("${Format.date(today)} \u00b7 Shift: Night Shift")
+        shown("Shift: Night Shift")
+        absent("Shift: Day Shift")
+        fill()
+        shown("Shift: Night Shift")
+        tap(ApprovedDays.CONFIRM)
+        shown(ApprovedDays.DONE)
+        assertEquals("FAE-2", sent.single().args["name"])
+        assertEquals("Cancel this day: Worker 01, ${Format.date(today)}, Site A. Shift: Night Shift. The worker was not there. Why: Phone or app problem. Reason: Wrong worker marked", signed.single())
+    }
+
+    @Test
+    fun aDayWithoutAShiftSaysSo() {
+        shift = { "\"shift\": null, " }
+        openDay()
+        shown("No shift recorded")
+    }
+
+    @Test
+    fun aServerWithoutTheShiftIsNotTakenForNoShift_andTheCancelWorks() {
+        shift = { "" }
+        openDay()
+        shown("Site A \u00b7 ${Format.date(today)}")
+        absent("hift")
+        fill()
+        tap(ApprovedDays.CONFIRM)
+        shown(ApprovedDays.DONE)
+        assertEquals("FAE-1", sent.single().args["name"])
+        assertTrue("Site A. The worker was not there." in signed.single())
     }
 
     @Test

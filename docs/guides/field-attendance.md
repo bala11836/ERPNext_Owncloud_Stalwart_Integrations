@@ -244,8 +244,10 @@ the online face checks went, by day and site or one failed check at a time:
   the key phone. In one step the HR attendance is cancelled (a new **Half Day** recorded for half a day), the entry becomes
   **Cancelled** with its approval, photo and times kept, and a problem of kind **Approved day cancelled** is kept, already
   closed. In the app HR finds the day under **People in HR**, **Approved days**, by site and date: the list shows the worker, the site,
-  the date and the state only (owner, 23 December 2026). The worker's notice in **Inbox** opens that one day (**Open the day**), without the photo
-  and the place. The worker cannot be marked again from the site for that shift, and an older problem of the same entry no longer
+  the date, the shift and the state only (owner, 23 December 2026). A worker may have two approved days on one date, one for each shift, so the
+  day itself and the fingerprint question say the shift too. The worker's notice in **Inbox** opens that one day (**Open the day**), without the photo
+  and the place. My attendance and My team say whether the day is not counted or is now a Half Day. The worker cannot be marked again from the site
+  for that shift, and an older problem of the same entry no longer
   lets HR record that day. The worker, who marked the day and who approved it are told. The site's HR Exec and the HR
   Head can then open the entry with its photo and place, as after a rejection. A person's own check-in of **today** is
   cancelled only after their shift: without it they have not checked in, and cannot approve anything for the rest of the day.
@@ -360,7 +362,7 @@ the online face checks went, by day and site or one failed check at a time:
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch
   S-D), `attendance_exception_record_day` (HR records the worked day from the key phone, only while the owner's setting
   `exception_record_day_on_phone` is yes), `attendance_day_cancel` (HR cancels a wrong approved day, P24), `attendance_days_approved` (the approved days of one date HR
-  may open for that: worker, site, date and state only), `attendance_day_cancelled` (the worker opens that one day from the notice); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
+  may open for that: worker, site, shift, date and state only), `attendance_day_cancelled` (the worker opens that one day from the notice); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
   `face_queue_reject`, `face_queue_photo`; phones in [the phone app guide](phone-app.md).
 - **Face check report (P355):** `custom_hr/report/face_check_results/` (Script Report on Field Face Attempt;

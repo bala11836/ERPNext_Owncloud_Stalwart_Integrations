@@ -1217,6 +1217,7 @@ private fun OwnHome(
                 ).joinToString(" · ")
                 RowCard(R.drawable.ic_today, Format.date(entry.attendanceDate), line, pill = attendanceKind(tone) to word)
                 // O43 (S3, AT-1): the automatic check-out, only when the server sends it.
+                com.example.erp.core.ApprovedDays.ownLine(entry)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 Attendance.autoCheckOut(entry)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             }
             // R4: the rest of what the server sent, a month's worth at a time; past its newest 100, HR has them by month (R3).

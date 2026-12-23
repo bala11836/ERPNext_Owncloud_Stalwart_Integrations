@@ -156,6 +156,7 @@ def team(site,shift,search='',offset=0):
         row.can_transfer = may_move  # P159: asks for a team change; it waits for approval
         row.pop('responsible_supervisor', None)
         row.pop('captured_by',None)
+    attendance_exception.tell_half_day(rows,'entry')  # only where the caller may open the entry
     more=cint(counts.total)>offset+len(rows)
     return dict(workers=rows,total=counts.total,truncated=more,offset=offset,next_offset=offset+len(rows) if more else None,
                 attendance_date=details['attendance_date'],missing=cint(counts.missing))
@@ -182,6 +183,7 @@ def entry(name):
     # the answer, always false, so an older app that reads it offers no Return.
     result['can_reject'] = result['can_review']
     result['can_return'] = False
+    attendance_exception.tell_half_day([result])
     return result
 
 
@@ -388,15 +390,15 @@ def attendance_exception_record_day(name, status=None, reason=None, revision=Non
 @frappe.whitelist(methods=['GET'])
 def attendance_days_approved(day=None, site=None, start=0, limit=20):
     """P24 (owner, 23 December 2026): the approved days of one `day` that HR may open to cancel one: `days[]` (`name`,
-    `revision`, `employee`, `employee_name`, `site`, `site_label`, `attendance_date`, `state`) and `more`. The HR Head every
-    site's, an HR Exec their sites'. No photo, no place. Refusals: not_allowed, day_invalid, paging_invalid."""
+    `revision`, `employee`, `employee_name`, `site`, `site_label`, `shift`, `attendance_date`, `state`) and `more`. The HR Head
+    every site's, an HR Exec their sites'. No photo, no place. Refusals: not_allowed, day_invalid, paging_invalid."""
     return attendance_exception.approved_days(day, site, start, limit)
 
 
 @frappe.whitelist(methods=['GET'])
 def attendance_day_cancelled(name=None):
     """P24 (owner, 23 December 2026): the one day HR cancelled, for its own worker, from the notice: a row as in
-    `attendance_days_approved`. No photo, no place. Refusals: not_allowed."""
+    `attendance_days_approved`, without the shift. No photo, no place. Refusals: not_allowed."""
     return attendance_exception.cancelled_day(name)
 
 
@@ -484,9 +486,9 @@ def my_attendance(month=None):
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     if not employee:return []
     filters['employee']=employee
-    return frappe.get_all('Field Attendance Entry',filters=filters,
+    return attendance_exception.tell_half_day(frappe.get_all('Field Attendance Entry',filters=filters,
         fields=['name','site','shift','attendance_date','state','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_offline','location_missing','revision',
-                'review_remarks','attendance'],order_by='attendance_date desc, check_in_time desc',limit=500 if 'attendance_date' in filters else 100)
+                'review_remarks','attendance'],order_by='attendance_date desc, check_in_time desc',limit=500 if 'attendance_date' in filters else 100))
 
 
 # Leave from the phone (P145; S-A on #225): the person's own Leave Application, as them (leave.py).

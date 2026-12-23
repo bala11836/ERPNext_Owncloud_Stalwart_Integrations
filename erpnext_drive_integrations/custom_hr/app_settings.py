@@ -655,6 +655,13 @@ def test_tier():
     return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
 
 
+def require_test_tier():
+    """For the live checks run through Bench (`*_integration_tests`): refused anywhere but on a marked test copy."""
+    if not test_tier():
+        import frappe
+        frappe.throw('Only on a marked test site.')
+
+
 def _existing_roles():
     import frappe
     return set(frappe.get_all('Role', pluck='name'))

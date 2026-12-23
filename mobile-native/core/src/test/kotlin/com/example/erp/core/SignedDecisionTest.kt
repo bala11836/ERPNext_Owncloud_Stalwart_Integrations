@@ -283,7 +283,7 @@ class SignedDecisionTest {
         assertNull("a new site has no name yet", opens(AdminPhone.SAVE_SITE, "payload" to AdminPhone.payload(site.copy(name = null))))
         assertNull(opens(Sessions.TABLET_ALLOW, "user" to "w@example.com"))
         // The question's words without the reason, one short line.
-        assertEquals("Change Grace minutes to \"20\"", SignedDecision.about("Change Grace minutes to \"20\". Reason: slow site. Reason: x"))
+        assertEquals("Change Grace minutes: 15 -> 20", SignedDecision.about("Change Grace minutes: 15 -> 20. Reason: slow site. Reason: x"))
         assertEquals("Approve 3 attendance entries: Site A", SignedDecision.about(SheetReview.question(3, "Site A")))
     }
 

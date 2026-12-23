@@ -158,6 +158,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
+  waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
+  counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
+  may answer, and phones with the face part removed, each with the call its screen already made, so the business
+  system's permissions decide as before. A list that was cut says "or more"; one that could not be read says so, never
+  0. A setting is changed on its own page: the new value beside the one now, a reason, one fingerprint, then what the
+  system stored. The owner's settings open read only for everyone else. Jobs the app does not have yet say "Not in the
+  app yet" (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`).
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.

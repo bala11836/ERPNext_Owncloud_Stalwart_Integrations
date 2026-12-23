@@ -357,7 +357,7 @@ object SignedDecision {
         return when (code) {
             "no_check_in" -> told(item, "Not done yet: ${named(item)}. Check in first. It is kept and sent by itself after that, while the app is open.", ok = false)
             // `key_check_unavailable`: the same service, asked for the phone's key by the guard.
-            "signin_service_error", "key_check_unavailable" -> told(item, "Not done yet: ${named(item)}. The sign-in service did not answer. It is kept and sent again by itself while the app is open.", ok = false)
+            "signin_service_error", "key_check_unavailable" -> told(item, "Not done yet: ${named(item)}. The login service did not answer. It is kept and sent again by itself while the app is open.", ok = false)
             else -> null
         }
     }

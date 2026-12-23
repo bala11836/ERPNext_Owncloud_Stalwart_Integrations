@@ -19,16 +19,23 @@ discussion that led to a decision is not repeated here.
   (`admin_late`) carries the 24 hours to the phone with the start answer.
 - **In the log:** the Activity Log row of a late one starts with both times, made on the phone and arrived.
 - **In the app:** the two leave `NO_LATE`; they are still named, noted before every send and ended honestly ("not made" only
-  when that is certain), and are sent by themselves while the app is open, also after a restart. "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
-  "Your change is kept on this phone and will send by itself. It is not confirmed yet." The reminder outside the app counts them.
+  when that is certain; a block "not finished", as its steps at the sign-in service stay), and are sent by themselves while the app is open, also after a restart. "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
+  "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet." The reminder outside the app counts them.
+- **A kept block that arrives before the admin's check-in, or while the sign-in service is down,** stays on the phone inside its
+  24 hours and is sent again by itself; the admin is told once what it waits for. The first send from the page is answered
+  there as before, and a setting still ends.
+- **Their time** runs on the phone's time since it was started, so a moved clock neither ends it early nor makes it longer; only
+  after a restart on the clock, corrected by the server's.
+- **An owner's account blocked late:** the notice to the owners says that the admin did it earlier, not "just now".
 - **With P319 (`busy`):** a page's try after a wait goes with the signature it was first sent with, also when the outbox finished
   the kept decision meanwhile and forgot it (`Account.noted`); else it would go unsigned, or use up the signature of the next
   question. A whole sheet the server took is told by its results per entry (P319's words), with the button "Open".
 - **Why:** a block made without signal must still work when the signal is back; a late setting must never overwrite a newer one.
-- **Order:** the server first. A new app on an old server would promise hours and be refused `decision_too_old`.
+- **Order:** either way round. The app gives the two their hours only when the server's start answer names them `admin_late`; on an
+  older server, and for a change that carries `computer_request`, it keeps the 2 minutes and says so.
 - **Where:** `custom_hr/presence_rules.py` (`ADMIN_LATE`, `window_hours`), `custom_hr/presence.py` (`late_note`),
   `custom_hr/admin_phone.py` (`change_setting`), `custom_hr/admin_tools.py` (`block_person`), `custom_hr/API.md`; app
-  `SignedDecision.kt` (SD24), `Outbox.kt`, `OutboxStore.kt`, `Account.kt`, `Decisions.kt`, `AdminPhoneScreens.kt`, `PhonesScreen.kt`;
+  `SignedDecision.kt` (SD24, SD25), `DecisionWindows.kt`, `Outbox.kt`, `OutboxStore.kt`, `Account.kt`, `Decisions.kt`, `AdminPhoneScreens.kt`, `PhonesScreen.kt`;
   guide [device and presence](guides/device-and-presence.md), SOP [block a person now](sop/block-a-person-now.md); tests
   `tests/test_late_admin_changes.py`, `tests/test_decision_windows.py`, `SignedDecisionTest.kt`, `LateChangesTest.kt`. AI-assisted by Claude Code.
 

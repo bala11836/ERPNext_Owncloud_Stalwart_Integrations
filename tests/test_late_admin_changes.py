@@ -288,6 +288,23 @@ class LateBlock(tools.AdminTools):
         self.assertIn('did it earlier', told[1])
         self.assertNotIn(ADMIN2, str(told))
 
+    def test_a_block_refused_for_now_uses_nothing_up_and_passes_later(self):
+        # The app keeps it and sends the same request again (SD25); the refusal is `no_check_in`, then the sign-in service.
+        rollbacks = gates.SignedDecisions.rollbacks(self)
+        send = self.made(ADMIN2)
+        down = mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down'))
+        with mock.patch.object(presence, 'checked_in', return_value=False):
+            self.late_refused('no_check_in', send, hours=5)
+        rollbacks.run()
+        with down:
+            self.late_refused('key_check_unavailable', send, minutes=5)
+            rollbacks.run()
+            with mock.patch.object(presence, '_key_of', return_value=self.jwk):
+                self.late_refused('signin_service_error', send, minutes=5)
+        self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
+        rollbacks.run()
+        self.assertEqual(send(minutes=5)['code'], 'done')
+
     def test_a_key_replaced_since_or_a_clock_ahead_blocks_nobody(self):
         late = self.made()
         with mock.patch.object(self, 'jwk', gates.key_pair()[1]):

@@ -3308,8 +3308,11 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 late: up to `decision_resend_hours` after the fingerprint and never more than 24 hours, whatever that setting says (the
 kind `admin_late` of `bootstrap`'s `decision_windows`). A late setting is saved only while the stored value is still
 `before` (`stale_decision` otherwise, nothing saved; a security setting too). A computer's change (`computer_request`)
-is never taken late: `decision_too_old`, so the app must not keep one. A late block is carried out also when the person
-was lifted in between. Every other check is made on arrival (`no_check_in`, `last_admin` and the rest), and the
+is never taken late: `decision_too_old`, so the app must not keep one (its own keeps any change with `computer_request` no
+longer than `signal_seconds`). A late block is carried out also when the person
+was lifted in between. Every other check is made on arrival (`no_check_in`, `last_admin` and the rest). A
+refusal uses nothing up, so after `no_check_in`, `signin_service_error` or `key_check_unavailable` the same request of a
+block may be sent again inside its hours, and the app does. The
 Activity Log row of a late one says when it was made on the phone and when it arrived.
 
 For the calls of the list above the app promises nothing after a lost answer. It sends the change again only within
@@ -3550,7 +3553,7 @@ Activity Log (subject `block-person`); a critical alert when a step failed. Lift
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. An admin may block one of the owner's accounts; every owner is
 then told at once (an ERP notification, which the phone gets as a push, and a mail; no names; P242, owner, 14 December
-2026). Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
+2026; of a late block it says that it was done earlier, not "just now"). Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
 

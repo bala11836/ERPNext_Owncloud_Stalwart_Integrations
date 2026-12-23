@@ -452,9 +452,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   send left the phone whole) or 15 minutes after the last possible send. 
 - **A setting and a block go late** (P368, `SignedDecision.ADMIN_LATE`, SD24): kept for their kind's hours (`admin_late` in
   `decision_windows`, at most 24) and sent by themselves while the app is open, also after a restart. The page says
-  "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first." or "Your change is kept on this phone and will send by itself. It is not confirmed yet."
-  Named, noted before each send and ended as the changes above (`SignedDecision.change`), but by the clock the server judges
-  (`Outbox.deadline`); the reminder outside the app counts them. A setting that changed meanwhile: `lateStale`, with "Open".
+  "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first." or "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet."
+  Only from a server whose `decision_windows` names them `admin_late`, and never with `computer_request`; else the 2 minutes above.
+  Named, noted before each send and ended as the changes above (`SignedDecision.change`), a block as "not finished"; their time runs
+  on the time since boot, after a restart by the clock the server judges (`SignedDecision.leftMs`). A kept block refused `no_check_in`,
+  `signin_service_error` or `key_check_unavailable` stays, is told once and goes at a later run (SD25, `SignedDecision.waitsOn`); the reminder outside the app counts them. A setting that changed meanwhile: `lateStale`, with "Open".
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn

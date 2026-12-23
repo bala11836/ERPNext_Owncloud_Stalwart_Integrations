@@ -564,7 +564,7 @@ class LateChangesTest {
     @Test
     fun aLateBlockRefusedForNow_isToldOnce_andGoesByItselfLater() {
         val checkIn = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true) to "Not done yet: $NAMED. Check in first. It is kept and sent by itself after that, while the app is open."
-        val service = Reply.Answer(417, "The sign-in service could not be read: down", mapOf("code" to "signin_service_error"), frappe = true) to "Not done yet: $NAMED. The sign-in service did not answer. It is kept and sent again by itself while the app is open."
+        val service = Reply.Answer(417, "The sign-in service could not be read: down", mapOf("code" to "signin_service_error"), frappe = true) to "Not done yet: $NAMED. The login service did not answer. It is kept and sent again by itself while the app is open."
         for ((first, then) in listOf(checkIn to service, service to checkIn)) {
             signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
             later(20 * HOUR)

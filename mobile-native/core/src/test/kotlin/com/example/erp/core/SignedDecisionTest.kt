@@ -282,8 +282,8 @@ class SignedDecisionTest {
         for (outcome in listOf(Outcome.NOT_ALLOWED, Outcome.REFUSED)) {
             for ((code, words) in listOf(
                 "no_check_in" to "Not done yet: Block this person now: Worker One. Check in first. It is kept and sent by itself after that, while the app is open.",
-                "signin_service_error" to "Not done yet: Block this person now: Worker One. The sign-in service did not answer. It is kept and sent again by itself while the app is open.",
-                "key_check_unavailable" to "Not done yet: Block this person now: Worker One. The sign-in service did not answer. It is kept and sent again by itself while the app is open.",
+                "signin_service_error" to "Not done yet: Block this person now: Worker One. The login service did not answer. It is kept and sent again by itself while the app is open.",
+                "key_check_unavailable" to "Not done yet: Block this person now: Worker One. The login service did not answer. It is kept and sent again by itself while the app is open.",
             )) assertEquals(Settled.Keep(stop = false, soon = false, told = Told(id, words, ok = false, AdminLists.BLOCK)), settled(outcome, code, item))
             for (code in listOf("last_admin", "own_request", "not_allowed", "key_suspended")) assertTrue(code, settled(outcome, code, item) is Settled.Done)
             for (other in listOf(item.copy(method = AdminPhone.SETTING_SET), item.copy(method = AdminLists.LIFT), block(), kept())) assertTrue(other.method, settled(outcome, "no_check_in", other) is Settled.Done)

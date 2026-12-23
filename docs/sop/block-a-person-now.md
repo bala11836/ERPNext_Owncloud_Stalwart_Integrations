@@ -69,16 +69,18 @@ the Desk (System Alert).
 
 - **A step failed because the sign-in service could not be reached:** retry later; sessions in this system already
   ended, those in other applications may live until they expire.
-- **The phone says the block is still being carried out, or "Your change is kept on this phone and will send by itself. It is not confirmed yet.":**
+- **The phone says the block is still being carried out, or "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet.":**
   the block is not finished yet. When the database undid it, the phone key is usually suspended already, but the face
   phones are not removed and the phone may still send its waiting work (its send-only token is live again).
   - Keep the app open where there is a connection. The phone sends the same block by itself, up to 24 hours after your
     fingerprint (less when the setting `decision_resend_hours` is lower), but only while the app is open. "Try again" is
     the same request with the first signature, so it does not give you more time.
+  - The phone says "Not done yet: ... Check in first.": check in. The phone then sends the block by itself while the app is open. "Not
+    done yet: ... The login service did not answer.": keep the app open.
   - It cannot wait, or you cannot keep the app open: do not wait for the phone. Another admin blocks the person from
     their phone. When yours arrives later it does the same again; blocking twice does no harm.
   - The phone says "This was done: ...": the block was carried out. Read the three steps in the Activity Log entry.
-  - The phone says "Your change was not made: ...", "Not accepted: ..." or "Only a part of this was done: ...", or that it
+  - The phone says "Your change was not finished: ...", "Not accepted: ..." or "Only a part of this was done: ...", or that it
     could not be checked: block the person again.
   - The alert "A block of a person was not finished" is open, or there is no Activity Log entry, and your phone keeps no
     block any more: block the person again.

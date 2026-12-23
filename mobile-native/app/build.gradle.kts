@@ -383,7 +383,8 @@ android {
             isIncludeAndroidResources = true
             // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
             // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
-            // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
+            // erpFaceModels is used when it is not set. Neither set: the run on the real strangers is skipped,
+            // and says so (allowed-skips.txt); the same cases on made-up strangers always run.
             all {
                 val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
                 it.systemProperty("erpFaceModelsForTests", faceModelsForTests)

@@ -1636,11 +1636,16 @@ job ends green with "no app file changed: app build skipped"; a push to main alw
 edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
 fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
-**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
-this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+**No silent skip** (`checkSkippedTests`, part of `checkAll`, P312): it reads the test reports and fails when a test was
+ignored or skipped by an assumption and is not in `allowed-skips.txt` (`test id | reason`); a line there that skipped
+nothing gets a warning.
+
+**The face rules' 82 cases** (`RulesTest`, P309) run in every build on made-up strangers (random numbers from a fixed
+seed, never a face). They run a second time on the real stranger numbers, which need the strangers file from the face
+models folder, never in this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
 under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
 is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
-SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it the test is skipped and says "SKIPPED".
+SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it that second run is skipped and says "SKIPPED".
 The other files in that folder are pinned in the repository too: `deployment/face-models.json` (each file's
 SHA-256) and, for the two `.tflite` files, `face/FaceFiles.kt`; a build machine's folder is checked against those sums.
 

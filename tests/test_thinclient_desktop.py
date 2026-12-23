@@ -701,6 +701,7 @@ function Get-BitLockerVolume { param($MountPoint, $ErrorAction) if ($MountPoint 
 function Suspend-BitLocker { Fake 'Suspend-BitLocker' }
 function manage-bde.exe { Fake "manage-bde $args"; $global:LASTEXITCODE = 0; 'paused' }
 function cipher.exe { Fake "cipher $args"; $global:LASTEXITCODE = $global:TF.cipherCode }
+function shutdown.exe { Fake "shutdown $args"; $global:LASTEXITCODE = 0 }
 function bcdedit { Fake "bcdedit $args"; $global:LASTEXITCODE = 0
   if ($args[0] -eq '/enum') { @('Firmware Boot Manager', 'identifier {fwbootmgr}') }
   if ($args[0] -eq '/copy') { 'The entry was successfully copied to {11111111-2222-3333-4444-555555555555}.' } }
@@ -715,6 +716,8 @@ function Confirm-SecureBootUEFI { $true }
 # The PC (Table 1, 22 December 2026): 2 cores and no virtualization unless a test gives cores, virt and memoryGB (a PC
 # that can run desks); a desktop unless it gives chassis.
 function Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
+  # Windows jobs: someone signed in to Windows (an explorer.exe) only when a test says so
+  if ($ClassName -eq 'Win32_Process') { if ($global:TF.signedIn) { return [pscustomobject]@{ Name = 'explorer.exe' } }; return }
   if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ VolumeSerialNumber = 'ABCD1234' } }
   if ($ClassName -eq 'Win32_Processor') { return [pscustomobject]@{ NumberOfCores = $(if ($global:TF.cores) { [int]$global:TF.cores } else { 2 }); VirtualizationFirmwareEnabled = [bool]$global:TF.virt } }
   if ($ClassName -eq 'Win32_ComputerSystem') { return [pscustomobject]@{ HypervisorPresent = $false; TotalPhysicalMemory = [int64]$(if ($global:TF.memoryGB) { $global:TF.memoryGB } else { 4 }) * 1GB * 95 / 100 } }
@@ -1215,6 +1218,83 @@ Write-Host '---- end'
         self.record(stage='efi', entry=entry)
         screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR, tcEncrypted=True)
         self.assertFalse([c for c in calls if c.startswith('bcdedit')], calls)
+
+    # Windows jobs (owner, 21 December 2026: "booting into windows, doing what is necessary and rebooting back into
+    # TC"): the task does a waiting job of a kind on its own list, writes the result back for the thin client, and
+    # restarts into the thin client only when nobody is signed in to Windows. Nothing on the screen.
+    JOB_ID = '0123456789abcdef'
+
+    def job_setup(self, **fields):
+        entry = '{11111111-2222-3333-4444-555555555555}'
+        self.record(stage='done', entry=entry)
+        note = {'format': 1, 'id': self.JOB_ID, 'kind': 'entry-name', 'created': '2026-12-22T08:00:00Z', 'tries': 1,
+                'state': 'waiting', 'result': '', 'finished': '', 'reported': False}
+        note.update(fields)
+        (self.data / 'windows-job.json').write_text(json.dumps(note) + '\n', encoding='ascii')
+        return entry
+
+    def job_note(self):
+        sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
+        import tcwinjob
+        return tcwinjob.parse((self.data / 'windows-job.json').read_text(encoding='ascii'))
+
+    def test_a_waiting_job_is_done_and_the_pc_restarts_into_the_thin_client(self):
+        entry = self.job_setup()
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertEqual((code_, screen), (0, []), 'nothing on the screen')
+        self.assertIn(f'bcdedit /set {entry} description Thin Client', calls)
+        self.assertLess(calls.index(f'bcdedit /set {entry} description Thin Client'),
+                        calls.index(f'bcdedit /set {{fwbootmgr}} bootsequence {entry}'))
+        self.assertEqual(calls[-1], 'shutdown /r /t 0 /d p:4:1', 'the restart comes last, after the result is written')
+        note = self.job_note()   # read back by the thin client's own parser
+        self.assertEqual((note['state'], note['reported'], note['tries']), ('done', False, 1))
+        self.assertEqual(note['result'], 'the boot entry is named Thin Client; restarting into the thin client')
+        self.assertRegex(note['finished'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+        ready = json.loads((self.data / 'windows-jobs-ready.json').read_text(encoding='ascii'))
+        self.assertEqual(ready, {'format': 1, 'kinds': ['entry-name', 'boot-order']})
+        self.assertIn(f'Windows job {self.JOB_ID} (entry-name): done', log)
+        # the task runs again (every 15 minutes): the job is not done twice and nothing restarts
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertFalse([c for c in calls if 'description' in c or c.startswith('shutdown')], calls)
+
+    def test_boot_order_is_the_guards_own_step_and_someone_signed_in_stops_the_restart(self):
+        entry = self.job_setup(kind='boot-order', tries=2)
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR, signedIn=True)
+        self.assertEqual((code_, screen), (0, []))
+        self.assertIn(f'bcdedit /set {{fwbootmgr}} displayorder {entry} /addfirst', calls)
+        self.assertFalse([c for c in calls if c.startswith('shutdown') or 'bootsequence' in c], calls)
+        note = self.job_note()
+        self.assertEqual((note['state'], note['tries']), ('done', 2))
+        self.assertEqual(note['result'], 'the thin client is first in the start order; not restarted: someone is '
+                                         'signed in to Windows')
+
+    def test_a_kind_not_on_the_list_is_refused_and_nothing_from_the_note_is_run(self):
+        self.job_setup(kind='run', result='')
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertEqual(code_, 0)
+        self.assertFalse([c for c in calls if 'description' in c], calls)
+        written = json.loads((self.data / 'windows-job.json').read_text(encoding='ascii'))
+        self.assertEqual(written['state'], 'failed')
+        self.assertTrue(written['result'].startswith("refused by Windows: kind 'run' is not on this PC's list"))
+        self.assertIn('shutdown /r /t 0 /d p:4:1', calls, 'back to the thin client all the same, which counts the try')
+
+    def test_no_job_while_tc_data_is_not_well_or_the_setup_is_not_finished(self):
+        self.job_setup()
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertFalse([c for c in calls if c.startswith('shutdown') or 'description' in c], calls)
+        self.assertFalse((self.data / 'windows-jobs-ready.json').exists())
+        self.assertEqual(json.loads((self.data / 'windows-job.json').read_text(encoding='ascii'))['state'], 'waiting')
+        self.record(stage='efi', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertFalse([c for c in calls if c.startswith(('shutdown', 'bcdedit'))], calls)
+
+    def test_without_a_job_the_task_only_says_what_it_can_do(self):
+        entry = '{11111111-2222-3333-4444-555555555555}'
+        self.record(stage='done', entry=entry)
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertEqual((code_, screen), (0, []))
+        self.assertTrue((self.data / 'windows-jobs-ready.json').exists())
+        self.assertFalse([c for c in calls if c.startswith('shutdown') or 'bootsequence' in c], calls)
 
     def test_an_upgrade_of_an_encrypted_tc_data_stops_and_keeps_windows_reachable(self):
         # P305 follow-up: a PC set up before P305 whose TC_DATA Windows encrypted (the laptop of 20 December 2026). The

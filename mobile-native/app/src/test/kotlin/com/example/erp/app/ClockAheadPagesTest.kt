@@ -135,7 +135,7 @@ class ClockAheadPagesTest {
                 return (Outbox.settle(item, result, codes.take(ID)) as Settled.Done).told.sentence
             }
             assertTrue("$method: ${told(AHEAD)}", told(AHEAD) in setOf("Your change was not made: The change. $CLOCK", "Not accepted: The change. $CLOCK"))
-            assertFalse(method, told(EXPIRED).contains(CLOCK))
+            assertFalse(method, told(EXPIRED).contains(LATE))
         }
     }
 }

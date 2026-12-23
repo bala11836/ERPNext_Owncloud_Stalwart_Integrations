@@ -2226,7 +2226,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val done = safe.put(NAME, text(next))', store)
         # A stored value that cannot be opened (locked, another key) is never written over (Opus review of b35).
         self.assertIn('val now = opened() ?: return false', store)
-        self.assertIn('safe.get(NAME)', store)
+        self.assertIn('parse(safe.read(NAME) ?: return null) ?: return null.also { damaged() }', store)
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))

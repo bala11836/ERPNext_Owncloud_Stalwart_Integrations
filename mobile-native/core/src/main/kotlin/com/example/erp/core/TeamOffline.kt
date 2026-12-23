@@ -388,11 +388,13 @@ object TeamOffline {
         )
     }
 
-    /** X31: the rows as plain values; null when the list is damaged. */
-    fun rows(value: Any?): List<MarkRow>? = (value as? List<*>)?.map { item ->
-        val m = item as? Map<*, *> ?: return null
+    /** X31: the rows as plain values, one that cannot be read left out (P300: it never takes the others with it); null when it is no list. */
+    fun rows(value: Any?): List<MarkRow>? = (value as? List<*>)?.mapNotNull(::storedRow)
+
+    private fun storedRow(value: Any?): MarkRow? {
+        val m = value as? Map<*, *> ?: return null
         fun t(key: String) = (m[key] as? String)?.takeIf { it.isNotEmpty() }
-        MarkRow(
+        return MarkRow(
             t("capture_id") ?: return null, t("user") ?: return null, t("employee") ?: return null, t("name") ?: return null,
             t("site") ?: return null, t("shift") ?: return null, Attendance.day(t("day")) ?: return null,
             FaceAddon.whole(m["taken_at_ms"]) ?: return null, MarkState.entries.firstOrNull { it.name == t("state") } ?: return null,

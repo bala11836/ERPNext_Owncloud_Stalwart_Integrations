@@ -129,6 +129,31 @@ class ReceiverInboxTest {
         assertEquals(0, ReceiverInbox.all().size) // 73 hours old: dropped at 72, not kept for 200
     }
 
+    /** P300 row 5: a sealed list that cannot be read is never replaced by the next message; the person removes it, then the new ones are sealed. */
+    @Test
+    fun p300_aListThatCannotBeReadIsNeverReplacedByTheNextMessage() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        safe.put("waiting", "not a list")
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        assertEquals("left as it is", "not a list", safe.get("waiting"))
+        assertTrue(ReceiverInbox.unreadable)
+        assertEquals("the new one still goes", 1, ReceiverInbox.all().size)
+        ReceiverInbox.done(ReceiverInbox.all().single())
+        assertEquals("nor by its answer", "not a list", safe.get("waiting"))
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY WXYZ2345"))
+        ReceiverInbox.dropUnreadable(app)
+        assertFalse(ReceiverInbox.unreadable)
+        assertTrue("the new one is sealed now", "WXYZ2345" in safe.get("waiting").orEmpty())
+        // Only the row that cannot be read is left out.
+        val good = safe.get("waiting")!!
+        ReceiverInbox.forget(app)
+        safe.put("waiting", "[{\"sender\":\"+91\"}," + good.drop(1))
+        assertEquals(listOf("VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertFalse(ReceiverInbox.unreadable)
+    }
+
     @Test
     fun keptSealedWhileTheAppIsOpen() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

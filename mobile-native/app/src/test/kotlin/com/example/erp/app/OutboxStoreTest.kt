@@ -1816,6 +1816,125 @@ class OutboxStoreTest {
         assertNull(unsentWords(emptyList(), list = true))
     }
 
+    /** P300 rows 1 and 2: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
+    private fun keptElsewhere(run: () -> Unit) {
+        val times = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE)
+        val (canSend, now, word) = Triple(ReceiverInbox.canSend, ReceiverInbox.now, ReceiverInbox.word)
+        try {
+            Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[[1,2,3,"t"]],"signed":"doc"}""")
+            Safe(app).put(ServerHr.DRAFT, """{"request_id":"req-leave-0000000001","leave_type":"Casual Leave","from_date":"2026-12-28","to_date":"2026-12-29"}""")
+            times.edit().putString(SendSafe.FENCE_EVENTS, "sealed").commit()
+            ReceiverInbox.canSend = { false }
+            ReceiverInbox.now = { 1_000_000L }
+            ReceiverInbox.word = { "VERIFY" }
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+            run()
+        } finally {
+            ReceiverInbox.forget(app)
+            ReceiverInbox.canSend = canSend
+            ReceiverInbox.now = now
+            ReceiverInbox.word = word
+            times.edit().clear().commit()
+            Safe(app).remove(ServerWalk.KEPT)
+            Safe(app).remove(ServerHr.DRAFT)
+        }
+    }
+
+    private val leaveWords = "Leave request: ${com.example.erp.core.Inbox.short("Casual Leave")}, ${MyHr.span(java.time.LocalDate.of(2026, 12, 28), java.time.LocalDate.of(2026, 12, 29))}"
+
+    @Test
+    fun p300_row1_theSignOutQuestionNamesWhatWaitsOutsideTheOutbox() = keptElsewhere {
+        store().keep(checkIn())
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText(
+            "Not sent yet, and erased by signing out: Check in at Site A, without signal; Site walk of Site B, signed; $leaveWords; Site entry and exit times; Number-check messages: 1.",
+            substring = true,
+        ).assertIsDisplayed()
+        // Past the offline hours only how many: the messages may be several.
+        assertEquals("At least 5 saved on this phone not sent yet. Signing out erases them.", unsentWords(store().waiting, list = false, others = otherUnsent(app, store().waiting)))
+        // The question only reads: everything is still there.
+        assertNotNull(Safe(app).get(ServerWalk.KEPT))
+        assertNotNull(Safe(app).get(ServerHr.DRAFT))
+        assertEquals(1, ReceiverInbox.all().size)
+        // A leave request the outbox holds already is named once; a walk with nothing recorded is no work.
+        assertFalse(leaveWords in otherUnsent(app, listOf(checkIn(id = "req-leave-0000000001"))))
+        Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[],"signed":null}""")
+        assertTrue(otherUnsent(app, emptyList()).none { "alk" in it })
+    }
+
+    @Test
+    fun p300_row2_theSignOutQuestionNamesWorkItCannotRead_neverWhileLocked() = keptElsewhere {
+        ReceiverInbox.forget(app)
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        Safe(app).put(ServerWalk.KEPT, "not a walk")
+        Safe(app).put(ServerHr.DRAFT, "not a leave request")
+        Safe(app, "safe-receiver").put("waiting", "not a list")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText(
+            "Not sent yet, and erased by signing out: A site walk that cannot be read; A leave request that cannot be read; Site entry and exit times; " +
+                "Number-check messages that cannot be read. ${Outbox.CANNOT_READ_ERASED}",
+            substring = true,
+        ).assertIsDisplayed()
+        assertEquals(Outbox.CANNOT_READ_ERASED, unsentWords(emptyList(), list = false, unreadable = true))
+        // Locked is not "cannot be read": only what is known without the key is named.
+        ReceiverInbox.forget(app)
+        Session.lock()
+        assertFalse(store().unreadable)
+        assertEquals(listOf("Site entry and exit times"), otherUnsent(app, emptyList()))
+    }
+
+    /** P300: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
+    @Test
+    fun p300_theSafeTellsLockedFromDamaged() {
+        val safe = Safe(app)
+        assertNull("nothing stored", safe.read("walk"))
+        safe.put("walk", "a walk")
+        assertEquals("a walk", safe.read("walk"))
+        Session.lock()
+        assertNull("locked", safe.read("walk"))
+        Session.open(ByteArray(32) { 9 })
+        assertEquals("sealed with another key", "", safe.read("walk"))
+        app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).edit().putString("walk", "%%%").commit()
+        assertEquals("not even base64", "", safe.read("walk"))
+        safe.remove("walk")
+    }
+
+    @Test
+    fun p300_row3_aLineShowsWhileKeptWorkCannotBeRead() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
+        compose.onNodeWithText(Outbox.CANNOT_READ).assertIsDisplayed()
+        assertEquals("left as it is", "not an outbox", Safe(app).get(OutboxStore.NAME))
+        // Readable again (or gone): no line.
+        compose.runOnIdle { store().forget() }
+        compose.waitForIdle()
+        compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
+    }
+
+    /** P300 row 6: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
+    @Test
+    fun p300_row6_anUnreadableOutboxIsErasedOnceTheAppIsOpen_neverWhileLocked() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        var gone = 0
+        store().senders = mapOf("team" to object : OutboxStore.Sender {
+            override fun send(item: Pending, writer: Transport) = com.example.erp.core.Settled.Keep(stop = true)
+            override fun forget() { gone++ }
+        })
+        try {
+            Session.lock()
+            assertNull("locked", store().forget())
+            assertEquals(0, gone)
+            assertNotNull(Safe(app).sealed(OutboxStore.NAME))
+            Session.open(ByteArray(32) { 7 })
+            assertEquals(Outbox.UNCOUNTED, store().forget())
+            assertEquals(1, gone)
+            assertNull(Safe(app).sealed(OutboxStore.NAME))
+        } finally {
+            store().senders = emptyMap()
+        }
+    }
+
     @Test
     fun theLineOverTheAppSaysHowManyWait() {
         store().keep(checkIn())

@@ -359,6 +359,14 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, allowedNow: (Con
                 }
             }
             NumberReceiver.waitingWords(ReceiverInbox.count)?.let { Status(StatusKind.WAIT, it) }
+            if (ReceiverInbox.unreadable) {
+                var removing by remember { mutableStateOf(false) }
+                Notice(StatusKind.WARN, if (removing) NumberReceiver.REMOVE_UNREADABLE else NumberReceiver.UNREADABLE)
+                if (removing) {
+                    OutlineButton("Yes, remove them", { removing = false; ReceiverInbox.dropUnreadable(context) }, danger = true)
+                    OutlineButton("No, keep them", { removing = false })
+                } else OutlineButton("Remove them from this phone", { removing = true }, danger = true)
+            }
             if (!allowed) {
                 Status(StatusKind.BAD, NumberReceiver.NOT_ALLOWED)
                 Text(NumberReceiver.ANDROID_WORDS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

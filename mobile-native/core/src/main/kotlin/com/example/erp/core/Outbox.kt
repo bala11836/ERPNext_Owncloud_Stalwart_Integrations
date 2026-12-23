@@ -176,6 +176,12 @@ object Outbox {
     /** What is saved on this phone to send later cannot be read (damaged): it is left as it is, and nothing new is added. */
     const val UNREADABLE = "What is saved on this phone to send later cannot be read, so nothing more can be saved now. Do it when you have signal."
 
+    /** P300: over the bottom of the open app while what is saved to send cannot be read (the background job may still send its own copies). */
+    const val CANNOT_READ = "This phone cannot read some work saved on it, so that work may not be sent. Do not sign out: signing out erases it. Tell your admin."
+
+    /** P300: the sign-out question's sentence about the same. */
+    const val CANNOT_READ_ERASED = "This phone keeps saved work that it cannot read. Signing out erases it."
+
     /** OB6. */
     const val NEEDS_CONNECTION = "Needs a connection."
 
@@ -404,7 +410,14 @@ object Outbox {
     private const val CLOCK_SLACK_MS = 120_000L
 
     /** `no_access`: what the Stuck page adds when unsent items were erased with the account's access. */
-    fun erasedWords(count: Int): String = if (count == 1) "1 thing saved on this phone and not sent was erased." else "$count things saved on this phone and not sent were erased."
+    fun erasedWords(count: Int): String = when (count) {
+        UNCOUNTED -> "Work saved on this phone that could not be read was erased. It may not have been sent."
+        1 -> "1 thing saved on this phone and not sent was erased."
+        else -> "$count things saved on this phone and not sent were erased."
+    }
+
+    /** P300: [erasedWords] of an outbox that could not be read, so not counted. */
+    const val UNCOUNTED = -1
 
     /**
      * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made

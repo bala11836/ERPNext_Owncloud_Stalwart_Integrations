@@ -219,6 +219,34 @@ class ReceiverScreenTest {
         }
     }
 
+    /** P300 row 5: messages that cannot be read are said here and go only after a question. */
+    @Test
+    fun p300_messagesThatCannotBeReadAreRemovedOnlyAfterAQuestion() {
+        val app = RuntimeEnvironment.getApplication()
+        ReceiverInbox.canSend = { false }
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        try {
+            ReceiverInbox.forget(app)
+            safe.put("waiting", "not a list")
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.all()
+            show(allowed = true)
+            shown(NumberReceiver.UNREADABLE)
+            fun tap(label: String) = compose.onNode(hasText(label) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
+            tap("Remove them from this phone")
+            shown(NumberReceiver.REMOVE_UNREADABLE)
+            assertEquals("asked first", "not a list", safe.get("waiting"))
+            tap("Yes, remove them")
+            compose.waitForIdle()
+            assertNull(safe.sealed("waiting"))
+            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.UNREADABLE).fetchSemanticsNodes().size)
+        } finally {
+            ReceiverInbox.forget(app)
+            Session.lock()
+        }
+    }
+
     private fun checkAgainShown() = compose.onAllNodes(hasText("Check again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
     @Test

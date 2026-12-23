@@ -59,6 +59,10 @@ object ReceiverInbox : HeardQueue {
     var count by mutableIntStateOf(0)
         private set
 
+    /** Compose state (P300): the sealed copy cannot be read although the app is open; it stays until the person removes it. */
+    var unreadable by mutableStateOf(false)
+        private set
+
     private const val FILE = "safe-receiver"
     private const val NAME = "waiting"
 
@@ -162,22 +166,46 @@ object ReceiverInbox : HeardQueue {
     /** The sealed copy merged in once the app is open (messages heard while locked stay too). */
     private fun load(context: Context) {
         if (loaded || !Session.isOpen) return
-        val sealed = Safe(context, FILE).get(NAME)
-        val kept = sealed?.let(::decode).orEmpty()
+        val safe = Safe(context, FILE)
+        val text = safe.read(NAME)
+        // Locked in this moment (P300): not read, so not "empty"; read again at the next opening.
+        if (text == null && safe.sealed(NAME) != null) return
+        val rows = text?.let(::decode)
+        unreadable = text != null && rows == null
+        val kept = rows.orEmpty()
         if (kept.isNotEmpty()) items = NumberReceiver.keep(kept.filter { k -> items.none { it.requestId == k.requestId } } + items, null, now(context), keepMs(context))
         loaded = true
     }
 
-    /** Written sealed when the app is open; while it is locked the memory holds them until the next opening. */
+    /**
+     * Written sealed when the app is open; while it is locked the memory holds them until the next opening. Never over a
+     * sealed copy not read yet or one that cannot be read (P300): the memory holds the new ones then too.
+     */
     private fun keep(context: Context) {
         count = items.size
-        if (!Session.isOpen) return
+        if (!loaded || unreadable || !Session.isOpen) return
         if (items.isEmpty()) Safe(context, FILE).remove(NAME) else Safe(context, FILE).put(NAME, encode(items))
+    }
+
+    /** P300: the person removed the sealed copy that cannot be read; what the memory holds is sealed in its place. */
+    @Synchronized
+    fun dropUnreadable(context: Context) {
+        if (!unreadable) return
+        unreadable = false
+        Safe(context, FILE).remove(NAME)
+        keep(context)
+    }
+
+    /** P300: what waits here as the sign-out question names it: how many, never which. */
+    internal fun unsentWords(context: Context): List<String> = synchronized(this) {
+        load(context)
+        listOfNotNull("Number-check messages: ${items.size}".takeIf { items.isNotEmpty() }, "Number-check messages that cannot be read".takeIf { unreadable })
     }
 
     private fun clear(context: Context): Boolean = synchronized(this) {
         items = emptyList()
         loaded = false
+        unreadable = false
         count = 0
         answeredKeep = null
         Safe.clear(context, FILE)
@@ -187,12 +215,16 @@ object ReceiverInbox : HeardQueue {
         JSONObject().put("sender", it.sender).put("text", it.text).put("received_at", it.receivedAt).put("request_id", it.requestId).put("heard_ms", it.heardMs)
     }).toString()
 
-    /** Read strictly: a damaged copy holds nothing that can be sent (null), and the next write replaces it. */
+    /** Read strictly: only a row that cannot be read is left out (P300); null when the copy is no list at all. */
     private fun decode(text: String): List<Heard>? = try {
         val rows = JSONArray(text)
-        (0 until rows.length()).map { i ->
-            val row = rows.getJSONObject(i)
-            Heard(row.getString("sender"), row.getString("text"), row.getString("received_at"), row.getString("request_id"), row.getLong("heard_ms"))
+        (0 until rows.length()).mapNotNull { i ->
+            try {
+                val row = rows.getJSONObject(i)
+                Heard(row.getString("sender"), row.getString("text"), row.getString("received_at"), row.getString("request_id"), row.getLong("heard_ms"))
+            } catch (e: JSONException) {
+                null // no log: this file writes none
+            }
         }
     } catch (e: JSONException) {
         null

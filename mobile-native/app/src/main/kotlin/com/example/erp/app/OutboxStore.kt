@@ -135,13 +135,14 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
      * (locked, or not sealed with this key). A failed opening is never remembered, and nothing is written over it.
+     * [damaged] is called only when the open app cannot read it (P300), never for a locked one.
      */
     @Synchronized
-    private fun opened(): Kept? {
+    private fun opened(damaged: () -> Unit = {}): Kept? {
         val text = safe.sealed(NAME) ?: return Kept()
         if (!Session.isOpen) return null
         memo?.let { (from, value) -> if (from === text) return value }
-        val value = safe.get(NAME)?.let(::parse) ?: return null
+        val value = parse(safe.read(NAME) ?: return null) ?: return null.also { damaged() }
         memo = text to value
         // Locked while it was opened: nothing opened stays in memory.
         if (!Session.isOpen) memo = null
@@ -288,7 +289,11 @@ class OutboxStore private constructor(private val app: Context) {
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)
 
     /** Something is stored that cannot be opened although the app is open (damaged): nothing is written over it. */
-    val unreadable: Boolean get() = Session.isOpen && safe.sealed(NAME) != null && opened() == null
+    val unreadable: Boolean get() {
+        var bad = false
+        opened { bad = true }
+        return bad
+    }
 
     /** The ID of the waiting item made for [key] on this screen, so the same action made again is the same request (I3). */
     fun idOf(key: String): String? = waiting.firstOrNull { it.key == key }?.id
@@ -334,13 +339,15 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
      * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
+     * [Outbox.UNCOUNTED]: the open app cannot read it, now or later, so it goes all the same (P300; the owner, 23 Dec 2026).
      * Each sender's own store goes before the outbox, outside this store's lock (a sender's store takes its own lock):
      * an item a sender keeps meanwhile is either here when the outbox goes, or its sender sees its store gone and takes
      * it back (b38).
      */
     fun forget(): Int? {
         // Opus S-1: something kept is counted first; a lock in between (nothing opens) erases nothing.
-        val count = synchronized(this) { if (safe.sealed(NAME) == null) 0 else opened()?.items?.size } ?: return null
+        var bad = false
+        val count = opened { bad = true }?.items?.size ?: if (bad) Outbox.UNCOUNTED else return null
         for (own in senders.values) own.forget()
         return synchronized(this) {
             safe.remove(NAME)
@@ -707,8 +714,11 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    if (waiting.isEmpty() && told.isEmpty()) return
+    val unreadable = outbox.unreadable
+    if (waiting.isEmpty() && told.isEmpty() && !unreadable) return
     Column(modifier) {
+        // P300: said for as long as it is so; the store itself is left as it is.
+        if (unreadable) Notice(StatusKind.WARN, Outbox.CANNOT_READ, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
@@ -738,9 +748,30 @@ private fun rememberOnline(context: Context, online: (Context) -> Boolean): andr
     return state
 }
 
-/** The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits. */
-internal fun unsentWords(waiting: List<Pending>, list: Boolean): String? = when {
-    waiting.isEmpty() -> null
-    !list -> "${waiting.size} saved on this phone not sent yet. Signing out erases them."
-    else -> "Not sent yet, and erased by signing out: " + waiting.joinToString("; ") { it.what } + "."
+/**
+ * The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits.
+ * [others] (P300): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
+ * [unreadable]: the outbox cannot be read, so what it holds cannot be named.
+ */
+internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false): String? {
+    val named = waiting.map { it.what } + others
+    return listOfNotNull(
+        when {
+            named.isEmpty() -> null
+            !list -> (if (others.isEmpty()) "" else "At least ") + "${named.size} saved on this phone not sent yet. Signing out erases them."
+            else -> "Not sent yet, and erased by signing out: " + named.joinToString("; ") + "."
+        },
+        Outbox.CANNOT_READ_ERASED.takeIf { unreadable },
+    ).joinToString(" ").ifEmpty { null }
 }
+
+/**
+ * P300: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
+ * site walk, a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
+ * the receiver's messages. Only read here: nothing is changed or removed.
+ */
+internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
+    ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
+    ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
+    "Site entry and exit times".takeIf { com.example.erp.app.fence.FenceWatch.waiting(context) },
+) + ReceiverInbox.unsentWords(context)

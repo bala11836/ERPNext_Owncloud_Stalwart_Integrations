@@ -179,11 +179,14 @@ object TeamMarks {
     /** True when any mark waits to be sent (no key needed): no complete sync is sent then (X29). */
     fun anyWaiting(context: Context): Boolean = names(context).isNotEmpty()
 
-    /** The rows that are checking or still to be told; nothing while locked. A damaged list goes (X31). */
+    /** The rows that are checking or still to be told; nothing while locked. A row that cannot be read is left out (P300); a damaged list goes (X31). */
     private fun storedRows(context: Context): List<MarkRow> {
         var bad = false
         val text = read(context, ROWS) { bad = true }
-        val rows = text?.let { TeamOffline.rows(jsonOf(it)) }
+        val list = text?.let(::jsonOf)
+        val rows = TeamOffline.rows(list)
+        val left = if (rows == null) 0 else (list as List<*>).size - rows.size
+        if (left > 0) Log.e(TAG, "$left kept row(s) could not be read; left out")
         if (bad || (text != null && rows == null)) {
             Log.e(TAG, "the kept rows could not be read; deleted")
             file(context, ROWS).delete()

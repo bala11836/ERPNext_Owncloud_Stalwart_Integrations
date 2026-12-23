@@ -558,6 +558,25 @@ class WalkScreenTest {
         assertTrue(sent.isEmpty())
     }
 
+    /** P300 row 5: a kept walk that cannot be read (damaged, or not opened: [Safe.read]'s "") is asked about, never replaced by a start. */
+    @Test
+    fun p300_aKeptWalkThatCannotBeReadIsAskedAboutBeforeItIsReplaced() {
+        stored = ""
+        show()
+        shown(WALK_UNREADABLE)
+        absent("Start the walk")
+        assertEquals("left as it is", "", stored)
+        tap("Remove the walk from this phone")
+        assertEquals("asked first", "", stored)
+        tap("No, keep it")
+        assertEquals("", stored)
+        tap("Remove the walk from this phone")
+        tap("Yes, remove it")
+        shown(WALK_REMOVED)
+        assertNull(stored)
+        assertTrue(sent.isEmpty())
+    }
+
     @Test
     fun signedOutWhileSettlingAKeptZoneCloseIsSaidAsSignedOut() {
         bootstrap = Reply.Answer(401)

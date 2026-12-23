@@ -226,8 +226,10 @@ class ServerApprovalsTest {
         }
     }
 
-    private fun waitFor(text: String) = try {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until(text) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun until(what: String, there: () -> Boolean) = try {
+        compose.waitUntil(WAIT_MS, there)
     } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
         // What the screen said instead, so a failure names it.
         val said = mutableListOf<String>()
@@ -236,14 +238,15 @@ class ServerApprovalsTest {
             node.children.forEach(::walk)
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
-        throw AssertionError("not shown: $text; shown: $said", e)
+        // GitHub's log prints one line number and no message: the caller's, not this helper's.
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
     /** b62: the button is waited for first; a list still being read has no row to tap yet. */
     private fun tap(label: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        until("$label, to tap") { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 

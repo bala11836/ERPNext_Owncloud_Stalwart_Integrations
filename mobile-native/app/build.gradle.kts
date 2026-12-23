@@ -435,6 +435,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
+        // P298: Timber arrives only inside MapLibre; our code logs with android.util.Log as before.
+        disable += "LogNotTimber"
     }
 }
 
@@ -478,6 +480,13 @@ dependencies {
     // SHA-256 in verification-metadata.xml). Only MatrixChat.kt may use it (a repository test), every call there
     // through `held`. Its own TLS trusts only the four bundled roots (ChatTrust); Sentry is never given a DSN.
     implementation("org.matrix.rustcomponents:sdk-android:26.11.17")
+    // The fence map (b144, coordinator 19 Dec 2026: MapLibre, never Google's maps): MapLibre Native's OpenGL ES build
+    // (the default android-sdk is the Vulkan build and requires Vulkan). BSD-2-Clause, Maven Central, 13.8.0 (Dec 2026):
+    // AAR 15.9 MB, arm64 libmaplibre.so 11 MB with 16 KB-aligned LOAD segments; brings geojson and turf 6.0.1 (Apache-2.0),
+    // gestures 0.0.4 (BSD-2), OkHttp 4.12.0, Timber 5.0.1, okio 3.6.0. OSV: no advisories (19 Dec 2026). Only
+    // MapLibreFenceMap.kt uses it, on a style with local sources only (the site's file and our own shapes), so its own
+    // network stack is never used; its Wi-Fi permission is removed in the manifest. SHA-256 in verification-metadata.xml.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).

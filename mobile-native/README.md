@@ -531,7 +531,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
@@ -966,6 +966,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+  `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
+  server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
+  site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
+  `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
+  app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
+  gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
+  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
+  the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
+  its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
+  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
+  for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,
+  `counts`); the server confirms it when its drawer or the project manager checks in inside it, or by a corner walk
+  (`start` with `confirm`, not offered by the app yet).
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
   More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
   this admin must approve now (the others stay on their page; owner, 22 December 2026),

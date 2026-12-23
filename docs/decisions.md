@@ -130,7 +130,8 @@ discussion that led to a decision is not repeated here.
   minutes after the last possible send. Every send, the outbox's and a page's own, is noted in the safe first, and is not
   sent when that cannot be written; while a change waits, its page has no button. A busy server is asked again by itself,
   not before the wait it names is over. A change only partly done is said so. The name is shown only inside the open app,
-  never in a notification or a log.
+  never in a notification or a log. A whole attendance sheet is named by its site and the two counts ("Site A: approve 19, reject 1"),
+  never by the rejected workers.
 - **A phone's clock that is ahead** is not "too late": every page that signs shows the server's own sentence about the
   clock, "Allow a tablet again" and joining the company network included. Only with the code `signature_expired`: the same
   reason beside another code never hides that refusal.

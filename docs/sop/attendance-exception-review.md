@@ -98,10 +98,13 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      day (Present or Half Day) or link one already recorded on the exception page in the app, with the reason, on the
      key phone; it is linked at once and the project manager still reviews and closes.
    - **If an approved day was wrong** (the worker was not there, or the hours were wrong; owner, 1 December 2026,
-     "as recommended"; to be in place before the pilot, P24): **HR cancels** the day's HR attendance in HR's own
-     **Attendance** screen, with the reason in its remarks, and records it through an attendance exception for that
-     entry (cause, action taken, the cancelled attendance linked), so every correction of an approved day has a
-     record. A project manager never cancels or edits attendance; they open the exception.
+     "as recommended"; to be in place before the pilot, P24): the owner's rule is that HR cancels it with a reason and a
+     record. **The system does not allow this yet:** a day made by an approved field entry cannot be cancelled ("This
+     attendance is linked to approved field evidence."), by nobody. Until it can, write to the admin with the worker, the date and
+     what was wrong, before payroll. A project manager never cancels or edits attendance.
+   - **If a day HR recorded by hand was wrong:** HR cancels it in the **Attendance** screen. Not the person who marked
+     or verified that worker that day ("You marked or checked this worker on that day ..."): another HR person does it. After payroll for that day nobody cancels it; the pay is
+     put right in the next payroll. A leave day is cancelled by cancelling the leave.
    - **What was done, tapped** (P316): for **Technical** and **Process** the app offers a few choices (for example
      "App updated", "Supervisor told"); tap one, and add a note when it helps. **Other** has none: write it.
 7. Set **State** to **Closed** and save. Closing needs a cause, and the action taken unless the cause is
@@ -130,9 +133,12 @@ change is in its version history. The admin alert is resolved and the Inbox item
   person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
   that worker on that day at any site ("You marked or checked this worker on that day, so you cannot record the day yourself. Ask another HR person to record it."). The HR
   Exec or the HR Head records it while the exception is open. The same holds for submitting a draft someone else saved,
-  or changing its employee, date or status (except to **On Leave** with a leave type); and for a **Half Day** with a leave type when no approved leave application
-  covers that day (for a real half day of leave, the leave is applied for and approved in
-  Frappe HR, which then makes the day's attendance itself).
+  or changing its employee, date or status; and for **On Leave** or a **Half Day** with a leave type when no approved leave
+  application covers that day ("No approved leave covers this day."; for real leave, the leave is applied for and approved in Frappe HR, which then makes the
+  day's attendance itself).
+- **The Employee Attendance Tool refuses the other half of a Half Day** and names people: nobody was marked. You marked or
+  verified those people that day, or their payroll for the day is done. Take them off the list and mark the others
+  again; another HR person marks the ones you marked. A paid day is not changed: the pay is put right in the next payroll.
 - **"Only a submitted attendance record can be linked."** The linked Attendance is a draft. HR (never one who marked or
   verified the worker that day) opens it in the Attendance screen and submits it; then save the exception again. If it
   is the wrong record, link the right one or empty the field in the Desk form. When the day is already paid (a submitted

@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
+import com.example.erp.app.Account
 import com.example.erp.app.SendBox
 import com.example.erp.app.SendJob
 import com.example.erp.app.SendSafe
@@ -89,6 +90,7 @@ object FenceWatch {
 
     /** Registers the plan's circles again (a restart, an update of the app, permission given); else takes them away. */
     fun rewatch(context: Context) {
+        if (Account.wipeDue(context)) return fences.stop(context) // P323: the sign-out is not finished: nobody is watched
         val plan = plan(context)
         if (plan == null || !allowed(context) || !fences.available(context)) fences.stop(context) else fences.watch(context, plan.sites)
     }
@@ -105,6 +107,7 @@ object FenceWatch {
 
     /** F3: one crossing the phone reported; kept when it is one of the plan's sites inside its window. */
     internal fun heard(context: Context, site: String, entered: Boolean, atMs: Long, accuracyM: Float?, nowMs: Long = System.currentTimeMillis(), mock: Boolean = false): Boolean {
+        if (Account.wipeDue(context)) { fences.stop(context); return false } // P323, as in [rewatch]
         val plan = plan(context) ?: run { fences.stop(context); return false }
         if (SendBox.token(context)?.user != plan.user) return false
         val event = FenceTimes.event(plan, site, entered, atMs, ZoneId.systemDefault(), accuracyM, UUID.randomUUID().toString(), nowMs, mock) ?: return false

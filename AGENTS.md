@@ -179,7 +179,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (0c5a52f 2026-12-20); do not edit. -->
+<!-- Generated from the owner's working agreements (925f8b6 2026-12-23); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -261,9 +261,17 @@ the owner's private operations. A project's own rules above add what is specific
     next update", a picked option or an answer to my question are not a go, however they read.
     "Agreed, add it to the next update" means: record it on the next-build list and stop. No
     helpers, branches, builds or test rounds start for it; everything on that list is built
-    together, in one build, when the owner says "go" for that build. The owner, after an agent
+    together, in one build, when the owner says "build" for that build (see "Build means build"). The owner, after an agent
     started building on "agreed, add it to next update": "hold your building. i didn't ask you
     to build ... lets add all issues into one build".
+  - **Build means build** (owner, 23 December 2026: "dont build", after an agent took a "go" to cover building, then
+    "you wouldn't build until i say 'build'"). A "go" starts the agreed writing and changes: records, work lists,
+    settings, pull requests for documents. It never starts a build. Building starts only when the owner says "build" and
+    names what to build. Building means: writing code for a feature or fix, making images, sticks or app packages, test
+    rounds and reproductions on the build machine, and deploying a build to test. A "go" for a list that includes building
+    covers only the rest of the list; the building waits for "build". It holds for every agent and helper working for the
+    owner. Automatic checks on pull requests keep running: they check what exists and build nothing new. This replaces
+    "do this now" meaning "build first" (owner, 13 December 2026): only "build" starts a build.
 - **The "go" is for the strategy, not for each command** (owner, 25 November 2026). The
   owner approves the approach, the decisions and the scope before work starts. After the
   "go", carry out the agreed work, including the commands, connections and pushes it needs,
@@ -633,6 +641,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Face attendance | OpenCV with the SFace and YuNet models | MediaPipe, UniFace, Silent-Face-Anti-Spoofing (being evaluated) |
 | Computer certificates | smallstep step-ca (chosen, being set up) | — |
 | Thin clients (diskless) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; started from a USB stick, or from a UEFI boot entry on an existing Windows PC, with no boot server (changed 7 December 2026) | Network boot with iPXE (built and tried out, then retired 7 December 2026: it needs a boot server on every branch network); Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |
+| Remote screen viewing (support) | UltraVNC viewer, on a signed-in administrator's Windows computer, view-only (chosen 21 December 2026) | TigerVNC viewer (alternative); noVNC (considered, set aside: needs a web page and a WebSocket bridge to serve) |
 | Languages | Python, Node.js | — |
 
 ### Principles

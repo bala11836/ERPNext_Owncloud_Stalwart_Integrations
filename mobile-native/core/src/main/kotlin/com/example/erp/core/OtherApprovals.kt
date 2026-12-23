@@ -34,7 +34,8 @@ import java.time.LocalDateTime
  * | P13 | `code: queued`                                               | what happens next: ERPNext finishes it in the background into `next_state` |
  * | P14 | 417 `decided` with `now`                                     | who decided first and when, the state now; nothing decided; the list is read again |
  * | P15 | 417 `changed` with `now`                                     | read again and asked again ("I have looked" anew); the ID is spent |
- * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; Try again with the SAME request ID            |
+ * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; the SAME request ID: busy again by itself,    |
+ * |     |                                                              | `in_progress` by Try again; a busy payment: read again, a new one  |
  * | P17 | `own_document`, `raised_by_you`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
  * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept with what was sent ([OtherDecision]); Try again asks `request_status` first and resends exactly that |
  * | P18c| the same document reopened (any version) with kept IDs       | `request_status` of every kept ID before any button: done (the right action named), still running, could not be checked (Try again, same ID), refused at the time (why, in the past; every refused ID is spent; `no_check_in` with Check in), or not received (decide again) |
@@ -114,7 +115,7 @@ object OtherApprovals {
 
     /** P4, P26: the last guard for a kind code this app does not know (a newer server's); never a web pointer. */
     const val NOT_KNOWN = "This app does not know this kind of approval, so it cannot decide it. Update the app, or ask your admin."
-    const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
+    const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once."
     const val PHONE_ONLY = "Decisions are made only on the phone that holds your key, and this is not it. Nothing was decided."
     const val CHECK_IN_FIRST = "Check in first: a decision needs today's check-in. Nothing was decided."
     const val AWAY_TODAY = "You are marked absent or on leave today, so the company system ended your sign-in. Nothing was decided. Sign out; ask HR if this is wrong."
@@ -158,7 +159,7 @@ object OtherApprovals {
     private val MONEY = setOf(About.PAYMENT, About.PETTY_CASH, About.PURCHASE)
     private const val NO_AMOUNT = "Material Request"
 
-    const val CHECK_FAILED = "The app could not check whether your earlier decision went through. Tap Try again: it is the same request, so it is done only once."
+    const val CHECK_FAILED = "The app could not check yet whether your earlier decision went through. It checks again by itself: it is the same request, so it is done only once."
 
     private val MARK = Regex("[0-9a-f]{32}")
 
@@ -323,7 +324,7 @@ object OtherApprovals {
         // Anything else the server got and that is not a known refusal (a damaged answer, a code this app does not
         // know): it may have been done, so it could not be checked.
         checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED && refusedWith(it.second) == null }
-            ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
+            ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true, unknown = true)) }
         // Done, but its first answer was a known refusal: nothing was decided, and that is known.
         val refused = checks.mapNotNull { c -> refusedWith(c.second)?.let { c.first to it } }
         refused.firstOrNull()?.let { return Reopened(it.first, null, refused = it.second, spent = refused.map { r -> r.first }) }
@@ -369,10 +370,10 @@ object OtherApprovals {
     fun said(action: String, result: SaveResult, code: String?, now: Map<*, *>?, clock: LocalDateTime): Said = when {
         result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
-            accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true)
+            accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true, unknown = true)
         code == "decided" -> Said(decidedLine(now, clock), false, reread = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. It has been read again: look at it, then decide.", false, lookAgain = true)
-        code == "busy" -> Said("Someone else is deciding this right now. Nothing was decided by you yet. Try again in a moment: it is the same request, so it happens once.", false, keepId = true)
+        code == SignedDecision.BUSY -> Said(SignedDecision.BUSY_AGAIN, false, keepId = true, unknown = true, busy = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         else -> refusalSaid(code) ?: when {
             result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
@@ -400,6 +401,9 @@ object OtherApprovals {
         // P311 (SignedDecision SD15): a kind that needs signal; not kept on the phone, so the list is read again.
         code == SignedDecision.NOT_KEPT_CODE -> Said(SignedDecision.NOT_KEPT, false, reread = true)
         code == SignedDecision.SIGNAL_ONLY_CODE -> Said(SignedDecision.SIGNAL_ONLY, false)
+        // P319 (owner's review): a payment still busy is not kept; nothing was decided. The page is read again (as P15)
+        // with its buttons, so the person decides again there; it is never sent again by itself.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true)
         code == "no_workflow" -> Said("This has no approval steps any more. Nothing was decided.", false, reread = true)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.", false)

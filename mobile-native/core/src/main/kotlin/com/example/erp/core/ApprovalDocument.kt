@@ -18,6 +18,7 @@ import java.math.BigDecimal
  * | D1  | `fields`: field, label, type, value                             | each in the server's order, by its label                             |
  * | D2  | `tables`: columns and rows, `more`                              | one table each; a row named by its item, description or account, then its other columns in order; `more`: said that only the first 500 lines came |
  * | D3  | Currency, Float, Percent: exact decimal text; Int; Check        | Currency with Indian grouping and every decimal sent, never rounded; Float as sent; Percent with "%"; Int as sent; Check Yes or No |
+ * | D3c | Date, Datetime                                                  | in the app's own date and time format (`Format`); one that cannot be read: as sent |
  * | D4  | header: title, state, docstatus, amount, currency, money, amended_from | the amount through Money.shown; Draft, Submitted or Cancelled said; "Amended from" named; a money document without its amount or its currency: the last guard's words, never rupees guessed |
  * | D3b | a Currency value's own currency (`currency` on a field, `currencies` by line), null when left out | its code; left out: "currency not sent", never rupees; an older server sending none: the value alone, no blanket label |
  * | D5  | text with markup, hidden or turning characters, very long text | tags and hidden characters gone; at most [VALUE_MAX] characters, "… (shortened)" when cut |
@@ -231,6 +232,9 @@ object ApprovalDocument {
                 }
             }
             type == "Int" -> whole(value).toString()
+            // P363: a date in the app's own way (`date_format`); one that cannot be read is shown as sent.
+            type == "Date" -> Attendance.day(value as? String)?.let(Format::date) ?: text(value.toString())
+            type == "Datetime" -> Attendance.time(value as? String)?.let { "${Format.date(it.toLocalDate())}, ${Format.time(it)}" } ?: text(value.toString())
             else -> text(value as? String ?: value.toString())
         }
         return shown?.let { DocLine(clean(label), if (cut) "$it $SHORTENED" else it) }
@@ -320,7 +324,7 @@ object ApprovalDocument {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
             result.fields.takeIf { it["code"] == "done" }?.get("name")
                 ?.let { Said("Done: the corrected copy ${Inbox.short(it)} is made as a draft. The sender checks it and sends it for approval again.", true) }
-                ?: Said(OtherApprovals.NO_ANSWER_READ, false, keepId = true)
+                ?: Said("The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once.", false, keepId = true)
         else -> when (code) {
             "not_cancelled" -> Said("Only a cancelled document gets a corrected copy. Cancel it first on its approval page. Nothing was made.", false)
             "already_amended" -> Said("A corrected copy was made already" + (amended?.let { ": ${Inbox.short(it)}" } ?: "") + ". Nothing new was made.", false)

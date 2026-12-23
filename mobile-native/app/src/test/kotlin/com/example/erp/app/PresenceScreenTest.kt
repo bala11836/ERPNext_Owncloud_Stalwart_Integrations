@@ -140,7 +140,7 @@ class PresenceScreenTest {
         show(palette)
         shown("Worker One")
         // S4: the incident's day, never "today"; the site's label; the Employee ID where no name came, never the mail address.
-        shown("Absent on 2 Dec 2026, Site A.")
+        shown("Absent on 02-Dec-26, Site A.")
         shown("EMP-3")
         absent("@example.com")
         absent("today")
@@ -175,7 +175,7 @@ class PresenceScreenTest {
         // The request ID is also the tracking number (X-Request-ID): one value (P157).
         assertEquals(one.id, one.args["request_id"])
         // The fingerprint question names the person and the day, never "today".
-        assertEquals("Clear: Worker One, Absent on 2 Dec 2026. Reason: Worked from home, agreed by phone.", signed.single())
+        assertEquals("Clear: Worker One, Absent on 02-Dec-26. Reason: Worked from home, agreed by phone.", signed.single())
     }
 
     @Test

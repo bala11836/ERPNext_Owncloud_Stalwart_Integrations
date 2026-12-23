@@ -51,6 +51,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
@@ -69,6 +70,10 @@ HOST_FILE = '/etc/thinclient/host.json'   # this PC's own host settings (thincli
 REPORT_FILE = os.path.join(RUN, 'report.txt')
 REPORT_SECONDS = 240                   # how often the host's report file is written (the support report reads it)
 TICK = 2.0
+# Desks start faster (owner, 21 December 2026: "anyway to decrease the time? ... like instantly"): while the host
+# screen is starting and the desks wait for it, the host looks every quarter second, not every TICK, so a desk starts
+# as soon as the screen it opens on is there (QEMU's window cannot open before: found on the virtual PC, 18 December).
+SCREEN_TICK = 0.25
 GL_FAILED = os.path.join(RUN, 'desk{}.gl-failed')
 GL_QUICK_SECONDS = 45                  # a desk that ends within this with 3D graphics: they are left out next time
 
@@ -917,7 +922,10 @@ class Host:
 
     # -- one round --
     def round(self):
+        self.screen_wait = False
         if not self.host_round() or not self.screen_up():
+            # the PC is set up and its host screen is still starting: the desks start as soon as it is up (SCREEN_TICK)
+            self.screen_wait = bool(self.ready_host)
             self.report_text_maybe()
             return
         self.screen_restarted()
@@ -1369,18 +1377,36 @@ class Host:
             handle.write(text + '\n')
         return text
 
+    def system_early(self, start=None):
+        """Next to Windows (desks start faster, 21 December 2026): the desks' system is copied into memory and checked
+        (desk_system) in the background from the host service's start, while the host screen starts, instead of only
+        when desk 1 starts after it. Only on a PC that is set up (its desks will start); a desk's start waits on the
+        same lock and then uses the copy. A failure is logged here; desk 1's start tries again and, failing, shows the
+        agreed "could not start" text as before. Returns whether it began."""
+        if not self.info.get('desktop') or not host_ready(self.info):
+            return False
+        (start or (lambda f: threading.Thread(target=f, name='desk-system', daemon=True).start()))(self._system_early)
+        return True
+
+    def _system_early(self):
+        try:
+            desk_system()
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            log(f'the desks\' system could not be prepared in memory early: {exc} (tried again as desk 1 starts)')
+
     def loop(self):
         uids = [u.pw_uid for u in self.uids.values()]
         run(['nft', '-f', '-'], data=tchost.firewall_rules(uids))
         for desk in range(1, self.desks + 1):
             write_state(desk, 'off')
             write_prompt(desk, '')
+        self.system_early()
         next_round = 0.0
         while True:
             if time.monotonic() >= next_round:
                 self.round()
                 self.wake_fds()
-                next_round = time.monotonic() + TICK
+                next_round = time.monotonic() + (SCREEN_TICK if getattr(self, 'screen_wait', False) else TICK)
             fds = {e[0].fileno(): ('agent', d) for d, e in self.agents.items()}
             fds.update({fd: ('wake', d) for fd, (_p, d) in self.wake.items()})
             try:

@@ -23,6 +23,17 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+// P312 (MD, 20 Dec 2026): Robolectric's Android jars are placed on each build machine once and pinned by SHA-256 in
+// gradle/robolectric-jars.sha256 (the hashes Maven Central publishes). With erpRobolectricJars=<folder> in the machine's own
+// gradle.properties the screen tests run offline from that folder and stop when a jar is missing or its hash differs.
+// Not set: Robolectric downloads them itself, as before.
+val robolectricPins = rootProject.file("gradle/robolectric-jars.sha256")
+// One subfolder per pin set (named by the SHA-256 of the pin file, line ends ignored), filled by the machines'
+// place-robolectric-jars.sh, so branches on different Robolectric versions never block each other.
+val robolectricJars: String = providers.gradleProperty("erpRobolectricJars").getOrElse("").let { base ->
+    if (base.isEmpty()) "" else "$base/" + MessageDigest.getInstance("SHA-256").digest(robolectricPins.readText().replace("\r", "").toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
 // b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
 // (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
@@ -286,6 +297,15 @@ android {
         val chatClient = providers.gradleProperty("erpChatClientId").getOrElse("")
         require(Regex("[A-Za-z0-9_-]*").matches(chatClient)) { "erpChatClientId holds a character that does not belong in it" }
         buildConfigField("String", "CHAT_CLIENT_ID", "\"$chatClient\"")
+        // P73, chat phase 4: the alert gateway the chat server sends this phone's alerts to, and this app's ID there. Set
+        // privately (erpChatAlertsUrl, erpChatAlertsApp), never in this repository. The chat server calls that address, the
+        // phone never does, so it may be plain http inside the chat stack. Either of them empty: no chat alerts.
+        val chatAlertsUrl = providers.gradleProperty("erpChatAlertsUrl").getOrElse("")
+        require(chatAlertsUrl.isEmpty() || Regex("https?://[A-Za-z0-9.-]+(:\\d{1,5})?/_matrix/push/v1/notify").matches(chatAlertsUrl)) { "erpChatAlertsUrl must be a host and the path /_matrix/push/v1/notify" }
+        buildConfigField("String", "CHAT_ALERTS_URL", "\"$chatAlertsUrl\"")
+        val chatAlertsApp = providers.gradleProperty("erpChatAlertsApp").getOrElse("")
+        require(chatAlertsApp.length <= 64 && Regex("([A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+)?").matches(chatAlertsApp)) { "erpChatAlertsApp must be an app ID such as com.example.app" }
+        buildConfigField("String", "CHAT_ALERTS_APP", "\"$chatAlertsApp\"")
         // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
         // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
         val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
@@ -372,8 +392,47 @@ android {
             isIncludeAndroidResources = true
             // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
             // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
-            // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
-            all { it.systemProperty("erpFaceModelsForTests", providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)) }
+            // erpFaceModels is used when it is not set. Neither set: the run on the real strangers is skipped,
+            // and says so (allowed-skips.txt); the same cases on made-up strangers always run.
+            all {
+                val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
+                it.systemProperty("erpFaceModelsForTests", faceModelsForTests)
+                // P312's build cache keys tests on the folder's path only: strangers.bin (the one file RulesTest reads; its pin is
+                // in the app's source) is an input, so a changed file reruns the test instead of reusing a cached pass. The big
+                // model files are not inputs: hashing about 500 MB on every run would cost more than the cache saves.
+                if (faceModelsForTests.isNotEmpty()) {
+                    it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE).withPropertyName("faceStrangers")
+                }
+                // P312: screen tests in parallel test JVMs, sized per machine (erpTestForks in the machine's own
+                // gradle.properties, by its memory and cores); 1 when not set, as before.
+                it.maxParallelForks = providers.gradleProperty("erpTestForks").getOrElse("1").toInt()
+                if (robolectricJars.isNotEmpty()) {
+                    it.systemProperty("robolectric.offline", "true")
+                    it.systemProperty("robolectric.dependency.dir", robolectricJars)
+                    it.inputs.file(robolectricPins)
+                    it.doFirst {
+                        val pinned = robolectricPins.readLines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() && !line.startsWith("#") }
+                        // A jar in the folder without a pin would be one Robolectric could take unchecked: stop.
+                        val unpinned = File(robolectricJars).listFiles { f -> f.name.startsWith("android-all") && f.name.endsWith(".jar") }.orEmpty().map { f -> f.name }
+                            .filter { jar -> pinned.none { line -> line.endsWith(" $jar") } }
+                        check(unpinned.isEmpty()) { "Robolectric jars in $robolectricJars without a pin in gradle/robolectric-jars.sha256: $unpinned" }
+                        pinned.forEach { line ->
+                            val (want, name) = line.split(Regex("\\s+"), limit = 2)
+                            val jar = File(robolectricJars, name)
+                            check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars; place-robolectric-jars.sh fills it)" }
+                            // Streamed: the jars are 100-200 MB each.
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            jar.inputStream().buffered().use { input ->
+                                val buffer = ByteArray(1 shl 16)
+                                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                            }
+                            check(digest.digest().joinToString("") { b -> "%02x".format(b) } == want) { "Robolectric jar $name does not match its pinned SHA-256 (gradle/robolectric-jars.sha256)" }
+                        }
+                    }
+                } else {
+                    it.doFirst { logger.lifecycle("Robolectric jars: erpRobolectricJars is not set on this machine, so Robolectric downloads them itself, unchecked by our pins.") }
+                }
+            }
         }
     }
     lint {
@@ -385,6 +444,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
+        // P298: Timber arrives only inside MapLibre; our code logs with android.util.Log as before.
+        disable += "LogNotTimber"
     }
 }
 
@@ -428,6 +489,13 @@ dependencies {
     // SHA-256 in verification-metadata.xml). Only MatrixChat.kt may use it (a repository test), every call there
     // through `held`. Its own TLS trusts only the four bundled roots (ChatTrust); Sentry is never given a DSN.
     implementation("org.matrix.rustcomponents:sdk-android:26.11.17")
+    // The fence map (b144, coordinator 19 Dec 2026: MapLibre, never Google's maps): MapLibre Native's OpenGL ES build
+    // (the default android-sdk is the Vulkan build and requires Vulkan). BSD-2-Clause, Maven Central, 13.8.0 (Dec 2026):
+    // AAR 15.9 MB, arm64 libmaplibre.so 11 MB with 16 KB-aligned LOAD segments; brings geojson and turf 6.0.1 (Apache-2.0),
+    // gestures 0.0.4 (BSD-2), OkHttp 4.12.0, Timber 5.0.1, okio 3.6.0. OSV: no advisories (19 Dec 2026). Only
+    // MapLibreFenceMap.kt uses it, on a style with local sources only (the site's file and our own shapes), so its own
+    // network stack is never used; its Wi-Fi permission is removed in the manifest. SHA-256 in verification-metadata.xml.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).

@@ -106,12 +106,15 @@
   "boundary_corner_offset_max_m",
   "boundary_corner_offset_manual_max_m",
   "boundary_corner_min_stood",
+  "drawn_max_area_m2",
   "section_test_reports",
   "test_reports_per_hour",
   "test_reports_per_day",
   "test_reports_kept_per_phone",
   "test_report_store_mb",
-  "phone_report_screens"
+  "phone_report_screens",
+  "speed_record",
+  "speed_record_people_off"
  ],
  "fields": [
   {
@@ -195,9 +198,9 @@
    "fieldname": "date_format",
    "label": "How the app writes dates",
    "fieldtype": "Select",
-   "options": "d MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
-   "default": "d MMM yyyy",
-   "description": "Default d MMM yyyy; allowed d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"26 Nov 2026\" by default."
+   "options": "dd-MMM-yy\nd MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
+   "default": "dd-MMM-yy",
+   "description": "Default dd-MMM-yy; allowed dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"22-Dec-26\" by default."
   },
   {
    "fieldname": "time_format",
@@ -845,6 +848,13 @@
    "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
   },
   {
+   "fieldname": "drawn_max_area_m2",
+   "label": "Largest zone drawn on the map (m²)",
+   "fieldtype": "Int",
+   "default": "200000",
+   "description": "Default 200000 (20 hectares); allowed 10000 to 500000000. A larger drawing is refused (area_too_large). Never above the site config's max_area_m2, which walked zones and circles keep (P298)."
+  },
+  {
    "fieldname": "section_test_reports",
    "fieldtype": "Section Break",
    "label": "Reports from phones (P331)"
@@ -884,6 +894,22 @@
    "options": "yes\nno",
    "default": "yes",
    "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record",
+   "label": "Phones record how fast the app works",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Times, sizes and counts of the app's own calls, sent once a day. No: nothing is recorded or taken, and what a phone has kept is deleted at its next start. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record_people_off",
+   "label": "People whose phones record no speed",
+   "fieldtype": "Small Text",
+   "description": "Default empty; allowed user accounts, one a line. Empty: nobody is left out. The list never goes to a phone. Security setting (owner only).",
    "permlevel": 1
   }
  ],

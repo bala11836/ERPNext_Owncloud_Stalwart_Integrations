@@ -3,8 +3,8 @@ package com.example.erp.core
 /**
  * A whole attendance sheet approved in one signed step (`review_many`, API.md "review and review_many"; b72).
  *
- * Read live with `approvals` for one site, never from a kept copy; only online: a decision is never sent later
- * (Outbox C15, SendClass.NEVER). One request ID per sheet as the person saw it, so a resend after a lost answer is
+ * Read live with `approvals` for one site, never from a kept copy. Signed and sent, its answer lost or without signal, it
+ * is kept and sent again like every signed decision (core `SignedDecision` SD6). One request ID per sheet as the person saw it, so a resend after a lost answer is
  * carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
  *
  * Path table (one test each in SheetReviewTest):
@@ -27,6 +27,10 @@ package com.example.erp.core
  * |     |                                                         | P332: only when `warnings` is outside_zones alone |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
+ * | S16 | P319: a kept sheet the outbox sent, or that had arrived | [told]: "Approval sent." only when every entry was approved; |
+ * |     |                                                         | else how many were not changed (P315), or that the app cannot |
+ * |     |                                                         | tell                                                          |
+ * | S17 | P319: a lost answer the page finds had arrived          | [firstAnswer]: the results per entry, as if it had come       |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -179,6 +183,28 @@ object SheetReview {
             "$unknown with no answer: the app cannot tell whether ${if (unknown == 1) "it was" else "they were"} approved. Read the sheet again.".takeIf { unknown > 0 },
         ).joinToString(" ").ifEmpty { "Nothing was approved." }
     }
+
+    /** S17: the results per entry in `request_status`'s `found[]` (plain values), from this call's first answer; null: none that can be read. */
+    fun firstAnswer(found: Any?): List<*>? = (found as? List<*>)?.firstNotNullOfOrNull { row ->
+        // The server keeps `review_many`'s answer as the bare list; the call itself answers it under `results`.
+        (row as? Map<*, *>)?.takeIf { it["what"] == "call" && it["method"] == "review_many" }?.get("answer")
+            ?.let { (it as? Map<*, *>)?.get("results") ?: it } as? List<*>
+    }
+
+    /**
+     * S16: what the outbox says of a kept sheet once the server took it: [names] as the call sent them, [answer] the
+     * results per entry. A sheet's answer is a 200 even when the server left entries out, so it is never only "sent".
+     */
+    fun told(id: String, names: Any?, answer: Any?): Told {
+        val results = results(answer, (names as? List<*>).orEmpty().mapNotNull { ((it as? Map<*, *>)?.get("name") as? String)?.trim() })
+        if (allDone(results)) return Told(id, SignedDecision.SENT, ok = true)
+        if (results.isEmpty() || results.any { !it.told }) return Told(id, SENT_NOT_KNOWN, ok = false)
+        // P315 (owner, 23 Dec 2026): the count only, never a name; "changed" is true for an approval and a rejection alike.
+        val not = results.count { !it.done }
+        return Told(id, "Sent. ${if (not == 1) "1 worker was" else "$not workers were"} not changed. Read the sheet again.", ok = false)
+    }
+
+    const val SENT_NOT_KNOWN = "Attendance sheet sent, but the app cannot tell whether every entry was approved. Open the sheet again to look at what is left."
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */
     fun whole(result: SaveResult, code: String?): Said = Approvals.said(Verdict.APPROVE, result, code)

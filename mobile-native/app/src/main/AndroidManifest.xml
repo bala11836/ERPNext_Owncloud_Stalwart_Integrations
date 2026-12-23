@@ -14,6 +14,9 @@
          Alerts screen leads there. Used for nothing else: the app draws no windows over other apps. Where a phone
          lacks the setting, or the person leaves it off, an approval comes as a banner. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- P334: Android's own question "let the app run in the background", asked once after sign-in, so alerts and unsent
+         check-ins are not held back. Google Play may refuse this permission: look at it again before publishing there. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- "Remind me in 2 hours" is kept by the phone's alarm service, which forgets it at a restart: the app is told
          that the phone restarted and sets the reminder again. Nothing else happens then. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -22,6 +25,8 @@
          only while the app is in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- b144: MapLibre asks for Wi-Fi state; the fence map reads only a file on the phone, so it is left out. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
     <!-- P288: location "Allow all the time", asked on This phone after a page that says what is noted, only where the
          company switched it on. The phone's own geofencing then reports only when the key phone enters or leaves the
          circle of the person's own site; the app keeps the time and the accuracy, during the shift only, never a
@@ -188,6 +193,13 @@
              pushes away, and rings once with the count when something new has no alert. Only the job scheduler binds it. -->
         <service
             android:name=".WaitCheck"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- b137: brings back the "decisions waiting to send" entry when a network returns and 2 hours before they
+             expire; it never sends or reads anything. Only the job scheduler binds it. -->
+        <service
+            android:name=".DecisionReminder"
             android:directBootAware="false"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

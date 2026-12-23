@@ -43,6 +43,18 @@ class Safe(context: Context, file: String = FILE) {
         return Session.withKey { Seal.open(it, name, sealed) }?.toString(Charsets.UTF_8)
     }
 
+    /**
+     * As [get], but what is stored and does not open with the open key (damaged) reads as "", which no kept value is: so
+     * null is only "nothing stored" or "the app is locked", and a locked app is never taken for damage (P370).
+     */
+    fun read(name: String): String? {
+        val sealed = prefs.getString(name, null) ?: return null
+        val opened = Session.withKey { key ->
+            runCatching { Base64.decode(sealed, Base64.NO_WRAP) }.getOrNull()?.let { Seal.open(key, name, it) } ?: ByteArray(0)
+        }
+        return opened?.toString(Charsets.UTF_8)
+    }
+
     /** One value goes (the tokens when the server ended the sign-in). Works while locked: removing needs no key. */
     fun remove(name: String) = prefs.edit(commit = true) { remove(name) }
 
@@ -69,10 +81,12 @@ class Safe(context: Context, file: String = FILE) {
             val node = PrivateLink.wipe(context) // b94: the private-network node leaves; its sealed state and folder go
             wipeFault() // P323: nothing outside tests
             val emptied = clear(context, FILE)
+            DrawnWaiting.count = 0 // P298: the drawn fences that wait were in it (a key erase ends here too)
             val photos = ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             val copies = KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)
             val mail = MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
-            return emptied && node && photos && copies && mail // P323: each part reports whether it was done
+            val maps = ServerSiteMaps.wipe(context) // b144: the kept site maps and their open copies
+            return emptied && node && photos && copies && mail && maps // P323: each part reports whether it was done
         }
 
         /** P323: false when the file could not be emptied. */

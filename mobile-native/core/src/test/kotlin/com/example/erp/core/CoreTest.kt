@@ -187,7 +187,7 @@ class ReadBackTest {
         val evening = java.time.LocalDateTime.of(2026, 12, 3, 18, 4)
         val now = java.time.LocalDateTime.of(2026, 12, 20, 9, 0)
         try {
-            assertEquals("3 Dec 2026", Format.date(day))
+            assertEquals("03-Dec-26", Format.date(day))
             assertEquals("18:04", Format.time(evening))
             Format.use("dd/MM/yyyy", "12h")
             assertEquals("03/12/2026", Format.date(day))
@@ -204,13 +204,52 @@ class ReadBackTest {
             assertEquals("03-12-2026", Format.date(day))
             // Not one of the server's: the defaults, never a crash.
             Format.use("MM/dd/yyyy", "12h")
-            assertEquals("3 Dec 2026", Format.date(day))
+            assertEquals("03-Dec-26", Format.date(day))
             assertEquals("18:04", Format.time(evening))
             Format.use("d MMM yyyy", "13h")
             assertEquals("18:04", Format.time(evening))
-        } finally {
             Format.use("d MMM yyyy", "24h")
+            assertEquals("the look before P363 is still a choice", "3 Dec 2026", Format.date(day))
+            assertEquals("3 Dec, 18:04", Format.dateTime(evening, now))
+        } finally {
+            Format.use("dd-MMM-yy", "24h")
         }
+    }
+
+    /** P363: "22-Dec-26" is the default, with fixed English three-letter months whatever the phone's language. */
+    @Test
+    fun p363_theDefaultDateIs22Dec26OnEveryPhone() {
+        assertEquals("dd-MMM-yy", AppSettings.DEFAULTS.dateFormat)
+        val before = java.util.Locale.getDefault()
+        try {
+            for (tag in listOf("en-IN", "en-GB", "hi-IN", "te-IN", "de-DE", "ar-EG")) {
+                java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag))
+                Format.use("no such format", "24h") // an unknown value: the default
+                assertEquals(tag, "22-Dec-26", Format.date(java.time.LocalDate.of(2026, 12, 22)))
+                Format.use("dd-MMM-yy", "24h")
+                assertEquals(tag, "22-Dec-26", Format.date(java.time.LocalDate.of(2026, 12, 22)))
+                assertEquals(tag, "01-Sep-26", Format.date(java.time.LocalDate.of(2026, 9, 1)))
+                assertEquals("without the year", "01-Sep 08:57", Format.dayTime(java.time.LocalDateTime.of(2026, 9, 1, 8, 57)))
+                Format.use("d MMM yyyy", "24h")
+                assertEquals(tag, "1 Sep 2026", Format.date(java.time.LocalDate.of(2026, 9, 1)))
+            }
+        } finally {
+            java.util.Locale.setDefault(before)
+            Format.use("dd-MMM-yy", "24h")
+        }
+    }
+
+    /** P363: the month names are the app's own list: British data says "Sept", German "Dez.". Fails without the list. */
+    @Test
+    fun p363_theMonthNamesNeverComeFromLanguageData() {
+        val sept = java.time.LocalDate.of(2026, 9, 1)
+        val dec = java.time.LocalDate.of(2026, 12, 22)
+        for (locale in listOf(java.util.Locale.UK, java.util.Locale.GERMANY)) {
+            assertEquals("$locale", "01-Sep-26", Format.pattern("dd-MMM-yy", locale).format(sept))
+            assertEquals("$locale", "22-Dec-26", Format.pattern("dd-MMM-yy", locale).format(dec))
+        }
+        // Another year is written whole in a time too ("30 Dec 2025" kind of line).
+        assertEquals("22-Dec-1926, 08:57", Format.dateTime(java.time.LocalDateTime.of(1926, 12, 22, 8, 57), java.time.LocalDateTime.of(2026, 12, 22, 9, 0)))
     }
 
     /** S4 (NM-1): another person as "Name (Role)"; the name alone without a word; never a user ID. */

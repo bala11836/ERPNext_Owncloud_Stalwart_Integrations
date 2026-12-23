@@ -1319,7 +1319,7 @@ class Records(unittest.TestCase):
                      '"erpnext_drive_integrations.custom_hr.attendance_exception.remind"'):
             self.assertIn(part, hooks)
         api = (HR / 'api.py').read_text(encoding='utf-8')
-        self.assertIn("@frappe.whitelist(methods=['GET'])\ndef attendance_exceptions(site=None, state=None, kind=None):",
+        self.assertIn("@frappe.whitelist(methods=['GET'])\ndef attendance_exceptions(site=None, state=None, kind=None, cancelled_days=None):",
                       api)
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef attendance_exception_detail(name):", api)
         self.assertIn("@frappe.whitelist(methods=['POST'])\ndef attendance_exception_review(name, cause=None, "
@@ -1534,7 +1534,7 @@ class AttendanceAfterRejection(Base):
         for function in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
             for call in (n for n in ast.walk(function) if isinstance(n, ast.Call) and names_attendance(n)):
                 how = ast.unparse(call.func)
-                if how == 'frappe.db.get_value':
+                if how in ('frappe.db.get_value', 'frappe.get_all'):  # reads
                     continue
                 self.assertEqual(how, 'frappe.get_doc', function.name)
                 made.append(function)
@@ -2903,6 +2903,91 @@ class CancelDay(Base):
         self.assertEqual([b[0] for b in self.bells], ['pm@x', 'sup@x'], 'a worker without the app')
         self.assertFalse(self.records)
 
+    def test_a_failing_notice_never_undoes_the_cancel(self):
+        def broken(*a, **kw):
+            raise RuntimeError('notification service down')
+        self.patch(self.notices, 'notify', broken)
+        marked, rolled, errors = [], [], []
+        self.patch(self.frappe.db, 'savepoint', marked.append)
+        self.patch(self.frappe.db, 'rollback', lambda **kw: rolled.append(kw.get('save_point')))
+        self.patch(self.frappe, 'log_error', lambda *a, **kw: errors.append(kw.get('title')))
+        self.assertEqual(self.act()['state'], 'Cancelled')
+        self.assertEqual((marked[-1:], rolled, len(errors)), (['cancelled_day_notice'], ['cancelled_day_notice'], 1),
+                         'only its own writes undone, logged')
+        self.assertEqual([b[0] for b in self.bells], ['worker@x', 'pm@x', 'sup@x'], 'everybody is still told')
+
+    def inbox_of(self, user, logs):
+        """(notices, unread on the phone's home) of the real `team_tasks.inbox.items` and `phone_app.home`, for a person
+        without any read right on the Desk; only the task list and the person's level are stood in."""
+        import importlib
+        f, u = self.frappe, sys.modules['frappe.utils']
+        kept = {n: m for n, m in sys.modules.items() if n.startswith(('erpnext_drive_integrations.team_tasks',
+                                                                       'erpnext_drive_integrations.phone_app'))}
+        def restore():
+            for name in [n for n in sys.modules if n.startswith(('erpnext_drive_integrations.team_tasks',
+                                                                 'erpnext_drive_integrations.phone_app'))]:
+                del sys.modules[name]
+            sys.modules.update(kept)
+        for name in kept:
+            del sys.modules[name]
+        base = f.get_all
+
+        def get_all(doctype, filters=None, fields=None, **kw):
+            if doctype == 'Notification Log':
+                return [Row({k: d.get(k) for k in fields}) for d in logs if d['for_user'] == filters['for_user']]
+            if doctype == RECORD:
+                filters = {k: v for k, v in filters.items() if k != 'waiting_since'}
+                return [Row(d) for d in self.records.values() if matches(d, filters)]
+            return base(doctype, filters=filters, fields=fields, **kw)
+        stood = {'get_all': get_all, 'get_list': lambda *a, **k: [], 'has_permission': lambda *a, **k: False,
+                 'get_meta': lambda doctype: types.SimpleNamespace(has_field=lambda field: field in ('subject', 'read_at'),
+                                                                   get_title_field=lambda: 'name'),
+                 'cache': types.SimpleNamespace(), 'get_cached_doc': lambda *a: Row()}
+        missing = object()
+        before = {name: getattr(f, name, missing) for name in stood}
+        exists, count = f.db.exists, getattr(f.db, 'count', missing)
+        try:
+            for name, value in stood.items():
+                setattr(f, name, value)
+            f.db.exists = lambda doctype, name=None: name == RECORD if doctype == 'DocType' else exists(doctype, name)
+            f.db.count = lambda doctype, filters: sum(1 for d in logs if d['for_user'] == filters['for_user'] and not d['read'])
+            f.session.user = user
+            inbox = importlib.import_module('erpnext_drive_integrations.team_tasks.inbox')
+            home = importlib.import_module('erpnext_drive_integrations.phone_app.home')
+            inbox._me = lambda: {'user': user, 'level': inbox.rules.MEMBER, 'team': set(), 'departments': set()}
+            inbox.service = types.SimpleNamespace(today=lambda: NOW.date(), rows=lambda: [], soon_days=lambda: 3)
+            return inbox.items()['inform'], home._own(user)['alerts']['unread']
+        finally:
+            f.db.exists = exists
+            for target, values in ((f, before), (f.db, {'count': count})):
+                for name, value in values.items():
+                    delattr(target, name) if value is missing else setattr(target, name, value)
+            restore()
+
+    def logs(self):
+        return [dict(name=f'N{n}', for_user=user, subject=text, document_type='Field Attendance Entry', document_name=name,
+                     read=0, creation=NOW) for n, (user, text, name) in enumerate(self.bells)]
+
+    def test_the_worker_without_a_read_right_finds_the_notice_in_the_inbox(self):
+        self.act()
+        found, unread = self.inbox_of('worker@x', self.logs())
+        self.assertEqual([(n['doctype'], n['name'], n['reason'], n['title'], n['path']) for n in found],
+                         [('Field Attendance Entry', 'FAE-1', 'day_cancelled', self.bells[0][1], None)],
+                         'the word the app opens it by; nothing opens on the Desk')
+        self.assertEqual(unread, len(found), "the home's bell and the Inbox say the same")
+        self.assertEqual(self.m.exc.own_cancelled('FAE-1', 'worker@x')['name'], 'FAE-1')
+
+    def test_no_other_notice_about_an_entry_reaches_them(self):
+        self.act()
+        earlier = dict(self.logs()[0], name='N9', subject='Attendance approved')  # their own check-in, approved before
+        found, _ = self.inbox_of('worker@x', [earlier, *self.logs()])
+        self.assertEqual([n['key'] for n in found], ['log/N0'], 'the earlier notice does not borrow the word')
+        self.assertEqual(self.inbox_of('sup@x', self.logs())[0], [], 'who marked it: no word, no right, no notice')
+        # The same record in another person's hands, or of a day that is not cancelled, opens nothing.
+        for change in ({'employee': 'EMP-1', 'state': 'Approved'}, {'employee': 'EMP-2', 'state': 'Cancelled'}):
+            self.entries['FAE-1'].update(change)
+            self.assertEqual(self.inbox_of('worker@x', self.logs())[0], [], change)
+
     def test_only_hr_of_the_site_who_did_not_mark_or_check(self):
         only = 'Only the HR Exec of this site or the HR Head can cancel an approved day.'
         self.frappe.roles['other@x'] = {'HR User'}
@@ -2912,7 +2997,11 @@ class CancelDay(Base):
         for user in ('pm@x', 'pmhr@x', 'admin@x', 'sup@x', 'clerk@x', 'other@x'):  # pmhr@x: a project manager who is HR too
             self.no('not_allowed', only, user=user)
         self.employees['EMP-1'] = 'hrx@x'
-        self.no('not_allowed', only)
+        mine = 'This is your own day, so you cannot cancel it. Ask another HR person to cancel it.'
+        self.no('own_record', mine)
+        self.entries['FAE-1']['captured_by'] = 'hrx@x'  # their own check-in: still said as their own day
+        self.no('own_record', mine)
+        self.approved()
         self.employees['EMP-1'] = None
         own = ('You marked or checked this worker on that day, so you cannot cancel the day yourself. Ask another HR person to '
                'cancel it.')
@@ -3077,6 +3166,53 @@ class CancelDay(Base):
 
 
 
+class ClosedList(Base):
+    """P24: the list of problems for apps that do and do not know the kind Approved day cancelled, and its newest first."""
+
+    def setUp(self):
+        super().setUp()
+        base = self.frappe.get_all
+
+        def get_all(doctype, filters=None, fields=None, order_by=None, limit=None, **kw):
+            rows = base(doctype, filters=filters, fields=fields, **kw)
+            if doctype == EXCEPTION:
+                field, way = order_by.split()
+                rows = sorted(rows, key=lambda d: d[field], reverse=way == 'desc')[:limit]
+            return rows
+        self.patch(self.frappe, 'get_all', get_all)
+        self.frappe.session.user = 'hr@x'
+
+    def problem(self, name, kind='Rejection', state='Closed', days=0):
+        self.exceptions[name] = Row(name=name, kind=kind, state=state, site='SITE-1', employee='EMP-1',
+                                    opened_at=NOW - timedelta(days=days))
+
+    def names(self, **asked):
+        return [r['name'] for r in self.m.exc.listing(**asked)]
+
+    def test_an_older_app_gets_no_cancelled_day(self):
+        self.problem('new', 'Approved day cancelled')
+        self.problem('old', days=2)
+        self.assertEqual(self.names(state='Closed'), ['old'], 'it could not read the list')
+        for yes in (1, '1', 'true'):
+            self.assertEqual(self.names(state='Closed', cancelled_days=yes), ['new', 'old'])
+        self.assertEqual(self.names(state='Closed', cancelled_days='0'), ['old'])
+        self.assertEqual(self.names(state='Closed', kind='Approved day cancelled'), ['new'], 'who asks for the kind knows it')
+        self.assertEqual(self.names(state='Closed', kind='Rejection', cancelled_days=1), ['old'])
+
+    def test_a_day_cancelled_today_is_in_the_list_after_more_than_200_closed_ones(self):
+        for n in range(230):
+            self.problem(f'old{n:03d}', days=230 - n)
+        self.problem('today', 'Approved day cancelled')
+        found = self.names(state='Closed', cancelled_days=1)
+        self.assertEqual((found[:2], len(found)), (['today', 'old229'], 200))
+
+    def test_what_is_open_stays_oldest_first(self):
+        self.problem('b', state='Open', days=1)
+        self.problem('a', state='Under review', days=5)
+        self.assertEqual(self.names(), ['a', 'b'])
+        self.assertEqual(self.names(state='Open'), ['b'])
+
+
 class OpenDays(Base):
     """P24 (owner, 23 December 2026, #225): the approved days HR opens to cancel one, and the cancelled day its worker
     opens from the notice. Worker, site, date and state only: never the photo or the place."""
@@ -3085,30 +3221,44 @@ class OpenDays(Base):
     def setUp(self):
         super().setUp()
         test, f, base = self, self.frappe, self.frappe.get_all
-        self.asked = []
+        self.asked, self.days, self.records_of = [], {}, {}
 
-        def get_all(doctype, filters=None, fields=None, **kw):
+        def get_all(doctype, filters=None, fields=None, pluck=None, **kw):
+            if doctype == 'Attendance':
+                return [Row({k: d.get(k) for k in fields}) for d in test.days.values() if matches(d, filters)]
+            if doctype == 'Employee':
+                rows = [d for d in test.people() if matches(d, filters)]
+                return [d[pluck] for d in rows] if pluck else [Row({k: d.get(k) for k in fields}) for d in rows]
             if doctype != 'Field Attendance Entry':
-                return base(doctype, filters=filters, fields=fields, **kw)
+                return base(doctype, filters=filters, fields=fields, pluck=pluck, **kw)
             test.asked.append((filters, fields, kw))
             rows = [d for d in test.entries.values()
                     if matches(dict(d, attendance_date=str(d['attendance_date'])), filters)]
             rows.sort(key=lambda d: (d['site'], d['employee_name'], d['name']))
-            start = kw['limit_start']
-            return [Row({k: d.get(k) for k in fields}) for d in rows[start:start + kw['limit_page_length']]]
+            return [Row({k: d.get(k) for k in fields}) for d in rows]
         self.patch(f, 'get_all', get_all)
+        value = f.db.get_value
+        self.patch(f.db, 'get_value', lambda doctype, name=None, fields=None, as_dict=False, **kw: next(
+            (Row(d) for d in self.people() if d['name'] == name), None) if doctype == 'Employee' and isinstance(fields, list)
+            else value(doctype, name, fields, as_dict, **kw))
         self.employees['EMP-1'] = 'worker@x'
         self.day('FAE-1')
         self.day('FAE-2', site='SITE-2')
         f.roles['nosite@x'] = {'HR User'}
         from erpnext_drive_integrations.custom_hr import teams
+        self.exec_sites = next(v for m, n, v in self.patched if m is teams and n == 'hr_exec_sites')  # the real one
         self.patch(teams, 'hr_exec_sites', lambda user: ['SITE-1'] if user == 'hrx@x' else [])
         f.session.user = 'hrx@x'
+
+    def people(self):
+        return [Row({'name': name, 'user_id': user, **self.records_of.get(name, {})}) for name, user in self.employees.items()]
 
     def day(self, name, site='SITE-1', **more):
         doc = self.entry(name, state='Approved', attendance_status='Present', work_from_home=0)
         doc.update({'site': site, 'photo': '/private/files/a.jpg', 'latitude': 17.1, 'longitude': 78.1, 'accuracy_m': 5,
-                    'check_in_time': NOW, 'remarks': 'r', 'review_remarks': 'seen', 'reviewed_by': 'pm@x'}, **more)
+                    'check_in_time': NOW, 'remarks': 'r', 'review_remarks': 'seen', 'reviewed_by': 'pm@x',
+                    'attendance': 'ATT-' + name}, **more)
+        self.days['ATT-' + name] = Row(name='ATT-' + name, custom_field_entry=name, docstatus=1, status='Present')
         return doc
 
     def listed(self, user='hrx@x', **asked):
@@ -3140,7 +3290,69 @@ class OpenDays(Base):
         self.assertEqual(set(answer), {'days', 'more'})
         self.assertEqual(answer['days'], [dict(name='FAE-1', revision=2, employee='EMP-1', employee_name='Asha Worker',
                                                site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, state='Approved')])
-        self.assertEqual(set(self.asked[0][1]) | {'site_label'}, self.ROW, 'nothing else is read')
+        self.assertEqual(set(self.asked[0][1]) | {'site_label'}, self.ROW | {'attendance'}, 'nothing else is read')
+
+    def test_a_day_a_later_leave_changed_is_not_listed(self):
+        # The cancel would answer "This day changed after you opened it. Open it again." at every try.
+        for change in ({'status': 'On Leave'}, {'status': 'Half Day'}, {'docstatus': 2}, {'docstatus': 0}, {'custom_field_entry': 'FAE-9'}):
+            with self.subTest(change):
+                self.day('FAE-1')
+                self.day('FAE-3')
+                self.days['ATT-FAE-1'].update(change)
+                self.assertEqual(self.names(), ['FAE-3'])
+        self.day('FAE-1', attendance=None)
+        self.assertEqual(self.names(), ['FAE-3'])
+
+    def test_hr_does_not_find_their_own_day(self):
+        self.employees['EMP-2'] = 'other@x'
+        self.day('FAE-3', employee='EMP-2')
+        self.assertEqual(self.names(), ['FAE-1', 'FAE-3'])
+        self.employees['EMP-1'] = 'hrx@x'
+        self.assertEqual(self.names(), ['FAE-3'], 'the linked user')
+        self.assertEqual(self.names('hr@x', site='SITE-1'), ['FAE-1', 'FAE-3'], 'another HR person does')
+        # As `same_human`, under any account: a mail on the record, or the mobile of a second record of theirs.
+        self.employees.update({'EMP-1': None, 'EMP-9': 'hrx@x'})
+        self.records_of = {'EMP-1': {'company_email': 'HRX@x '}}
+        self.assertEqual(self.names(), ['FAE-3'])
+        self.records_of = {'EMP-1': {'cell_number': '+91 90000 00001'}, 'EMP-9': {'cell_number': '9000000001'}}
+        self.assertEqual(self.names(), ['FAE-3'])
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        self.assertEqual([work_from_home.same_human('hrx@x', e) for e in ('EMP-1', 'EMP-2')], [True, False], 'the same rule')
+
+    def test_a_page_is_full_also_when_days_were_left_out(self):
+        for n in range(3, 7):
+            self.day(f'FAE-{n}')
+        self.days['ATT-FAE-3']['status'] = 'On Leave'
+        pages = [self.listed(start=start, limit=2) for start in (0, 2)]
+        self.assertEqual([([r['name'] for r in p['days']], p['more']) for p in pages],
+                         [(['FAE-1', 'FAE-4'], True), (['FAE-5', 'FAE-6'], False)])
+
+    def test_a_switched_off_membership_or_site_opens_nothing(self):
+        # The real teams.hr_exec_sites, its SQL run on a small database.
+        import sqlite3
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'hr_exec_sites', self.exec_sites)
+        self.patch(teams, 'holds_role', lambda user, role: role in self.frappe.roles.get(user, set()))
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('CREATE TABLE `tabField Site Member` (parent, user, enabled, team_role);'
+                         'CREATE TABLE `tabField Site` (name, enabled);')
+
+        def sql(query, values=None, pluck=False, **kw):
+            rows = db.execute(query.replace('%s', '?'), values).fetchall()
+            return [row[0] for row in rows] if pluck else rows
+        self.patch(self.frappe.db, 'sql', sql)
+        for membership, site, role, names in ((1, 1, 'HR Exec', ['FAE-1']), (0, 1, 'HR Exec', None), (1, 0, 'HR Exec', None),
+                                              (1, 1, 'Supervisor', None)):
+            with self.subTest(membership=membership, site=site, role=role):
+                db.executescript('DELETE FROM `tabField Site Member`; DELETE FROM `tabField Site`;')
+                db.execute('INSERT INTO `tabField Site Member` VALUES (?, ?, ?, ?)', ('SITE-1', 'hrx@x', membership, role))
+                db.execute('INSERT INTO `tabField Site` VALUES (?, ?)', ('SITE-1', site))
+                for asked in ({}, {'site': 'SITE-1'}):
+                    if names:
+                        self.assertEqual(self.names(**asked), names)
+                    else:
+                        self.assertEqual(self.code(lambda: self.listed(**asked)), 'not_allowed')
 
     def test_only_days_the_cancel_can_take_back(self):
         for more in ({'state': 'Submitted'}, {'state': 'Cancelled'}, {'state': 'Rejected'}, {'attendance_status': 'Absent'},

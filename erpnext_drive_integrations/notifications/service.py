@@ -420,6 +420,12 @@ def remind():
     return reminded
 
 
+def _open_link(notice):
+    if notice.reason in rules.APP_ONLY:
+        return ''
+    return f' <a href="{frappe.utils.get_url_to_form(notice.reference_doctype, notice.reference_name)}">{_("Open it")}</a>'
+
+
 def mail_notices():
     """Hourly: the notices a person has not read in the Inbox 4 hours after they came, in one mail per person,
     once, only between 07:00 and 21:00 (owner, 29 November 2026; defaults, set in Notification Service Settings). Each
@@ -428,17 +434,15 @@ def mail_notices():
     if not t.notice_mail:
         return 0
     rows = frappe.get_all(RECORD, filters={'kind': rules.INFORM, 'waiting_since': ['>=', now - t.notice_mail_within]},
-                          fields=['name', 'user', 'waiting_since', 'read_at', 'mailed_at', 'subject',
+                          fields=['name', 'user', 'waiting_since', 'read_at', 'mailed_at', 'subject', 'reason',
                                   'reference_doctype', 'reference_name'])
     mailed = 0
     for user, notices in rules.notices_to_mail(now, rows, t).items():
         address = frappe.db.get_value('User', {'name': user, 'enabled': 1}, 'email')
         if not address:
             continue
-        lines = ''.join(
-            f'<li>{frappe.utils.escape_html(n.subject or _("There is a notice for you."))} '
-            f'<a href="{frappe.utils.get_url_to_form(n.reference_doctype, n.reference_name)}">{_("Open it")}</a></li>'
-            for n in notices)
+        lines = ''.join(f'<li>{frappe.utils.escape_html(n.subject or _("There is a notice for you."))}{_open_link(n)}</li>'
+                        for n in notices)
         frappe.sendmail(recipients=[address], subject=_('Notices you have not read yet'),
                         message=f'<p>{_("These notices are waiting in your Inbox:")}</p><ul>{lines}</ul>')
         for notice in notices:

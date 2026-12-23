@@ -344,8 +344,8 @@ def review_many(names, decision, remarks='', request_id=None, cause=None):
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
 # checks on the server that the person holds a review role (Field Attendance Exception Settings).
 @frappe.whitelist(methods=['GET'])
-def attendance_exceptions(site=None, state=None, kind=None):
-    return attendance_exception.listing(site, state, kind)
+def attendance_exceptions(site=None, state=None, kind=None, cancelled_days=None):
+    return attendance_exception.listing(site, state, kind, cancelled_days)
 
 
 @frappe.whitelist(methods=['GET'])

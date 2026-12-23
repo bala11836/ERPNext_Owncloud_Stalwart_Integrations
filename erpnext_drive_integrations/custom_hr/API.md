@@ -1276,8 +1276,10 @@ closed) and `days_open` (whole days since it was opened).
 
 Takes optionally `site` (one site), `state` (`Open`, `Under review` or `Closed`; any other value is refused with
 417, code `state_unknown`) and `kind` (`Rejection`, `Supervisor review`, `No-location review` or `Approved day cancelled`; otherwise `kind_unknown`). Without
-`state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, oldest first, at most
-200. Since 10 December 2026 (NP-11, NM-1) each exception here and in `attendance_exception_detail` also carries
+`state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, at most 200, oldest first;
+with `state` `Closed` newest first, so one closed today is always in it (P24). **`cancelled_days`** (P24), optional: `1` from an app
+that knows the kind `Approved day cancelled`. Without it, and without asking for that `kind`, the list leaves those out, because an
+older app cannot read a list that has them (they are always `Closed`, so only that list has any). Since 10 December 2026 (NP-11, NM-1) each exception here and in `attendance_exception_detail` also carries
 `captured_by_name`, `rejected_by_name`, `supervisor_name`, `reviewed_by_name` (as `entry`'s `captured_by_name`) and
 `captured_by_role_word`, `rejected_by_role_word`, `supervisor_role_word`, `reviewed_by_role_word` (the role word at
 the exception's site, as `entry`'s `captured_by_role_word`).
@@ -1359,7 +1361,8 @@ submit an Attendance) come back as Frappe's errors, and nothing is kept.
 (P24; owner, 23 December 2026.) The approved days of one date that HR may open to reach the cancel below. Takes `day`
 (`YYYY-MM-DD`, not after today), optionally `site` (one site), `start` (default 0) and `limit` (1 to 50, default 20). Who:
 the HR Head (every site's) and an HR Exec (their sites' only); never a project manager of any site, and not the admin, as
-for the cancel itself. Only days `attendance_day_cancel` can take back: approved as Present, not work from home.
+for the cancel itself. Only days `attendance_day_cancel` can take back: approved as Present, not work from home, the HR Attendance
+still as the approval left it (not cancelled, or changed by a leave or request approved later). Never the person's own day.
 
 Answers `days[]`, by site and worker: `name` (the Field Attendance Entry), `revision` (both are what the cancel needs),
 `employee`, `employee_name`, `site`, `site_label` (the site's name), `attendance_date` and `state` (`Approved`); and
@@ -1380,7 +1383,9 @@ row as in `attendance_days_approved`, with `state` `Cancelled`. Only to the work
 when a supervisor marked it, and only while the entry is `Cancelled`. No photo, no place, no reason, not who cancelled it. For anybody
 else, any other state and an unknown name the answer is the same: `not_allowed` (403).
 
-The app knows the notice by its `reason` `day_cancelled` in `team_tasks.inbox.items` (`inform`), never by its sentence. While the
+The app knows the notice by its `reason` `day_cancelled` in `team_tasks.inbox.items` (`inform`), never by its sentence. The worker has no
+right to read the entry, so this is the only notice about an entry the Inbox gives them, only for their own cancelled day, with `path`
+`null`: nothing opens on the Desk, and the 4-hour mail has no link for it. While the
 notification service is off (`cloud_features.notifications`) the notice has no reason, and the app does not open it.
 
 ### `attendance_day_cancel` (POST)
@@ -1403,8 +1408,8 @@ Answers `name`, `state` (`Cancelled`), `revision` (the new one), `attendance` (t
 
 | Code | Why |
 |---|---|
-| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager of any site; the worker |
-| `own_record` (403) | the person captured or verified an entry of that worker on that day, at any site; another HR person cancels it |
+| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager of any site |
+| `own_record` (403) | it is the person's own day, under any account (its own sentence); or the person captured or verified an entry of that worker on that day, at any site; another HR person cancels it |
 | `not_found` | no such entry |
 | `changed` (`TimestampMismatchError`) | no `revision`, or not the entry's now; the entry is not `Approved` (any more); or its Attendance is not as the approval left it (cancelled, or changed by a leave or request approved later, which is put right first) |
 | `payroll_done` | a submitted salary slip covers the day; a draft slip does not |

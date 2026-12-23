@@ -507,9 +507,11 @@ def _row(doc, user, now):
     return out
 
 
-def listing(site=None, state=None, kind=None):
+def listing(site=None, state=None, kind=None, cancelled_days=None):
     """The exceptions for the signed-in reviewer: by default those not closed (Open and Under review), oldest
-    first, at most 200; `state` picks one state, `site` one site, `kind` one kind."""
+    first, at most 200; `state` picks one state (Closed: newest first, so what was closed today is always there), `site`
+    one site, `kind` one kind. P24: an app that knows the kind Approved day cancelled says so with `cancelled_days` 1, or
+    asks for that kind; an older one cannot read a list with it, so it gets none of them."""
     user = require_reviewer()
     if state not in (None, '') and state not in rules.STATES:
         service.stop('Choose Open, Under review or Closed.', 'state_unknown')
@@ -520,8 +522,11 @@ def listing(site=None, state=None, kind=None):
         filters['site'] = site
     if kind:
         filters['kind'] = kind
+    elif not domain.flag(cancelled_days):
+        filters['kind'] = ['in', [k for k in rules.KINDS if k != rules.DAY_CANCELLED]]
     now = now_datetime()
-    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='opened_at asc', limit=1000)
+    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, limit=1000,
+                          order_by='opened_at desc' if state == rules.CLOSED else 'opened_at asc')
     return with_people([_row(row, user, now) for row in rows if may_see(row, user)][:200])
 
 
@@ -768,16 +773,18 @@ ENTRY = 'Field Attendance Entry'
 
 
 def _cancel_refusal(doc, user):
-    """None when this person may cancel the approved day, else the refusal's code: HR, that is the HR Exec of its site
-    or the HR Head; never a project manager, the worker (under any account) or, `own_record`, who marked or checked the
-    worker that day at any site."""
-    from erpnext_drive_integrations.custom_hr import hr_writes, teams
+    """None when this person may cancel the approved day, else (sentence, code): HR, that is the HR Exec of its site or
+    the HR Head; never a project manager, the worker (under any account) or who marked or checked the worker that day at
+    any site."""
+    from erpnext_drive_integrations.custom_hr import guards, hr_writes, teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if project_manager_anywhere(user) or not (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)):
-        return 'not_allowed'
+        return rules.CANCEL_HR_ONLY, 'not_allowed'
+    if hr_writes.own(doc.get('employee'), user):
+        return rules.CANCEL_OWN, 'own_record'
     if _own_mark(doc.get('employee'), doc.get('attendance_date'), user):
-        return 'own_record'
-    return 'not_allowed' if hr_writes.own(doc.get('employee'), user) else None
+        return guards.CANCEL_BY_ANOTHER, 'own_record'
+    return None
 
 
 def cancel_day(name, what=None, cause=None, reason=None, revision=None):
@@ -788,16 +795,14 @@ def cancel_day(name, what=None, cause=None, reason=None, revision=None):
     cause and the reason, closed at once. Only a day approved as Present, as the approval left it: a day of work from
     home belongs to its leave. Refusals: not_allowed, own_record, changed, what_unknown, cause_unknown, reason_needed,
     reason_too_long, not_cancellable, payroll_done, status_changed, refused."""
-    from erpnext_drive_integrations.custom_hr import guards, hr_writes, presence
+    from erpnext_drive_integrations.custom_hr import hr_writes, presence
     presence.decides(ENTRY, name)
     presence.guard('approve')
     user = require_user()
     doc = service.lock_entry_for_submission(name)  # the Employee row, then the entry (P332)
     refusal = _cancel_refusal(doc, user)
-    if refusal == 'own_record':
-        service.stop(guards.CANCEL_BY_ANOTHER, 'own_record', frappe.PermissionError)
     if refusal:
-        service.stop(rules.CANCEL_HR_ONLY, 'not_allowed', frappe.PermissionError)
+        service.stop(*refusal, frappe.PermissionError)
     what, cause, reason = service.fail_rule(rules.day_cancel, what, cause, reason)
     if doc.get('attendance_status') != 'Present' or doc.get('work_from_home'):
         service.stop(rules.UNREADABLE, 'not_cancellable')
@@ -839,16 +844,27 @@ def cancel_day(name, what=None, cause=None, reason=None, revision=None):
     worker = frappe.db.get_value('Employee', doc.employee, 'user_id')
     if worker:
         service.notify(worker, rules.WORKER_TOLD[what], doc)
-        if _feature('notifications'):
-            # The one word by which the app opens this notice as the one cancelled day (`cancelled_day`), as P325's.
-            from erpnext_drive_integrations.notifications import rules as notice_rules
-            from erpnext_drive_integrations.notifications import service as notices
-            notices.notify([worker], notice_rules.INFORM, ENTRY, doc.name, reason=rules.DAY_CANCELLED_REASON,
-                           state=doc.state, text=rules.WORKER_TOLD[what])
+        _tell_worker(worker, doc, rules.WORKER_TOLD[what])
     for person in sorted({doc.captured_by, doc.get('reviewed_by')} - {worker, user, None, '', 'Administrator', 'Guest'}):
         service.notify(person, rules.MARKER_TOLD, doc)
     return hr_writes.answered({'name': doc.name, 'state': doc.state, 'revision': doc.revision, 'attendance': day.name,
                                'attendance_record': record, 'exception': exception})
+
+
+def _tell_worker(worker, doc, text):
+    """The one word by which the app opens this notice as the one cancelled day (`cancelled_day`), as P325's
+    (`tell_hr_closed`): a failure here never undoes the cancel; what it wrote is rolled back and logged."""
+    if not _feature('notifications'):
+        return
+    frappe.db.savepoint('cancelled_day_notice')
+    try:
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        from erpnext_drive_integrations.notifications import service as notices
+        notices.notify([worker], notice_rules.INFORM, ENTRY, doc.name, reason=rules.DAY_CANCELLED_REASON,
+                       state=doc.state, text=text)
+    except Exception:
+        frappe.db.rollback(save_point='cancelled_day_notice')
+        frappe.log_error(title='Notice of a cancelled day cannot be opened by the worker')
 
 
 # What the list of approved days and the worker's cancelled day answer (owner, 23 December 2026, #225): worker, site, date
@@ -866,9 +882,10 @@ def _day_row(row, labels):
 def approved_days(day=None, site=None, start=0, limit=20):
     """The approved days of one date that HR may open to cancel one (`cancel_day`): for the HR Head every site's, for an
     HR Exec their sites' only, `site` narrows it to one; never for a project manager or the admin, as the cancel itself. Only
-    days `cancel_day` can take back: approved as Present, not work from home. Paged by site and worker (`start`,
+    days `cancel_day` can take back: approved as Present, not work from home, the HR Attendance still as the approval
+    left it (a leave approved later may have changed it), and never HR's own day. Paged by site and worker (`start`,
     `limit` 1 to 50; `more`)."""
-    from erpnext_drive_integrations.custom_hr import face_service, hr_writes, teams
+    from erpnext_drive_integrations.custom_hr import face_service, hr_writes, teams, work_from_home
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     user = require_user()
     sites = None if is_hr_head(user) else teams.hr_exec_sites(user)
@@ -879,19 +896,35 @@ def approved_days(day=None, site=None, start=0, limit=20):
     filters = {'attendance_date': day, 'state': 'Approved', 'attendance_status': 'Present', 'work_from_home': 0}
     if site or sites is not None:
         filters['site'] = str(site) if site else ['in', list(sites)]
-    rows = frappe.get_all(ENTRY, filters=filters, fields=DAY_FIELDS, order_by='site asc, employee_name asc, name asc',
-                          limit_start=start, limit_page_length=limit + 1)
+    # ponytail: reads the whole date and cuts the page here; the app asks one site. A joined query if an HR Head's date of
+    # every site gets slow.
+    rows = frappe.get_all(ENTRY, filters=filters, fields=DAY_FIELDS + ['attendance'],
+                          order_by='site asc, employee_name asc, name asc')
+    if rows:
+        left = {(a['name'], a['custom_field_entry']) for a in frappe.get_all('Attendance', filters={
+            'name': ['in', [r['attendance'] for r in rows if r.get('attendance')]], 'docstatus': 1, 'status': 'Present'},
+            fields=['name', 'custom_field_entry'])}
+        own = work_from_home.own_among(user, {r['employee'] for r in rows})
+        rows = [r for r in rows if (r.get('attendance'), r['name']) in left and r['employee'] not in own]
     labels = {}
-    return {'days': [_day_row(row, labels) for row in rows[:limit]], 'more': len(rows) > limit}
+    return {'days': [_day_row(row, labels) for row in rows[start:start + limit]], 'more': len(rows) > start + limit}
+
+
+def own_cancelled(name, user):
+    """The cancelled day `name` when it is this worker's own (the Employee's user) and still Cancelled, else None: what
+    `cancelled_day` answers, and the one thing that lets its notice into the worker's Inbox (team_tasks/inbox.py)."""
+    row = frappe.db.get_value(ENTRY, name, DAY_FIELDS, as_dict=True) if name and isinstance(name, str) else None
+    if (not row or row.get('state') != 'Cancelled' or not row.get('employee')
+            or frappe.db.get_value('Employee', row.get('employee'), 'user_id') != user):
+        return None
+    return row
 
 
 def cancelled_day(name=None):
     """The one day HR cancelled, for the worker its notice went to: their own (the Employee's user), only while it is
     Cancelled; anything else, an unknown name too, is refused alike. No photo, no place, no reason, not who cancelled it."""
-    user = require_user()
-    row = frappe.db.get_value(ENTRY, name, DAY_FIELDS, as_dict=True) if name and isinstance(name, str) else None
-    if (not row or row.get('state') != 'Cancelled' or not row.get('employee')
-            or frappe.db.get_value('Employee', row.get('employee'), 'user_id') != user):
+    row = own_cancelled(name, require_user())
+    if not row:
         service.stop('You cannot view this record.', 'not_allowed', frappe.PermissionError)
     return _day_row(row, {})
 

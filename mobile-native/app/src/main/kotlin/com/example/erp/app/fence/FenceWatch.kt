@@ -120,6 +120,9 @@ object FenceWatch {
         )
     }
 
+    /** P370: how many times are kept, also ones that cannot be read; null: not known (locked, or a list damaged as a whole). */
+    internal fun unsentCount(context: Context): Int? = kept(context)?.takeIf { kept -> kept.bad.none { it is String } }?.run { events.size + bad.size }
+
     /** F3: one crossing the phone reported; kept when it is one of the plan's sites inside its window. */
     internal fun heard(context: Context, site: String, entered: Boolean, atMs: Long, accuracyM: Float?, nowMs: Long = System.currentTimeMillis(), mock: Boolean = false): Boolean {
         if (Account.wipeDue(context)) { fences.stop(context); return false } // P323, as in [rewatch]

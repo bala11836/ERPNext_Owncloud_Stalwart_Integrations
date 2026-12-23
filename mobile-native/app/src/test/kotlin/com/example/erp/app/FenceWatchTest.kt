@@ -169,6 +169,7 @@ class FenceWatchTest {
         val bad = """{"id":"e-bad","entered":"later"}"""
         assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, "[$bad," + good.drop(1)))
         assertEquals(listOf("Site entry and exit times", "Site entry and exit times that cannot be read"), FenceWatch.unsentWords(app))
+        assertEquals("both are counted", 2, FenceWatch.unsentCount(app))
         assertTrue("a new one is kept", FenceWatch.heard(app, "SITE-A", false, ms("2026-12-16T18:10:00"), null))
         val sent = mutableListOf<String?>()
         assertEquals(FenceTimes.Step.DONE, FenceWatch.send(app, me, Transport { _, args, _ -> sent += args["request_id"]; Reply.Answer(200, fields = mapOf("name" to "FFE-1")) }))
@@ -191,6 +192,7 @@ class FenceWatchTest {
         assertTrue(FenceWatch.heard(app, "SITE-A", true, ms("2026-12-16T08:45:00"), 10f))
         (SendSafe.chip as PlayedChip).made = false
         assertNull("the key does not answer", SendSafe.read(app, SendSafe.FENCE_EVENTS))
+        assertNull("not known", FenceWatch.unsentCount(app))
         assertEquals(listOf("Site entry and exit times"), FenceWatch.unsentWords(app))
         assertEquals(FenceTimes.Step.KEEP, FenceWatch.send(app, me, Transport { _, _, _ -> error("nothing is sent") }))
         (SendSafe.chip as PlayedChip).made = true
@@ -203,6 +205,7 @@ class FenceWatchTest {
             val sent = mutableListOf<String?>()
             assertEquals(FenceTimes.Step.DONE, FenceWatch.send(app, me, Transport { _, args, _ -> sent += args["request_id"]; Reply.Answer(200, fields = mapOf("name" to "FFE-1")) }))
             assertEquals(1, sent.size)
+            assertNull("a whole list that cannot be read is not one time", FenceWatch.unsentCount(app))
             assertFalse(FenceWatch.waiting(app))
             assertTrue("still said", FenceWatch.unreadable(app))
         }

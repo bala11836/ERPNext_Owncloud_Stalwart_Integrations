@@ -307,6 +307,9 @@ class OutboxStore private constructor(private val app: Context) {
         if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
 
+    /** P370: a line that belongs to no item, until its OK. False: not kept (locked, or a full phone). */
+    fun tell(sentence: String): Boolean = change { now -> now.copy(told = now.told + Told(java.util.UUID.randomUUID().toString(), sentence, ok = false)) }
+
     /** The person read what they were told. */
     fun dismiss(id: String) {
         change { now -> now.copy(told = now.told.filterNot { it.id == id }) }
@@ -797,9 +800,9 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
  * site walk, the signed fences drawn on the map (P298), a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
  * the receiver's messages, the chat messages ([ChatStore.unsentCount], a count only). Only read here: nothing is changed or removed.
  */
-internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
+internal fun otherUnsent(context: Context, waiting: List<Pending>, chat: Int? = ChatStore.unsentCount(context)): List<String> = listOfNotNull(
     ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
     *ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).first.toTypedArray(),
     ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
 ) + com.example.erp.app.fence.FenceWatch.unsentWords(context) + ReceiverInbox.unsentWords(context) +
-    listOfNotNull(ChatStore.unsentCount(context)?.takeIf { it > 0 }?.let { "Chat messages: $it" })
+    listOfNotNull(chat?.takeIf { it > 0 }?.let { "Chat messages: $it" })

@@ -364,6 +364,13 @@ class ScreensTest {
     /** A button of the open dialog (the page behind it may have a button with the same word). */
     private fun inDialog(label: String) = compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog()))
 
+    /** The dialog's "Sign out", once it has read what waits. */
+    private fun signOutInDialog() {
+        val button = hasText("Sign out") and androidx.compose.ui.test.isEnabled() and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        compose.waitUntil(30_000) { compose.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(button).performClick()
+    }
+
     /** Every button of the open dialog is at least 48 dp tall. */
     private fun checkTargets(where: String) {
         val dialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
@@ -463,7 +470,7 @@ class ScreensTest {
         absent(SIGN_OUT_QUESTION)
         shown("Not finished")
         tap("Sign out")
-        inDialog("Sign out").performClick()
+        signOutInDialog()
         shown("Sign in with your fingerprint.")
         go(Situation.UPDATE)
         shown("Update the app")
@@ -512,7 +519,7 @@ class ScreensTest {
         tap("Sign out")
         compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
         checkTargets("the sign-out dialog")
-        inDialog("Sign out").performClick()
+        signOutInDialog()
         assertEquals(1, signOuts)
         absent(SIGN_OUT_QUESTION)
     }

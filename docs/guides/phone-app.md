@@ -201,7 +201,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
   result that cannot be read never takes the others with it, and is said until OK. After "account disabled" or "no
   access" a kept site walk, a leave request kept as a draft and work that cannot be read are erased too, at the next
-  unlock if the app is locked. Chat messages are named by how many, also when Chat was not opened since the app
+  unlock if the app is locked; the person is told how many things went, with the site times and unsent chat messages, or,
+  when a part is not known, only that work was erased. Let in again before they read it, they read it once inside the app.
+  The question reads what waits first ("Loading…", at most 5 seconds); "Sign out" can be tapped after that. Chat messages are named by how many, also when Chat was not opened since the app
   started (chat keeps that number on the phone, never a word); only when the number is missing or cannot be read, for
   example before Chat was opened once after this update, the question says they could not be counted. A locked app is never taken for damaged work.
 - **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what

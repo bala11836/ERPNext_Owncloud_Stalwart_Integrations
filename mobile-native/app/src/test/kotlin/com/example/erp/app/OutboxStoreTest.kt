@@ -2,9 +2,12 @@ package com.example.erp.app
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
@@ -1875,9 +1878,40 @@ class OutboxStoreTest {
     fun theSignOutQuestionListsWhatIsUnsentFirst() {
         store().keep(checkIn())
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        listed()
         compose.onNodeWithText("Not sent yet, and erased by signing out: Check in at Site A, without signal.", substring = true).assertIsDisplayed()
         assertEquals("1 saved on this phone not sent yet. Signing out erases them.", unsentWords(store().waiting, list = false))
         assertNull(unsentWords(emptyList(), list = true))
+    }
+
+    /** The sign-out question has read what waits (off the main thread). */
+    private fun listed() {
+        compose.waitForIdle()
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Loading…").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** The owner's agent's review of 3de434d2b: what waits is read off the main thread; "Sign out" waits for the list, but not for ever; "Cancel" never waits. */
+    @Test
+    fun p370_signOutWaitsForTheListButNeverForEver() {
+        val (held, go) = java.util.concurrent.CountDownLatch(1) to java.util.concurrent.CountDownLatch(1)
+        val holder = kotlin.concurrent.thread { synchronized(ChatStore) { held.countDown(); go.await() } }
+        try {
+            held.await()
+            var (out, stay) = 0 to 0
+            compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({ out++ }, { stay++ }) } }
+            compose.onNodeWithText("Loading…").assertIsDisplayed()
+            compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Sign out").assertIsNotEnabled().performClick()
+            compose.onNodeWithText("Cancel").performClick()
+            assertEquals("only Cancel answers", 0 to 1, out to stay)
+            listed()
+            compose.onNodeWithText("Chat messages not sent yet could not be counted. Signing out erases them. ${Outbox.CANNOT_READ_ERASED}").assertIsDisplayed()
+            compose.onNodeWithText("Sign out").assertIsEnabled().performClick()
+            assertEquals(1, out)
+        } finally {
+            go.countDown()
+            holder.join()
+        }
     }
 
     /** P370 rows 1 to 5: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
@@ -1913,6 +1947,7 @@ class OutboxStoreTest {
     fun p370_row1_theSignOutQuestionNamesWhatWaitsOutsideTheOutbox() = keptElsewhere {
         store().keep(checkIn())
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        listed()
         compose.onNodeWithText(
             "Not sent yet, and erased by signing out: Check in at Site A, without signal; Site walk of Site B, signed; $leaveWords; Site entry and exit times; Number-check messages: 1.",
             substring = true,
@@ -1935,6 +1970,7 @@ class OutboxStoreTest {
         Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[[1,2,3,"t"]],"signed":null}""")
         try {
             compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+            listed()
             compose.onNodeWithText("Not sent yet, and erased by signing out: Site walk of Site B, not finished.").assertIsDisplayed()
         } finally {
             Safe(app).remove(ServerWalk.KEPT)
@@ -1961,6 +1997,7 @@ class OutboxStoreTest {
             ChatStore.unsent["typed"] = ChatUnsent("room", null, "Concrete at 11", java.time.LocalDateTime.of(2026, 12, 23, 9, 0))
             val list = androidx.compose.runtime.mutableStateOf(true)
             compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}, list.value) } }
+            listed()
             compose.onNodeWithText("Not sent yet, and erased by signing out: Chat messages: 3.").assertIsDisplayed()
             compose.onNodeWithText("Concrete", substring = true).assertDoesNotExist()
             // Past the offline hours, or Chat not opened since the app started: the number chat left, and only how many things.
@@ -1970,6 +2007,7 @@ class OutboxStoreTest {
             assertTrue(ChatStore.note(folder, 2))
             assertEquals(3, ChatStore.unsentCount(app))
             list.value = false
+            listed()
             compose.onNodeWithText("At least 1 saved on this phone not sent yet. Signing out erases them.").assertIsDisplayed()
             compose.onNodeWithText("hat", substring = true).assertDoesNotExist()
             // Nothing waits: nothing is said, also without Chat opened.
@@ -2011,6 +2049,7 @@ class OutboxStoreTest {
         Safe(app).put(ServerHr.DRAFT, "not a leave request")
         Safe(app, "safe-receiver").put("waiting", "not a list")
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        listed()
         compose.onNodeWithText(
             "Not sent yet, and erased by signing out: A site walk that cannot be read; A leave request that cannot be read; Site entry and exit times; " +
                 "Number-check messages that cannot be read. ${Outbox.CANNOT_READ_ERASED}",
@@ -2032,6 +2071,7 @@ class OutboxStoreTest {
         // Counted by its file, never opened here (kept that way by PhoneFacesTest's x32 cases).
         java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        listed()
         compose.onNodeWithText("Number-check messages: 1. Also erased: 1 team mark the company system refused.", substring = true).assertExists()
         compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertIsDisplayed()
@@ -2071,9 +2111,11 @@ class OutboxStoreTest {
     fun p298_theQuestionNamesASignedFenceJustAfterAStart() = drawnKept("""{"a":${fence("Yard")},"b":${fence("Gate", ""","refused":"No."""")}}""") {
         val list = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}, list.value) } }
+        listed()
         compose.onNodeWithText("Not sent yet, and erased by signing out: Fence drawn on the map: Yard. Also erased: 1 fence drawn on the map that the company system refused.").assertIsDisplayed()
         // Past the offline hours ("Not finished"): how many, never what.
         list.value = false
+        listed()
         compose.onNodeWithText("At least 1 saved on this phone not sent yet. Signing out erases them. Also erased: 1 thing saved on this phone that the company system refused.").assertIsDisplayed()
         compose.onNodeWithText("ence", substring = true).assertDoesNotExist()
         Session.lock()

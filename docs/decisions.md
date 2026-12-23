@@ -15206,6 +15206,16 @@ check themselves in keep their existing workflows.
     again. Somebody let in again: an erase still due is finished before the app opens, so it does not take work kept after
     that (one exception under "Known limits"). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
     before.
+  - **What that sentence counts** (review of the pull request, 23 December 2026): also the site entry and exit times and the
+    unsent chat messages, which go at the same moment. When one part is not known (chat's number is missing, a list is damaged as
+    a whole), no number is said, only the sentence agreed for work that could not be read. The unsent phone reports go too
+    and are not counted: they are not the person's work. Counting only reads, before each part goes, and a count that fails
+    never holds up the erase. How many went and was not said yet is kept as a number only, also across a restart: said with
+    the next refusal, or to the same person let in again as a line inside the app, once, until OK. The wipe clears it, so
+    another person never reads it.
+  - **The sign-out question** reads what waits off the main thread, each store once. Meanwhile it says "Loading…" and
+    "Sign out" cannot be tapped; "Cancel" can. After 5 seconds without an answer it says that what waits could not be counted
+    or read, and "Sign out" works, so a phone that does not answer never keeps a person signed in.
   - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
     word of them. Chat's store opens only when the person opens Chat, so the queue's number is also kept on the phone, in
     chat's own folder: a number only, in the clear, never a word, a room or a person. A message can start to wait only while
@@ -15219,16 +15229,15 @@ check themselves in keep their existing workflows.
   it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
   write.
 - **Known limits:** a site time that cannot be read cannot be removed by the person without a sign-out, although the
-  line says not to sign out (a question for the owner). How many went after an erase the phone could not write
-  is not said to a person who is let in again before it was said. The note of a due erase is in another file than the work:
+  line says not to sign out (a question for the owner). The note of a due erase is in another file than the work:
   when that file cannot be written either as the person is let in again, new work is saved after that, and the app ends
   before it writes the file once more, the next unlock takes the new work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled": it was not among the four points.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) go to him with the pull request.
-- **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
-  `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
-  `FenceWatch.kt`, `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
+- **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tell`, `OutboxLines`, `forget`),
+  `Parts.kt` (`SignOutDialog`, `unsentParts`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `FenceWatch.kt` (`unsentCount`), `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row
   numbers are those of the agreed table of sentences, `c3` the four points) in `OutboxStoreTest`, `AccountTest`,
   `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,

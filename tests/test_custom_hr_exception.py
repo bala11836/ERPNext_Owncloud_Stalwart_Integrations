@@ -3433,7 +3433,7 @@ class HalfDayTold(Base):
         self.db = sqlite3.connect(':memory:')
         self.addCleanup(self.db.close)
         self.db.executescript('CREATE TABLE `tabField Attendance Entry` (name, employee, attendance_date, shift);'
-                              'CREATE TABLE `tabAttendance` (employee, attendance_date, shift, status, docstatus);')
+                              'CREATE TABLE `tabAttendance` (employee, attendance_date, shift, status, docstatus, custom_field_entry);')
         self.patch(self.f.db, 'sql', self.sql)
         self.team_rows = []
 
@@ -3444,24 +3444,29 @@ class HalfDayTold(Base):
         found = self.db.execute(query.replace('%(names)s', f"({','.join('?' * len(values['names']))})"), values['names']).fetchall()
         return found
 
-    def add(self, name, shift='Day', state='Cancelled', **attendance):
-        self.db.execute('INSERT INTO `tabField Attendance Entry` VALUES (?, ?, ?, ?)', (name, 'EMP-1', '2026-11-30', shift))
-        a = {'employee': 'EMP-1', 'attendance_date': '2026-11-30', 'on_shift': shift, 'status': 'Half Day', 'docstatus': 1, **attendance}
-        self.db.execute('INSERT INTO `tabAttendance` VALUES (?, ?, ?, ?, ?)', tuple(a.values()))
+    def add(self, name, shift='Day', state='Cancelled', day='2026-11-30', **attendance):
+        self.db.execute('INSERT INTO `tabField Attendance Entry` VALUES (?, ?, ?, ?)', (name, 'EMP-1', day, shift))
+        a = {'employee': 'EMP-1', 'attendance_date': day, 'on_shift': shift, 'status': 'Half Day', 'docstatus': 1,
+             'custom_field_entry': None, **attendance}
+        self.db.execute('INSERT INTO `tabAttendance` VALUES (?, ?, ?, ?, ?, ?)', tuple(a.values()))
         return Row(name=name, state=state)
 
     def told(self, *rows):
         return {r['name']: r['half_day'] for r in self.m.exc.tell_half_day(list(rows))}
 
     def test_a_half_day_not_counted_or_something_else_decides(self):
-        # The worker's other shift of the date changes nothing for this one.
-        self.assertEqual(self.told(self.add('HALF'), self.add('NIGHT', shift='Night', docstatus=2)), {'HALF': True, 'NIGHT': False})
+        # HR's Half Day of the other shift has no entry: nobody is told that the night is not counted.
+        self.assertEqual(self.told(self.add('HALF'), self.add('NIGHT', shift='Night', docstatus=2)), {'HALF': True, 'NIGHT': None})
         by_hand = {'on_shift': None}  # hr_writes.attendance_mark, a leave and the Desk record a day without a shift
+        approved = {'on_shift': 'Other', 'custom_field_entry': 'FAE-9'}  # the worker's other shift of the date changes nothing
         for want, cases in (
-                (False, ({'docstatus': 2}, {'docstatus': 0}, {'status': 'Absent'}, {'status': 'Absent', **by_hand}, {'on_shift': 'Other'},
-                         {'on_shift': 'Other', 'status': 'Present'}, {'employee': 'EMP-2'}, {'attendance_date': '2026-11-29'})),
+                (False, ({'docstatus': 2}, {'docstatus': 0}, {'status': 'Absent'}, {'status': 'Absent', **by_hand}, approved,
+                         {**approved, 'status': 'Present'}, {'on_shift': 'Other', 'status': 'Absent'},
+                         {'on_shift': 'Other', 'status': 'Present', 'docstatus': 2}, {'employee': 'EMP-2'}, {'attendance_date': '2026-11-29'})),
                 (None, ({'status': 'Present', **by_hand}, by_hand, {'on_shift': ''}, {'status': 'On Leave', **by_hand}, {'status': 'Present'},
-                        {'status': 'On Leave'}, {'status': 'Work From Home', **by_hand}))):
+                        {'status': 'On Leave'}, {'status': 'Work From Home', **by_hand}, {'on_shift': 'Other'},
+                        {'on_shift': 'Other', 'status': 'Present'}, {'on_shift': 'Other', 'status': 'Present', 'custom_field_entry': ''},
+                        {'on_shift': 'Other', 'status': 'On Leave'}, {'status': 'Present', 'custom_field_entry': 'FAE-9'}))):
             for more in cases:
                 with self.subTest(more):
                     self.db.executescript('DELETE FROM `tabAttendance`; DELETE FROM `tabField Attendance Entry`;')
@@ -3471,7 +3476,7 @@ class HalfDayTold(Base):
         row = self.add('FAE-1')
         self.assertEqual(self.told(row), {'FAE-1': True})
         self.db.execute("UPDATE `tabAttendance` SET docstatus=2")
-        self.db.execute("INSERT INTO `tabAttendance` VALUES ('EMP-1', '2026-11-30', 'Day', 'Present', 1)")
+        self.db.execute("INSERT INTO `tabAttendance` VALUES ('EMP-1', '2026-11-30', 'Day', 'Present', 1, NULL)")
         self.assertEqual(self.told(row), {'FAE-1': None})
 
     def test_any_other_state_has_no_value_and_nothing_is_read(self):
@@ -3482,7 +3487,7 @@ class HalfDayTold(Base):
     def test_my_attendance_says_it(self):
         self.patch(self.api, 'require_user', lambda: 'worker@x')
         self.employees['EMP-1'] = 'worker@x'
-        rows = [self.add('FAE-1'), self.add('FAE-2', shift='Night', docstatus=2), self.add('FAE-3', state='Approved')]
+        rows = [self.add('FAE-1'), self.add('FAE-2', day='2026-11-29', docstatus=2), self.add('FAE-3', state='Approved')]
         self.patch(self.f.db, 'get_value', lambda *a, **k: 'EMP-1')
         self.patch(self.f, 'get_all', lambda *a, **k: rows)
         self.assertEqual([(r['name'], r['half_day']) for r in self.api.my_attendance()],
@@ -3507,7 +3512,7 @@ class HalfDayTold(Base):
         self.patch(self.f, 'get_all', lambda *a, **k: [])
         self.team_rows = [Row(employee=f'E{n}', department='Civil', supervisor='sup@x', entry=self.add(f'FAE-{n}', **more).name,
                               state=state, captured_by=by, responsible_supervisor=by)
-                          for n, state, by, more in ((1, 'Cancelled', 'sup@x', {}), (2, 'Cancelled', 'sup@x', {'shift': 'Night', 'docstatus': 2}),
+                          for n, state, by, more in ((1, 'Cancelled', 'sup@x', {}), (2, 'Cancelled', 'sup@x', {'day': '2026-11-29', 'docstatus': 2}),
                                                      (3, 'Cancelled', 'sup2@x', {}), (4, 'Approved', 'sup@x', {}))]
         self.assertEqual([(w.employee, w.entry, w.half_day) for w in api.team('SITE-1', 'Day')['workers']],
                          [('E1', 'FAE-1', True), ('E2', 'FAE-2', False), ('E3', None, None), ('E4', 'FAE-4', None)])

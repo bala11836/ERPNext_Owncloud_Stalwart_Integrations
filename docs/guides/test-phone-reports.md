@@ -11,7 +11,7 @@ report is sent after a crash or when the reader account asks a phone for one. Re
 
 Once a day each phone also sends how fast the app worked (P336, 22 December 2026): times, sizes, counts and fixed code
 words of its own server calls and of its offline send queue, never a log, a picture or a value. The notice
-names this since 23 December 2026 (its words: the MD said yes; the owner's yes is still open). A person's speed is recorded only after their OK
+names this since 23 December 2026 (its words agreed by the owner and the MD that day). A person's speed is recorded only after their OK
 on that notice, and while `speed_record` (section 4, default yes) is yes for them.
 
 - **People with the app:** see the "Reporting on" line in the app and are told when they join. They do nothing else.

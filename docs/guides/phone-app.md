@@ -219,7 +219,7 @@ For the first 3 months the release app sends the app team a report of its own st
   December 2026 it also says "Once a day it also sends how fast the app worked: which parts of the app you used, when, how
   long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network
   go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it."
-  (P336; the MD: yes, 23 December 2026; the owner's yes to these words is still open), so who tapped OK on the text before
+  (P336; the owner and the MD, 23 December 2026), so who tapped OK on the text before
   sees it once more; until that new OK their phone reports go on as they read, and no speed is recorded. It is shown
   wherever reports are switched on, test build or not; only the title differs. After a sign-out it is shown again at the
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server

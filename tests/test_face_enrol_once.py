@@ -135,7 +135,7 @@ class World:
 
     def get_value(self, doctype, filters=None, fields=None, as_dict=False, **kw):
         if doctype == request_log.LOG:
-            rows = [r for r in self.log.values() if r['request_id'] == filters['request_id']]
+            rows = [r for r in self.log.values() if all(r.get(k) == v for k, v in filters.items())]
             return Row(rows[0]) if rows else None
         if doctype == 'Employee':
             return Row(name='EMP-1', employee_name='Worker One', status='Active')

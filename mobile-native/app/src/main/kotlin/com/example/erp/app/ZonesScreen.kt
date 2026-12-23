@@ -170,6 +170,9 @@ private sealed interface ZonePage {
 
     /** b91: a walk of the site's edge, or with [zone] of a new zone. */
     data class Walk(val zone: Boolean) : ZonePage
+
+    /** b144: a new zone drawn on the map. */
+    data object Draw : ZonePage
 }
 
 /**
@@ -178,16 +181,18 @@ private sealed interface ZonePage {
  * manager adds a circle zone; the zone approver (the server's `may_decide`) approves, declines or stops using a zone.
  * Each step is signed with the fingerprint and sent once. [place] reads this phone's place for a circle's centre and a
  * walk. [walk] (b91): the admin walks the site's edge or a new zone (the server lets the admin, or an invited person).
+ * [open]: the site to show first (its ID), when it is one of the person's.
  */
 @Composable
-fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null) {
+fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null, open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.sites() }
     var chosen by remember { mutableStateOf<TeamSite?>(null) }
+    var asked by remember(open) { mutableStateOf(open) }
     val sites = read?.value
     val only = sites?.singleOrNull()
-    chosen?.let { site ->
-        SiteZonesPage(server, site, place, sign, walk, onBack = { if (only != null) onLeave() else chosen = null })
+    (chosen ?: sites?.firstOrNull { it.name == asked })?.let { site ->
+        SiteZonesPage(server, site, place, sign, walk, onBack = { if (only != null) onLeave() else { chosen = null; asked = null } })
         return
     }
     if (only != null) {
@@ -234,6 +239,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
             open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
             open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, mayDecide = zones.mayDecide, onBack = again) }
+            open == ZonePage.Draw -> walk?.let { DrawFencePage(it, site.name, site.label, place, mayDecide = zones.mayDecide, onWalk = { page = ZonePage.Walk(zone = zoneWalks) }, onBack = again) }
         }
         return
     }
@@ -255,6 +261,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                 val now = LocalDateTime.now()
                 for (zone in zones.zones) {
                     RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, now), pill = adminTone(zone.state.tone) to zone.state.word)
+                    // F15 (b144): a drawn zone's check on site, only when the server says.
+                    zone.onSite?.let { (confirmed, words) -> Status(if (confirmed) StatusKind.OK else StatusKind.INFO, words) }
                     if (fresh) for (step in Zones.steps(zone, zones.mayDecide)) {
                         OutlineButton("${step.button} ${zone.label}", { sending.answer = null; page = ZonePage.Step(zone, step) }, danger = step != ZoneStep.APPROVE)
                     }
@@ -266,6 +274,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                     OutlineButton("Walk the edge of the site", { sending.answer = null; page = ZonePage.Walk(zone = false) })
                     // b91 review 1: a zone walk only on a server whose walk takes `zone`.
                     if (zoneWalks) OutlineButton("Walk a new zone", { sending.answer = null; page = ZonePage.Walk(zone = true) })
+                    // b144: or draw it on the map, once a build has a map (the page says when the server cannot, and offers the walk).
+                    if (buildFenceMap() != null) OutlineButton("Draw a new zone on the map", { sending.answer = null; page = ZonePage.Draw })
                 }
                 if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again, onInvite = { sending.answer = null; page = ZonePage.Invite })
             }
@@ -439,6 +449,8 @@ private fun StepPage(site: TeamSite, open: ZonePage.Step, sending: ZoneSending, 
     AdminPage(onBack, "${open.step.button} ${zone.label}") {
         RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, LocalDateTime.now()), pill = adminTone(zone.state.tone) to zone.state.word)
         Answered(sending, onDone) {
+            // P298 (M3): before approving a drawn zone, its area and what still has to happen.
+            if (open.step == ZoneStep.APPROVE && zone.drawn) Notice(StatusKind.INFO, com.example.erp.core.DrawnFence.APPROVE_DRAWN)
             if (open.step == ZoneStep.RETIRE) Notice(StatusKind.WARN, "Check-ins in this zone no longer count as at the site. It stays in the list as history.")
             ReasonField(reason, { reason = Presence.limit(it) }, Zones.REASON_LABEL)
             problem?.let { Status(StatusKind.WARN, it) }

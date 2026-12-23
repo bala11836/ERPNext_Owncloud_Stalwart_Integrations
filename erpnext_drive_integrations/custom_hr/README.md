@@ -142,7 +142,7 @@ value written around the form gives way to it), and nobody approves their own re
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
 - **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
-  `Reject`). A rejected entry makes no HR attendance, cannot be captured or corrected again (an own check-in too),
+  `Reject`). A rejected entry makes no HR attendance, cannot be captured, sent or corrected again (an own check-in too),
   and the person who recorded it is told that the day is not counted. **A rejection needs no reason** (owner,
   1 December 2026, replacing the rule of 30 November); remarks stay optional, at most 2,000 characters. **Every
   rejection opens an attendance exception** for HR and the admin (P156, below).
@@ -182,7 +182,7 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
   in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
   `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
-  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  link must be for the rejected entry's employee and date and submitted (`attendance_not_submitted`). Nothing creates attendance
   automatically. P243 (R18): while the owner-only setting `exception_record_day_on_phone` is yes (no by default), HR
   may do the same from the key phone (`attendance_exception_record_day`, a signed decision): a new Attendance
   (Present or Half Day) inserted and submitted as the signed-in person under Frappe HR's own rules, or one already
@@ -191,7 +191,10 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
-  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
+  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
+  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
+  a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -930,6 +933,7 @@ list.
 | `fence_times` | no | yes or no | **Owner only.** P288 (owner, 17 December 2026): yes only after the face and attendance agreement with the entry and exit line (version 6) is set: the key phones of people who check themselves in then record only when they enter or leave their own site's fence, in their shift (`fence_times.py`); no: nothing is recorded or taken (`fence_times_off`). |
 | `fence_shift_margin_minutes` | 30 | 0 to 180 | P288: minutes before and after a shift in which site entry and exit times are recorded; outside, the phone records nothing and the server takes nothing (`outside_shift`). |
 | `fence_keep_days` | 45 | 1 to 90 | P288: days site entry and exit times are kept, then deleted by the daily job; a missed check-in can be claimed only within these days. |
+| `own_face_hint` | no | yes or no | **Owner only.** P349 (the owner and the MD, 19 and 21 December 2026): yes offers the "Looks like you" hint at one's own check-in. A person who agrees on their phone keeps a sealed copy of their own confirmed face there (no-backup folder) and downloads the face model once; `own_face` answers only the phone app's own sign-in, about the caller only; the server's check stays final (`own_face.py`). |
 | `leave_allocation_second_approver_days` | 0 | 0 to 366 | **Owner only.** Q5 (the owner's agent on #383, 15 December 2026): 0 is off (an allocation made on the phone is submitted at once). Above 0 it is compared with the employee's counted total: every day given (every positive leave ledger entry, a Leave Adjustment's too) of any kind in every 12 months that touch the allocation, plus earned leave still to come, plus the new days. Only an assignment's own approved submit links an allocation to it. A Leave Policy Assignment is judged as a whole at its submit (its annual amounts plus the counted days): above it, one HR manager saves it and another submits it. Only a draft's owner changes its days, kind, period or employee. The rule is applied everywhere, on the phone and on the Desk; 0 turns it off. An allocation made on the phone that takes the total above it stays a draft (`pending_second`) until another HR Manager approves it with their own signed decision (`hr_leave_allocation_decide`); its maker never approves it, under any account, on the Desk either (`raised_by_you`); only an HR Manager who is not the employee approves it. Every allocation made on the phone while it is above 0 carries the mark `custom_waits_second_approver` (kept through cancel and amend). Any allocation submitted on the Desk (a Leave Policy Assignment's included) that takes the total above it needs the second approver too, and is on the phone's waiting list as a draft; the scheduler, migrations and Administrator are exempt. A top-up of any allocation ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave Adjustment) that takes the total above it is refused for everyone: larger amounts go through cancel and amend. A waiting draft's days are changed only by its owner. A Compensatory Leave Request is not refused. Before migrate the phone refuses to give days and the ledger refuses entries above it (`second_approver_not_ready`). |
 | `hr_link_trusted_users` | (empty) | user accounts | **Owner only.** #391 (owner, 17 December 2026, option (b); named accounts, never roles): an Employee record's link to a user counts for HR's requests only when the server stamped it (Employee validate, `hr_writes.stamp_link`) for the Administrator or one of these accounts, enabled, and not the person themselves; else `link_untrusted`. Every change is a settings version. An account on the list is neither renamed nor deleted, by anyone, until the owner takes it off (`hr_writes.trusted_rename`). Not sent to the phone. |
 | `hr_link_stamp_since` | (empty) | a real date and time, YYYY-MM-DD HH:MM:SS (an impossible one is refused) | **Owner only.** #391: set once by the migrate that installs the link stamp (`hr_writes.install`; a later migrate never moves it); after that only the owner changes it, and leaves it as installed (a later time puts more records on their history reading). Staff records made before it keep their old link reading (history, else maker) until linked again; `hr_requests.release_report` lists them. Not sent to the phone. |
@@ -938,7 +942,7 @@ list.
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
-| `date_format` | d MMM yyyy | d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "26 Nov 2026" by default. |
+| `date_format` | dd-MMM-yy | dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "22-Dec-26" by default. |
 | `time_format` | 24h | 24h, 12h | How the app writes times: 24h: 18:04; 12h: 6:04 pm. |
 | `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
 | `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
@@ -983,6 +987,7 @@ list.
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
 | `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
+| `drawn_max_area_m2` | 200000 | 10000 to 500000000 | P298 (owner and MD, 22 December 2026): the largest zone drawn on the map, in m² (20 hectares); a larger drawing is refused `area_too_large`. Never above the site config's `max_area_m2`, which walked zones and circles keep. The admin. Not in `settings`: the phone gets it in `drawn_zones`. A limit that cannot be used switches off drawing only (`drawn_zones` null, `drawing_off`), logged once in 30 days, again after a correction. |
 | `test_reports_per_hour` | 6 | 1 to 60 | P331 (owner and the MD, 21 December 2026): reports one phone may send in an hour, refused ones counted too; more wait on the phone (`report_rate_limited`, 429), so a crash loop cannot fill the disk. The admin. Not in `settings`. |
 | `test_reports_per_day` | 20 | 1 to 100 | P331: reports one phone may send in a day; more wait on the phone (`report_rate_limited`, 429). The admin. Not in `settings`. |
 | `test_reports_kept_per_phone` | 5 | 1 to 10 | P331: reports kept per phone (per person); the oldest is deleted when a new one arrives. The admin. Not in `settings`. |
@@ -1075,6 +1080,13 @@ changes them in the site form or from the phone with `zone_settings`):
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
 | `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
 | `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
+| `drawn_needs_site_confirm` (P298) | on (`1`; also for a site saved before P298) | `1`, `0` | a zone drawn on the map counts for attendance only once confirmed on site (a corner walk, or a check-in inside it by its drawer or a project manager); off: it counts once approved |
+
+**Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
+made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
+`custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
+is kept, never the token) and `max_mb` (default 25, 1–256, the largest file taken; 25 is Frappe's own limit too: API.md "Site map"). Tests: `tests/test_site_map.py`,
+`tests/test_site_map_maker.py` (offline, no network).
 
 ### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
 
@@ -1133,6 +1145,13 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
   check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
+- `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
+  One run at a time; no notice, mail or push of the run leaves it:
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`
+
+The four live runs refuse any site that is not a marked test copy (`CLOUD_DEPLOYMENT_TIER=test` and `cloud_test_copy`).
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

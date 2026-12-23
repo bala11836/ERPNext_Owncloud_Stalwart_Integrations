@@ -1,6 +1,6 @@
 # Review a rejected attendance (attendance exception)
 
-**Status:** draft, applies when built (P156, P159) · **Owner of this SOP:** HR · **Last reviewed:** 21 December 2026
+**Status:** draft, applies when built (P156, P159) · **Owner of this SOP:** HR · **Last reviewed:** 22 December 2026
 
 ## Purpose
 
@@ -89,9 +89,11 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
    - **If the worker did work** (a rejection only): a rejected day is not counted by the system. The project
      manager asks the **HR Exec** (or the HR Head) to record the attendance in HR's own **Attendance** screen
      (employee, the same date, status, and the reason in its remarks), while the exception is still open; a project
-     manager never records it. The project manager then links it on the exception (**Attendance recorded by HR**)
+     manager never records it. HR **submits** it at once: a saved draft counts for nothing, it cannot be linked,
+     and nobody can submit it after the exception is closed. The person who submits it is checked like the person who makes it:
+     never one who marked or verified that worker on that day. The project manager then links it on the exception (**Attendance recorded by HR**)
      and writes **Why it was recorded** (at most 500 characters). The system checks that it is the same employee and
-     date and not cancelled; it never creates attendance itself. **On the phone** (P243, only while the owner's
+     date and that it is submitted; it never creates attendance itself. **On the phone** (P243, only while the owner's
      setting `exception_record_day_on_phone` is yes; no by default): the HR Exec or HR Head may instead record the
      day (Present or Half Day) or link one already recorded on the exception page in the app, with the reason, on the
      key phone; it is linked at once and the project manager still reviews and closes.
@@ -127,7 +129,16 @@ change is in its version history. The admin alert is resolved and the Inbox item
 - **The Attendance screen refuses the day:** the exception is closed, or it is for another employee or date, or the
   person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
   that worker on that day at any site ("You cannot approve your own attendance or your own submission."). The HR
-  Exec or the HR Head records it while the exception is open.
+  Exec or the HR Head records it while the exception is open. The same holds for submitting a draft someone else saved,
+  or changing its employee, date or status (except to **On Leave** with a leave type); and for a **Half Day** with a leave type when no approved leave application
+  covers that day (for a real half day of leave, the leave is applied for and approved in
+  Frappe HR, which then makes the day's attendance itself).
+- **"Only a submitted attendance record can be linked."** The linked Attendance is a draft. HR (never one who marked or
+  verified the worker that day) opens it in the Attendance screen and submits it; then save the exception again. If it
+  is the wrong record, link the right one or empty the field in the Desk form. When the day is already paid (a submitted
+  salary slip covers it) the submit is refused (`payroll_done`): HR discards the draft, the field is emptied in the Desk
+  form, and the pay is put right in the next payroll. An exception stays open until then, also one a draft was linked to
+  before 22 December 2026.
 - **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
   and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.
   HR learns of such a day from the notice above (P325): tap **Open the problem**, check with the site whether the

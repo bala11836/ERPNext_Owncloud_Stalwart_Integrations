@@ -82,6 +82,8 @@ class Account(
     transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
     /** How long a call waits for a renewal another call has on its way ([renew]); a test sets a short one. */
     private val renewWaitMs: Long = RENEW_WAIT_MS,
+    /** b137 (SD17): the wait before a decision answered `busy` is sent again by itself; a test waits nothing. */
+    private val busyPause: (Long) -> Unit = Thread::sleep,
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -441,10 +443,33 @@ class Account(
     val signedIn: Boolean get() = door is Door.In
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+        // P319: the sign-in's number last, so a wipe between these reads leaves the others old and nothing is kept.
+        val begun = Begun(PhoneLock.keyId(app), outbox.erasures, expect ?: generation)
         val reply = signedOnce(method, args, trackingId, read, expect)
         if (read || !SignedDecision.resends(method)) return reply
-        return decided(method, args, trackingId, reply, expect)
+        return decided(method, args, trackingId, reply, begun)
     }
+
+    /**
+     * P319 (Opus B1): under what a decision began. Its later tries go only under the same sign-in ([signIn]). It is kept only
+     * while the phone still holds that person's things ([stillTheirs]): the lock's key ([keyId]) and the outbox ([erasures])
+     * are the same. Never by [signIn]: the server ending a sign-in moves it too, and there the decision stays.
+     */
+    private class Begun(val keyId: String?, val erasures: Int, val signIn: Int)
+
+    /** No sign-out asked for or done since, and no erase of the outbox done or due (`no_access`, `account_disabled`). */
+    private fun stillTheirs(begun: Begun) =
+        !signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)
+
+    /**
+     * [OutboxStore.keepDecision], asked and written under this account's lock: [wipe] and this class's erases of the outbox
+     * hold it from their first step to their last, so none fits between the two. The order is theirs: this lock, then the
+     * outbox's, then the open safe's; nothing that holds one of those asks for this one. Asked before the lock too, so
+     * nobody waits here for a wipe that hangs. The lock's own erase ([PhoneLock], 5 misses) does not hold it: what is
+     * written beside it is sealed with the lost key, and a new key starts with an empty safe.
+     */
+    private fun keepFor(begun: Begun, method: String, args: Map<String, String?>, requestId: String, header: String): Boolean =
+        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }
 
     /**
      * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
@@ -455,30 +480,65 @@ class Account(
      * answer, no signal or a busy server: kept in the outbox with its header, and said so ([Reply.kept]). A decision
      * sent without a header (none was made) is not kept.
      */
-    private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, expect: Int?): Reply {
+    private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, begun: Begun): Reply {
+        val expect = begun.signIn
         val requestId = args["request_id"] ?: trackingId
         val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
         var answer = reply
-        if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
-            val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
-            // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
-            // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
-            if (status?.state == RequestProgress.NOT_RECEIVED && outbox.usedLost(requestId)) {
-                return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+        val hours = SettingsInUse.windows.hours(method, args)
+        // SD17 (b137): `busy` is never final: the same request with the same header again by itself, then kept (SD6).
+        // Kept in the outbox before the first wait, so a stopped app loses nothing (a second send of the same request ID
+        // is done once by the server); a final answer here takes out what this call kept (the outbox's own item stays).
+        // P311 (SD15): a kind with 0 hours is sent again online only, never kept.
+        // Coordinator, P319 review: already kept (the outbox's own send): no waits; it stays kept for the next pass, so
+        // the outbox's run (SendBox.sending) never holds the send-only job or the big transfers for those seconds.
+        val inOutbox = outbox.keptDecision(requestId) != null
+        var tries = 0
+        var usedAsked = false
+        var keptHere = false
+        while (true) {
+            if (answer is Reply.Answer && answer.fields["code"] == SignedDecision.USED) {
+                // SD9 runs once per call: a second `signature_used` is kept like `in_progress`.
+                if (usedAsked) return kept(method, args, requestId, header, answer, begun)
+                usedAsked = true
+                val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
+                // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
+                // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
+                if (status?.state == RequestProgress.NOT_RECEIVED && outbox.usedLost(requestId)) {
+                    if (keptHere) outbox.remove(requestId)
+                    return Reply.Answer(answer.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+                }
+                if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, answer, begun)
+                answer = signedOnce(method, args, trackingId, read = false, expect = expect)
+                continue
             }
-            if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
+            if (!SignedDecision.busy(answer) || inOutbox || tries >= SignedDecision.BUSY_TRIES) break
+            if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && keepFor(begun, method, args, requestId, header)
+            busyPause(SignedDecision.BUSY_WAIT_MS * ++tries)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer)
-        else SignedDecision.onlyWithSignal(answer, SettingsInUse.windows.hours(method, args))
+        if (SignedDecision.keeps(answer)) return kept(method, args, requestId, header, answer, begun)
+        if (!keptHere) return SignedDecision.onlyWithSignal(answer, hours)
+        // Opus b137: what this call kept goes only on an answer final by the outbox's own rule (done, or a coded
+        // refusal that lasts); anything else (locked or signed out, a gateway's page, an unsafe connection) stays kept.
+        // Opus S2: a 401 is about the sign-in, whatever its code: never final here. What an erase or a sign-out took
+        // meanwhile (`account_disabled` too) is not said to be kept.
+        val final = answer is Reply.Answer && answer.status != 401 && (answer.status in 200..299 || Outbox.lasting(method, answer.fields["code"], answer.frappe))
+        if (!final) return if (!stillTheirs(begun)) answer else when (answer) {
+            is Reply.Answer -> answer.copy(kept = true)
+            is Reply.NoConnection -> answer.copy(kept = true)
+            is Reply.Unsafe -> answer
+        }
+        outbox.remove(requestId)
+        return answer
     }
 
-    /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */
-    private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply): Reply {
+    /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it, or not for them any more ([keepFor]). */
+    private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply, begun: Begun): Reply {
         // P311 (SD15): a kind with 0 hours is never kept; said so in the phone's own words.
         val hours = SettingsInUse.windows.hours(method, args)
         if (hours == 0) return SignedDecision.onlyWithSignal(reply, hours)
-        if (!outbox.keepDecision(method, args, requestId, header)) return reply
+        if (!keepFor(begun, method, args, requestId, header)) return reply
         return when (reply) {
             is Reply.NoConnection -> reply.copy(kept = true)
             is Reply.Answer -> reply.copy(kept = true)
@@ -736,10 +796,12 @@ class Account(
         safe.remove(TOKENS)
         safe.remove(START)
         // BG-1 (B4, Opus review of 3a36a0bd): every ending, a sign-out for safety too, takes the second safe whole (the
-        // token, every copy, the key, the job); the unsent work stays only in the fingerprint-sealed outbox.
-        SendSafe.wipe(app)
+        // token, every copy, the key, the job); the unsent work stays only in the fingerprint-sealed outbox (P319: and
+        // the reminder of its decisions; where the outbox goes too, [disabled] took it already).
+        SendSafe.wipe(app, outboxStays = true)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        ServerSiteMaps.wipe(app) // P298 (Opus review of fd78b039): the kept site maps go with any ending too
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
         MailLink.wipe(app)
@@ -747,7 +809,8 @@ class Account(
         // Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
-        if (faces) com.example.erp.face.FaceKit.withdraw(app)
+        // P349: the person's own face goes with any ending (withdraw deletes it too); their yes stays for their next sign-in.
+        if (faces) com.example.erp.face.FaceKit.withdraw(app) else com.example.erp.face.OwnFaceKeep.wipe(app)
         // P331 (the owner and the MD, 22 Dec 2026): signed out by any ending, so the unsent phone reports go; there is no
         // session left to send them with.
         PhoneReports.forget(app)
@@ -898,6 +961,7 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
                 forgetServerFiles(app) // DF14
                 MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
@@ -912,6 +976,7 @@ class Account(
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
                     show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
+                    com.example.erp.face.OwnFaceKeep.check(app) // P349: its days are longer than these hours, so it is looked at here too
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
@@ -920,8 +985,24 @@ class Account(
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
         // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
-        // A person without face work keeps no face files (they are public models, but take hundreds of MB).
-        (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }
+        // A person without face work keeps no face files (they are public models, but take hundreds of MB), unless they
+        // said yes to the own-face hint (P349: the model reads their selfie; owner, 21 Dec).
+        // P349: the own face for the check-in hint first, only when the server offers it and the person said yes (own thread).
+        // The door is read and both are written under this account's lock, as the wipe: a start answer that ends during or
+        // after a wipe leaves no offer and no role answer behind. [user] too: a sign-out moves the door just after its wipe.
+        synchronized(this) {
+            (door as? Door.In)?.takeIf { user != null }?.let { d ->
+                com.example.erp.face.OwnFaceKeep.started(app, this)
+                d.facts?.also { com.example.erp.face.OwnFaceKeep.faceWork(app, Access.faceWork(it)) }
+            }
+        }?.let {
+            if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this)
+            else when (com.example.erp.face.OwnFaceKeep.filesWanted(app)) {
+                true -> com.example.erp.face.FaceFiles.start(app, com.example.erp.face.FaceLine.of(this))
+                false -> com.example.erp.face.FaceFiles.deleteAll(app)
+                null -> Unit // locked: the person's answer cannot be read now; the files stay until the next start
+            }
+        }
     }
 
     /**
@@ -1250,6 +1331,10 @@ class Account(
  * 15. the phone reports (P331; the owner and the MD, 22 Dec 2026): the unsent reports, their mark file, the name key, the
  *     push and pause times and the reports' own key (`PhoneReports.forget`, through `PhoneLock.forget`). A sign-out tries
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
+ * 16. the site maps (P298): the kept sealed copies and their open plain ones (`noBackupFilesDir/site-maps`,
+ *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
+ * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
+ *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
      * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
@@ -1306,7 +1391,10 @@ class Account(
             { check(com.example.erp.face.FaceKit.forget(app)) },
             { check(ChatStore.forget(app)) }, // item 12; PhoneLock.forget does it too
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
-            { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
+            {
+                outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
+                DrawnWaiting.count = 0 // P298: nor how many drawn fences wait (the waiting line, the sign-out question)
+            },
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
             { tracer.clear() },
             { TestParts.forgetDrafts() },
@@ -1320,6 +1408,8 @@ class Account(
                 SettingsInUse.now = AppSettings.parse(base).settings
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
             },
+            // P298: the kept site maps and their open copies (`Safe.wipe` does it too); false when a file stays.
+            { check(ServerSiteMaps.wipe(app)) },
             // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file, so it stays until everything above was tried.
             { check(prefs.edit().clear().commit()) },
         ).forEachIndexed { step, run ->

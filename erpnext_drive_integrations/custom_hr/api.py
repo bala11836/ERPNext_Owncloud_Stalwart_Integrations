@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, computer_changes, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, computer_changes, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, site_zones, teams
 
 
 def data(value):
@@ -76,11 +76,14 @@ def bootstrap():
             shifts=service.site_shifts(doc)))
     # P288: whether this person's key phone notes site entries and exits (switch, own check-in, agreement version 6).
     from erpnext_drive_integrations.custom_hr import fence_times
+    from erpnext_drive_integrations.custom_hr import own_face
     # P284: the person's sign-in username (the phone key's user name at the sign-in service), so the app tells the
     # same person from a different one; None until their next sign-in through the sign-in service.
     from erpnext_drive_integrations.portal.signin_name import signin_user
     return dict(user=user,signin_user=signin_user(user),full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         fence_times=fence_times.applies(user),
+        # P349: the own-face hint's consent sentence and version while the owner's switch is on; else None.
+        own_face=own_face.offer(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
@@ -88,6 +91,8 @@ def bootstrap():
         # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
         contract=contract.FINGERPRINT,
         minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')),
+        # P298: this server takes a zone drawn on the map; the shape limits the phone checks before signing.
+        drawn_zones=site_zones.drawn_capability(),
         # P141, P142, P143, M3: the settings with their version, the name, roles and role word, the current release and
         # the download page, and the person's mailboxes.
         **app_start.extras(user,employee,approver=bool(approving),supervisor=bool(supervising),

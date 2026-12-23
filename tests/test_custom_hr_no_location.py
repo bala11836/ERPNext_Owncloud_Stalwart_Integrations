@@ -213,6 +213,55 @@ class OwnCheckIn(More):
                          'P172: a selfie, always')
 
 
+class DrawnZoneByCheckIn(More):
+    """P298 (Opus review of fd78b039): an own check-in confirms a zone drawn on the map only online, with the server's
+    cue and a passed face match, never with a made-up location, and a failed confirmation is undone alone without
+    stopping the check-in. self_capture runs for real; only site_zones.confirm_by_check_in is recorded."""
+    check_in = OwnCheckIn.check_in
+
+    def run_check_in(self, proof=None, confirm=None, **extra):
+        s, f = self.m.service, self.frappe
+        from erpnext_drive_integrations.custom_hr import site_zones
+        self.confirmed, self.points = [], []
+        self.patch(site_zones, 'confirm_by_check_in', confirm or (lambda *a: self.confirmed.append(a)))
+        self.patch(f.db, 'savepoint', lambda name: self.points.append(('savepoint', name)))
+        self.patch(f.db, 'rollback', lambda save_point=None: self.points.append(('rollback', save_point)))
+        self.patch(f, 'log_error', lambda **k: self.points.append(('logged', k.get('title'))))
+        if proof is not None:
+            self.patch(s, 'own_photo_proof', lambda data, employee: (None, proof, 0.9))
+        real = s.self_capture
+        self.patch(s, 'self_capture', lambda data: real({**data, **extra}))
+        return self.check_in(no_location=0, latitude=17, photo='data:image/jpeg;base64,AA')
+
+    def test_an_online_check_in_with_a_passed_face_match_confirms(self):
+        self.assertTrue(self.run_check_in())
+        self.assertEqual(self.confirmed, [('SITE-1', 'emp@x', 17, 78, 10, 'FAE-1')], 'with the check-in\'s own name')
+
+    def test_an_offline_check_in_never_confirms(self):
+        self.code(lambda: self.run_check_in(offline=1))
+        self.assertEqual(self.confirmed, [])
+        self.code(lambda: self.run_check_in(proof={'cue_offline': 1, 'own_face_problem': None}))
+        self.assertEqual(self.confirmed, [], 'the app\'s own cue (taken without signal)')
+
+    def test_a_face_still_to_be_matched_never_confirms(self):
+        self.code(lambda: self.run_check_in(proof={'cue_offline': 0, 'own_face_problem': 'own_face_not_matched'}))
+        self.assertEqual(self.confirmed, [])
+
+    def test_a_made_up_location_is_refused_and_confirms_nothing(self):
+        self.patch(self.m.service, 'made_up_location', lambda *a: (_ for _ in ()).throw(Refused('made-up')))
+        with self.assertRaises(Refused):
+            self.run_check_in(mock_location=1)
+        self.assertEqual(self.confirmed, [])
+
+    def test_a_failed_confirmation_is_rolled_back_alone_and_the_check_in_stands(self):
+        def fails(*a):
+            raise RuntimeError('confirmation failed')
+        self.assertTrue(self.run_check_in(confirm=fails))
+        self.assertEqual(self.points, [('savepoint', 'drawn_zone_confirm'), ('rollback', 'drawn_zone_confirm'),
+                                       ('logged', 'Drawn zone not confirmed by the check-in')])
+        self.assertEqual(len(self.saved), 1, 'the check-in is kept')
+
+
 class OwnCheckOut(More):
     def check_out(self, no_location=1, poor_gps=0, approver=False, entry=None, latitude=None):
         s, f = self.m.service, self.frappe

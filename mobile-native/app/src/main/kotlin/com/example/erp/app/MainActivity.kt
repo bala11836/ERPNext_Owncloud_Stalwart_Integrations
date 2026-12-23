@@ -160,6 +160,21 @@ class MainActivity : FragmentActivity() {
                 // b97: through the one guard, as every other question (one at a time, answered once).
                 else keySigned(SIGN_WALK, null, AppKey.Purpose.BOUNDARY, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
             },
+            // b144: the fence drawn on the map, signed by the same key with its own question.
+            signDrawn = { activity, signed, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else keySigned(SIGN_DRAWN, null, AppKey.Purpose.DRAWN_ZONE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
+            },
+            loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
+            saveDrawn = { text ->
+                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
+            },
+            drawnStored = { Safe(this).sealed(ServerWalk.DRAWN) != null },
+            sessionOpen = { Session.isOpen },
+            siteMaps = ServerSiteMaps(account.reader, { m, a, part, size -> account.fetch(m, a, part, size, {}) }, ServerSiteMaps.dir(this), { use -> Session.withKey { use(it) } }),
+            // P298: one pass's sender stays with the sign-in it began under; the kept fences are under the wipe's own lock.
+            drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },
+            drawnLock = account,
         )
     }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
@@ -322,6 +337,15 @@ class MainActivity : FragmentActivity() {
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
+
+    /** P298 (M1): signed fences drawn on the map go by themselves at every pass, whichever screen is open. */
+    private val drawnToken = Any()
+    private val drawnPass: () -> Unit = {
+        if (Session.isOpen && account.door is Door.In) Thread {
+            val left = serverWalk.sendDrawn()
+            runOnUiThread { Recover.mark(drawnToken, left) }
+        }.start()
+    }
 
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
@@ -716,6 +740,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        Recover.listen(drawnPass)
         // b133: a quick stuck start left from before is tried again now that the screen is in front (StartTimer).
         startTimer.front()
         outbox.sendIn = sendInHook
@@ -725,6 +750,7 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
+        DecisionReminder.back(this) // b137: the waiting-to-send entry goes; the app sends at its unlock
         if (!asking) readLock()
         // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
         // the app comes back to the front, off the main thread; [Account] says how it went.
@@ -738,6 +764,8 @@ class MainActivity : FragmentActivity() {
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
         com.example.erp.face.PhoneFaces.checkAge(this)
+        // P349: the person's own face is deleted past its days; the same look, on every door. A wipe still due deletes it all.
+        if (!Account.wipeDue(this)) com.example.erp.face.OwnFaceKeep.check(this)
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         Recover.arrived()
@@ -761,8 +789,11 @@ class MainActivity : FragmentActivity() {
         startTimer.stop()
         Recover.unlisten(onPass)
         Recover.mark(onPass, false)
+        Recover.unlisten(drawnPass)
+        Recover.mark(drawnToken, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
+        DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
     }
 
@@ -916,6 +947,7 @@ class MainActivity : FragmentActivity() {
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         // b113: People, Settings and Site setup only where the start answer's contract has their calls.
                         adminPhone = com.example.erp.core.AdminPhone.server((now as? Door.In)?.contract),
+                        settingsVersion = (now as? Door.In)?.person?.settingsVersion,
                         // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
                         zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
                         walk = if (now is Door.In) serverWalk else null,

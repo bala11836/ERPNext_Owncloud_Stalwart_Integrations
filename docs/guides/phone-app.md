@@ -95,6 +95,22 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shift and its margin; never a position or a route. Kept 45 days (`fence_keep_days`), then deleted. "I was at the site
   but missed my check-in" in HR sends an attendance request the approver decides with that day's times. Guide
   [site entry and exit times](fence-times.md); every text in [the texts](fence-times-texts.md).
+- **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
+  owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a
+  yes the phone downloads the face model once (Wi-Fi) and a sealed copy of the person's own confirmed face (never
+  anyone else's), kept in the app's no-backup folder. After the selfie it shows "✓ Looks like you" on a match and
+  nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
+  The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
+  "No, thanks", a tap on "Remove my face from this phone" (My attendance), when the sign-in ends by itself (the yes stays
+  for the same person's next sign-in), and after `days_without_contact_wipe` days without the server: the app looks at
+  each start and whenever it comes to the front, also locked or without signal. A removal the phone could not finish (a full phone) says so beside that
+  button and the next opening finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
+  from two models are never compared): first because nobody is registered with the new model yet, and after the person
+  is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
+  A person without face work keeps the plain check-in camera. The server sends the copy only
+  to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
+  record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
+  protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
@@ -109,6 +125,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
+- **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
+  "22-Dec" where the year is this one. The admin can choose another of the five forms in Phone App Settings
+  (`date_format`). The month names are fixed English ones, whatever the phone's language.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
@@ -158,6 +177,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
+  waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
+  counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
+  may answer, and phones with the face part removed, each with the call its screen already made, so the business
+  system's permissions decide as before. A list that was cut says "or more"; one that could not be read says so, never
+  0. A setting is changed on its own page: the new value beside the one now, a reason, one fingerprint, then what the
+  system stored. The owner's settings open read only for everyone else. Jobs the app does not have yet say "Not in the
+  app yet" (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`).
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.
@@ -233,7 +260,7 @@ For the first 3 months the release app sends the app team a report of its own st
   (`app_home`, tested by `tests/test_app_home.py`).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
-  `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
+  `face_standing`, `face_addon_manifest`, `face_addon_file`, `own_face` (P349), `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
   and Inbox calls, the notification and push calls. Answers and codes: `custom_hr/API.md`.
 - **Codes the app handles:** `no_access` (403), `account_disabled` (401, a disabled user, in the body and in the header `X-Unformat-Code`; the app wipes the faces it holds only on this code, never on a 401 without it), `sign_in_expired` (401), `refresh_reused` (401, P216: an old renewal token was used again after its newer pair; the sign-in was ended for safety, the person signs in again), `refresh_raced` (401, P216: another renewal of the same token won; ignored when the app's other request holds the new pair), `client_revoked` (401, P216: the app may not sign in now; nothing was ended, the app tries again later), `in_progress` (409), `request_id_used`,
   `limit_reached` (429), `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported`,
@@ -250,6 +277,7 @@ For the first 3 months the release app sends the app team a report of its own st
 | Site setting | `mobile_minimum_app_version` | none (`0.0.0`) | `number.number.number` |
 | Native Sign-in Settings (owner) | maximum age of a native sign-in | 30 days | 1 to 90 |
 | Field Face Settings (owner) | `days_without_sync_stop`, `days_without_contact_wipe`, `attestation_list_max_days` | 2, 7, 3 | 1 to 3, 1 to 30, 1 to 14 |
+| Phone App Settings (admin) | `date_format` | `dd-MMM-yy` | `dd-MMM-yy`, `d MMM yyyy`, `dd-MM-yyyy`, `dd/MM/yyyy`, `yyyy-MM-dd` |
 | The app (`core` `AppSettings`), until `bootstrap.settings` (P141) | lock minutes away, misses, hours offline | 3, 5, 12 | 1 to 30, 3 to 10, 1 to 24 |
 
 ## 6. SOPs and related guides

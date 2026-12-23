@@ -18,7 +18,7 @@
       "name": "Field attendance: read-only release checks (P159)",
       "paths": ["erpnext_drive_integrations/custom_hr/**"],
       "stacks": ["erp"],
-      "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)"],
+      "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)", "before the deploy of the 22 December 2026 change (P325 follow-up), on the version still running: the two read-only queries in docs/guides/field-attendance.md, section 2 step 7 (draft Attendance records nobody can submit after it); HR settles every row they list"],
       "restart": []
     },
     {
@@ -148,6 +148,13 @@
       "paths": ["integrations/authentik/thinclient-only/**"],
       "stacks": [],
       "live": ["run thinclient-only/thinclient_only_access.py in ak shell (plan, apply with a receipt, check) on the sign-in service; then add_member for each person, per docs/sop/thin-client-only-group.md"]
+    },
+    {
+      "name": "Site map files (operator tool, P298)",
+      "paths": ["tools/site_map/**"],
+      "stacks": [],
+      "live": ["on the machine the owner chooses (any Linux, Python 3.12+): a venv with tools/site_map/requirements.txt; an upload token whose SHA-256 is set in the ERP site config custom_hr_site_map.upload_token_sha256; a cron job running tools/site_map/make_site_map.py per site every few days (tools/site_map/README.md)"],
+      "not_covered": "The test site covers the upload and the map calls; on production upload one site's map and open it in the app right after the token is set."
     },
     {
       "name": "Phone add-on files (operator tool, P135)",

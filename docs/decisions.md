@@ -4,6 +4,27 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: a clock that is ahead is said on every page that signs (P372, owner, 23 December 2026)
+
+- **Decision (owner, 23 December 2026, on #225):** "yes to showing the server's own sentence about the clock on all of
+  them".
+- **Before:** when the phone's clock was ahead, the server refused a signed change (`signature_expired`, reason
+  `clock_ahead`) and said why, but the app's pages replaced that with "This approval could not be sent in time. Please
+  approve again." The person tried again and got the same answer.
+- **Now:** every page that signs shows the server's sentence: "The phone's clock is ahead. Check the date and time, then
+  do it again." The approval page still adds "Nothing was decided.", and the corrected copy "Nothing was made.", as after
+  any refusal there. A decision kept on the phone and refused later names itself first: "Not accepted: ..." or "Your
+  change was not made: ...". Any other `signature_expired` keeps its words.
+- **How:** in one place, not page by page: `Saver` keeps the server's sentence and `RefusalCodes` hands the page no code
+  for this reason, so no page's own list of codes can replace it. The two pages with fixed sentences (a tablet allowed
+  again, joining the company network) look at the reason first. That code came with the entry of 22 December 2026 below;
+  this one adds the check that it holds for every signed call.
+- **The check:** `ClockAheadPagesTest.kt` sends both answers through each page's own server class, for every call in
+  `SignedDecision.METHODS`. A signed call added without a line there fails the test.
+- **Not changed:** signing, keys, clocks, time limits and what the server accepts. Wording only.
+- **Where:** `core/Saver.kt`, `core/Attendance.kt` (`RefusalCodes`), `core/Sessions.kt`, `core/PrivateNetwork.kt`,
+  `core/Outbox.kt`; `mobile-native/README.md`. AI-assisted by Claude Code.
+
 ### Phone app: an admin change without an answer no longer promises to send itself (owner, 22 December 2026)
 
 - **Decision (owner, 22 December 2026):** the app must not promise what cannot happen. The server refuses an admin

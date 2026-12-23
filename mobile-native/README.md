@@ -428,7 +428,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
   `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
-  not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
+  not be sent in time. Please approve again."; with the reason `clock_ahead`, on every page that signs, the server's own
+  sentence about the phone's clock instead (P372, `ClockAheadPagesTest`). `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the

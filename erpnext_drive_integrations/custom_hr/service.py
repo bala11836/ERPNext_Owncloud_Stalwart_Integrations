@@ -1362,8 +1362,11 @@ def may_review(doc,user):
     """Whether this person may review the entry; refused with the reason. P332: `review_many` runs it on its plain read
     before any lock, and `review_entry` again under the entry's lock."""
     fail_rule(domain.validate_reviewer,user,doc.get('captured_by'),frappe.db.get_value('Employee',doc.get('employee'),'user_id'),approval_access(doc, user))
-    if doc.get('verified_by') == user or verified_before([doc.get('name')],user):
+    if doc.get('verified_by') == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+    if verified_before([doc.get('name')],user):  # P325: no longer its verifier, so in words of its own
+        stop('You checked an earlier version of this entry, so you cannot approve or reject it yourself. Ask another '
+             'project manager of the site to do it.', 'own_record', frappe.PermissionError)
     # Owner, 1 December 2026: HR or the admin decide it, through hr_confirm. After the permission checks (#457 review),
     # so a caller who may not decide the entry never learns that it waits for HR.
     if doc.get('hr_confirmation_required'):

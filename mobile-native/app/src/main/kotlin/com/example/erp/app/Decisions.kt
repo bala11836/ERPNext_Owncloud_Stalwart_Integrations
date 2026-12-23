@@ -175,3 +175,53 @@ internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) {
         was = held
     }
 }
+
+/**
+ * b137 (G5): a decision whose result is not known (its answer could not be read, it was lost and not kept, or the check
+ * of an earlier one failed): `request_status` of its request ID [id] is asked by itself ([resolveLost]: at once, then at
+ * every recovery pass, 5 s, 15 s, 60 s, then every 5 minutes), never a button while the server may still have it.
+ * Arrived: [arrived] reads its first answer (nothing is sent). The server never got it, or it arrived without a first
+ * answer that can be read ([stuck]): the person's "Try again" ([tryAgain]), the same request, done once.
+ */
+@androidx.compose.runtime.Composable
+internal fun UnknownResult(id: String, sending: Boolean, status: (String) -> com.example.erp.core.RequestStatus?, stuck: Boolean, arrived: () -> Unit, tryAgain: () -> Unit) {
+    val next = resolveLost(id, sending, status, arrived)
+    when {
+        sending -> Unit
+        next == com.example.erp.core.LostNext.PERSON -> {
+            Notice(StatusKind.INFO, com.example.erp.core.Recovery.NOT_RECEIVED)
+            MainButton("Try again", tryAgain)
+        }
+        stuck -> MainButton("Try again", tryAgain)
+        next == com.example.erp.core.LostNext.ARRIVED -> Unit
+        else -> Status(StatusKind.WAIT, com.example.erp.core.Recovery.ASKING)
+    }
+}
+
+/** The answer to a decision, on its page: done, kept or arrived (P319: information, no buzz), else a refusal with its buzz. */
+@androidx.compose.runtime.Composable
+internal fun DecisionAnswer(words: com.example.erp.core.Said) = when {
+    words.done -> Notice(StatusKind.OK, words.sentence)
+    words.kept -> Notice(StatusKind.WAIT, words.sentence)
+    words.arrived -> Notice(StatusKind.INFO, words.sentence)
+    else -> RefusalNotice(words.sentence)
+}
+
+/** P319: a decision as a page sent it: its ID's [key], its request [id], and [again], the same request once more (SD5: same ID and header, no new fingerprint). */
+internal class SentDecision(val key: String, val id: String, val again: () -> Unit)
+
+/**
+ * P319: what follows [words] of a decision [sent] that the phone could not keep, on the attendance, team request and
+ * whole sheet pages. Busy: the same request again by itself at the app's passes, while the page is open. Not known: it
+ * is checked by itself ([UnknownResult]); [arrived]: its ID is forgotten, so a later decision is a new request. Else, and
+ * when the server never got it: the person's "Try again" ([tryAgain]). Nothing for an answer that is final or kept.
+ */
+@androidx.compose.runtime.Composable
+internal fun NotSettled(words: com.example.erp.core.Said, sent: SentDecision?, sending: Boolean, status: (String) -> com.example.erp.core.RequestStatus?, arrived: () -> Unit, tryAgain: () -> Unit) {
+    when {
+        words.kept || !words.keepId -> Unit
+        words.busy && sent != null -> AutoRecover(!sending) { sent.again() }
+        words.unknown && sent != null -> UnknownResult(sent.id, sending, status, stuck = false, arrived = { InboxIds.forget(sent.key); arrived() }, tryAgain = tryAgain)
+        else -> MainButton("Try again", tryAgain)
+    }
+}

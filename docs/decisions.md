@@ -4,6 +4,44 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A call the database undid is no longer answered as done (22 December 2026)
+
+- **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
+  is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is
+  rolled back too, and the call is answered `in_progress`: no result is kept, and the same request sent again carries it
+  out, as long as the server still takes its signature. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
+  comes back after any failure without a code, for the rest of its own time (`request_log.give_back`), so that resend is
+  not refused; after a refusal, which has a code, it stays used up. A resend after that time is refused as any late one
+  is: the person checks in again.
+- **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
+  not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
+  not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and
+  doing it again is harmless.
+- **One check instead of one per step:** many helpers log their own error and go on (a log row, an alert, a notice). One
+  check where every write that goes through the request log ends covers them all. It also lets the other steps of a
+  block run first, so the key is suspended at once, not only at the resend. A lock wait that ran out undoes one
+  statement only, so that step's own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
+  step failed (`send_token_not_ended`); while one is left, `ended_here` is false in every answer. The log file names the
+  undone call and its request ID, since the rollback removes the steps' own Error Log rows.
+- **A half-done block is not forgotten (owner's go, 22 December 2026):** the rollback also takes the block's Activity Log
+  row and alert. So after it one critical admin alert is written and kept, without a name: "A block of a person was not
+  finished. Open the app and block the person again." One per person; a block with every step done closes it. A send-only
+  token that is left cannot be ended at the sign-in service, so the alert of a failed step says for it: "Not done: this
+  person's phone may still send waiting work. Block the person again." Whether one is left is looked at after the sign-in
+  service was asked, and a look that fails counts as one left and stops nothing.
+- **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
+  it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
+  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
+  asks for the fingerprint once more, but the same request ID goes with the signature already made for it
+  (`Decisions.header`), so the same limit holds. The undo also makes the send-only token live again. The sign-in service accepts a suspend of a key that is suspended
+  already (tried on a test sign-in service), so a second block answers `done`.
+- **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
+  call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
+- **Where:** `custom_hr/request_log.py` (`once`, `_tell_undone`), `custom_hr/admin_tools.py` (`_end_sessions`, `tell_unfinished`),
+  `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
+  `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
+  SOP [block a person now](sop/block-a-person-now.md).
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
@@ -13829,6 +13867,64 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### No approval lost: busy is sent again, unknown answers are checked, a count-only reminder — P319 (owner and MD, 20 December 2026)
+
+- **Why:** an app-wide check (19 December 2026) found that a resent approval answered `busy` (another approver
+  deciding the same document at that moment) was dropped as a refusal; an answer that could not be read showed a
+  "Try again" button first; decisions waiting in the phone's outbox were forgotten once the app left the front.
+- **Decided (owner, #225, 20 December 2026: P319 = "no lost approvals", after the CallBudgetTest flake fix and after
+  P318, reviewed line by line; the MD the same day: "P318 to P322 ok"):**
+  - `busy` is never final: the same request with the same header is sent again by itself twice (2 s, then 4 s),
+    kept in the outbox before the first wait (from the first `busy` on, a stopped app loses nothing; the server does
+    one request ID once); in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
+    online only, never kept;
+  - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
+    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words; its page
+    is read again and the person decides again there; it is never sent again by itself;
+  - on a page that could not keep a `busy` decision (`ServerInbox.kt` attendance entry, `TeamDecisionPage.kt` team
+    request, `SheetScreen.kt` whole sheet, `ServerApprovals.kt` the other approvals), the page sends the same request
+    again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first (MD,
+    9 December 2026: never ask the worker to tap again). Nothing is kept then, so it says "Keep this page open". The
+    corrected copy of a document and the sign-up checks keep their own words with "Try again";
+  - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
+    `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
+    was already decided by someone else."; G5, an unknown result is checked with `request_status` by
+    itself, "Try again" only when the server never got it or its first answer cannot be read either: on the other
+    approvals page an answer that cannot be read (a
+    lost answer and `in_progress` keep "Try again" there); on the attendance, team request and whole sheet pages a lost
+    answer, a server failure and `in_progress`;
+  - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
+    document, name or amount), once more when a network returns if there was none when the entry was made, and once for
+    each decision 2 hours before its window ends (each run plans the next one), also for a decision kept only after the
+    person left the app; planned as soon as a decision is kept, so a crash in front does not lose it; it sounds only from
+    07:00 to 21:00 (new in the app, an open question to the owner, not decided; the same hours as the server's day window for reminders): one that would fall at
+    night comes at 20:00 the evening before (an hour before 21:00, since an idle phone may run it late), or at 07:00 when
+    that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15 minutes later,
+    never as the person leaves; the count on the entry follows while the app is away: a decision whose own window ended
+    leaves it by a silent job at that moment (an idle phone may run it some time later), and when all ended the entry
+    says "1 decision ran out of time. Open the app to see if you must decide again." (the phone cannot tell while locked
+    whether a lost answer had carried it out; the opened app asks and says it); it stays when a sign-in ends but the
+    decisions stay on the phone, and goes when they are erased; the app still sends them only while open (SD10);
+    "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
+    in code here; making the 2 hours an admin setting is on the weekly list. **Open question to the owner:** are 07:00 to
+    21:00 the right hours for the app, and should they become an admin setting too (our suggestion: yes, together);
+  - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
+    P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
+    arrived shows its line per entry on the page, read from `request_status`;
+  - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
+    team request and sheet pages it is preparation;
+  - after a sign-out nothing of this goes on: once it is asked for, no further try of a decision leaves, also not under a
+    sign-in that began meanwhile; a try already on its way may still reach the server, but whatever its end the decision
+    is not kept on the phone again (nor when the account was refused and its unsent work erased); and from the tap to the
+    end of the wipe (P323) no entry is shown and one already shown goes. When only the server ended the sign-in the
+    decision stays, also after a 401 with a code, and goes once the same person signs in again, if its time is not over.
+- **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
+  P311, the send-only job (it never sends a decision).
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP
+  `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SignedDecision.kt` (SD17 to SD19),
+  `Outbox.kt`, `Inbox.kt`, `OtherApprovals.kt`; app `Account.kt`, `DecisionReminder.kt`, `Decisions.kt`,
+  `ServerApprovals.kt`, `ServerInbox.kt`, `TeamDecisionPage.kt`, `SheetScreen.kt`; README. AI-assisted by Claude Code.
+
 ### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
@@ -13877,7 +13973,8 @@ check themselves in keep their existing workflows.
 - **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
   or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
   worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
-  Not asked: a draft that is, or is changed to, On Leave with a leave type (below). Payroll keeps its own refusal at
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below; closed the same day: only under an
+  approved leave, see "On Leave without an approved leave"). Payroll keeps its own refusal at
   the submit (`payroll_done`).
 - **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
   the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
@@ -13891,7 +13988,8 @@ check themselves in keep their existing workflows.
   leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
   asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
   an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
-  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854).
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854). Closed the same day: see "On Leave
+  without an approved leave" below.
 - **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
   back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
 - **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
@@ -13917,8 +14015,12 @@ check themselves in keep their existing workflows.
 - **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
   whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
   on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
-  entry's own review keeps its words. The person who marked the very entry the exception is about reads it too, when
+  entry's own review keeps its words for its current verifier. The person who marked the very entry the exception is about reads it too, when
   they are HR for that site (before: `not_allowed`); they were refused before and still are.
+- **An earlier verifier at the review** (owner's agent, 23 December 2026, on #512) reads "You checked an earlier version
+  of this entry, so you cannot approve or reject it yourself. Ask another project manager of the site to do it."
+  "A different approver must review this verified record." does not fit somebody who is no longer the verifier. The
+  code stays `own_record`. The sentence is proposed to the owner in the pull request.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It
@@ -13943,13 +14045,110 @@ check themselves in keep their existing workflows.
   (`frappe/desk/doctype/notification_log/notification_log.py`), which write the field directly, so no document event
   runs. In Frappe 16.60.2 the bell uses only the second ("Mark all as read"); from 16.63.1 opening one notice uses the
   first. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
-  person's `inform` records about the same thing get `read_at` (`notifications.service.read_with_bell`), so they
-  leave the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
+  person's `inform` record of the same notice gets `read_at` (`notifications.service.read_with_bell`), so it
+  leaves the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
+- **The same notice** (owner's agent, 23 December 2026, on #512) is one about the same document with the same sentence:
+  what writes both a line in the bell and an `inform` record gives them one sentence. The document alone
+  is not enough: a notice with no line of its own in the bell (a new zone, told to the admins) would be read when the
+  person had read anything else about that document, also long ago, and its mail would never go. The Inbox does not show
+  such a notice beside the other one, so the mail may be all they get. If the two sentences ever differ, the mail
+  goes although the line was read: one mail too many, never a notice lost.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register
   HRMS-3 and FRAPPE-41; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
   `tests/test_notification_service.py` (`NoticeMail`). No contract change. AI-assisted by Claude Code.
+
+### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go as recommended": the own-mark rule and the payroll rule also guard
+  `half_day_status` on a submitted Half Day, through both HRMS's attendance tool and an approved attendance request.
+- **Why:** the other half decides half a day's pay, and HRMS writes it past the checks of a save. The attendance tool sets
+  it with one UPDATE for everybody chosen (HRMS v16.60.2, `employee_attendance_tool.py`, lines 239 to 249), which runs no
+  document hook at all. An approved attendance request uses `db_set` (`attendance_request.py`, lines 244 to 246), which
+  runs no `validate`, only `before_change`.
+- **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
+  that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
+  leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
+  is not affected. The tool asks nothing where the value stays the same, though HRMS still writes the shift, late entry,
+  early exit and `modify_half_day_status` it was sent.
+- **Made again by hand (review):** a Half Day of approved leave was outside the Desk guard, so it could be cancelled and
+  made again with the other half Present. Who creates or submits it, or changes a draft's day or halves, is now asked the
+  two rules too. Only the day a leave approval makes itself stays free: HRMS saves it with `ignore_validate`
+  (`leave_application.py`, lines 348 to 350).
+- **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
+  whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
+  first, so nobody else learns whose payroll is done. For an own mark it says the sentence for recording a day
+  (`domain.OWN_MARK`, since "Earlier verifiers are kept" above), then its own ending, because HR records a day there. The approver
+  of a request keeps `domain.OWN_RECORD`: they approve, they do not record.
+- **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
+  day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
+  and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
+- **Later (Sunday list, not built):** the payroll rule for office staff in the tool, HR's own day in the tool, and "Mark
+  Attendance" on a Shift Type.
+- **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
+  already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
+  whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and
+  the same rules for the Administrator, whom those rules leave out.
+- **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
+  that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Every use goes through our call:** in HRMS's whole source only its own test module imports `mark_employee_attendance`
+  besides; a request can name the function there too, so both names are replaced (second review).
+- **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
+  successfully"); a database trigger (not a supported extension point).
+- **Where:** `custom_hr/guards.py` (`_day_refusal`, `validate_attendance`,
+  `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
+  `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
+### On Leave without an approved leave is asked like any other day (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go": an On Leave day is free of the own-mark and payroll checks only
+  when an approved leave application covers that day; otherwise both apply. Also confirmed: the stricter check at the
+  submit of a draft stays, with its one-time read-only check in the guide and the release steps.
+- **Why:** HRMS v16.60.2 only shows a message for On Leave without a leave (`attendance.py`, lines 197 to 206), and a paid
+  leave type then pays the day.
+- **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
+  A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too
+  (confirmed by the owner, 22 December 2026, on #225). Where there is none, HR reads the agreed sentence "No approved
+  leave covers this day. Apply for the leave and have it approved: the day's attendance is then made by itself."
+- **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
+- **Release step:** the guide's second read-only query now lists such On Leave drafts too.
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`DeskDrafts`). No contract change. AI-assisted by Claude Code.
+
+### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
+  and payroll checks apply to cancelling too. The sentence for the own mark, agreed the same day: "You marked or checked
+  this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it."
+- **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
+  the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
+  stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
+  the others are cancelled, and Frappe names the refused ones as failed.
+- **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
+  `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
+  (`attendance_request.py`, `on_cancel`), only while that request is being cancelled; the Desk's Cancel All of the
+  request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
+  `notifications/entry_points.py` names it to the guard), only when it is submitted: Frappe skips any other root; and
+  the cancel of a leave, which HRMS writes with `frappe.db.set_value`. The request or leave must be the same worker's and
+  cover the day.
+- **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
+  above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+  A draft or an amended copy moved to another worker or date loses both, at every save: they were about the other day.
+- **A cancel changes nothing of whose and which days it is about** (`hr_requests.cancelled_as_stored`, for everybody):
+  Attendance Request, Compensatory Leave Request and Leave Application. Frappe stores the values sent with a cancel before
+  `on_cancel`, where HRMS looks up the days by them, so a changed worker or date cancelled another day.
+- **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
+  rule holds there too: the call can now also answer `own_record` for who marked the person at a site that day.
+- **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
+  cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
+- **Where:** `custom_hr/guards.py`, `custom_hr/hr_requests.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
+  arguments or answers changed. AI-assisted by Claude Code.
 
 ### A rejected face capture counts as a mark; the HR Heads are told when no HR Exec may record (P325, 22 December 2026)
 
@@ -14366,12 +14565,13 @@ check themselves in keep their existing workflows.
   (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
   that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
   first there too, in a later PR, or tell me why it can't deadlock."
-- **Agreed (owner's agent, 22 December 2026):** "agreed, as a P332 follow-up bug fix with no new behaviour for
-  anyone", with three conditions: a row whose entry changed between the read and the lock (already checked out by
-  hand, or rejected) is skipped, not written; one row's error never ends the job early; the test covers one row
-  failing while the next row is still written. All three hold: the re-check runs after both locks, a failing row is
-  rolled back, logged and the loop goes on, and the test fails the second of four rows, sees the third written and
-  the fourth (checked out by hand meanwhile) skipped.
+- **Agreed by both agents as a bug fix within P332** (owner and MD agreed P332, 21 December 2026). The owner's
+  agent, 22 December 2026: "agreed, as a P332 follow-up bug fix with no new behaviour for anyone", with three
+  conditions: a row whose entry changed between the read and the lock (already checked out by hand, or rejected) is
+  skipped, not written; one row's error never ends the job early; the test covers one row failing while the next row
+  is still written. All three hold: the re-check runs after both locks, a failing row is rolled back, logged and the
+  loop goes on, and the test fails the second of four rows, sees the third written and the fourth (checked out by
+  hand meanwhile) skipped.
 - **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
   transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
   entries. The two orders could form a cycle.
@@ -14589,3 +14789,27 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
+
+- **Decided:** the owner, 22 December 2026: "force date format in dd-mmm-yy format as far as possible"; the MD,
+  22 December 2026: "ok" (the plan on #225).
+- **What:** `dd-MMM-yy` is a fifth choice of the setting `date_format` and its default, on the server and in the app,
+  first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
+  "22-Dec". A year outside 2000 to 2099 is written whole ("22-Dec-2126"), so a wrong century is seen. Month names are
+  a fixed list of English three-letter names in the app, never taken from language data (British English says "Sept").
+  The first line of Cockpit keeps the date in one piece (hyphens that do not break). The whole document of an approval
+  shows its Date and Datetime fields the same way (before: as stored, "2026-12-22"); a value that cannot be read is
+  shown as sent.
+- **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
+  like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
+  version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
+  wanted the old look on purpose cannot be told apart and sets it again. A settings version that cannot be read is
+  skipped and named in the error log, without what it holds: one bad row never stops a migrate.
+- **Unchanged:** amounts (already in the Indian grouping everywhere), times, month headings ("December 2026"), the
+  contract fingerprint (no call or record field changed). An app from before this change does not know the new value
+  and keeps showing "22 Dec 2026".
+- **Where:** `custom_hr/app_settings.py`, Phone App Settings, `custom_hr/patches/date_format_new_default.py`; app
+  `core/AppSettings.kt`, `core/Format.kt`, `core/ApprovalDocument.kt`, `TodayScreen.kt` (`unbrokenDate`); guide
+  `docs/guides/phone-app.md`; tests in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `ApprovalDocumentTest.kt`,
+  `AppSettingsTest.kt`. AI-assisted by Claude Code.

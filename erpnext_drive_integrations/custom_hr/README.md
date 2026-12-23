@@ -195,9 +195,13 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   earlier version: when an entry is captured or sent again its verifier is cleared, and the entry's own save keeps them
   as a `Field Attendance Earlier Verifier` (`service.keep_verifier`, `verified_before`; they do not approve the entry
   either); and a person who took a face capture of the worker that day that the project manager rejected
-  (`claimed_employee` or `suggested_employee`; owner, 22 December 2026). The guard asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
-  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
-  a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
+  (`claimed_employee` or `suggested_employee`; owner, 22 December 2026). The guard asks this of who creates the
+  Attendance, submits a draft, or changes a draft's employee, date or status; On Leave or a Half Day with a leave type
+  is exempt only under an approved leave application for that day (`guards.leave_day`; On Leave: of the whole day). The
+  guide's release checks list the drafts the guard lets nobody submit. The other half of a submitted Half Day
+  (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance tool
+  (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -945,7 +949,7 @@ list.
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
-| `date_format` | d MMM yyyy | d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "26 Nov 2026" by default. |
+| `date_format` | dd-MMM-yy | dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "22-Dec-26" by default. |
 | `time_format` | 24h | 24h, 12h | How the app writes times: 24h: 18:04; 12h: 6:04 pm. |
 | `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
 | `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
@@ -1138,6 +1142,13 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
   check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
+- `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
+  One run at a time; no notice, mail or push of the run leaves it:
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`
+
+The four live runs refuse any site that is not a marked test copy (`CLOUD_DEPLOYMENT_TIER=test` and `cloud_test_copy`).
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

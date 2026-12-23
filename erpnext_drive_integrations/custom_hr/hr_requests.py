@@ -926,11 +926,26 @@ def decider_only_discards(doc, method=None):
     decider_only(doc, frappe.session.user)
 
 
+# Whose days a cancelled leave takes with it (HRMS v16.60.2, leave_application.py `cancel_attendance`).
+LEAVE_DAYS = ('employee', 'from_date', 'to_date')
+
+
+def cancelled_as_stored(doc, method=None):
+    """Leave Application, Compensatory Leave Request, Attendance Request, before cancel, for everybody (P325): a cancel
+    changes nothing of whose and which days it is about. Frappe takes the caller's own values with a cancel and stores
+    them before `on_cancel`, where HRMS looks up the days to cancel by them; who decides the request is read from them
+    too (`decider_only`). The Desk and the phone send what is stored."""
+    before = _before(doc)
+    if before and _differs(before, doc, DECIDING.get(doc.doctype, LEAVE_DAYS)):
+        stop(Invalid('Not permitted', 'not_allowed'), frappe.PermissionError)
+
+
 def decider_only_cancels(doc, method=None):
     """Compensatory Leave Request, Attendance Request, made anywhere, before cancel (the Desk's Cancel, the list's bulk
     Cancel, `frappe.client.cancel`, the phone's cancel; owner's agent's review of c15f519b, 3): only the one who
     decides it (`decider_only`), never the person it is for (`own_record`). Setup work and the Administrator
-    excepted."""
+    excepted; as it is stored (`cancelled_as_stored`) for them too."""
+    cancelled_as_stored(doc)
     if _setup_work() or doc.doctype not in APPROVER or not doc.get('name'):
         return
     from erpnext_drive_integrations.custom_hr import work_from_home

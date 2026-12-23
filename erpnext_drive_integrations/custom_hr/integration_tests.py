@@ -7,7 +7,7 @@ from pathlib import Path
 import frappe
 from frappe.utils import now_datetime,nowdate,add_days,get_datetime
 from frappe.utils.password import encrypt
-from erpnext_drive_integrations.custom_hr import service,api,attendance_exception,teams,face_service,face_attempts,face_offline
+from erpnext_drive_integrations.custom_hr import app_settings,service,api,attendance_exception,teams,face_service,face_attempts,face_offline
 from erpnext_drive_integrations.custom_hr.access import entry_access
 
 
@@ -26,6 +26,7 @@ class StandInEngine:
 
 
 def run():
+    app_settings.require_test_tier()
     original,previous_face=frappe.session.user,frappe.conf.get('custom_hr_face')
     token='ft'+uuid.uuid4().hex[:10]
     files=[];checks=[];test_users=[]

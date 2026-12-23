@@ -411,7 +411,8 @@ class NoticeMail(unittest.TestCase):
         names = [self.notice(site, 'LAP-1'), self.notice(site, 'LAP-2'), self.notice(site, 'LAP-3'),
                  self.notice(site, 'LAP-1', user='b@x')]
         service.notify(['a@x'], rules.DECIDE, 'Leave Application', 'LAP-1', reason='approval', state='Open')
-        site.logs = [Row(name=f'log{n}', for_user=who, document_type='Leave Application', document_name=about, read=0)
+        site.logs = [Row(name=f'log{n}', for_user=who, document_type='Leave Application', document_name=about, read=0,
+                         subject='Your leave was approved.')
                      for n, (who, about) in enumerate((('a@x', 'LAP-1'), ('a@x', 'LAP-2'), ('b@x', 'LAP-1')))]
 
         def mark(**only):
@@ -459,13 +460,40 @@ class NoticeMail(unittest.TestCase):
         self.called('mark_all_as_read')
         self.assertEqual(self.unread(site), [three, other], "one that never came in the bell stays, and another person's")
 
+    def test_a_notice_with_no_line_of_its_own_in_the_bell_stays_unread_and_is_mailed(self):
+        # Owner's agent, 23 December 2026, on #512: the bell had something else about the same document, read long ago
+        # or only now. The person never saw this notice, and the Inbox does not show it beside the other: the mail goes.
+        for before in (1, 0):
+            for call, args in (('mark_all_as_read', ()), ('mark_as_read', ('log9',))):
+                with self.subTest(read_before=before, call=call):
+                    site = Site(now=at(27, 9))
+                    one, two, three, other = self.bell(site)
+                    site.logs.append(Row(name='log9', for_user='a@x', document_type='Leave Application',
+                                         document_name='LAP-3', read=before, subject='You were mentioned in a comment.'))
+                    self.called(call, *args)
+                    self.assertEqual(site.logs[-1]['read'], 1)
+                    self.assertIn(three, self.unread(site))
+                    site.now = at(27, 13)
+                    service.mail_notices()
+                    self.assertIn('LAP-3', next(m for m in site.mails if m['recipients'] == ['a@x'])['message'])
+
+    def test_a_notice_without_a_sentence_is_never_read_with_the_bell(self):
+        site = Site(now=at(27, 9))
+        blank = self.notice(site, 'LAP-4', text=' ')
+        self.bell(site)
+        site.logs.append(Row(name='log9', for_user='a@x', document_type='Leave Application', document_name='LAP-4',
+                             read=0, subject=None))
+        self.called('mark_all_as_read')
+        self.assertIn(blank, self.unread(site), 'nothing says that the bell showed this one')
+
     def test_a_notice_that_comes_after_frappes_mark_stays_unread(self):
         site = Site(now=at(27, 9))
         one, two, three, other = self.bell(site)
         own = sys.modules['frappe.desk.doctype.notification_log.notification_log']
         mark = own.mark_all_as_read
         own.mark_all_as_read = lambda: (mark(), site.logs.append(
-            Row(name='log9', for_user='a@x', document_type='Leave Application', document_name='LAP-3', read=0)))
+            Row(name='log9', for_user='a@x', document_type='Leave Application', document_name='LAP-3', read=0,
+                subject='Your leave was approved.')))
         self.called('mark_all_as_read')
         self.assertEqual(self.unread(site), [three, other])
 

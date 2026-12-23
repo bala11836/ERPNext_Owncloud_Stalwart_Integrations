@@ -252,8 +252,9 @@ def cancel_own_attendance(doc):
     HR's own `on_cancel` would cancel (then it finds none). HR and anyone with Attendance's Cancel go Frappe HR's way."""
     if doc.doctype != ATTENDANCE_REQUEST or frappe.has_permission('Attendance', 'cancel'):
         return
-    for name in frappe.get_all('Attendance', filters={'employee': doc.get('employee'), 'attendance_request': doc.name,
-                                                      'docstatus': 1}, pluck='name'):
+    for name in frappe.get_all('Attendance', filters={
+            'employee': doc.get('employee'), 'attendance_request': doc.name, 'docstatus': 1,
+            'attendance_date': ['between', [doc.get('from_date'), doc.get('to_date')]]}, pluck='name'):
         attendance = frappe.get_doc('Attendance', name)
         attendance.flags.ignore_permissions = True  # as Frappe HR made it; the decider was checked just before
         attendance.cancel()

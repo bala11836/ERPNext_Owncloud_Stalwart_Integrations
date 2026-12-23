@@ -788,6 +788,7 @@ class SiteValidate(unittest.TestCase):
         def throw(message, exc=None):
             raise Stopped(message)
         frappe.throw = throw
+        frappe.whitelist = lambda *a, **k: (lambda fn: fn)  # guards.py answers one call of its own (P325)
         frappe.db = types.SimpleNamespace(sql=lambda *a, **k: [], get_value=lambda *a, **k: None)
         model, document, utils = (types.ModuleType(n) for n in ('frappe.model', 'frappe.model.document',
                                                                  'frappe.utils'))

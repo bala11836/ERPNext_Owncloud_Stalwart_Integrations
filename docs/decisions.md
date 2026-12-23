@@ -13970,7 +13970,8 @@ check themselves in keep their existing workflows.
 - **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
   or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
   worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
-  Not asked: a draft that is, or is changed to, On Leave with a leave type (below). Payroll keeps its own refusal at
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below; closed the same day: only under an
+  approved leave, see "On Leave without an approved leave"). Payroll keeps its own refusal at
   the submit (`payroll_done`).
 - **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
   the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
@@ -13984,7 +13985,8 @@ check themselves in keep their existing workflows.
   leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
   asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
   an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
-  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854).
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854). Closed the same day: see "On Leave
+  without an approved leave" below.
 - **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
   back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
 - **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
@@ -13993,6 +13995,95 @@ check themselves in keep their existing workflows.
   `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
   `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
   tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
+
+### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go as recommended": the own-mark rule and the payroll rule also guard
+  `half_day_status` on a submitted Half Day, through both HRMS's attendance tool and an approved attendance request.
+- **Why:** the other half decides half a day's pay, and HRMS writes it past the checks of a save. The attendance tool sets
+  it with one UPDATE for everybody chosen (HRMS v16.60.2, `employee_attendance_tool.py`, lines 239 to 249), which runs no
+  document hook at all. An approved attendance request uses `db_set` (`attendance_request.py`, lines 244 to 246), which
+  runs no `validate`, only `before_change`.
+- **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
+  that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
+  leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
+  is not affected. The tool asks nothing where the value stays the same, though HRMS still writes the shift, late entry,
+  early exit and `modify_half_day_status` it was sent.
+- **Made again by hand (review):** a Half Day of approved leave was outside the Desk guard, so it could be cancelled and
+  made again with the other half Present. Who creates or submits it, or changes a draft's day or halves, is now asked the
+  two rules too. Only the day a leave approval makes itself stays free: HRMS saves it with `ignore_validate`
+  (`leave_application.py`, lines 348 to 350).
+- **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
+  whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
+  first, so nobody else learns whose payroll is done.
+- **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
+  day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
+  and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
+- **Later (Sunday list, not built):** the payroll rule for office staff in the tool, HR's own day in the tool, and "Mark
+  Attendance" on a Shift Type.
+- **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
+  already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
+  whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and
+  the same rules for the Administrator, whom those rules leave out.
+- **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
+  that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Every use goes through our call:** in HRMS's whole source only its own test module imports `mark_employee_attendance`
+  besides; a request can name the function there too, so both names are replaced (second review).
+- **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
+  successfully"); a database trigger (not a supported extension point).
+- **Where:** `custom_hr/guards.py` (`_day_refusal`, `validate_attendance`,
+  `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
+  `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
+### On Leave without an approved leave is asked like any other day (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go": an On Leave day is free of the own-mark and payroll checks only
+  when an approved leave application covers that day; otherwise both apply. Also confirmed: the stricter check at the
+  submit of a draft stays, with its one-time read-only check in the guide and the release steps.
+- **Why:** HRMS v16.60.2 only shows a message for On Leave without a leave (`attendance.py`, lines 197 to 206), and a paid
+  leave type then pays the day.
+- **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
+  A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too
+  (confirmed by the owner, 22 December 2026, on #225). Where there is none, HR reads the agreed sentence "No approved
+  leave covers this day. Apply for the leave and have it approved: the day's attendance is then made by itself."
+- **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
+- **Release step:** the guide's second read-only query now lists such On Leave drafts too.
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`DeskDrafts`). No contract change. AI-assisted by Claude Code.
+
+### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
+  and payroll checks apply to cancelling too. The sentence for the own mark, agreed the same day: "You marked or checked
+  this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it."
+- **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
+  the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
+  stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
+  the others are cancelled, and Frappe names the refused ones as failed.
+- **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
+  `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
+  (`attendance_request.py`, `on_cancel`), only while that request is being cancelled; the Desk's Cancel All of the
+  request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
+  `notifications/entry_points.py` names it to the guard), only when it is submitted: Frappe skips any other root; and
+  the cancel of a leave, which HRMS writes with `frappe.db.set_value`. The request or leave must be the same worker's and
+  cover the day.
+- **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
+  above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+  A draft or an amended copy moved to another worker or date loses both, at every save: they were about the other day.
+- **A cancel changes nothing of whose and which days it is about** (`hr_requests.cancelled_as_stored`, for everybody):
+  Attendance Request, Compensatory Leave Request and Leave Application. Frappe stores the values sent with a cancel before
+  `on_cancel`, where HRMS looks up the days by them, so a changed worker or date cancelled another day.
+- **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
+  rule holds there too: the call can now also answer `own_record` for who marked the person at a site that day.
+- **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
+  cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
+- **Where:** `custom_hr/guards.py`, `custom_hr/hr_requests.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
+  arguments or answers changed. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

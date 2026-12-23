@@ -1700,7 +1700,10 @@ Only while `hr_attendance_on_phone` is `yes` (`hr_attendance_off`); `Work From H
 (`wfh_not_approved`). Takes `name` (a submitted Attendance), `status`, `modified`, `reason`, `request_id`. Frappe's own
 correction in one
 transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
-copy), `amended_from`, `status`, `docstatus`.
+copy), `amended_from`, `status`, `docstatus`. P325: the cancel asks the rules of a cancel by hand
+(`guards.before_cancel_attendance`): `own_record` (403) also when the caller captured or verified the person at a site
+that day ("You marked or checked this worker on that day, so you cannot cancel the day yourself. Ask another HR person
+to cancel it."); nothing is changed.
 
 ### `hr_employee_relink` (POST)
 

@@ -145,7 +145,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
-  off by default, that only the admin switches on.
+  off by default, that only the admin switches on. An open Chat or Mail page is hidden when the offline limit ends, also
+  when it ends just while the page asks for it (owner, 23 December 2026).
 - **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
 - **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
   page wherever the app is live, 30 November 2026).

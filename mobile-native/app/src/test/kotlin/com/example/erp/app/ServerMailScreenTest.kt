@@ -614,6 +614,11 @@ class ServerMailScreenTest {
             ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
             if (now >= ends.get()) Long.MAX_VALUE else ends.get() - now
         }
+        mailHiddenSoonAfterTheLimit()
+    }
+
+    /** Mail asks again; it goes within 5 seconds of [ends] on the page's clock, not at its next look a minute later, and never before. */
+    private fun mailHiddenSoonAfterTheLimit() {
         compose.runOnIdle { version++ }
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.waitUntil(WAIT_MS) {
@@ -624,6 +629,33 @@ class ServerMailScreenTest {
         assertTrue("hidden $late ms after the limit", late in 0..5_000)
         absent("Pour checklist")
     }
+
+    /**
+     * The limit ends just while the page asks how long until then, so the answer is already "nothing to wait for" (the
+     * owner, 23 Dec 2026): before the gate's look after the reading, which then says so, or right after it ([afterTheGate]).
+     */
+    private fun theLimitEndsWhileItIsAskedFor(afterTheGate: Boolean) {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        val asked = gateAsks.size
+        hiddenIn = {
+            val now = compose.mainClock.currentTime
+            when {
+                now >= ends.get() -> Long.MAX_VALUE
+                afterTheGate && gateAsks.size < asked + 2 -> 200 // nearly there; the gate is asked before and after the reading
+                else -> { ends.set(now); Long.MAX_VALUE }
+            }
+        }
+        mailHiddenSoonAfterTheLimit()
+    }
+
+    @Test
+    fun mailIsHiddenAtOnceWhenTheLimitEndsWhileItIsAskedFor() = theLimitEndsWhileItIsAskedFor(afterTheGate = false)
+
+    @Test
+    fun mailIsHiddenAtOnceWhenTheLimitEndsRightAfterTheGate() = theLimitEndsWhileItIsAskedFor(afterTheGate = true)
 
     @Test
     fun lockedOrSignedOutTheMailGoesFromTheScreen() {

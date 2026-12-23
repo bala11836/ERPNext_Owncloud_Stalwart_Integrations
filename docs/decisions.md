@@ -13916,8 +13916,12 @@ check themselves in keep their existing workflows.
 - **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
   whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
   on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
-  entry's own review keeps its words. The person who marked the very entry the exception is about reads it too, when
+  entry's own review keeps its words for its current verifier. The person who marked the very entry the exception is about reads it too, when
   they are HR for that site (before: `not_allowed`); they were refused before and still are.
+- **An earlier verifier at the review** (owner's agent, 23 December 2026, on #512) reads "You checked an earlier version
+  of this entry, so you cannot approve or reject it yourself. Ask another project manager of the site to do it."
+  "A different approver must review this verified record." does not fit somebody who is no longer the verifier. The
+  code stays `own_record`. The sentence is proposed to the owner in the pull request.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It
@@ -13942,8 +13946,14 @@ check themselves in keep their existing workflows.
   (`frappe/desk/doctype/notification_log/notification_log.py`), which write the field directly, so no document event
   runs. In Frappe 16.60.2 the bell uses only the second ("Mark all as read"); from 16.63.1 opening one notice uses the
   first. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
-  person's `inform` records about the same thing get `read_at` (`notifications.service.read_with_bell`), so they
-  leave the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
+  person's `inform` record of the same notice gets `read_at` (`notifications.service.read_with_bell`), so it
+  leaves the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
+- **The same notice** (owner's agent, 23 December 2026, on #512) is one about the same document with the same sentence:
+  what writes both a line in the bell and an `inform` record gives them one sentence. The document alone
+  is not enough: a notice with no line of its own in the bell (a new zone, told to the admins) would be read when the
+  person had read anything else about that document, also long ago, and its mail would never go. The Inbox does not show
+  such a notice beside the other one, so the mail may be all they get. If the two sentences ever differ, the mail
+  goes although the line was read: one mail too many, never a notice lost.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register

@@ -421,21 +421,23 @@ def remind():
 
 
 def read_with_bell(user, name=None):
-    """P325: this person read a notification in Frappe's own bell (`name`, or all of theirs): their information about
-    the same thing is read too, as the Inbox does (`team_tasks.inbox.read`), so no mail follows a notice already read.
+    """P325: this person read a notification in Frappe's own bell (`name`, or all of theirs): the same notice in
+    the Inbox is read too, so no mail follows it. The same notice: about the same document, with the same sentence. A
+    notice that never had a line of its own in the bell stays unread, also when the person read something else about
+    that document (now or long ago): the Inbox does not show it beside that other one, so the mail may be all they get.
     Only their own notifications and records count; a decision or work still waits until it is dealt with."""
     unread = frappe.get_all(RECORD, filters={'user': user, 'kind': rules.INFORM, 'read_at': ['is', 'not set']},
-                            fields=['name', 'reference_doctype', 'reference_name'])
+                            fields=['name', 'reference_doctype', 'reference_name', 'subject'])
     if not unread:
         return
     # read: only what Frappe marked just before, so one that came in between stays unread
     asked = {'for_user': user, 'read': 1, 'document_name': ['in', [r.reference_name for r in unread]]}
     if name:
         asked['name'] = str(name)
-    read = {(log.document_type, log.document_name) for log in
-            frappe.get_all('Notification Log', filters=asked, fields=['document_type', 'document_name'])}
+    read = {(log.document_type, log.document_name, (log.subject or '').strip()) for log in
+            frappe.get_all('Notification Log', filters=asked, fields=['document_type', 'document_name', 'subject'])}
     for row in unread:
-        if (row.reference_doctype, row.reference_name) in read:
+        if row.subject and (row.reference_doctype, row.reference_name, row.subject.strip()) in read:
             frappe.db.set_value(RECORD, row.name, {'read_at': frappe.utils.now_datetime()}, update_modified=False)
 
 

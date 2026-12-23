@@ -2366,6 +2366,13 @@ class EarlierVerifiers(Base):
         self.frappe.session.user = 'pm@x'
         self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve')), 'own_record')
         self.assertEqual(s.review_many(['FAE-1'], 'Approve')[0]['rule'], 'own_record')
+        for decision in ('Approve', 'Reject'):
+            with self.assertRaisesRegex(PermissionError, 'You checked an earlier version of this entry'):
+                s.review_entry('FAE-1', decision)
+        doc['verified_by'] = 'pm@x'  # its verifier now: the words they had
+        with self.assertRaisesRegex(PermissionError, 'A different approver must review this verified record'):
+            s.review_entry('FAE-1', 'Approve')
+        doc['verified_by'] = None
         self.patch(api, 'approval_access', lambda doc, user: True)
         self.assertEqual((api.can_review(doc, 'pm@x'), api.can_review(doc, 'pm2@x')), (False, True), 'nor offered')
         self.frappe.session.user = 'pm2@x'

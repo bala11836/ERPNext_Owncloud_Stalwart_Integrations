@@ -1110,7 +1110,8 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 - **What:** `override_whitelisted_methods` maps `mark_as_read` and `mark_all_as_read` of
   `frappe.desk.doctype.notification_log.notification_log` to `notifications/entry_points.py`
   (`bell_mark_as_read`, `bell_mark_all_as_read`). Each runs Frappe's own function first, then marks the signed-in
-  person's `inform` records about the same thing read, so the 4-hour notice mail does not follow.
+  person's `inform` record of the same notice (same document, same sentence) read, so the 4-hour notice mail does not
+  follow.
 - **How:** hooks only; nothing of Frappe's is patched.
   An error of ours is rolled back to a savepoint and logged; Frappe's own mark stays.
 - **Relies on:** Frappe 16.60.2 and 16.63.1 (both read): in 16.60.2 the bell calls the server only for "Mark all as

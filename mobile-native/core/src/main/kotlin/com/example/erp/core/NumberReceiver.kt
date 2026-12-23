@@ -269,6 +269,14 @@ object NumberReceiver {
         else -> "$count messages wait to be handed over."
     }
 
+    /** P370: messages sealed on this phone that cannot be read, and the question before they are removed. */
+    const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over."
+
+    /** [UNREADABLE]; that new ones still go only while the app hears them ([hears]). */
+    fun unreadableWords(hears: Boolean): String = if (hears) "$UNREADABLE New messages are still handed over." else UNREADABLE
+
+    const val REMOVE_UNREADABLE = "Remove the older messages from this phone? They will not be handed over."
+
     // Plain truth until the background check-in exists (cleanup 3.58 b): nothing goes while the app is closed or locked.
     const val ON = "Switched on. Keep this app open on this phone: messages are handed over while it is open."
     const val TESTING = "Switched on. The admin still sends this phone its test message."

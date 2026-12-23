@@ -48,12 +48,9 @@ internal class PlayedReportLock : PhoneReports.Lock {
         if (!made || sealed.firstOrNull() != 7.toByte()) null
         else sealed.drop(1).map { (it.toInt() xor 0x5a).toByte() }.reversed().toByteArray().also { during() }
 
-    /** The key store does not let the key go. */
-    var keeps = false
-
     override fun forget(): Boolean {
-        if (!keeps) made = false
-        return !keeps
+        made = false
+        return true
     }
 }
 

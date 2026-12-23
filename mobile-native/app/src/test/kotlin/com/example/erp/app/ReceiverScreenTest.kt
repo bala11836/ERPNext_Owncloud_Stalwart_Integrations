@@ -188,8 +188,8 @@ class ReceiverScreenTest {
     }
 
     /** The page of a version that hears the messages: its check-ins are kept for that. */
-    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server) =
-        compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }, hears = true) } }
+    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server, hears: Boolean = true) =
+        compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }, hears = hears) } }
 
     /** The page as the app opens it: it cannot hear, so it says so and the server never takes this phone for a working one. */
     @Test
@@ -219,6 +219,54 @@ class ReceiverScreenTest {
             assertEquals(0, compose.onAllNodesWithText("ABCD2345", substring = true).fetchSemanticsNodes().size)
         } finally {
             ReceiverInbox.forget(RuntimeEnvironment.getApplication())
+        }
+    }
+
+    /** P370 row 5: messages that cannot be read are said here and go only after a question. */
+    @Test
+    fun p300_messagesThatCannotBeReadAreRemovedOnlyAfterAQuestion() {
+        val app = RuntimeEnvironment.getApplication()
+        ReceiverInbox.canSend = { false }
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        try {
+            ReceiverInbox.forget(app)
+            safe.put("waiting", "not a list")
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.all()
+            show()
+            shown(NumberReceiver.unreadableWords(hears = true))
+            fun tap(label: String) = compose.onNode(hasText(label) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
+            tap("Remove them from this phone")
+            shown(NumberReceiver.REMOVE_UNREADABLE)
+            assertEquals("asked first", "not a list", safe.get("waiting"))
+            tap("Yes, remove them")
+            compose.waitForIdle()
+            assertNull(safe.sealed("waiting"))
+            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.UNREADABLE, substring = true).fetchSemanticsNodes().size)
+        } finally {
+            ReceiverInbox.forget(app)
+            Session.lock()
+        }
+    }
+
+    /** P370: this version hears no text messages: it never says that new ones are still handed over. */
+    @Test
+    fun p300_whileItCannotHearNothingIsSaidOfNewMessages() {
+        val app = RuntimeEnvironment.getApplication()
+        ReceiverInbox.canSend = { false }
+        Session.open(ByteArray(32) { 5 })
+        try {
+            ReceiverInbox.forget(app)
+            Safe(app, "safe-receiver").put("waiting", "not a list")
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.all()
+            show(hears = false)
+            shown(NumberReceiver.UNREADABLE)
+            assertEquals(0, compose.onAllNodesWithText("still handed over", substring = true).fetchSemanticsNodes().size)
+        } finally {
+            ReceiverInbox.forget(app)
+            Session.lock()
         }
     }
 

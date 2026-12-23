@@ -354,7 +354,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   save, decision) only when it is the one the sign-up names as this person's enrolled key; any other key record on the
   phone signs nothing, and a key the sign-up gives up (a new key asked for, or refused by the sign-in service) is
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
-  they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
+  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, a sealed leave draft, site
+  entry and exit times, the receiver's messages, team marks refused for good); a key erase, another person and `no_access` erase them too. An outbox that
+  cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
+  the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
   manager's done on someone else's task) until the owner decides. Cleanup row 2.78. Only a phone shows the camera's step and the
@@ -543,19 +546,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
     refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
-    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
-    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
-    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
-    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
-    plain account file (name, user ID, lock numbers) as it was.
+    refuses, every step runs, nobody signs in on that run, and the note is written after the steps, for the next
+    start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
+    is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known
+    limit: refused then too (or the app stopped before then), closing the app ends the retries, unless the
+    sign-out's mark (P331) is on the storage: a wipe with a failed step keeps it, and the next start runs the wipe and
+    counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the plain account file (name,
+    user ID, lock numbers) as it was.
   - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
     count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
     question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
     storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
-    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    with the sign-out's mark (P331) while there is no note (a failed wipe writes that file again but keeps its time);
+    that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
-    alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
-    (the waiting decisions' entry and the send job `Account.signOutDue`, which includes the tap on "Sign out") first and do nothing. A note the storage refuses: the wipe runs
+     alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+     (or `signOutDue`, which asks the mark too) first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
@@ -587,7 +593,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
   certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
-  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a test-build place (`Place.CHAT` test-only); test builds use a stand-in when the server sends none (cleanup 2.87). **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
+  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a test-build place (`Place.CHAT` test-only); test builds use a stand-in when the server sends none (cleanup 2.87). **Chat alerts** (P73, phase 4): while chat runs, the phone's Google address is registered with the chat server as its pusher (kind `http`, format `event_id_only`: the alert carries IDs, never a name or a text), each time chat starts (the person opens Chat after an unlock) and when Google gives a new address while it runs; a call that fails is made again up to 5 times over about 15 to 30 minutes while chat runs; a new round begins when the network is back (after the 2 s and the random 0 to 60 s of everything that waits), at "Try again" on the Alerts screen and at chat's next start. The alert gateway's address and the app's ID there are private build values (`erpChatAlertsUrl`, `erpChatAlertsApp`), empty by default: no pusher, chat works as before. The chat server calls the gateway, the phone never does. Every wipe of chat with the app unlocked (sign-out, another person, the ERP or the chat server ending the sign-in) reads the session first and afterwards, best effort and on a thread of its own, removes the pusher and ends the chat sign-in (`ChatStore.goodbye`, C24); without signal, or locked, the server is not told and what still arrives is dropped. Nor is it told when the key is erased, after five misses or for a new fingerprint on the phone (`PhoneLock.erase` empties the safe first), when Android clears the app's data, or when the sign-in ended because it was unused too long (chat is not wiped then: the pusher stays, and what arrives is dropped). The safe is never read while the chat store's lock is held: the app's lock takes the two the other way round. How a chat push is read and shown: "The normal alerts" below. **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), the owner's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -966,7 +972,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
-  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
+  replaced by a new start), after a question. One walk at a time on a phone.
 - **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
@@ -1055,7 +1062,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   dropped on the spot. Each is handed over (`number_check_receive`) signed by the receiver key under its own request ID,
   the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
   check-in, while the app is open; messages an earlier version kept go at the next start answer. Every start answer
-  without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. Not yet: check-ins and hand-overs while the app is
+  without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. A sealed list that cannot be read is never replaced by the
+  next message: the page asks before it is removed, and new ones are sealed beside it until then (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
@@ -1232,11 +1240,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   else: no sound). (A "notice" kind exists in the rules but is not used: no notice signal
   comes from the server; a notice arrives as a chat alert for the Notices room.) With one chat or one mail the tap opens exactly that one, after
   the fingerprint. "Read elsewhere" lowers the count or removes the alert; looking at Chat or Mail removes that
-  place's alert; approvals go by a decision only. The chat server's own signal shape (a room number and an unread
-  count) is read as well as the app's kinds. **While the app is open and unlocked** nothing is put over it: an
+  place's alert; approvals go by a decision only. **The chat server's own push** (P73) has no `kind`, so it is told
+  apart by its shape and read strictly (`Alerts.chatPush`): a room ID with an event ID is a message, `unread` 0 takes
+  the alert away, anything else, or too much of it, is dropped; the unread number is never shown. It is dropped too while
+  nobody is signed in to the app and to chat, while a sign-out is due, without the lock's key, and while Chat itself is on
+  the screen (C26). The same message pushed twice counts once (by a fingerprint of its event ID). The tapped room opens
+  after the unlock, once chat has read its rooms, and only if it is one of them; leaving Chat before that, or another
+  person signing in, forgets it.
+  **While the app is open and unlocked** nothing is put over it: an
   approval shows one line at the top with one sound, chat and mail only change the number on their place. The
   numbers on the bar are the stand-ins' made-up counts; the real ones are the servers' own counts, never a count
-  of alerts. **Not live:** only test signals exist.
+  of alerts. **Not live:** only test signals exist; chat's wait for the alert gateway's two values in the build.
 
 - **Delegation** (`core` `Delegation`, `app` `DelegateScreen.kt`): one "Delegate" button on an approval, on the
   full page of an alert and under More. "Only this one" can go to the deputy, a peer or the higher official, never
@@ -1646,11 +1660,16 @@ job ends green with "no app file changed: app build skipped"; a push to main alw
 edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
 fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
-**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
-this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+**No silent skip** (`checkSkippedTests`, part of `checkAll`, P312): it reads the test reports and fails when a test was
+ignored or skipped by an assumption and is not in `allowed-skips.txt` (`test id | reason`); a line there that skipped
+nothing gets a warning.
+
+**The face rules' 82 cases** (`RulesTest`, P309) run in every build on made-up strangers (random numbers from a fixed
+seed, never a face). They run a second time on the real stranger numbers, which need the strangers file from the face
+models folder, never in this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
 under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
 is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
-SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it the test is skipped and says "SKIPPED".
+SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it that second run is skipped and says "SKIPPED".
 The other files in that folder are pinned in the repository too: `deployment/face-models.json` (each file's
 SHA-256) and, for the two `.tflite` files, `face/FaceFiles.kt`; a build machine's folder is checked against those sums.
 

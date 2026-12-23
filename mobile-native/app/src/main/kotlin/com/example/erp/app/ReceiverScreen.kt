@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -305,6 +306,7 @@ class ServerReceiver internal constructor(
  */
 @Composable
 fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, hears: Boolean = false) {
+    val context = LocalContext.current
     var said by remember { mutableStateOf<ReceiverSaid?>(null) }
     var version by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -348,6 +350,14 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, hears: Boolean =
                 }
             }
             NumberReceiver.waitingWords(ReceiverInbox.count)?.let { Status(StatusKind.WAIT, it) }
+            if (ReceiverInbox.unreadable) {
+                var removing by remember { mutableStateOf(false) }
+                Notice(StatusKind.WARN, if (removing) NumberReceiver.REMOVE_UNREADABLE else NumberReceiver.unreadableWords(hears))
+                if (removing) {
+                    OutlineButton("Yes, remove them", { removing = false; ReceiverInbox.dropUnreadable(context) }, danger = true)
+                    OutlineButton("No, keep them", { removing = false })
+                } else OutlineButton("Remove them from this phone", { removing = true }, danger = true)
+            }
         }
     }
 }

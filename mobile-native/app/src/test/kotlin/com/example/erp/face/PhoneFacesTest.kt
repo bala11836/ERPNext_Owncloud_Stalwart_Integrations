@@ -1402,7 +1402,7 @@ class PhoneFacesTest {
         assertFalse(TeamMarks.anyWaiting(app))
     }
 
-    /** P300 row 4: one row that cannot be read is left out; the supervisor's other results stay, also after the next write. */
+    /** P370 row 4: one row that cannot be read is left out; the supervisor's other results stay, also after the next write. */
     @Test
     fun p300_oneUnreadableRow_neverTakesTheOtherResultsWithIt() {
         registeredWithFaces()
@@ -1689,7 +1689,7 @@ class PhoneFacesTest {
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
         assertTrue("still stored", finalFile.exists())
-        assertEquals("P300: and named before a sign-out", 1, TeamMarks.finalCount(app))
+        assertEquals("P370: and named before a sign-out", 1, TeamMarks.finalCount(app))
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue(TeamMarks.shown(app, me).isEmpty())
         assertTrue(finalFile.exists())

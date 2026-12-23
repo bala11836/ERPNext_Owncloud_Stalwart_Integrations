@@ -219,7 +219,7 @@ class ReceiverScreenTest {
         }
     }
 
-    /** P300 row 5: messages that cannot be read are said here and go only after a question. */
+    /** P370 row 5: messages that cannot be read are said here and go only after a question. */
     @Test
     fun p300_messagesThatCannotBeReadAreRemovedOnlyAfterAQuestion() {
         val app = RuntimeEnvironment.getApplication()
@@ -247,7 +247,7 @@ class ReceiverScreenTest {
         }
     }
 
-    /** P300: the app may not receive text messages: it never says that new ones are still handed over. */
+    /** P370: the app may not receive text messages: it never says that new ones are still handed over. */
     @Test
     fun p300_withoutThePermissionNothingIsSaidOfNewMessages() {
         val app = RuntimeEnvironment.getApplication()

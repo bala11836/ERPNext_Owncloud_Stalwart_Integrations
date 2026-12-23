@@ -45,7 +45,7 @@ class Safe(context: Context, file: String = FILE) {
 
     /**
      * As [get], but what is stored and does not open with the open key (damaged) reads as "", which no kept value is: so
-     * null is only "nothing stored" or "the app is locked", and a locked app is never taken for damage (P300).
+     * null is only "nothing stored" or "the app is locked", and a locked app is never taken for damage (P370).
      */
     fun read(name: String): String? {
         val sealed = prefs.getString(name, null) ?: return null

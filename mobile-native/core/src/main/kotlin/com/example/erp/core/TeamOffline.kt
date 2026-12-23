@@ -388,7 +388,7 @@ object TeamOffline {
         )
     }
 
-    /** X31: the rows as plain values, one that cannot be read left out (P300: it never takes the others with it); null when it is no list. */
+    /** X31: the rows as plain values, one that cannot be read left out (P370: it never takes the others with it); null when it is no list. */
     fun rows(value: Any?): List<MarkRow>? = (value as? List<*>)?.mapNotNull(::storedRow)
 
     private fun storedRow(value: Any?): MarkRow? {

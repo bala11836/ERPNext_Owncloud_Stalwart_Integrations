@@ -359,7 +359,7 @@ class ServerHr(
         }
 
         /**
-         * P300: the leave request sealed as a draft ([text], as [Safe.read]) as the sign-out question names it; null: none,
+         * P370: the leave request sealed as a draft ([text], as [Safe.read]) as the sign-out question names it; null: none,
          * or the outbox holds it already ([inOutbox], by its request ID) and names it there.
          */
         internal fun draftWords(text: String?, inOutbox: (String) -> Boolean): String? {

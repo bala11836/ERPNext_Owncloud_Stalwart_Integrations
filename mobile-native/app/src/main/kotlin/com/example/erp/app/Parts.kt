@@ -144,7 +144,7 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
- * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2; P300: also what
+ * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2; P370: also what
  * waits outside it, [otherUnsent], and that something cannot be read), each by what
  * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
  */

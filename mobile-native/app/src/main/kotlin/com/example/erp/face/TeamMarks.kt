@@ -127,7 +127,7 @@ object TeamMarks {
     private fun finalNames(context: Context): List<String> =
         dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.sorted()
 
-    /** P300: how many marks refused for good (X32) a sign-out would erase, OK'd or not; counted without opening them. */
+    /** P370: how many marks refused for good (X32) a sign-out would erase, OK'd or not; counted without opening them. */
     fun finalCount(context: Context): Int = finalNames(context).size
 
     /** X32: a final mark as kept: the mark and the age limit its outbox item had (null: the server's keep days). */
@@ -182,7 +182,7 @@ object TeamMarks {
     /** True when any mark waits to be sent (no key needed): no complete sync is sent then (X29). */
     fun anyWaiting(context: Context): Boolean = names(context).isNotEmpty()
 
-    /** The rows that are checking or still to be told; nothing while locked. A row that cannot be read is left out (P300); a damaged list goes (X31). */
+    /** The rows that are checking or still to be told; nothing while locked. A row that cannot be read is left out (P370); a damaged list goes (X31). */
     private fun storedRows(context: Context): List<MarkRow> {
         var bad = false
         val text = read(context, ROWS) { bad = true }

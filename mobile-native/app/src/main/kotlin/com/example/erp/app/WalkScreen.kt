@@ -103,7 +103,7 @@ class ServerWalk(
         /** The name of the kept walk in the safe (wiped with it: sign-out, another person, a key erase). */
         const val KEPT = "walk"
 
-        /** P300: the kept walk ([text], as [Safe.read]) as the sign-out question names it; null: none, or nothing recorded yet. */
+        /** P370: the kept walk ([text], as [Safe.read]) as the sign-out question names it; null: none, or nothing recorded yet. */
         internal fun keptWords(text: String?): String? = try {
             text?.let(::JSONObject)?.let { walk ->
                 val signed = !walk.isNull("signed")
@@ -188,7 +188,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     var reading by mutableStateOf(false)
         private set
 
-    /** Follow-up 2: the kept walk cannot go on here (no zone walks on this server, or P300: it cannot be read): it may be removed from the phone. */
+    /** Follow-up 2: the kept walk cannot go on here (no zone walks on this server, or P370: it cannot be read): it may be removed from the phone. */
     var removable by mutableStateOf(false)
         private set
 
@@ -618,7 +618,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 finishing = true
             }
         } catch (e: JSONException) {
-            // Damaged: nothing kept can be sent. P300: never replaced by the next walk; the person removes it first ([dropKept]).
+            // Damaged: nothing kept can be sent. P370: never replaced by the next walk; the person removes it first ([dropKept]).
             points = emptyList()
             heldSession = null
             removable = true

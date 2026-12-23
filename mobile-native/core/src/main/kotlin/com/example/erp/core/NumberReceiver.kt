@@ -269,7 +269,7 @@ object NumberReceiver {
         else -> "$count messages wait to be handed over."
     }
 
-    /** P300: messages sealed on this phone that cannot be read, and the question before they are removed. */
+    /** P370: messages sealed on this phone that cannot be read, and the question before they are removed. */
     const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over."
 
     /** [UNREADABLE]; that new ones still go only while the app may receive them ([allowed]). */

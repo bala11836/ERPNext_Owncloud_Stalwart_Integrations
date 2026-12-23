@@ -14569,7 +14569,7 @@ check themselves in keep their existing workflows.
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
-### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P300, 23 December 2026)
+### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P370, 23 December 2026)
 
 - **Decided (owner, 23 December 2026, "go", on #225, to the proposal of six silent cases found by reading the code):**
   (1) the question before the sign-out names everything it would erase, also work it cannot read; the sign-out itself

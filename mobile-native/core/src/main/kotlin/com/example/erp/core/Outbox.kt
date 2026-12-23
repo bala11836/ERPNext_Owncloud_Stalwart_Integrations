@@ -176,10 +176,10 @@ object Outbox {
     /** What is saved on this phone to send later cannot be read (damaged): it is left as it is, and nothing new is added. */
     const val UNREADABLE = "What is saved on this phone to send later cannot be read, so nothing more can be saved now. Do it when you have signal."
 
-    /** P300: over the bottom of the open app while what is saved to send cannot be read (the background job may still send its own copies). */
+    /** P370: over the bottom of the open app while what is saved to send cannot be read (the background job may still send its own copies). */
     const val CANNOT_READ = "Some saved work cannot be read. Do not sign out. Tell your admin."
 
-    /** P300: the sign-out question's sentence about the same. */
+    /** P370: the sign-out question's sentence about the same. */
     const val CANNOT_READ_ERASED = "This phone cannot read what it saved to send later. Some of it may not have been sent. Signing out erases it."
 
     /** OB6. */
@@ -416,7 +416,7 @@ object Outbox {
         else -> "$count things saved on this phone and not sent were erased."
     }
 
-    /** P300: [erasedWords] of an outbox that could not be read, so not counted. */
+    /** P370: [erasedWords] of an outbox that could not be read, so not counted. */
     const val UNCOUNTED = -1
 
     /**

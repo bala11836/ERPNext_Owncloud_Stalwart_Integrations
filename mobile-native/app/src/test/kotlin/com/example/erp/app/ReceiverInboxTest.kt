@@ -130,7 +130,7 @@ class ReceiverInboxTest {
         assertEquals(0, ReceiverInbox.all().size) // 73 hours old: dropped at 72, not kept for 200
     }
 
-    /** P300 row 5: a sealed list that cannot be read is never replaced by the next message; the person removes it, then the new ones are sealed. */
+    /** P370 row 5: a sealed list that cannot be read is never replaced by the next message; the person removes it, then the new ones are sealed. */
     @Test
     fun p300_aListThatCannotBeReadIsNeverReplacedByTheNextMessage() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
@@ -165,7 +165,7 @@ class ReceiverInboxTest {
         assertFalse(ReceiverInbox.unreadable)
     }
 
-    /** P300: rows, but none that can be read: unreadable, never empty. */
+    /** P370: rows, but none that can be read: unreadable, never empty. */
     @Test
     fun p300_aListOfWhichNoRowCanBeReadIsUnreadable_neverEmpty() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
@@ -178,7 +178,7 @@ class ReceiverInboxTest {
         assertEquals("[{\"sender\":\"+91\"}]", safe.get("waiting"))
     }
 
-    /** P300: an update made the old list readable again: both lists merge once, and the next write leaves only the normal name. */
+    /** P370: an update made the old list readable again: both lists merge once, and the next write leaves only the normal name. */
     @Test
     fun p300_bothListsReadableAgainMergeOnce() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

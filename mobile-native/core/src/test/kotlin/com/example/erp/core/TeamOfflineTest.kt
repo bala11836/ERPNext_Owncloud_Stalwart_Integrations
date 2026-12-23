@@ -291,7 +291,7 @@ class TeamOfflineTest {
         assertNull(TeamOffline.mark(good + ("captures" to "{}")))
         assertNull(TeamOffline.mark(good + ("request_id" to "short")))
         assertNull(TeamOffline.mark(good + ("hand_mark" to "false")))
-        assertEquals("P300: only the bad row is left out", emptyList<MarkRow>(), TeamOffline.rows(listOf(mapOf("capture_id" to id1))))
+        assertEquals("P370: only the bad row is left out", emptyList<MarkRow>(), TeamOffline.rows(listOf(mapOf("capture_id" to id1))))
         assertNull(TeamOffline.rows("not a list"))
         assertEquals(emptyList<MarkRow>(), TeamOffline.rows(emptyList<Any>()))
         assertNotEquals(null, TeamOffline.rows(listOf(row(id1, MarkState.WITH_PM)).map {

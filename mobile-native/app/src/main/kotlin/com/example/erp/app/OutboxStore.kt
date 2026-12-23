@@ -105,7 +105,7 @@ class OutboxStore private constructor(private val app: Context) {
 
     private data class Kept(val items: List<Pending> = emptyList(), val told: List<Told> = emptyList(), val clock: Long? = null, val clockAt: ClockMark? = null)
 
-    /** The last opened value (P300: null: it cannot be read), by the stored text it came from (the same text is never opened twice); dropped at the lock. */
+    /** The last opened value (P370: null: it cannot be read), by the stored text it came from (the same text is never opened twice); dropped at the lock. */
     @Volatile
     private var memo: Pair<String, Kept?>? = null
 
@@ -135,7 +135,7 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
      * (locked, or not sealed with this key), and nothing is written over it. Locked is never remembered as damaged.
-     * [damaged] is called only when the open app cannot read it (P300), never for a locked one.
+     * [damaged] is called only when the open app cannot read it (P370), never for a locked one.
      */
     @Synchronized
     private fun opened(damaged: () -> Unit = {}): Kept? {
@@ -339,7 +339,7 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
      * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
-     * [Outbox.UNCOUNTED]: the open app cannot read it, now or later, so it goes all the same (P300; the owner, 23 Dec 2026).
+     * [Outbox.UNCOUNTED]: the open app cannot read it, now or later, so it goes all the same (P370; the owner, 23 Dec 2026).
      * Each sender's own store goes before the outbox, outside this store's lock (a sender's store takes its own lock):
      * an item a sender keeps meanwhile is either here when the outbox goes, or its sender sees its store gone and takes
      * it back (b38).
@@ -717,7 +717,7 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val unreadable = outbox.unreadable
     if (waiting.isEmpty() && told.isEmpty() && !unreadable) return
     Column(modifier) {
-        // P300: said for as long as it is so; the store itself is left as it is.
+        // P370: said for as long as it is so; the store itself is left as it is.
         if (unreadable) Notice(StatusKind.WARN, Outbox.CANNOT_READ, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
@@ -750,7 +750,7 @@ private fun rememberOnline(context: Context, online: (Context) -> Boolean): andr
 
 /**
  * The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits.
- * [others] (P300): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
+ * [others] (P370): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
  * [unreadable]: the outbox cannot be read, so what it holds cannot be named. [refused]: team marks refused for good
  * (X32), never sent again, so never counted as "not sent yet".
  */
@@ -768,7 +768,7 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
 }
 
 /**
- * P300: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
+ * P370: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
  * site walk, a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
  * the receiver's messages. Only read here: nothing is changed or removed.
  */

@@ -1817,7 +1817,7 @@ class OutboxStoreTest {
         assertNull(unsentWords(emptyList(), list = true))
     }
 
-    /** P300 rows 1 and 2: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
+    /** P370 rows 1 and 2: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
     private fun keptElsewhere(run: () -> Unit) {
         val times = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE)
         val (canSend, now, word) = Triple(ReceiverInbox.canSend, ReceiverInbox.now, ReceiverInbox.word)
@@ -1886,7 +1886,7 @@ class OutboxStoreTest {
         assertEquals(listOf("Site entry and exit times"), otherUnsent(app, emptyList()))
     }
 
-    /** P300: all five kinds at the largest text: the list scrolls, so the question is reached and both answers stay on screen. */
+    /** P370: all five kinds at the largest text: the list scrolls, so the question is reached and both answers stay on screen. */
     @Test
     @Config(sdk = [35], fontScale = 2.0f)
     fun p300_aLongListNeverPushesTheQuestionOutOfReach() = keptElsewhere {
@@ -1900,7 +1900,7 @@ class OutboxStoreTest {
         compose.onNodeWithText("Cancel").assertIsDisplayed()
     }
 
-    /** P300: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
+    /** P370: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
     @Test
     fun p300_refusedTeamMarksHaveTheirOwnSentence() {
         val two = "Also erased: 2 team marks the company system refused."
@@ -1909,7 +1909,7 @@ class OutboxStoreTest {
         assertNull(unsentWords(emptyList(), list = true, refused = 0))
     }
 
-    /** P300: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
+    /** P370: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
     @Test
     fun p300_theSafeTellsLockedFromDamaged() {
         val safe = Safe(app)
@@ -1946,7 +1946,7 @@ class OutboxStoreTest {
         compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
     }
 
-    /** P300 row 6: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
+    /** P370 row 6: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
     @Test
     fun p300_row6_anUnreadableOutboxIsErasedOnceTheAppIsOpen_neverWhileLocked() {
         Safe(app).put(OutboxStore.NAME, "not an outbox")

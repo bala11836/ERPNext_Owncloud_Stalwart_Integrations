@@ -59,14 +59,14 @@ object ReceiverInbox : HeardQueue {
     var count by mutableIntStateOf(0)
         private set
 
-    /** Compose state (P300): the sealed copy cannot be read although the app is open; it stays until the person removes it, or [forget] or the grant's end clears all. */
+    /** Compose state (P370): the sealed copy cannot be read although the app is open; it stays until the person removes it, or [forget] or the grant's end clears all. */
     var unreadable by mutableStateOf(false)
         private set
 
     private const val FILE = "safe-receiver"
     private const val NAME = "waiting"
 
-    /** P300: the messages heard while the list under [NAME] cannot be read, sealed beside it; it goes with the next write once [NAME] can take them. */
+    /** P370: the messages heard while the list under [NAME] cannot be read, sealed beside it; it goes with the next write once [NAME] can take them. */
     private const val LATER = "waiting-later"
 
     @Volatile
@@ -76,7 +76,7 @@ object ReceiverInbox : HeardQueue {
     /** Whether the sealed copy was read into [items] (only possible while the app is open). */
     private var loaded = false
 
-    /** P300: which of [NAME] and [LATER] cannot be read: never written over. [unreadable] only shows it. */
+    /** P370: which of [NAME] and [LATER] cannot be read: never written over. [unreadable] only shows it. */
     private var damaged = emptyList<String>()
 
     /** One thread sends; the receiver's own lock keeps it apart from the page's check-ins. */
@@ -174,7 +174,7 @@ object ReceiverInbox : HeardQueue {
         if (loaded || !Session.isOpen) return
         val safe = Safe(context, FILE)
         val texts = listOf(NAME, LATER).filter { safe.sealed(it) != null }.associateWith {
-            safe.read(it) ?: return // locked in this moment (P300): not read, so not "empty"; read again at the next opening
+            safe.read(it) ?: return // locked in this moment (P370): not read, so not "empty"; read again at the next opening
         }
         val lists = texts.mapValues { decode(it.value) }
         damaged = lists.filterValues { it == null }.keys.toList()
@@ -186,7 +186,7 @@ object ReceiverInbox : HeardQueue {
 
     /**
      * Written sealed when the app is open; while it is locked the memory holds them until the next opening. Never over a
-     * sealed copy not read yet or one that cannot be read (P300): then beside it, under [LATER].
+     * sealed copy not read yet or one that cannot be read (P370): then beside it, under [LATER].
      */
     private fun keep(context: Context) {
         count = items.size
@@ -197,7 +197,7 @@ object ReceiverInbox : HeardQueue {
         Safe(context, FILE).put(if (to == null) emptyMap() else mapOf(to to encode(items)), free - listOfNotNull(to)) // one write
     }
 
-    /** P300: the person removed what cannot be read; what the memory holds is sealed in its place. */
+    /** P370: the person removed what cannot be read; what the memory holds is sealed in its place. */
     @Synchronized
     fun dropUnreadable(context: Context) {
         damaged.forEach { Safe(context, FILE).remove(it) }
@@ -206,7 +206,7 @@ object ReceiverInbox : HeardQueue {
         keep(context)
     }
 
-    /** P300: what waits here as the sign-out question names it: how many, never which. */
+    /** P370: what waits here as the sign-out question names it: how many, never which. */
     internal fun unsentWords(context: Context): List<String> = synchronized(this) {
         load(context)
         listOfNotNull("Number-check messages: ${items.size}".takeIf { items.isNotEmpty() }, "Number-check messages that cannot be read".takeIf { unreadable })
@@ -226,7 +226,7 @@ object ReceiverInbox : HeardQueue {
         JSONObject().put("sender", it.sender).put("text", it.text).put("received_at", it.receivedAt).put("request_id", it.requestId).put("heard_ms", it.heardMs)
     }).toString()
 
-    /** Read strictly: only a row that cannot be read is left out (P300); null when the copy is no list, or none of its rows can be read. */
+    /** Read strictly: only a row that cannot be read is left out (P370); null when the copy is no list, or none of its rows can be read. */
     private fun decode(text: String): List<Heard>? = try {
         val rows = JSONArray(text)
         (0 until rows.length()).mapNotNull { i ->

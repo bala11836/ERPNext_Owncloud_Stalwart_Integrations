@@ -159,7 +159,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
-  P300): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
+  P370): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
   walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
   good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
   so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person

@@ -678,6 +678,8 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     // No return for correction (P155): an older returned entry reads as rejected.
     RETURNED("Returned", "Rejected", Tone.WRONG),
     REJECTED("Rejected", "Rejected", Tone.WRONG),
+    /** P24: HR cancelled the approved day. Neither approved nor rejected: a month counts it as another state. */
+    CANCELLED("Cancelled", "Cancelled", Tone.PLAIN),
     UNKNOWN(null, "Unknown", Tone.CARE);
 
     companion object {
@@ -1081,6 +1083,7 @@ object Attendance {
                 if (out != null) OwnNow(null, entry, "Checked in$checkedIn, checked out at ${clock(out)}${method(entry.checkoutMethod)}. $word.", Tone.PLAIN)
                 else OwnNow(OwnAction.CHECK_OUT, entry, "Checked in$checkedIn. $word.", tone)
             }
+            EntryState.CANCELLED -> OwnNow(null, entry, ApprovedDays.WORKER_LINE, Tone.PLAIN)
             EntryState.UNKNOWN -> OwnNow(null, entry, "The answer has a state this app does not know. Nothing can be done with it here.", Tone.CARE)
             // The server's own check-in makes none of these; shown as they are, with nothing to do.
             else -> OwnNow(null, entry, "Checked in$checkedIn. ${state.word}.", Tone.WAITING)
@@ -1414,6 +1417,7 @@ object Attendance {
         EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
         EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
+        EntryState.CANCELLED -> ApprovedDays.WORKER_LINE
         else -> "The answer has a state this app does not know."
     }
 
@@ -1470,6 +1474,7 @@ object Attendance {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The answer has a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
+            state == EntryState.CANCELLED -> (if (worker.entry != null) WorkerAction.OPEN else null) to ApprovedDays.TEAM_LINE
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null

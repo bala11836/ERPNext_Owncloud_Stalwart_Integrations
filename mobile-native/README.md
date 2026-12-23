@@ -831,6 +831,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   newest first, 20 at a time (`face_registrations_list`, HR only; the server decides each site): the worker, who
   registered it and when, the closest score against another person's face, and its state in a mark and words
   (waiting, confirmed with who and when, rejected, stopped). No photos; a damaged row makes the page unreadable.
+  On a server with P24 (`core` `ApprovedDays`, CD1 to CD8; `ApprovedDaysScreen.kt`), "Approved days" lists the approved
+  days of one site and one date (`attendance_days_approved`, HR of that site only, 20 at a time): worker, site, date and
+  state, no photo and no place. A day opens to "Cancel this day": a reason and the fingerprint, signed as every other
+  decision (outbox C70: only one whose answer was lost is kept, and sent again unchanged). The cancelled day then waits under Attendance
+  exceptions as "Approved day cancelled" (X20), where photo and place open as after a rejection. The worker's notice
+  has "Open the day" (`attendance_day_cancelled`): that one day, without photo and place, never kept on the phone.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without

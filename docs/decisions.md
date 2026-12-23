@@ -14619,6 +14619,14 @@ check themselves in keep their existing workflows.
   The app knows that notice by the reason `day_cancelled` of its `inform` record (as P325's notice), so an unread one is also in the
   4-hour notice mail. `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
   Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from home).
+- **In the app (23 December 2026):** "Approved days" under People in HR: the site (asked only with more than one), the date, the
+  days a page at a time, the day with the Employee number, then "Cancel this day" on the signed page HR's other writes use (`ChangePage`,
+  outbox row C70). A cancel whose answer is lost is kept with its one signature and sent again by itself, as every signed decision; nothing else is
+  kept on the phone, and the pages stay off screenshots. The worker's notice has "Open the day" by its reason word, and counts as read once the day was
+  on screen. The app knows the entry state `Cancelled` (neither approved nor rejected in a month's count) and the kind `Approved day
+  cancelled` (read-only, its photo on request). When HR's record of a rejected day is refused because the day was cancelled meanwhile,
+  the server's sentence shows and the problem is read again. **Before HR cancels the first day, every phone needs this version**
+  (`minimum_version`): an older one cannot read a problem list with the new kind in it.
 - **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
   row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
   meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);

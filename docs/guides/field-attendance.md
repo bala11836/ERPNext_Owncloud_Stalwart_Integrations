@@ -243,7 +243,9 @@ the online face checks went, by day and site or one failed check at a time:
   (**The worker was not there**, or **The worker worked half a day**), why it happened and writes a reason, and confirms on
   the key phone. In one step the HR attendance is cancelled (a new **Half Day** recorded for half a day), the entry becomes
   **Cancelled** with its approval, photo and times kept, and a problem of kind **Approved day cancelled** is kept, already
-  closed. The worker cannot be marked again from the site for that shift, and an older problem of the same entry no longer
+  closed. In the app HR finds the day under **People in HR**, **Approved days**, by site and date: the list shows the worker, the site,
+  the date and the state only (owner, 23 December 2026). The worker's notice in **Inbox** opens that one day (**Open the day**), without the photo
+  and the place. The worker cannot be marked again from the site for that shift, and an older problem of the same entry no longer
   lets HR record that day. The worker, who marked the day and who approved it are told. The site's HR Exec and the HR
   Head can then open the entry with its photo and place, as after a rejection. A person's own check-in of **today** is
   cancelled only after their shift: without it they have not checked in, and cannot approve anything for the rest of the day.

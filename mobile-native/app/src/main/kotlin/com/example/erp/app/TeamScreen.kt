@@ -138,6 +138,7 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
     EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
+    EntryState.CANCELLED -> com.example.erp.core.ApprovedDays.TEAM_LINE
     EntryState.UNKNOWN -> "The answer has a state this app does not know. Nothing can be done with it here."
 }
 

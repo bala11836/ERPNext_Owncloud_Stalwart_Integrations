@@ -127,6 +127,13 @@ class ExceptionsScreenTest {
             "revision" to "1", "can_review" to "true", "days_open" to "1", "causes" to """["Supervisor", "Process", "Technical", "Other"]""",
             "follow_up_causes" to """["Process", "Technical", "Other"]""", "entry_details" to null, "capture_details" to null,
         ))
+        // P24: opened closed by HR's cancel of an approved day.
+        "FAX-4" -> Reply.Answer(200, fields = mapOf(
+            "name" to "FAX-4", "kind" to "Approved day cancelled", "opened_at" to "2026-12-05 10:00:00", "site" to "Site A", "entry" to "FAE-12", "employee" to "EMP-1",
+            "employee_name" to "Worker One", "attendance_date" to "2026-12-04", "state" to "Closed", "cause" to "Technical", "correction_reason" to "Wrong worker marked",
+            "reviewed_at" to "2026-12-05 10:00:00", "reviewed_by_name" to "Meena", "reviewed_by_role_word" to "HR Exec", "revision" to "0", "can_review" to "false",
+            "causes" to "[]", "entry_details" to """{"attendance_status": "Present", "has_photo": 1}""", "capture_details" to null, "can_record_day" to "false",
+        ))
         else -> Reply.Answer(404, fields = mapOf("code" to "not_found"))
     }
 
@@ -293,6 +300,39 @@ class ExceptionsScreenTest {
         tap(Exceptions.SEE_PHOTO)
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("The photo of this day").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(listOf(Exceptions.ENTRY_PHOTO to mapOf("name" to "FAE-9")), pictures.distinct())
+    }
+
+    /** X20 (P24): the problem a cancelled day opened: what happened and why, its photo on request, nothing to answer. */
+    @Test
+    fun x20ACancelledDaysProblemIsReadOnly() {
+        show(open = "FAX-4")
+        shown("Worker One: the approved day of")
+        shown(com.example.erp.core.ApprovedDays.DONE)
+        shown("Why: Phone or app problem")
+        shown(Exceptions.SEE_PHOTO)
+        tap(Exceptions.MORE)
+        shown("Why the day is cancelled: Wrong worker marked")
+        absent("with your fingerprint")
+        absent(Exceptions.LINK_NOT_YET)
+        assertTrue("the photo only when asked for", pictures.isEmpty())
+    }
+
+    /** P24: HR cancelled the day while the worked day was being recorded: the server's sentence, and the problem read again. */
+    @Test
+    fun p24_aRefusedWorkedDayIsReadAgain() {
+        recordDay = true
+        answers += Reply.Answer(403, "You cannot record attendance for this exception.", mapOf("code" to "not_allowed"))
+        show(open = "FAX-1")
+        tap(Exceptions.RECORD_DAY_BUTTON)
+        tap("Present")
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("Worked the day")
+        compose.waitForIdle()
+        recordDay = false
+        tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
+        waitFor("You cannot record attendance for this exception.")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
+        compose.waitForIdle()
+        absent(Exceptions.RECORD_DAY_BUTTON)
     }
 
     /** X16 (R18): HR records the worked day with one fingerprint; nothing goes without a status and a reason. */

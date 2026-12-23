@@ -198,6 +198,11 @@ class AttendanceTest {
         val rejected = "Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it."
         assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Returned", remarks = "Photo unclear"))).line)
         assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Rejected", remarks = "Photo unclear"))).line)
+        // P24: HR cancelled the approved day: nothing to do here, and neither approved nor rejected.
+        val cancelled = Attendance.ownNow(site, listOf(entry("Cancelled")))
+        assertNull(cancelled.action)
+        assertEquals(ApprovedDays.WORKER_LINE, cancelled.line)
+        assertEquals(Tone.PLAIN to "Cancelled", Attendance.ownWord("Cancelled", unapprovedWaiting = true))
         // Closed by the system, not by the person: said so.
         assertEquals("Checked in at 08:57, checked out at 20:57 by the system. Approved.", Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(12), method = "Automatic (12 hours)"))).line)
         // No shift now: nothing to do, said plainly.

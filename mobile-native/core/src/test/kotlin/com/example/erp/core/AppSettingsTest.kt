@@ -459,6 +459,10 @@ class AppSettingsTest {
         whole(AppSettings.FACE_COUNT_WINDOW_DAYS, 14)
         assertEquals(FacePicks.WATCH_DAYS, AppSettings.DEFAULTS.faceCountWindowDays)
     }
+
+    @Test
+    fun b85SpeedRecord() = yesNo(AppSettings.SPEED_RECORD)
+
     /** P302: the corner way is on by default; the longest typed distance 50 m. */
     @Test
     fun b79BoundaryCornerPoints() {
@@ -494,7 +498,7 @@ class AppSettingsTest {
             "reregistration_min_hours" to 1, "attempt_window_minutes" to 10, "picks_before_block" to 5, "failed_checks_mark_by_hand" to 5,
             "hand_marks_before_reregistration" to 3, "hand_mark_review_percent" to 10, "days_without_sync_stop" to 2, "days_without_contact_wipe" to 7,
             "attestation_list_max_days" to 3, "adaptive_templates" to 3, "identify_per_hour" to 120, "capture_per_hour" to 120, "enrol_per_hour" to 40,
-            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5, "same_network_rule" to "no", "same_network_check_minutes" to 15,
+            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5, "same_network_rule" to "no", "same_network_check_minutes" to 15, "speed_record" to "yes",
         ))
         assertEquals(emptyList<String>(), parsed.problems)
         assertEquals(5, parsed.settings.locationMaxAgeMinutes)

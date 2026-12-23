@@ -813,18 +813,24 @@ class ChatLinkTest {
     fun theOfflineLimitHidesChatAtItsMoment() {
         val chat = link()
         assertTrue(signIn(chat))
-        var offline = false
-        // The account says the limit ends in 5 seconds; once it has, there is nothing more to wait for.
-        showChat(chat, offline = { offline }, hiddenIn = { if (offline) Long.MAX_VALUE else 5_000 })
+        // As the account: the limit ends 5 seconds after it is first asked for, by the clock the page waits on; once it has,
+        // there is nothing more to wait for. That question comes back from an IO thread, so it counts from its own moment.
+        val seen = java.util.concurrent.CountDownLatch(1)
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        showChat(chat, offline = { compose.mainClock.currentTime >= ends.get() }, hiddenIn = {
+            seen.await(30, java.util.concurrent.TimeUnit.SECONDS) // not before the page is seen with chat on it
+            val now = compose.mainClock.currentTime
+            ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
+            if (now >= ends.get()) Long.MAX_VALUE else ends.get() - now
+        })
         compose.waitUntil(5_000) { shows("Site A") }
-        offline = true
-        var moved = 0L
-        compose.waitUntil(5_000) {
-            compose.mainClock.advanceTimeBy(1_000)
-            moved += 1_000
+        seen.countDown()
+        compose.waitUntil(30_000) {
+            compose.mainClock.advanceTimeBy(50)
             shows(ChatGate.OFFLINE_TOO_LONG.sentence!!)
         }
-        assertTrue("hidden after $moved ms", moved <= 10_000)
+        val late = compose.mainClock.currentTime - ends.get()
+        assertTrue("hidden $late ms after the limit", late in 0..5_000)
         assertFalse(shows("Site A"))
     }
 

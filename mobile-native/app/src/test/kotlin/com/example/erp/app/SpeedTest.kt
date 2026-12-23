@@ -250,6 +250,30 @@ class SpeedTest {
         }
     }
 
+    /** The app locked while the reports went, before the recording began: the outbox says no server time then, the send job's copy does. */
+    @Test
+    fun aRecordingThatBeginsWhileLockedKnowsTheServersTime() {
+        val clock = SendJob.clock
+        val chip = SendSafe.chip
+        fun item(tapped: Long) = com.example.erp.core.Pending(UUID.randomUUID().toString(), "frappe.ping", emptyMap(), "a", "d", "k", "u", tapped, offsetS = 3_600)
+        try {
+            SendSafe.chip = PlayedChip()
+            Session.lock()
+            assertTrue(SendSafe.ready(app) && SendBox.keepOffset(app, 3_600))
+            assertEquals("the outbox cannot say it", null, OutboxStore.of(app).clockOffsetS)
+            SendJob.clock = { com.example.erp.core.ClockMark(50_000, 50_000, 3) }
+            speed.start(record = false)
+            speed.start()
+            val before = item(49_000)
+            val after = item(51_000)
+            for (one in listOf(before, after)) Speed.waited(one, "done", { com.example.erp.core.ClockMark(60_000, 60_000, 3) }, 3_600)
+            assertEquals("the one tapped after it, never the one before", listOf(after.id), speed.rows().map { it["id"] })
+        } finally {
+            SendJob.clock = clock
+            try { SendSafe.wipe(app) } finally { SendSafe.chip = chip }
+        }
+    }
+
     /** A sending of the speed batch that takes long never holds up a report's own (a sign-out's last try waits 5 s only). */
     @Test
     fun theBatchOnItsWayHoldsNoReportBack() {

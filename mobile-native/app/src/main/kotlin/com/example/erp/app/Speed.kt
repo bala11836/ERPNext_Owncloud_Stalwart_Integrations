@@ -192,7 +192,11 @@ internal object Speed {
 
     private fun save(me: On) = PhoneReports.write(file(STATE), me.e, with(me.began) { "${me.who}\n${me.day}\n${me.dropped}\n$wallMs\n$sinceBootMs\n$boot" }.toByteArray())
 
-    private fun serverOffset(): Long? = runCatching { OutboxStore.of(app!!).clockOffsetS }.getOrNull()
+    /**
+     * The server's clock minus the phone's. The outbox says it only while the app is open; locked, the send job's copy
+     * does, kept by the same start answer.
+     */
+    private fun serverOffset(): Long? = runCatching { OutboxStore.of(app!!).clockOffsetS ?: SendBox.offset(app!!) }.getOrNull()
 
     private fun dir() = PhoneReports.speedDir(app!!)
 

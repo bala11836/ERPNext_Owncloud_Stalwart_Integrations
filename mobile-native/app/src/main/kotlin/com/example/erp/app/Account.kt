@@ -250,7 +250,8 @@ class Account(
 
     /**
      * P331: phone reports may be taken and sent: the build names whom to ask ([reportsContact]) and this person has read
-     * the notice, also as it was before P336 (its words about the reports are the same). Not asked of [door]: a sign-in changing meanwhile must never let one report through before the OK.
+     * the notice, also as it was before P336 (its words about the reports are the same). Not asked of [door]: a sign-in
+     * changing meanwhile must never let one report through before the OK.
      */
     fun reportsAllowed(): Boolean = reportsContact.isNotEmpty() && prefs.getBoolean(REPORTS_NOTICE, false)
 

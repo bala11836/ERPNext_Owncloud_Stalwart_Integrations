@@ -200,7 +200,7 @@ class ScreensTest {
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
         // with the server's part for a project manager (FaceChecksScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -738,6 +738,38 @@ class ScreensTest {
         shown("Prove it's you with your face")
     }
 
+    /** P323: the erase page in one look: two taps, "Not now" changes nothing, and a refusal shows its own words and no button. */
+    private fun erasePage(palette: Palette) {
+        var asked = 0
+        compose.setContent { ErpTheme(palette) { EraseScreen { asked++; false } } }
+        val button = compose.onNode(hasText("Erase this app's data") and hasClickAction())
+        shown("This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay.")
+        button.performScrollTo().assertIsDisplayed()
+        val tall = button.fetchSemanticsNode().let { it.size.height to with(it.layoutInfo.density) { 48.dp.toPx() } }
+        assertTrue("the button is ${tall.first} px tall", tall.first >= tall.second - 1)
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1) // one button, nothing else to tap
+        button.performClick()
+        compose.onNodeWithText("Erase everything this app keeps on this phone? This cannot be undone.").assertIsDisplayed()
+        checkTargets("the erase question")
+        assertEquals("one tap erases nothing", 0, asked)
+        inDialog("Not now").performClick()
+        absent("This cannot be undone")
+        assertEquals(0, asked)
+        button.performScrollTo().performClick()
+        inDialog("Erase").performClick()
+        assertEquals(1, asked)
+        shown("This phone could not erase the app's data. Remove the app and install it again.")
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test fun p323_erasePageLight() = erasePage(Palettes.LIGHT)
+
+    @Test fun p323_erasePageDark() = erasePage(Palettes.DARK)
+
+    @Test fun p323_erasePageOutdoor() = erasePage(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun p323_erasePageAtDoubleFontSize() = erasePage(Palettes.OUTDOOR)
+
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)
 
     @Test fun everyLinkDark() = walk(Palettes.DARK, wide = false)
@@ -821,7 +853,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)
@@ -832,6 +864,7 @@ class ScreensTest {
         absent(Tool.SESSIONS.title)
         // b113: People and Site setup only for the admin, with the server's part (state.adminLists, state.adminPhone).
         absent(Tool.PEOPLE.title)
+        absent(Tool.ADMIN_HOME.title)
         absent(Tool.SITES.title)
         // "Settings" (the admin's) is a whole row of its own; the test builds' "Settings preview" is another.
         assertEquals(0, compose.onAllNodes(hasText(Tool.ADMIN_SETTINGS.title) and hasClickAction()).fetchSemanticsNodes().size)
@@ -1665,6 +1698,25 @@ class ScreensTest {
         absent("Waiting for me")
         tap("OK")
         absent(NOT_FOR_YOU)
+    }
+
+    /** P319 (Opus): "Your decision reached the company system" is good news: information, never a refusal's buzz. */
+    @Test
+    fun aDecisionThatArrivedIsInformationAndOnlyARefusalBuzzes() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        var view: android.view.View? = null
+        val words = androidx.compose.runtime.mutableStateOf(com.example.erp.core.Approvals.HAS_ARRIVED)
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { DecisionAnswer(words.value) }
+        }
+        shown(com.example.erp.core.Approvals.ARRIVED)
+        compose.waitForIdle()
+        val reject = android.view.HapticFeedbackConstants.REJECT
+        assertTrue("no buzz", org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed() != reject)
+        words.value = com.example.erp.core.Said("You may not decide this one.", false)
+        compose.waitForIdle()
+        assertEquals("a refusal does", reject, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
     }
 
     @Test

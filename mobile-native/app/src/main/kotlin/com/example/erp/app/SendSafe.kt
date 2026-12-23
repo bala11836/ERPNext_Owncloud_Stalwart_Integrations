@@ -63,7 +63,8 @@ object SendSafe {
         fun make(strongBox: Boolean): Made?
         fun wrap(plain: ByteArray): ByteArray?
         fun unwrap(locked: ByteArray): ByteArray?
-        fun forget()
+        /** P323: false while the key is still in the chip, or the chip does not answer. */
+        fun forget(): Boolean
     }
 
     @Volatile
@@ -138,16 +139,21 @@ object SendSafe {
     @Synchronized
     fun remove(context: Context, name: String) = prefs(context).edit(commit = true) { remove(name) }
 
-    /** Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works while locked. */
+    /**
+     * Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works
+     * while locked. [outboxStays] (P319): only this safe goes and the outbox keeps its decisions, so their reminder stays.
+     */
     @Synchronized
-    fun wipe(context: Context) {
+    @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun wipe(context: Context, outboxStays: Boolean = false): Boolean {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
+        if (!outboxStays) DecisionReminder.cancel(context) // b137: the waiting-to-send entry, its jobs and its count
         WaitCheck.cancel(context)
-        chip.forget()
-        prefs(context).edit(commit = true) { clear() }
-        dir(context).deleteRecursively()
+        val gone = chip.forget() // P323: false when the key, the file or the copies could not go
+        val emptied = prefs(context).edit().clear().commit()
+        return dir(context).deleteRecursively() && emptied && gone
     }
 
     private const val DIR = "send-items"
@@ -263,10 +269,8 @@ object SendSafe {
             null
         }
 
-        override fun forget() {
-            // If the chip does not answer, its key stays behind unusable: the locked data key is erased with the file.
-            runCatching { store().deleteEntry(ALIAS) }
-        }
+        // If the chip does not answer, its key stays behind unusable (the locked data key is erased with the file) and the wipe runs again.
+        override fun forget(): Boolean = ChipKey.gone(ALIAS)
     }
 
     private const val TAG = "SendSafe"

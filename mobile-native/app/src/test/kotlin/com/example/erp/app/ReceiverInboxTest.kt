@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -71,6 +72,12 @@ class ReceiverInboxTest {
     @Test
     fun onlyOurMessageIsKeptAndGoesWhenTheGrantGoes() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        // P323: a sign-out that is not finished: ours too is kept for nobody.
+        val note = app.getSharedPreferences(Account.WIPING, android.content.Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        ReceiverInbox.heard(app, "+919876543210", listOf("VERIFY ABCD", "2345"))
+        note.edit().clear().commit()
+        assertEquals(0, ReceiverInbox.count)
         ReceiverInbox.heard(app, "+919876543210", listOf("Your bank: verify ABCD2345"))
         ReceiverInbox.heard(app, "+919876543210", listOf("Lunch at one?"))
         assertEquals(0, ReceiverInbox.count)
@@ -121,6 +128,73 @@ class ReceiverInboxTest {
         ReceiverInbox.answeredKeep = null // a restart
         ReceiverInbox.now = { 1_000_000L + 73 * 3_600_000L }
         assertEquals(0, ReceiverInbox.all().size) // 73 hours old: dropped at 72, not kept for 200
+    }
+
+    /** P370 row 5: a sealed list that cannot be read is never replaced by the next message; the person removes it, then the new ones are sealed. */
+    @Test
+    fun p300_aListThatCannotBeReadIsNeverReplacedByTheNextMessage() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        safe.put("waiting", "not a list")
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        assertEquals("left as it is", "not a list", safe.get("waiting"))
+        assertTrue(ReceiverInbox.unreadable)
+        assertEquals("the new one still goes", 1, ReceiverInbox.all().size)
+        ReceiverInbox.done(ReceiverInbox.all().single())
+        assertEquals("nor by its answer", "not a list", safe.get("waiting"))
+        assertNull(safe.sealed("waiting-later"))
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY WXYZ2345"))
+        assertTrue("sealed beside the old list", "WXYZ2345" in safe.get("waiting-later").orEmpty())
+        // After a process death (nothing in memory) the new one is found again, and both are named.
+        val sealed = listOf("waiting", "waiting-later").associateWith { safe.get(it)!! }
+        ReceiverInbox.forget(app)
+        assertTrue("a wipe takes both", safe.names().isEmpty())
+        safe.put(sealed)
+        assertEquals(listOf("VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertEquals(listOf("Number-check messages: 1", "Number-check messages that cannot be read"), ReceiverInbox.unsentWords(app))
+        ReceiverInbox.dropUnreadable(app)
+        assertFalse(ReceiverInbox.unreadable)
+        assertTrue("in its own place now", "WXYZ2345" in safe.get("waiting").orEmpty())
+        assertNull(safe.sealed("waiting-later"))
+        // Only the row that cannot be read is left out.
+        val good = safe.get("waiting")!!
+        ReceiverInbox.forget(app)
+        safe.put("waiting", "[{\"sender\":\"+91\"}," + good.drop(1))
+        assertEquals(listOf("VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertFalse(ReceiverInbox.unreadable)
+    }
+
+    /** P370: rows, but none that can be read: unreadable, never empty. */
+    @Test
+    fun p300_aListOfWhichNoRowCanBeReadIsUnreadable_neverEmpty() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        safe.put("waiting", "[{\"sender\":\"+91\"}]")
+        assertTrue(ReceiverInbox.all().isEmpty())
+        assertTrue(ReceiverInbox.unreadable)
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        assertEquals("[{\"sender\":\"+91\"}]", safe.get("waiting"))
+    }
+
+    /** P370: an update made the old list readable again: both lists merge once, and the next write leaves only the normal name. */
+    @Test
+    fun p300_bothListsReadableAgainMergeOnce() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        val old = safe.get("waiting")!!
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY WXYZ2345"))
+        val both = safe.get("waiting")!! // holds the first one too, so it stands under both names
+        ReceiverInbox.forget(app)
+        safe.put(mapOf("waiting" to old, "waiting-later" to both))
+        assertEquals(listOf("VERIFY ABCD2345", "VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertFalse(ReceiverInbox.unreadable)
+        ReceiverInbox.done(ReceiverInbox.all().first())
+        assertNull(safe.sealed("waiting-later"))
+        assertTrue("WXYZ2345" in safe.get("waiting")!! && "ABCD2345" !in safe.get("waiting")!!)
     }
 
     @Test

@@ -501,7 +501,7 @@ object PhoneFaces {
      * (FaceKit.forget; MD, 2 Dec), a withdrawal keeps them.
      */
     @Synchronized
-    fun wipe(context: Context, files: Boolean = false) {
+    fun wipe(context: Context, files: Boolean = false): Boolean {
         val app = context.applicationContext
         // N-1: the mark first, before anything is deleted; with [files] it says the face files go too (N5).
         if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
@@ -509,8 +509,9 @@ object PhoneFaces {
         upAtAnswer = null
         FaceNumbers.stored = null // P310: back to the values fixed before, with every wipe
         if (files) FaceFiles.deleteAll(app)
-        dir(app).deleteRecursively()
-        deleteKey()
+        val folder = dir(app).deleteRecursively()
+        val gone = deleteKey()
+        val own = OwnFaceKeep.wipe(app) // P349: the person's own face copy goes on every path that wipes the faces
         // B2 (MD's rule): the team's unsent marks go only at a sign-out, another person or a key erase (the files go
         // too), never at a withdrawal (a bare 403, a second 401, the role's end).
         if (files) TeamMarks.wipe(app)
@@ -522,9 +523,14 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
-            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        // P349 review: a part that stayed keeps the mark, so the next start's check or contact deletes it ([redoWipe]). As a
+        // wipe of the faces only: the team's marks and the files went above, and those made since are not this wipe's.
+        val whole = folder && gone && own
+        val end = prefs(app).edit().run { if (whole) remove(WIPE_PENDING) else putString(WIPE_PENDING, FACES_ONLY) }
+        val done = end.remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
+        return done && whole // P323: false when the last step was not written, a folder stays (P349: the own face's too) or the key is still in the chip
     }
 
     private const val ALL = "all"
@@ -562,14 +568,16 @@ object PhoneFaces {
         }
     }
 
-    private fun deleteKey() {
-        try {
-            key.delete()
-        } catch (e: GeneralSecurityException) {
-            Log.e(TAG, "the face key could not be deleted", e)
-        } catch (e: IOException) {
-            Log.e(TAG, "the face key could not be deleted", e)
-        }
+    /** False: the key is still in the chip, or the chip did not answer. */
+    private fun deleteKey(): Boolean = try {
+        key.delete()
+        true
+    } catch (e: GeneralSecurityException) {
+        Log.e(TAG, "the face key could not be deleted", e)
+        false
+    } catch (e: IOException) {
+        Log.e(TAG, "the face key could not be deleted", e)
+        false
     }
 
     /**
@@ -1027,7 +1035,7 @@ internal object PhoneClock : FaceClock {
 
 /** The face key in the phone's secure chip (Android keystore). */
 internal object ChipKey : FaceKey {
-    private const val ALIAS = "face-phone"
+    internal const val ALIAS = "face-phone"
     private const val TAG = "PhoneFaces"
 
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -1083,7 +1091,9 @@ internal object ChipKey : FaceKey {
         init(Cipher.DECRYPT_MODE, key(), OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT))
     }.doFinal(wrapped)
 
-    override fun delete() = store().deleteEntry(ALIAS)
+    override fun delete() {
+        if (!com.example.erp.app.ChipKey.gone(ALIAS)) throw GeneralSecurityException("the face key is still in the chip")
+    }
 }
 
 /**

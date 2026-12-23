@@ -336,7 +336,7 @@ class AttendanceScreensTest {
         val name = palette.name
         heading("My attendance")
         shown("Day shift, 08:00 to 20:00")
-        shown("Counts for 30 Nov 2026.")
+        shown("Counts for 30-Nov-26.")
         shown("Not checked in yet.")
         shown("Inside the site.")
         shown("This site asks for a selfie with the check-in.")
@@ -407,7 +407,7 @@ class AttendanceScreensTest {
         previewTeam(palette)
         val name = palette.name
         heading("My team")
-        shown("Marked 1 of 3 for 30 Nov 2026. Sent: 1.")
+        shown("Marked 1 of 3 for 30-Nov-26. Sent: 1.")
         shown("Nothing to send: none of your drafts is waiting.")
         checkLayout("$name / team")
         tap("Only those still to mark")
@@ -452,7 +452,7 @@ class AttendanceScreensTest {
         heading("Worker A")
         checkLayout("$name / next worker")
         tap("Do not save")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 1.")
+        shown("Marked 2 of 3 for 30-Nov-26. Sent: 1.")
 
         tap("Send 1 for approval")
         heading("Send for approval")
@@ -468,7 +468,7 @@ class AttendanceScreensTest {
         shown("Worker B: waiting for approval.")
         checkLayout("$name / sent")
         tap("Back to the team")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 2.")
+        shown("Marked 2 of 3 for 30-Nov-26. Sent: 2.")
 
         // A sent entry is opened, not changed.
         tap("Worker B")
@@ -484,7 +484,7 @@ class AttendanceScreensTest {
         tap("Worker A")
         heading("Worker A")
         shown("Approved.")
-        shown("Recorded: 29 Nov 2026, 08:52")
+        shown("Recorded: 29-Nov-26, 08:52")
         // Walk F12: the stand-in keeps no picture, and says so instead of an empty black area.
         shown("No photo was kept.")
         absent("Show the photo")
@@ -980,7 +980,7 @@ class AttendanceScreensTest {
     fun o8_aShiftOverMidnight_keepsTheDateTheServerGives() {
         previewOwn(at = LocalDateTime.of(2026, 12, 1, 1, 0))
         shown("Night shift, 20:00 to 08:00")
-        shown("Counts for 30 Nov 2026.")
+        shown("Counts for 30-Nov-26.")
         // The day shift of 30 November was worked and closed; it is not the night's entry.
         shown("Not checked in yet.")
         tap("Take a selfie and check in")
@@ -1173,7 +1173,7 @@ class AttendanceScreensTest {
     fun o16_noDayIsCorrected_aRejectedOneIsFinal() {
         previewOwn()
         // 27 November was rejected: final, with no way to correct it (P155).
-        cannotBeTapped("27 Nov 2026")
+        cannotBeTapped("27-Nov-26")
         cannotBeTapped("Correct")
     }
 
@@ -1921,7 +1921,7 @@ class AttendanceScreensTest {
     @Test
     fun t9_counts_andATeamTooLargeToShowIsSaidPlainly() {
         showTeam(Script(), team(one, worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), worker("EMP-3", "Worker Three", "Submitted", "FAE-3"), total = 501))
-        shown("Marked 2 of 501 for 30 Nov 2026. Sent: 499.")
+        shown("Marked 2 of 501 for 30-Nov-26. Sent: 499.")
         // T34: an older server (no `next_offset`): the count only, nothing more to read, never "on the web desk".
         shown(shownOf(TeamSheet(List(3) { one }, 501, true, today, 0)))
         absent("web")
@@ -3256,6 +3256,23 @@ class AttendanceScreensTest {
         absent("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
         assertEquals(4, script.cuesAsked)
         assertTrue(script.sent.isEmpty())
+    }
+
+    /** P349: "Remove my face from this phone" shows its sentence while the removal is not finished, and goes with it. */
+    @Test
+    fun p349_theRemovalRowSaysWhenItIsNotFinished() {
+        val keep = com.example.erp.face.OwnFaceKeep
+        try {
+            keep.notRemoved.value = com.example.erp.core.OwnFace.NOT_REMOVED_FULL
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { com.example.erp.face.OwnFaceRemove() } } }
+            compose.onNodeWithText("Not removed yet. This phone is full. Free some space; the app then removes it by itself.").assertIsDisplayed()
+            compose.onNodeWithText("Remove my face from this phone").assertIsDisplayed()
+            keep.notRemoved.value = null
+            compose.waitForIdle()
+            compose.onNodeWithText("Remove my face from this phone").assertDoesNotExist()
+        } finally {
+            keep.notRemoved.value = null
+        }
     }
 
     /** b136 (O46, O47): the step ran out on the phone during the fingerprint: nothing is sent; a new step and photo, at most twice. */

@@ -98,7 +98,8 @@ class SendJob : JobService() {
          * nothing and empties this safe; the open app shows why at its next opening. No token, nothing it may send: done.
          */
         internal fun runOnce(context: Context): PassEnd {
-            // P331 (the owner's agent's review of a697b1608): a sign-out is asked for: the wipe takes what waits, unsent.
+            // P331 (the owner's agent's review of a697b1608) and P323 (Opus re-review of a508a5c75, 2): a sign-out is asked for
+            // or its wipe is not finished ([Account.signOutDue] asks both): the wipe takes what waits, unsent.
             if (Account.signOutDue(context)) return PassEnd.DONE
             val alive = if (PhoneLock.hasKey(context)) lockKey(context) else false
             if (alive == null) return PassEnd.AGAIN
@@ -122,7 +123,11 @@ class SendJob : JobService() {
                 var end = BackgroundSend.pass(
                     token.user, box.items, line, clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
-                    answer = { SendBox.answer(context, it) },
+                    answer = { answer ->
+                        SendBox.answer(context, answer)
+                        // P336: the wait ended here; the open app only tells it later ([OutboxStore] adoptAnswers). After the answer is kept, and no fault of it goes on.
+                        runCatching { box.items.firstOrNull { it.id == answer.id }?.let { Speed.waited(it, if (BackgroundSend.told(answer, it).ok) "done" else "refused", { clock(context) }, SendBox.offset(context)) } }
+                    },
                     drop = { id, forGood -> SendBox.drop(context, id, forGood) },
                 )
                 // P288: then the site entries and exits waiting, with the same token.
@@ -137,6 +142,7 @@ class SendJob : JobService() {
                 return end
             } finally {
                 SendBox.sending.set(false)
+                Speed.flush(waitMs = 5_000) // P336: this process may end right after
             }
         }
 

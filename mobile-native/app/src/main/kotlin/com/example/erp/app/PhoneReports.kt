@@ -96,8 +96,11 @@ object PhoneReports {
     internal fun signedIn(context: Context, account: Account, e: Int = epoch.get()): SignedIn? =
         account.signedInAs()?.takeIf { account.reportsAllowed() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }
 
-    /** [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. */
-    internal var signIn: (Context, Int) -> SignedIn? = { context, e -> signedIn(context, Account.of(context), e) }
+    /**
+     * [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. P323: nobody while a wipe is
+     * due, asked before the account, which a wipe that hangs still holds.
+     */
+    internal var signIn: (Context, Int) -> SignedIn? = { context, e -> if (Account.wipeDue(context)) null else signedIn(context, Account.of(context), e) }
 
     /** The phone's own log of process [pid] since [since] (ms); a test sets its own (the computer has no `logcat`). */
     internal var logOf: (pid: Int, since: Long) -> String = ::log
@@ -122,6 +125,7 @@ object PhoneReports {
     fun install(app: Application) {
         installScreens(app)
         runCatching { kept(app) }
+        runCatching { Speed.install(app) } // P336
     }
 
     /**
@@ -170,6 +174,11 @@ object PhoneReports {
             } catch (x: Exception) {
                 // Tried again at the next start.
             }
+            try {
+                Speed.afterStart(app, me, e) // P336: after the reports, by the same rules
+            } catch (x: Exception) {
+                // As the reports.
+            }
         }
     }
 
@@ -184,7 +193,7 @@ object PhoneReports {
      * Never on the main thread, nor under the account's lock (the sending takes it).
      */
     internal fun sendLast(context: Context, account: Account) {
-        if (dir(context).list().isNullOrEmpty()) return
+        if (dir(context).listFiles().orEmpty().none { it.isFile }) return // P336: speed records go unsent
         val e = epoch.get()
         val sending = thread(name = "phone-report-last") {
             try {
@@ -197,7 +206,7 @@ object PhoneReports {
     }
 
     /**
-     * Everything P331 keeps on the phone goes: the unsent reports, the mark, the name key, the push and pause times and
+     * Everything P331 keeps on the phone goes: the unsent reports, the speed records in their folder (P336), the mark, the name key, the push and pause times and
      * the reports' own key. Called at every sign-out, after its one attempt to send ([sendLast]), and when another person
      * signs in (`PhoneLock.forget`), when the server ended the sign-in (`Account.ended`: no session is left to send
      * with), at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`, `no_access`) and the
@@ -206,22 +215,24 @@ object PhoneReports {
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
      * meanwhile, so a report, mark, time or key being made while this runs never survives it.
+     * P323: false when a file or the key stayed; each is tried all the same, and a sign-out's wipe then runs again.
      */
-    fun forget(context: Context) {
+    fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        File(dir, DIR).deleteRecursively()
-        for (name in listOf(SEEN, NAME_KEY, LAST_PUSH, REST)) File(dir, name).delete()
-        lock.forget()
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it).deleteRecursively() }
+        return lock.forget() && files.all { it }
     }
 
     /** Moved by every [forget]; a write begun before it keeps nothing. */
     private val epoch = java.util.concurrent.atomic.AtomicInteger()
 
-    private fun moved(e: Int) = epoch.get() != e
+    internal fun moved(e: Int) = epoch.get() != e
+
+    internal fun epochNow() = epoch.get()
 
     /** [file] written unless a [forget] came since [e]; one that came meanwhile has it deleted again. */
-    private fun write(file: File, e: Int, bytes: ByteArray) {
+    internal fun write(file: File, e: Int, bytes: ByteArray) {
         if (moved(e)) return
         runCatching { writeFile(file, bytes) }
         if (moved(e)) file.delete()
@@ -332,9 +343,13 @@ object PhoneReports {
 
     /** P331: the visible line that says reporting is on (More). */
     @Composable
-    fun ReportingNote() = Text(REPORTING_ON, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    fun ReportingNote() = Text(reportingOn(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+
+    /** P336: the line names the speed records only to a person whose speed is recorded ([Account.speedAllowed]). */
+    internal fun reportingOn(context: Context) = if (Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
 
     const val REPORTING_ON = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
+    const val REPORTING_ON_SPEED = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps."
 
     /**
      * The report within the server's caps: a picture over [PICTURE_BYTES] goes (`screen_note` [TOO_LARGE]); the log
@@ -369,10 +384,13 @@ object PhoneReports {
 
     private fun dir(context: Context) = File(context.noBackupFilesDir, DIR)
 
+    /** P336: the speed records' folder ([Speed]), inside the reports' own, so whatever takes the reports takes them too. */
+    internal fun speedDir(context: Context) = File(dir(context), Speed.KIND)
+
     /** The reports kept, oldest first; one older than [MAX_AGE_MS] (by the time in its name) is deleted unsent. */
     @Synchronized
     internal fun kept(context: Context, now: Long = System.currentTimeMillis()): List<File> =
-        dir(context).listFiles()?.sortedBy { it.name }.orEmpty().filter { file ->
+        dir(context).listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty().filter { file ->
             val at = file.name.substringBefore('-').toLongOrNull()
             (at != null && now - at <= MAX_AGE_MS && at - now <= FUTURE_MS).also { if (!it) file.delete() }
         }
@@ -385,24 +403,31 @@ object PhoneReports {
     @Synchronized
     internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), still: () -> Boolean = { true }) {
         if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return
-        val dir = dir(context)
-        val file = File(dir, "$now-${UUID.randomUUID()}.bin")
+        if (!sealed(context, File(dir(context), "$now-${UUID.randomUUID()}.bin"), (owner + "\n" + report).toByteArray(), e)) return
+        kept(context, now).dropLast(KEEP).forEach { it.delete() }
+    }
+
+    /** [plain] sealed into [file], whole or not at all; false: nothing kept. As [keep] says for a [forget] since [e]. */
+    @Synchronized
+    internal fun sealed(context: Context, file: File, plain: ByteArray, e: Int): Boolean {
+        if (moved(e)) return false
         var whole = false
         try {
-            val sealed = lock.seal((owner + "\n" + report).toByteArray()) ?: return
-            dir.mkdirs()
+            val sealed = lock.seal(plain) ?: return false
+            if (moved(e)) return false // a [forget] came while it was sealed: not even written
+            file.parentFile?.mkdirs()
             writeFile(file, sealed)
             whole = true
         } catch (x: IOException) {
-            return // no space: nothing kept
+            return false // no space: nothing kept
         } finally {
             if (!whole) file.delete() // a part of a report
             if (moved(e)) {
-                dir.deleteRecursively()
+                dir(context).deleteRecursively()
                 lock.forget()
             }
         }
-        kept(context, now).dropLast(KEEP).forEach { it.delete() }
+        return !moved(e)
     }
 
     /** A kept report's owner and text, or null when it does not open (another key, damaged). */
@@ -416,12 +441,12 @@ object PhoneReports {
      * Each kept report, oldest first, under [me]'s own sign-in: gone once the server took it (2xx) or refused it for
      * good (400, 413, 417); on anything else (429, 401, 403, 5xx, no answer) it is kept and the rest wait for the next
      * start. A report of another person, or one that does not open, is deleted, never sent. [last]: a sign-out's attempt,
-     * which no pause holds back.
+     * which no pause holds back. One sending at a time in each [turn]. P336: the speed batch ([files]) goes by the same
+     * rules with its own [pause] and [turn], so neither its refusal nor its time on the way holds a report back.
      */
-    @Synchronized
-    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false) {
-        if (!last && rests(context, System.currentTimeMillis())) return
-        for (file in kept(context)) {
+    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false, files: List<File>? = null, pause: File = pauseFile(context), turn: Any = this): Unit = synchronized(turn) {
+        if (!last && rests(context, System.currentTimeMillis(), pause)) return
+        for (file in files ?: kept(context)) {
             // A late pass never touches what the next sign-in keeps: not even to delete it as another person's.
             if (me.now() != me.made || moved(e)) break
             val opened = open(file)
@@ -437,18 +462,20 @@ object PhoneReports {
             // The sign-in changed, or everything was forgotten, while the call was on its way: its answer decides nothing.
             if (me.now() != me.made || moved(e)) break
             when {
-                reply is Reply.Answer && reply.status in 500..599 -> rest(context, System.currentTimeMillis(), REST_MS, e)
-                reply is Reply.Answer && reply.status == 429 || reply is Reply.NoConnection -> rest(context, System.currentTimeMillis(), REST_SHORT_MS, e)
+                reply is Reply.Answer && reply.status in 500..599 -> rest(pause, System.currentTimeMillis(), REST_MS, e)
+                reply is Reply.Answer && reply.status == 429 || reply is Reply.NoConnection -> rest(pause, System.currentTimeMillis(), REST_SHORT_MS, e)
             }
             if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete() else break
         }
     }
 
-    private fun rest(context: Context, now: Long, ms: Long, e: Int) = write(File(context.noBackupFilesDir, REST), e, "$now $ms".toByteArray())
+    private fun pauseFile(context: Context) = File(context.noBackupFilesDir, REST)
+
+    private fun rest(pause: File, now: Long, ms: Long, e: Int) = write(pause, e, "$now $ms".toByteArray())
 
     /** True within the rest after a 5xx ([REST_MS]) or a 429 or no answer ([REST_SHORT_MS]); a clock set back rests nothing. */
-    internal fun rests(context: Context, now: Long): Boolean = runCatching {
-        File(context.noBackupFilesDir, REST).readText().trim().split(' ').let { (at, ms) -> now in at.toLong() until at.toLong() + minOf(ms.toLong(), REST_MS) }
+    internal fun rests(context: Context, now: Long, pause: File = pauseFile(context)): Boolean = runCatching {
+        pause.readText().trim().split(' ').let { (at, ms) -> now in at.toLong() until at.toLong() + minOf(ms.toLong(), REST_MS) }
     }.getOrDefault(false)
 
     /** Refusals that would come again for the same report (invalid, too large, a rule of the server). */
@@ -458,7 +485,9 @@ object PhoneReports {
     internal interface Lock {
         fun seal(plain: ByteArray): ByteArray?
         fun open(sealed: ByteArray): ByteArray?
-        fun forget()
+
+        /** False when the key may still be there. */
+        fun forget(): Boolean
     }
 
     /**
@@ -466,16 +495,14 @@ object PhoneReports {
      * may ask then), as the second safe's (SendSafe); never in StrongBox (too slow for 2 MB). Made at its first use.
      */
     internal object KeyStoreLock : Lock {
-        private const val ALIAS = "phone-report-key"
+        const val ALIAS = "phone-report-key"
         private const val STORE = "AndroidKeyStore"
         private const val AES_GCM = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
 
-        /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it. */
+        /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it, and says so. */
         @Synchronized
-        override fun forget() {
-            runCatching { java.security.KeyStore.getInstance(STORE).apply { load(null) }.deleteEntry(ALIAS) }
-        }
+        override fun forget(): Boolean = ChipKey.gone(ALIAS)
 
         /** The key kept, or null when there is none: a report being read while [forget] runs never makes a new one. */
         private fun key(): javax.crypto.SecretKey? =

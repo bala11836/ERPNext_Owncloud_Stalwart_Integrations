@@ -98,7 +98,7 @@ def _whole(value, default, low, high, what, code):
         raise RuleError(f'{what} must be a whole number.', code)
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise RuleError(f'{what} must be a whole number.', code)
     if not math.isfinite(number) or number != int(number):
         raise RuleError(f'{what} must be a whole number.', code)
@@ -121,7 +121,7 @@ def reminder_days(value):
         raise RuleError('The days before a reminder must be a whole number.', 'reminder_days_range')
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise RuleError('The days before a reminder must be a whole number.', 'reminder_days_range')
     if not math.isfinite(number) or number != int(number):
         raise RuleError('The days before a reminder must be a whole number.', 'reminder_days_range')
@@ -161,7 +161,7 @@ def _count(value, label):
         raise RuleError(f'{label} must be a whole number.', 'supervisor_review_invalid')
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise RuleError(f'{label} must be a whole number.', 'supervisor_review_invalid')
     if not math.isfinite(number) or number != int(number) or number < 0:
         raise RuleError(f'{label} must be a whole number, not below 0.', 'supervisor_review_invalid')
@@ -178,7 +178,7 @@ def supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_
         raise RuleError('The hand marks cannot be more than the team marks.', 'supervisor_review_invalid')
     try:
         share = float(percent)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         share = float('nan')
     if isinstance(percent, bool) or not math.isfinite(share) or not 0 <= share <= 100:
         raise RuleError('The percent lies between 0 and 100.', 'supervisor_review_invalid')

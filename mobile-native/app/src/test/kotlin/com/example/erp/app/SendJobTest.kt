@@ -391,6 +391,8 @@ class SendJobTest {
     /** SD10 (b95, cleanup 3.61): a kept signed decision never gets a send copy, so the job never sends it. */
     @Test
     fun sd10_aKeptDecisionIsNeverCopied() {
+        val windows = SettingsInUse.windows
+        SettingsInUse.windows = TestWindows.ALL // P323: set here, not left over from an earlier class's test
         Session.open(ByteArray(32) { 7 })
         val box = outbox()
         try {
@@ -406,6 +408,7 @@ class SendJobTest {
             Session.open(ByteArray(32) { 7 })
             box.forget()
             Session.lock()
+            SettingsInUse.windows = windows
         }
     }
 
@@ -657,5 +660,48 @@ class SendJobTest {
         assertEquals("a key store that does not answer decides nothing", PassEnd.AGAIN, SendJob.runOnce(app))
         assertTrue(calls.isEmpty())
         assertEquals(1, SendBox.items(app)!!.items.size)
+    }
+
+    /** P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished. */
+    @Test
+    fun p323_nothingIsSentWhileAWipeIsUnfinished() {
+        assertTrue(SendBox.keep(app, item()))
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit(commit = true) { putBoolean(Account.WIPE_STARTED, true) }
+        try {
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue("nothing sent", calls.isEmpty())
+        } finally {
+            note.edit(commit = true) { clear() }
+        }
+    }
+
+    /** P336 R3: what the job sent leaves one row, how long it waited since the tap; the open app adds none when it tells it. */
+    @Test
+    fun p336_aWaitTheJobEndedIsRecordedOnce() {
+        SpeedCatcher(app).use { speed ->
+            val id = java.util.UUID.randomUUID().toString()
+            Session.open(ByteArray(32) { 7 })
+            val box = outbox()
+            try {
+                // Tapped a minute before its send copy was made; the job runs 30 s after that.
+                assertTrue(box.keep(item(id).copy(madeAt = steady.wallMs - 60_000, args = mapOf("payload" to "{\"note\":\"Ramesh\",\"offline\":true}"))))
+                Session.lock()
+                SendJob.clock = { steady.copy(sinceBootMs = 80_000) }
+                assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+                Speed.stopped() // its process ended; what it recorded was written before
+                Speed.install(app)
+                Session.open(ByteArray(32) { 7 })
+                val none = Transport { _, _, _ -> Reply.NoConnection("no signal") }
+                box.flush(none, none, com.example.erp.core.Tracer(), pause = {})
+                assertTrue("told now", box.waiting.isEmpty())
+                val row = speed.rows().single { it["k"] == "wait" }
+                assertEquals(listOf(Attendance.CHECK_IN, id, 90_000, "done", 1), listOf("call", "id", "waited", "end", "offline").map(row::get))
+                assertFalse("$row", "Ramesh" in "$row" || "Site" in "$row")
+            } finally {
+                box.forget()
+                Session.lock()
+            }
+        }
     }
 }

@@ -559,6 +559,7 @@ METHOD_KINDS = {
     'custom_hr.site_boundary_service.close': OTHER,
     'custom_hr.site_zones.decide_zone': OTHER,
     'custom_hr.site_zones.propose_circle': OTHER,
+    'custom_hr.site_zones.propose_drawn': OTHER,  # P298: a zone drawn on the map, as propose_circle
     'custom_hr.site_zones.retire_zone': OTHER,
     'custom_hr.site_zones.zone_settings': OTHER,
     'onboarding.amendment.approve': PAYMENTS,  # a vendor's bank details (P311)

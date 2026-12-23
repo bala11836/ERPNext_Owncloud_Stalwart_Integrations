@@ -19,6 +19,7 @@ import dataclasses
 import datetime
 import hashlib
 import hmac
+import re
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import quote
 
@@ -74,6 +75,9 @@ LIMITS = {'reminder_hours': (1, 24), 'notice_mail_after_hours': (1, 48), 'notice
 DAY_HOURS = (5, 24)   # the day window is at least 5 hours long (a whole day at most)
 
 
+TIME = re.compile(r'([0-9]{1,2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]{1,6})?)?')
+
+
 def _time(value, label):
     if isinstance(value, datetime.time):
         return value.replace(second=0, microsecond=0)
@@ -81,10 +85,10 @@ def _time(value, label):
         minutes = int(value.total_seconds() // 60)
         if 0 <= minutes < 24 * 60:
             return datetime.time(minutes // 60, minutes % 60)
-    if isinstance(value, str):
+    found = isinstance(value, str) and TIME.fullmatch(value.strip())   # nothing may follow the time
+    if found:
         try:
-            hour, minute = value.strip().split(':')[:2]
-            return datetime.time(int(hour), int(minute))
+            return datetime.time(int(found[1]), int(found[2]))
         except ValueError:
             pass
     raise RuleError(f'{label} must be a time of day, such as 07:00.')
@@ -102,14 +106,15 @@ def timing(values=None):
         if name in values:
             try:
                 number = int(values[name])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise RuleError(f'{name.replace("_", " ").capitalize()} must be a whole number.') from None
             if not low <= number <= high:
                 raise RuleError(f'{name.replace("_", " ").capitalize()} must be between {low} and {high}.')
             fields[name] = number
     if 'notice_mail' in values:
-        fields['notice_mail'] = bool(int(values['notice_mail'])) if not isinstance(values['notice_mail'], bool) \
-            else values['notice_mail']
+        if str(values['notice_mail']) not in ('0', '1', 'True', 'False'):
+            raise RuleError('Mail notice: type 1 for on or 0 for off.')
+        fields['notice_mail'] = str(values['notice_mail']) in ('1', 'True')
     result = dataclasses.replace(DEFAULT, **fields)
     length = (datetime.datetime.combine(datetime.date.min, result.day_end)
               - datetime.datetime.combine(datetime.date.min, result.day_start)).total_seconds() / 3600

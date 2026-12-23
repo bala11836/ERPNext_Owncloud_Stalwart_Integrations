@@ -231,7 +231,8 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
   engine creates one detector per photo size (`custom_hr/face_auraface.py`, found in the first engine test).
 - **Upgrade:** **re-check**. A new recogniser, detector or line-up changes `model-id`, and every enrolled worker
   must enrol again (the service reports them as "needs re-enrolment"; the test crowd is ignored until it is made
-  again with `tools/make_face_test_crowd.py`). An OpenCV upgrade (through an upstream app) re-runs the live engine
+  again with `tools/make_face_test_crowd.py`); the app's `OwnFace.MODEL_ID` and its pinned files change with it (P349).
+  An OpenCV upgrade (through an upstream app) re-runs the live engine
   test (`tests/test_custom_hr_face_engine.py`) in the new image. Training data of AuraFace and MiniFASNet is not
   published (P95, legal opinion).
 - **Test:** `tests/test_custom_hr_face_engine.py` (pins, fetch refusal, image wiring; live part in the image).

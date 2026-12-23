@@ -109,8 +109,8 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   (`checked_token`, `refresh_reused`). The patch `mobile_push.patches.native_sign_in_chains` closes the renewal
   tokens from before the rule (each sign-in keeps its newest pair). Other OAuth clients are not touched.
 - **The admin's request trace (TR-1, P216).** `trace.after_request` keeps one row per phone app request in App Request
-  Trace (time, person, device kind, call name, outcome code, HTTP status, request ID, app version; no values,
-  places, record names or tokens); the gateway's passing `check_access` is not kept. Swept daily after
+  Trace (time, person, device kind, call name, outcome code, HTTP status, request ID, app version
+  and, since P336, the server's own time in whole ms, `server_ms`; no values, places, record names or tokens); the gateway's passing `check_access` is not kept. Swept daily after
   `trace_keep_days`. Read by the admin's phone (`custom_hr.api.admin_request_trace`) and the Desk report "App
   Request Trace" (System Manager).
 - **For the app's developer: do not rely on the id_token.** Frappe signs the `id_token` with HS256 using the

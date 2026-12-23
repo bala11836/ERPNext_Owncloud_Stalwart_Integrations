@@ -242,6 +242,47 @@ private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
+/** P323: the erase page's words, in one place (the owner's table of 22 Dec 2026). */
+object EraseWords {
+    const val LEAD = "This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. " +
+        "You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay."
+    const val BUTTON = "Erase this app's data"
+    const val QUESTION = "Erase everything this app keeps on this phone? This cannot be undone."
+    const val YES = "Erase"
+    const val NO = "Not now"
+    const val REFUSED = "This phone could not erase the app's data. Remove the app and install it again."
+}
+
+/**
+ * P323: in place of every other screen once the wipe after a sign-out failed at three starts ([Account.eraseOffered]).
+ * It is given nothing of the earlier person. The question is not kept over a restart, so it always takes two taps.
+ * [onErase] answers false when the phone refused: the button is then gone while this screen lives.
+ */
+@Composable
+fun EraseScreen(onErase: () -> Boolean) {
+    var confirm by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Notice(StatusKind.BAD, if (refused) EraseWords.REFUSED else EraseWords.LEAD)
+        },
+        buttons = { if (!refused) OutlineButton(EraseWords.BUTTON, { confirm = true }, danger = true) },
+    )
+    if (confirm) AppAlertDialog(
+        onDismissRequest = { confirm = false },
+        text = {
+            // The question is a window of its own: no tap through another app's window here either (as [EraseActivity]).
+            val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect { window?.decorView?.filterTouchesWhenObscured = true }
+            Text(EraseWords.QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
+        confirmButton = { SmallAction(EraseWords.YES, { confirm = false; refused = !onErase() }, danger = true) },
+        dismissButton = { SmallAction(EraseWords.NO, { confirm = false }) },
+    )
+}
+
 @Composable
 private fun Working(checking: Boolean, gateLine: String?) {
     Page(

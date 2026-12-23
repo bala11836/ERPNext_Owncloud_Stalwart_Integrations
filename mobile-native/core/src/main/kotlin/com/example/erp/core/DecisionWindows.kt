@@ -21,6 +21,9 @@ class DecisionWindows private constructor(
     /** The fewest hours of any kind; 0 without a table. */
     val strictest: Int = hours.values.minOrNull() ?: 0
 
+    /** SD24: whether the server names [method] a kind it takes late (`admin_late`); an older server, or no table: false. */
+    fun adminLate(method: String): Boolean = methods[method] == ADMIN_LATE
+
     /**
      * The hours of the decision [method] with its arguments [args] (`doctype` for a call that decides any document).
      * A call of a fixed kind that names a document type of a known kind takes the fewer hours of the two, as the
@@ -40,6 +43,7 @@ class DecisionWindows private constructor(
         val NONE = DecisionWindows(emptyMap(), emptyMap(), emptyMap(), null, emptySet())
 
         private const val MOST_HOURS = 72
+        private const val ADMIN_LATE = "admin_late"
 
         /** The server's default (`decision_signature_seconds`, 30 to 600), when its answer names none. */
         const val SIGNAL_SECONDS = 120

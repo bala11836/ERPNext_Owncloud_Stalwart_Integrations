@@ -967,6 +967,72 @@ class AccountTest {
         Unit
     }
 
+    /**
+     * SD5, SD17 (P368): the outbox finished the kept block during the wait and forgot its signature, and the person has
+     * just answered the next question: the try goes with its own signature, and the next one is still there for its change.
+     */
+    @Test
+    fun sd24_aTryAfterAWait_neverTakesTheNextQuestionsSignature() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.AdminLists.BLOCK
+        val done = 200 to """{"message": {"code": "done"}}"""
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", done, done, done))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(5) { 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}""" })
+        val box = OutboxStore.of(app)
+        onBusyPause = {
+            box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+            armedNow()
+        }
+        val next = "req_" + "7".repeat(16)
+        try {
+            Saver(Tracer(), account.transport).save(callId, "Block", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        Saver(Tracer(), account.transport).save(next, "Block", method, mapOf("user" to "v@example.com", "reason" to "x", "request_id" to next))
+        val calls = server.requests.filter { it.path.endsWith(method) }
+        assertEquals(listOf(callId, callId, callId, next), calls.map { org.json.JSONObject(it.body).getString("request_id") })
+        assertEquals("one signature for the block", 1, calls.take(3).map(::signedHeader).toSet().size)
+        assertTrue("the next question's own", signedHeader(calls[3]) != null && signedHeader(calls[3]) != signedHeader(calls[0]))
+        box.forget()
+        Unit
+    }
+
+    /** The same over a sign-out: the waiting try goes to nobody, and the next person's change carries that person's signature only. */
+    @Test
+    fun sd24_aTryAfterASignOut_neverGoes_andLeavesTheNextPersonsSignatureAlone() {
+        for (next in listOf("b@example.com", "a@example.com")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("in") { account.door is Door.In }
+            armedNow()
+            val method = com.example.erp.core.AdminLists.BLOCK
+            server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 200 to """{"message": {"code": "done"}}"""))
+            onBusyPause = {
+                account.signOut()
+                server.user = next
+                signIn(account, server)
+                open(account)
+                armedNow()
+            }
+            try {
+                Saver(Tracer(), account.transport).save(callId, "Block", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to callId))
+            } finally {
+                onBusyPause = {}
+            }
+            assertEquals("$next: sent once, before the sign-out", 1, server.requests.count { it.path.endsWith(method) })
+            val id = "req_" + "7".repeat(16)
+            assertEquals(com.example.erp.core.Outcome.SAVED, Saver(Tracer(), account.transport).save(id, "Block", method, mapOf("user" to "v@example.com", "reason" to "x", "request_id" to id)).outcome)
+            val (first, second) = server.requests.filter { it.path.endsWith(method) }.map { signedHeader(it)!! }
+            assertTrue(first != second)
+            val signed = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(second.substringBefore('.'))))
+            assertEquals(next to id, signed.getString("user") to signed.getString("request_id"))
+            account.signOut()
+        }
+    }
+
     /** S10, SD9: `signature_used`, `request_status` says done: the same call once more, with the same header, gives the first answer. */
     @Test
     fun sd9_signatureUsedOfACarriedOutRequestGivesItsFirstAnswer() = Pretend().use { server ->
@@ -1070,7 +1136,7 @@ class AccountTest {
     @Test
     fun sd22_anAdminChangeKnowsWhetherItLeftThePhone() {
         val method = com.example.erp.core.AdminLists.BLOCK
-        val words = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+        val words = "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet."
         fun block(account: Account, id: String) = Saver(Tracer(), account.transport).save(id, "Block this person now", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id))
         OutboxStoreTest.newStore()
         val server = Pretend()

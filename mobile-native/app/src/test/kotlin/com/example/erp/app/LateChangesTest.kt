@@ -57,6 +57,7 @@ class LateChangesTest {
         const val NOT_MADE = "Your change was not made: $NAMED. It must reach the company system within 2 minutes. Do it again when there is a connection."
         const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Open it and look. If it is not done, do it again."
         const val MADE = "The company system has your change: $NAMED. Open it to see how it is now."
+        const val NOT_FINISHED_LATE = "Your change was not finished: $NAMED. It must reach the company system within 24 hours. Do it again when there is a connection."
         const val NOT_MADE_LATE = "Your change was not made: $NAMED. It must reach the company system within 24 hours. Do it again when there is a connection."
         const val MINUTE = 60_000L
         const val HOUR = 60 * MINUTE
@@ -460,6 +461,8 @@ class LateChangesTest {
     fun aSettingAndABlock_goLate_alsoAfterARestart_theOthersDoNot() {
         assertEquals(LATE_TOO.map { it.first }.toSet(), SignedDecision.ADMIN_LATE)
         for ((method, fields) in LATE_TOO) for (left in listOf(false, true)) {
+            // At most 24 hours, whatever the hours of the calls of no kind.
+            SettingsInUse.windows = if (left) TestWindows.HOURS_72 else TestWindows.ALL
             signed(left, method, fields)
             assertEquals(24 * HOUR, box().waiting.single().limitMs)
             newProcess()
@@ -509,7 +512,8 @@ class LateChangesTest {
             signed(left = false, method = method, fields = fields)
             later(24 * HOUR)
             flush(Server(Reply.NoConnection("no signal")))
-            assertEquals("never left the phone: told without a connection too", NOT_MADE_LATE, box().told.single().sentence)
+            val over = if (method == AdminLists.BLOCK) NOT_FINISHED_LATE else NOT_MADE_LATE
+            assertEquals("never left the phone: told without a connection too", over, box().told.single().sentence)
             box().dismiss(id)
 
             signed(left = true, method = method, fields = fields)
@@ -533,7 +537,7 @@ class LateChangesTest {
             box().dismiss(id)
 
             // Refused by the server as too late or as spent: never "Please approve again".
-            for ((code, words) in listOf("signature_expired" to NOT_MADE_LATE, "decision_too_old" to NOT_MADE_LATE, SignedDecision.USED_LOST_CODE to "Your change was not made: $NAMED. Do it again.")) {
+            for ((code, words) in listOf("signature_expired" to over, "decision_too_old" to over, SignedDecision.USED_LOST_CODE to if (method == AdminLists.BLOCK) "Your change was not finished: $NAMED. Do it again: blocking twice does no harm." else "Your change was not made: $NAMED. Do it again.")) {
                 signed(left = false, method = method, fields = fields)
                 flush(Server(status("not_received"), change = Reply.Answer(417, fields = mapOf("code" to code))))
                 assertEquals(code, words, box().told.single().sentence)
@@ -556,14 +560,128 @@ class LateChangesTest {
         assertTrue("not sent again", box().waiting.isEmpty())
     }
 
-    /** What the app does today when a late one arrives before the admin checked in: it is told and ends, as every late approval. */
+    /** SD25: a kept block that arrives before the admin's check-in (the server says so with 403), or while the sign-in service is down, waits; told once; it goes at a later run. */
     @Test
-    fun aLateBlockBeforeTheAdminsCheckIn_isToldAndEnds() {
+    fun aLateBlockRefusedForNow_isToldOnce_andGoesByItselfLater() {
+        val checkIn = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true) to "Not done yet: $NAMED. Check in first. It is kept and sent by itself after that, while the app is open."
+        val service = Reply.Answer(417, "The sign-in service could not be read: down", mapOf("code" to "signin_service_error"), frappe = true) to "Not done yet: $NAMED. The sign-in service did not answer. It is kept and sent again by itself while the app is open."
+        for ((first, then) in listOf(checkIn to service, service to checkIn)) {
+            signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+            later(20 * HOUR)
+            asked.clear()
+            val refused = Server(status("not_received"), change = first.first)
+            flush(refused)
+            assertEquals("once in a run", 1, refused.sent)
+            assertEquals(Told(id, first.second, ok = false, AdminLists.BLOCK), box().told.single())
+            assertEquals(id, box().waiting.single().id)
+            assertTrue("the next run by itself, about 5 minutes later: $asked", asked.single() in 200_000L..400_000L)
+            // Not read yet, it stays; also in a new process, and while the block is sent again.
+            newProcess()
+            later(5 * MINUTE)
+            flush(Server(status("not_received"), change = Reply.NoConnection("no signal")))
+            assertEquals(first.second, box().told.single().sentence)
+            box().dismiss(id)
+            // Not parked: sent again at every run, without another word.
+            for (more in 1..2) {
+                later(5 * MINUTE)
+                flush(refused)
+                assertEquals(1 + more, refused.sent)
+                assertTrue("told once", box().told.isEmpty())
+            }
+            flush(Server(status("not_received"), change = then.first))
+            assertEquals("another reason is another line", then.second, box().told.single().sentence)
+            flush(Server(status("not_received")))
+            assertEquals("the line about the wait goes with it", "This was done: $NAMED.", box().told.single().sentence)
+            assertTrue(box().waiting.isEmpty())
+            box().dismiss(id)
+        }
+    }
+
+    @Test
+    fun aLateBlockRefusedForNow_endsWithItsHours_andNothingElseWaitsSo() {
+        val refused = Server(status("not_received"), change = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true))
         signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
-        later(20 * HOUR)
-        flush(Server(status("not_received"), change = Reply.Answer(417, "Check in for today first.", mapOf("code" to "no_check_in"), frappe = true)))
-        assertEquals("Not accepted: $NAMED. Check in for today first.", box().told.single().sentence)
+        later(23 * HOUR)
+        flush(refused)
+        later(HOUR)
+        flush(refused)
+        assertEquals("never past the hours", 1, refused.sent)
+        assertEquals("It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm.", box().told.single().sentence)
         assertTrue(box().waiting.isEmpty())
+        box().dismiss(id)
+        // A setting ends; so does a block that an older server never takes late.
+        for (older in listOf(false, true)) {
+            if (older) SettingsInUse.windows = TestWindows.OLDER
+            signed(left = false, method = if (older) AdminLists.BLOCK else AdminPhone.SETTING_SET, fields = if (older) BLOCKED else SETTING)
+            flush(refused)
+            assertEquals("Not accepted: $NAMED. Check in with your phone first.", box().told.single().sentence)
+            assertTrue(box().waiting.isEmpty())
+            box().dismiss(id)
+        }
+    }
+
+    /** The page got the final answer while a line said "It is kept": both go. */
+    @Test
+    fun theLineAboutTheWait_goesWithTheChange() {
+        signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+        flush(Server(status("not_received"), change = Reply.Answer(403, "x", mapOf("code" to "no_check_in"), frappe = true)))
+        assertEquals(1, box().told.size)
+        box().remove(id)
+        assertTrue(box().told.isEmpty())
+    }
+
+    /** SD24: a new app on a server from before P368, and a computer's change: the 2 minutes, their words and their end. */
+    @Test
+    fun anOlderServerOrAComputersChange_getsTheTwoMinutes() {
+        for ((method, fields) in LATE_TOO) for (older in listOf(true, false)) {
+            SettingsInUse.windows = if (older) TestWindows.OLDER else TestWindows.ALL
+            asked.clear()
+            signed(left = false, method = method, fields = if (older) fields else fields + ("computer_request" to "scanned"))
+            assertEquals(2 * MINUTE, box().waiting.single().limitMs)
+            assertEquals("one run, after the minutes", listOf(2 * MINUTE + 1_000), asked)
+            assertEquals(SignedDecision.noAnswer(), SignedDecision.keptWords(box().waiting.single()))
+            later(2 * MINUTE)
+            val server = Server(status("not_received"))
+            flush(server)
+            assertEquals("never sent late", 0, server.sent)
+            assertTrue(box().told.single().sentence, box().told.single().sentence.endsWith("It must reach the company system within 2 minutes. Do it again when there is a connection."))
+            box().dismiss(id)
+        }
+    }
+
+    /** SD24: the wall clock set ahead or back while the phone runs neither ends a kept block nor gives it more than its hours. */
+    @Test
+    fun thePhonesWallClockMoved_changesNothingForAKeptBlock() {
+        signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+        clock = clock.copy(wallMs = T0 + 48 * HOUR)
+        flush(Server(Reply.NoConnection("no signal")))
+        assertEquals("ahead: still kept, nothing told", 1 to 0, box().waiting.size to box().told.size)
+        clock = ClockMark(T0 - 48 * HOUR, 50_000 + 24 * HOUR, 3)
+        val server = Server(status("not_received"))
+        flush(server)
+        assertEquals("back: over all the same", 0, server.sent)
+        assertEquals(NOT_FINISHED_LATE, box().told.single().sentence)
+    }
+
+    /** I6: a run the outbox asked for itself sends nothing while the app is locked, and nothing after a sign-out. */
+    @Test
+    fun itsOwnLaterRun_sendsNothingWhileLockedOrAfterASignOut() {
+        signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+        later(MINUTE)
+        val server = Server(status("not_received"))
+        Session.lock()
+        asked.clear()
+        flush(server)
+        assertEquals("locked", emptyList<String>() to emptyList<Long>(), server.calls to asked)
+        Session.open(ByteArray(32) { 7 })
+        // Another person signed in on this phone: never under them.
+        box().user = { "b@example.com" }
+        val other = OutboxStore.of(app)
+        other.flush(server, server, Tracer(), now = { clock.wallMs }, pause = {})
+        assertEquals("another person", emptyList<String>() to emptyList<Long>(), server.calls to asked)
+        assertEquals(1, box().forget())
+        flush(server)
+        assertEquals("signed out", emptyList<String>() to emptyList<Long>(), server.calls to asked)
     }
 
     /** SD19: the reminder outside the app counts these two, never one of the 2 minutes. */
@@ -647,6 +765,7 @@ internal fun whileHeld(method: String, args: Map<String, String?>, test: (end: (
     Session.open(ByteArray(32) { 7 })
     val box = OutboxStore.of(RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
     val id = "req-held-0000000001"
+    SettingsInUse.windows = TestWindows.ALL
     try {
         assertTrue(box.keepDecision(method, args, id, "a.b", unsent = true))
         test { box.remove(id) }

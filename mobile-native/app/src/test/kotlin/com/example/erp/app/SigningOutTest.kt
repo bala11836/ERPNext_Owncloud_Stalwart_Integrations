@@ -105,6 +105,43 @@ class SigningOutTest {
         assertTrue("the page after a sign-out", compose.onAllNodesWithText(REQUEST).fetchSemanticsNodes().isNotEmpty())
     }
 
+    /** P368: the run a kept block asks for by itself does nothing while the app is locked, nor once a sign-out is asked for. */
+    @Test
+    fun theOutboxesOwnLaterRunStopsWhileLockedAndOnceASignOutIsAskedFor() {
+        PlayedKeyStore.install()
+        OutboxStoreTest.newStore()
+        val runs = java.util.concurrent.atomic.AtomicInteger()
+        screen()
+        val box = OutboxStore.of(app)
+        val senders = box.senders
+        // Every run asks each sender to tidy up first.
+        box.senders = senders + ("a test" to object : OutboxStore.Sender {
+            override fun send(item: com.example.erp.core.Pending, writer: com.example.erp.core.Transport) = com.example.erp.core.Settled.Keep(stop = true)
+            override fun mend() { runs.incrementAndGet() }
+        })
+        fun ran(): Boolean {
+            val had = runs.get()
+            box.sendIn(0)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            val end = System.currentTimeMillis() + 1_500
+            while (runs.get() == had && System.currentTimeMillis() < end) Thread.sleep(10)
+            return runs.get() > had
+        }
+        try {
+            Session.open(ByteArray(32) { 7 })
+            assertTrue("open", ran())
+            Session.lock()
+            assertFalse("locked", ran())
+            Session.open(ByteArray(32) { 7 })
+            assertTrue(account.beginSignOut())
+            Session.open(ByteArray(32) { 7 })
+            assertFalse("a sign-out is due", ran())
+        } finally {
+            box.senders = senders
+            OutboxStoreTest.newStore()
+        }
+    }
+
     @Test
     fun backDoesNothingWhileTheSignOutRuns() {
         assertTrue(account.beginSignOut())

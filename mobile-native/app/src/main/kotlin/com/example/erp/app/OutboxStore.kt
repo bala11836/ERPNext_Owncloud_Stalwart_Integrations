@@ -291,12 +291,13 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * SD22: called before every send of a change (`SignedDecision.change`), by the outbox or by a screen: a kept one with
      * [id] may have left the phone from here on, also when the process stops in the middle; an earlier line about [id] is
-     * out of date. False: it could not be written, so it must not be sent. Nothing kept, or a damaged outbox (it can
+     * out of date, but not the one that says what the kept one waits for (SD25, [Pending.refused]). False: it could not be written, so it must not be sent. Nothing kept, or a damaged outbox (it can
      * tell nothing either): true.
      */
     fun leaving(id: String): Boolean = change { now ->
-        if (now.items.none { it.id == id && it.unsent } && now.told.none { it.id == id }) null
-        else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false) else it }, told = now.told.filterNot { it.id == id })
+        val waits = now.items.any { it.id == id && it.refused != null }
+        if (now.items.none { it.id == id && it.unsent } && (waits || now.told.none { it.id == id })) null
+        else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false) else it }, told = now.told.filterNot { it.id == id && !waits })
     } || unreadable // asked last: a lock meanwhile is "could not be written"
 
     /** SD22: the time of the kept change [id] is over. Read and closed under this store's lock, so a send noted meanwhile ([leaving]) counts. */
@@ -330,7 +331,9 @@ class OutboxStore private constructor(private val app: Context) {
     /** The screen itself got the final answer (or the person discarded it): the item goes, untold, its selfie with it. */
     fun remove(id: String) {
         val gone = kept().items.firstOrNull { it.id == id }
-        change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
+        // SD25: "It is kept" goes with the change it was said of.
+        val said = gone != null && SignedDecision.change(gone)
+        change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }, told = now.told.filterNot { said && it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
         SendBox.remove(app, id)
         if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
@@ -397,6 +400,14 @@ class OutboxStore private constructor(private val app: Context) {
         // b90 (Opus): the server's words are kept with the item, for what is said if its minutes run out.
         if (sentence != null) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(refused = sentence) else it }) }
         change { now -> if (now.items.none { it.id == item.id } || now.told.any { it.id == item.id }) null else now.copy(told = now.told + Outbox.notTakenYet(item)) }
+    }
+
+    /** SD25: what a kept block waits for is told once, and again only when it waits for something else ([Pending.refused] holds what was said). Not parked: [lateOnes] sends it again. */
+    private fun waitsOn(told: Told) {
+        change { now ->
+            if (now.items.none { it.id == told.id && it.refused != told.sentence }) null
+            else now.copy(items = now.items.map { if (it.id == told.id) it.copy(refused = told.sentence) else it }, told = now.told.filterNot { it.id == told.id } + told)
+        }
     }
 
     /** OB10: a new start answer: what was parked is sent again at the next pass (a new process starts unparked). */
@@ -662,7 +673,8 @@ class OutboxStore private constructor(private val app: Context) {
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc
-                    if (settled.soon) again = true else park(item, answered)
+                    val waits = settled.told
+                    if (settled.soon) again = true else if (waits != null) waitsOn(waits) else park(item, answered)
                 }
             }
         }

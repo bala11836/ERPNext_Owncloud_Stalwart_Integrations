@@ -3,7 +3,9 @@ with the real guard, signature check and request log, on the fake sites of `test
 `test_admin_phone_tools`.
 
 These checks fail if a late change of a setting is saved although the setting has another value than the phone read, or
-although the phone sent no value; if it is saved twice; if a computer's change is taken late; if a late block is refused,
+although the phone sent no value; if an old value sent as another type (0, false, a list) counts as the same; if a change
+signed with a key replaced since, or by a phone whose clock is ahead, is taken; if the owners are told that a late block
+was made "just now"; if it is saved twice; if a computer's change is taken late; if a late block is refused,
 or skips a check a block makes at once; if either is taken more than 24 hours after the fingerprint, whatever
 `decision_resend_hours` says; if the Activity Log row of a late one lacks one of its two times; or if any other admin
 change (a role, an account, a site, the shifts, a lift, a receiver, a tablet, a number checked in person, a whole
@@ -23,7 +25,7 @@ import test_computer_changes as computer  # noqa: E402
 import test_decision_windows as windows  # noqa: E402
 
 from erpnext_drive_integrations.custom_hr import (  # noqa: E402
-    admin_phone, admin_tools, api, kill_switch, presence, presence_rules as rules, signin_service)
+    admin_phone, admin_tools, api, app_settings, kill_switch, presence, presence_rules as rules, signin_service)
 
 gates, fake = tools.gates, tools.gates.fake
 ADMIN, ADMIN2, PERSON = computer.ADMIN, computer.ADMIN2, computer.PERSON
@@ -107,6 +109,41 @@ class LateSetting(computer.Computer):
         self.later(hours=5)
         self.request(api.admin_setting_set, **body)
         self.assertEqual((self.values[KEY], self.saves), (5, 1))
+
+    def test_an_old_value_of_another_type_never_matches_by_accident(self):
+        number = 300
+        for stored, same in ((None, ('',)), ('', ('',)), ('0', ('0', 0)), ('3', ('3', 3))):
+            for sent in ('', '0', '3', 0, 3, False, True, [], ['3'], {}):
+                with self.subTest(stored=stored, sent=sent):
+                    number += 1
+                    self.values.pop(KEY, None)
+                    if stored is not None:
+                        self.values[KEY] = stored
+                    saves, body = self.saves, self.change(before=sent)
+                    self.made(body, request_id=RID(number))
+                    self.later(minutes=3)
+                    if any(type(sent) is type(each) and sent == each for each in same):
+                        self.assertEqual(self.request(api.admin_setting_set, **body)['code'], 'done')
+                    else:
+                        self.refused_late('stale_decision', body)
+                        self.assertEqual((self.values.get(KEY), self.saves), (stored, saves))
+
+    def test_a_key_replaced_since_no_longer_counts(self):
+        body = self.change()
+        self.made(body)
+        self.later(hours=5)
+        with mock.patch.dict(computer.KEYS, {ADMIN: computer.KEYS[ADMIN2]}):
+            self.refused_late('signature_invalid', body)
+        self.assertEqual((self.values[KEY], self.saves, self.records), ('3', 0, []))
+
+    def test_a_phones_clock_that_is_ahead_is_refused_and_named(self):
+        body = self.change()
+        self.later(minutes=10)  # the phone's clock at the fingerprint
+        self.made(body)
+        self.later(minutes=-10)
+        self.refused_late('signature_expired', body)
+        self.assertEqual(fake.local.response.get('reason'), presence.CLOCK_AHEAD)
+        self.assertEqual((self.values[KEY], self.saves, self.records), ('3', 0, []))
 
     def test_a_security_setting_is_the_owners_late_too_and_is_compared(self):
         self.values['lock_misses'] = '5'
@@ -238,6 +275,28 @@ class LateBlock(tools.AdminTools):
         row, = [r for r in self.records if r['doctype'] == 'Activity Log']
         self.assertTrue(row['content'].startswith(BOTH_TIMES.format('16:00') + 'face_phones: done'), row['content'])
         self.assertNotIn('Made on the phone', str(self.alerts), 'the alert stays as it is')
+
+    def test_the_owners_are_not_told_just_now_of_a_late_block(self):
+        told = []
+        owners = [{'user': ADMIN2, 'sub': 's-1'}]
+        with mock.patch.dict(fake.conf, {'custom_hr_owners': owners}), \
+                mock.patch.object(admin_tools, '_other_enrolled_admin', return_value=True), \
+                mock.patch.object(app_settings, 'tell_owners', side_effect=lambda title, detail: told.append(detail) or 1):
+            self.made(ADMIN2, 'a' * 20)()
+            self.made(ADMIN2, 'b' * 20)(hours=5)
+        self.assertEqual(['just now' in each for each in told], [True, False])
+        self.assertIn('did it earlier', told[1])
+        self.assertNotIn(ADMIN2, str(told))
+
+    def test_a_key_replaced_since_or_a_clock_ahead_blocks_nobody(self):
+        late = self.made()
+        with mock.patch.object(self, 'jwk', gates.key_pair()[1]):
+            self.late_refused('signature_invalid', late, hours=5)
+        gates.NOW[0] += datetime.timedelta(minutes=10)  # the phone's clock at the fingerprint
+        ahead = self.made(request_id='c' * 20)
+        self.late_refused('signature_expired', ahead, minutes=-10)
+        self.assertEqual(fake.local.response.get('reason'), presence.CLOCK_AHEAD)
+        self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
 
     def test_a_block_at_once_says_no_times(self):
         self.made()(seconds=60)

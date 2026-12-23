@@ -213,8 +213,14 @@ class SignedDecisionTest {
     )
 
     private fun windows(vararg more: Pair<String, Any?>) = DecisionWindows.parse(
-        mapOf("hours" to mapOf("other" to 24), "methods" to SignedDecision.METHODS.associateWith { "other" }, "documents" to emptyMap<String, String>(), "by_document" to "d") + more,
+        mapOf(
+            "hours" to mapOf("other" to 72, "admin_late" to 24), "methods" to SignedDecision.METHODS.associateWith { if (it in SignedDecision.ADMIN_LATE) "admin_late" else "other" },
+            "documents" to emptyMap<String, String>(), "by_document" to "d",
+        ) + more,
     )
+
+    /** SD24: a server from before P368: the two are of no kind. */
+    private fun older(vararg more: Pair<String, Any?>) = windows("hours" to mapOf("other" to 72), "methods" to SignedDecision.METHODS.associateWith { "other" }, *more)
 
     @Test
     fun sd20_onlyTheseCallsAreRefusedLateAndTheyAreKeptNoLongerThanTheSignature() {
@@ -222,7 +228,8 @@ class SignedDecisionTest {
         assertEquals("SD24: in one list only", emptySet<String>(), SignedDecision.NO_LATE intersect SignedDecision.ADMIN_LATE)
         for (method in SignedDecision.METHODS) {
             val late = method in SignedDecision.NO_LATE
-            assertEquals(method, if (late) 90_000L else SignedDecision.RESEND_MS, SignedDecision.resendMs(windows("signal_seconds" to 90), method, emptyMap()))
+            val hours = if (method in SignedDecision.ADMIN_LATE) 24L else 72L
+            assertEquals(method, if (late) 90_000L else hours * 3_600_000, SignedDecision.resendMs(windows("signal_seconds" to 90), method, emptyMap()))
             assertEquals(method, late, SignedDecision.late(kept(method)))
         }
         assertEquals("only with signal stays only with signal", 0L, SignedDecision.resendMs(DecisionWindows.NONE, AdminLists.BLOCK, emptyMap()))
@@ -230,14 +237,70 @@ class SignedDecisionTest {
         assertEquals(600, windows("signal_seconds" to 600).signalSeconds)
     }
 
+    /** SD24: an older server, and a computer's change, are never promised more than the signature's seconds, and are worded and ended so. */
+    @Test
+    fun sd24_onlyAServerThatTakesThemLateGetsTheLongTime_andNeverAComputersChange() {
+        val computers = mapOf("computer_request" to "scanned")
+        try {
+            for (method in SignedDecision.ADMIN_LATE) for ((table, args) in listOf(older("signal_seconds" to 90) to emptyMap<String, String?>(), windows("signal_seconds" to 90) to computers, windows("signal_seconds" to 90) to computers.mapValues { null })) {
+                assertEquals("$method $args", 90_000L, SignedDecision.resendMs(table, method, args))
+                SignedDecision.use(table)
+                assertEquals("$method $args", SignedDecision.noAnswer(), SignedDecision.keptWords(method, args))
+                val item = kept(method).copy(limitMs = 90_000, mark = ClockMark(t0, 1_000, 3), about = "x")
+                assertTrue(SignedDecision.late(item))
+                assertEquals(SignedDecision.noAnswer(), SignedDecision.keptWords(item))
+                assertTrue("a restart ends it", SignedDecision.lateOver(item, ClockMark(t0 + 1, 1, 4), 0))
+                assertEquals("not in the reminder", 0, SignedDecision.waiting(listOf(item), 0).count)
+                assertEquals("kept by a server that took it late", SignedDecision.RESEND_MS, SignedDecision.leftMs(kept(method), ClockMark(t0, 1, 4), 0))
+                assertNotEquals(SignedDecision.noAnswer(), SignedDecision.keptWords(kept(method)))
+            }
+        } finally {
+            SignedDecision.use(DecisionWindows.NONE)
+        }
+    }
+
+    /** SD24: the clock set ahead or back while the phone runs moves nothing; after a restart the server's offset is all there is. */
+    @Test
+    fun sd24_aMovedClockNeitherEndsNorLengthensTheHours() {
+        val day = SignedDecision.RESEND_MS
+        for (method in SignedDecision.ADMIN_LATE) {
+            val item = kept(method).copy(offsetS = 0, mark = ClockMark(t0, 1_000, 3))
+            assertEquals("ahead", 1L, SignedDecision.leftMs(item, ClockMark(t0 + 9 * day, 1_000 + day - 1, 3), 0))
+            assertTrue("back", SignedDecision.lateOver(item, ClockMark(t0 - 9 * day, 1_000 + day, 3), 0))
+            assertTrue("the offset measured again changes nothing either", SignedDecision.lateOver(item, ClockMark(t0, 1_000 + day, 3), 86_400))
+            assertFalse(SignedDecision.lateOver(item, ClockMark(t0 + day - 1, 5, 4), 0))
+            for (unknown in listOf(item.copy(mark = null), item.copy(mark = ClockMark(t0, 1_000, -1)))) assertTrue(SignedDecision.lateOver(unknown, ClockMark(t0 + day, 2_000, -1), 0))
+        }
+    }
+
+    /** SD25: a kept block waits for the check-in or the sign-in service; anything else about it, and a setting, ends. */
+    @Test
+    fun sd25_aKeptBlockWaitsForWhatPasses() {
+        val item = block().copy(limitMs = SignedDecision.RESEND_MS)
+        fun settled(outcome: Outcome, code: String, item: Pending) = Outbox.settle(item, result(outcome, "Check in with your phone first."), code)
+        // The server says `no_check_in` with 403, the sign-in service's failures with 417.
+        for (outcome in listOf(Outcome.NOT_ALLOWED, Outcome.REFUSED)) {
+            for ((code, words) in listOf(
+                "no_check_in" to "Not done yet: Block this person now: Worker One. Check in first. It is kept and sent by itself after that, while the app is open.",
+                "signin_service_error" to "Not done yet: Block this person now: Worker One. The sign-in service did not answer. It is kept and sent again by itself while the app is open.",
+                "key_check_unavailable" to "Not done yet: Block this person now: Worker One. The sign-in service did not answer. It is kept and sent again by itself while the app is open.",
+            )) assertEquals(Settled.Keep(stop = false, soon = false, told = Told(id, words, ok = false, AdminLists.BLOCK)), settled(outcome, code, item))
+            for (code in listOf("last_admin", "own_request", "not_allowed", "key_suspended")) assertTrue(code, settled(outcome, code, item) is Settled.Done)
+            for (other in listOf(item.copy(method = AdminPhone.SETTING_SET), item.copy(method = AdminLists.LIFT), block(), kept())) assertTrue(other.method, settled(outcome, "no_check_in", other) is Settled.Done)
+        }
+        assertEquals("Block this person now: Worker One. No answer yet.", SignedDecision.lateLine(item))
+        assertEquals("Block this person now: Worker One. Still waiting on this phone.", SignedDecision.lateLine(item.copy(refused = "x")))
+    }
+
     @Test
     fun sd21_eachKindSaysWhatIsTrueOfIt() {
+        SignedDecision.use(windows())
         fun said(method: String) = Saver(Tracer()) { _, _, _ -> Reply.NoConnection("timeout", sent = true, kept = true) }.save(id, "a", method, emptyMap())
         for (method in SignedDecision.METHODS) {
             assertTrue(method, said(method).kept)
             val words = when (method) {
                 AdminPhone.SETTING_SET -> "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
-                AdminLists.BLOCK -> "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+                AdminLists.BLOCK -> "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet."
                 in SignedDecision.NO_LATE -> SignedDecision.noAnswer()
                 else -> SignedDecision.KEPT
             }
@@ -264,14 +327,14 @@ class SignedDecisionTest {
         assertTrue("a restart", SignedDecision.lateOver(item, now(1, boot = 4), 0))
         assertTrue("no boot count", SignedDecision.lateOver(item, now(1, boot = -1), 0))
         assertFalse("an approval is not one of these", SignedDecision.lateOver(kept(), now(999_999_999), 0))
-        // SD24: a setting or a block runs on the clock the server judges, so a restart ends nothing.
+        // SD24: a restart ends no setting or block: then the clock the server judges.
         val late = block().copy(limitMs = SignedDecision.RESEND_MS)
         assertFalse("a restart", SignedDecision.lateOver(late, now(SignedDecision.RESEND_MS - 1, boot = 4), 0))
         assertTrue(SignedDecision.lateOver(late, now(SignedDecision.RESEND_MS, boot = 4), 0))
         assertFalse("the phone's clock moved: the server's offset moves the end with it", SignedDecision.lateOver(late, now(1, wall = t0 + SignedDecision.RESEND_MS), -86_000))
         assertTrue("no limit kept: never sent", SignedDecision.lateOver(late.copy(limitMs = null), now(1), 0))
-        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 24 hours. Do it again when there is a connection.", SignedDecision.lateNotMade(late).sentence)
-        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 1 hour. Do it again when there is a connection.", SignedDecision.lateNotMade(late.copy(limitMs = 3_600_000)).sentence)
+        assertEquals("Your change was not finished: Block this person now: Worker One. It must reach the company system within 24 hours. Do it again when there is a connection.", SignedDecision.lateNotMade(late).sentence)
+        assertEquals("Your change was not finished: Block this person now: Worker One. It must reach the company system within 1 hour. Do it again when there is a connection.", SignedDecision.lateNotMade(late.copy(limitMs = 3_600_000)).sentence)
 
         fun sure(ms: Long, item: Pending = block(), boot: Int = 3, days: Int = 90, at: ClockMark? = now(ms, boot)) = SignedDecision.surelyNotMade(item, now(ms, boot), 0, at, days)
         val over = SignedDecision.USED_LOST_AFTER_MS + 120_000
@@ -286,9 +349,9 @@ class SignedDecisionTest {
     @Test
     fun sd22_theWordsNameTheChangeAndTheButtonKnowsWhere() {
         val item = block()
-        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
+        assertEquals("Your change was not finished: Block this person now: Worker One. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
         assertFalse(SignedDecision.lateNotMade(item).ok)
-        assertEquals("Not made of an item kept by an older app", "Your change was not made: a change made on this phone. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
+        assertEquals("Not made of an item kept by an older app", "Your change was not finished: a change made on this phone. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
         assertNull("a blocked worker may be in no list", SignedDecision.lateUnknown(item).about)
         fun opens(method: String, vararg args: Pair<String, String?>) = SignedDecision.lateMade(item.copy(method = method, args = mapOf(*args))).about
         assertEquals("app\ngrace_minutes", opens(AdminPhone.SETTING_SET, "page" to "app", "key" to "grace_minutes"))

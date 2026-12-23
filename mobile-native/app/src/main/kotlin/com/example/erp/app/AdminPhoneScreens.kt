@@ -296,10 +296,10 @@ private fun SettingChange(server: ServerAdminLists, sign: Sign, item: AdminSetti
     var value by remember { mutableStateOf(item.value) }
     var reason by remember { mutableStateOf("") }
     // Review 7: held by page and key (two pages may share a key).
-    val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
+    val held = heldWords(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     ChangePage(
-        server, sign, item.label, held, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
-        keptWords = { SignedDecision.SETTING_KEPT },
+        server, sign, item.label, held != null, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
+        keptWords = held?.let { words -> { words } },
     ) { submit ->
         Text("Now: ${AdminPhone.valueWords(item)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         item.range?.let { Text("Allowed: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }

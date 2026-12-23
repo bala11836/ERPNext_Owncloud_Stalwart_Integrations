@@ -312,6 +312,7 @@ class AdminPhoneScreensTest {
     /** SD24 (P368): a setting and a block say that they are kept, right after sending and on the page opened again. */
     @Test
     fun aKeptSettingAndAKeptBlock_sayThatTheySendByThemselves() {
+        SettingsInUse.windows = TestWindows.ALL
         var settings by mutableStateOf(true)
         var version by mutableStateOf(0)
         compose.setContent {
@@ -322,7 +323,7 @@ class AdminPhoneScreensTest {
             }
         }
         val setting = "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
-        val block = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+        val block = "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet."
         answers += Reply.NoConnection("lost", sent = true, kept = true)
         type("New value", "20")
         type("Reason", "Slow site")

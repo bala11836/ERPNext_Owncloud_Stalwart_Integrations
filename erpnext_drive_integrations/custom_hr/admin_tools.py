@@ -312,14 +312,17 @@ def _tell_owners_blocked():
     """P242 (owner, 14 December 2026): every owner hears at once that an owner's account was blocked, in their ERP
     notifications (a push to their phone) and by mail. No name in it (the notification rule): who blocked whom and why
     is in the Activity Log (`block-person`). It never stops the block. When no owner could be told (none named or
-    enabled, or every notice failed), a critical admin alert says so (P242 review), and the answer is False."""
+    enabled, or every notice failed), a critical admin alert says so (P242 review), and the answer is False. P368: a
+    block that arrived late was not decided just now; both times are in the Activity Log."""
     from erpnext_drive_integrations.custom_hr import app_settings
     told = 0
     try:
-        told = app_settings.tell_owners(_("An owner's account was blocked"),
-                                        _("An admin blocked one of the owner's accounts from the phone just now. Who, "
-                                          "whom and why are in the Activity Log (block-person). If this was not "
-                                          "expected, act at once."))
+        what = (_("An admin blocked one of the owner's accounts from the phone. The admin did it earlier, and the phone "
+                  "could send it only now. Who, whom and why are in the Activity Log (block-person). If this was not "
+                  "expected, act at once.") if presence.made_offline_at() else
+                _("An admin blocked one of the owner's accounts from the phone just now. Who, whom and why are in the "
+                  "Activity Log (block-person). If this was not expected, act at once."))
+        told = app_settings.tell_owners(_("An owner's account was blocked"), what)
     except Exception:  # noqa: BLE001 - the block stands; the failure is logged
         frappe.log_error(title="The owners could not be told of a block")
     if not told:

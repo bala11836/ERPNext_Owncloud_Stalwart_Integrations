@@ -143,8 +143,8 @@ data class Told(val id: String, val sentence: String, val ok: Boolean, val metho
 sealed interface Settled {
     data class Done(val told: Told) : Settled
 
-    /** Kept; its document waits ([stop]: nothing more can be sent this run; [soon]: asked again in this run). */
-    data class Keep(val stop: Boolean, val soon: Boolean = true) : Settled
+    /** Kept; its document waits ([stop]: nothing more can be sent this run; [soon]: asked again in this run; [told]: said once, SD25). */
+    data class Keep(val stop: Boolean, val soon: Boolean = true, val told: Told? = null) : Settled
 
     /**
      * The item goes untold (its own screen tells the outcome: the team's rows), or is kept again as [next] with a new
@@ -458,8 +458,12 @@ object Outbox {
         else -> null
     }
 
+    /** SD25: a kept block refused for something that passes. */
+    private fun waits(item: Pending, result: SaveResult, code: String?): Settled? =
+        if (result.outcome == Outcome.REFUSED || result.outcome == Outcome.NOT_ALLOWED) SignedDecision.waitsOn(item, code)?.let { Settled.Keep(stop = false, soon = false, told = it) } else null
+
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: waits(item, result, code) ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {

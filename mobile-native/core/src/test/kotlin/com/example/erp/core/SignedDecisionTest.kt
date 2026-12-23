@@ -300,6 +300,13 @@ class SignedDecisionTest {
         assertEquals("Site A (north): approve 3", sheet(3))
         assertEquals("Site A (north): approve 19, reject 1", sheet(19, "Worker A (night). Reason: x"))
         assertEquals("Site A (north): reject 5", sheet(0, "Worker A", "Worker (B)", "reject 2 (Worker C)", "Worker D", "Worker E"))
+        // A long site: only the site is shortened, never a count, and no name is left.
+        for (site in listOf("S".repeat(58), "S".repeat(80), "S".repeat(95), "Site. Reason: " + "S".repeat(50))) {
+            val said = SignedDecision.about(SheetReview.METHOD, SheetReview.question(site, 19, List(12) { "Worker $it" }))
+            assertEquals("${Inbox.short(site)}: approve 19, reject 12", said)
+            assertEquals("${Inbox.short(site)}: approve 1234", SignedDecision.about(SheetReview.METHOD, SheetReview.question(site, 1234, emptyList())))
+        }
+        assertTrue("the site itself is shortened", Inbox.short("S".repeat(95)).length < 95)
         assertEquals("Site A (north): approve 1, reject 1. No answer yet.", SignedDecision.lateLine(item.copy(method = SheetReview.METHOD, about = sheet(1, "Worker A"))))
     }
 

@@ -1862,13 +1862,13 @@ class OutboxStoreTest {
         assertEquals("carried out once: never sent again", 1, server.count(com.example.erp.core.OtherApprovals.DECIDE))
     }
 
-    /** P319 (Opus): a kept whole sheet the server took says how many entries were not approved, never a bare "Approval sent.". */
+    /** P319 (Opus): a kept whole sheet the server took says how many workers were not changed, never a bare "Approval sent.". */
     @Test
-    fun s16_aKeptSheetSaysHowManyWereNotApproved() {
+    fun s16_aKeptSheetSaysHowManyWereNotChanged() {
         val sheet = com.example.erp.core.SheetReview.METHOD
         val args = mapOf("names" to """[{"name":"FAE-1","revision":2},{"name":"FAE-2","revision":5}]""", "decision" to "Approve", "request_id" to ID)
         val results = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
-        val words = "Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left."
+        val words = "Sent. 1 worker was not changed. Read the sheet again."
         // Sent now by the outbox.
         val box = store()
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))

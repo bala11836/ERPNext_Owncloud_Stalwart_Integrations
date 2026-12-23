@@ -1436,10 +1436,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
         self.assertLess(approve.index('sign(SheetReview.question(chosen.label, approve, rejected))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
-        self.assertLess(approve.index('if (!signed) {'), approve.index('send(mine, key, id)'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('deliver(chosen, decided, key, id)'))
         # P319: one send, reached from the fingerprint's answer, or again (the same ID and entries) for a busy sheet.
-        self.assertIn('sent = SentDecision(key, id) { send(mine, key, id) }', approve)
-        self.assertEqual((page.count('server.reviewMany(id,'), page.count('send(mine, key, id)')), (1, 2))
+        self.assertIn('sent = SentDecision(key, id) { deliver(chosen, decided, key, id) }', approve)
+        self.assertEqual((page.count('server.reviewMany(id,'), page.count('deliver(chosen, decided, key, id)')), (1, 2))
+        # P315: the names go out of the list of those waited for before the send, also when the page sends again.
+        self.assertLess(page.index('        held.sending(names)\n'), page.index('server.reviewMany(id,'))
         self.assertIn('NotSettled(said, sent, sending, server::status,', page)
         # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
         self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))

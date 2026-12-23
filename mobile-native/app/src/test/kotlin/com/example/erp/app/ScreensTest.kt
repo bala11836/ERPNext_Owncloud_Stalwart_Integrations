@@ -1699,6 +1699,25 @@ class ScreensTest {
         absent(NOT_FOR_YOU)
     }
 
+    /** P319 (Opus): "Your decision reached the company system" is good news: information, never a refusal's buzz. */
+    @Test
+    fun aDecisionThatArrivedIsInformationAndOnlyARefusalBuzzes() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        var view: android.view.View? = null
+        val words = androidx.compose.runtime.mutableStateOf(com.example.erp.core.Approvals.HAS_ARRIVED)
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { DecisionAnswer(words.value) }
+        }
+        shown(com.example.erp.core.Approvals.ARRIVED)
+        compose.waitForIdle()
+        val reject = android.view.HapticFeedbackConstants.REJECT
+        assertTrue("no buzz", org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed() != reject)
+        words.value = com.example.erp.core.Said("You may not decide this one.", false)
+        compose.waitForIdle()
+        assertEquals("a refusal does", reject, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
+    }
+
     @Test
     fun aRefusalBuzzesOnlyOnceAlsoWhenTheScreenIsMadeAgain() {
         org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL

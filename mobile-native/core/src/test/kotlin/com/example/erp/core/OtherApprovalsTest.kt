@@ -377,8 +377,13 @@ class OtherApprovalsTest {
             assertTrue(code, said.keepId)
             assertFalse(said.done)
         }
-        assertEquals("Someone else is deciding this right now. Nothing was decided by you yet. Try again in a moment: it is the same request, so it happens once.",
+        assertEquals("Someone else is deciding this right now. Nothing was decided by you yet. Keep this page open: the app sends it again by itself. It is the same request, so it happens once.",
             OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).sentence)
+        assertTrue("P319: the page sends it again by itself", OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).busy)
+        // P319 (owner's review): a payment still busy and not kept: its own words, nothing decided; read again to decide again,
+        // never sent again by itself (not `busy`), and a new request (its ID is not kept).
+        assertEquals(Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true), OtherApprovals.refusalSaid(SignedDecision.BUSY_NOT_KEPT_CODE))
+        assertTrue("b137: checked by itself when the outbox could not keep it", OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).unknown)
     }
 
     @Test
@@ -424,6 +429,7 @@ class OtherApprovalsTest {
         for (fields in listOf(arrayOf("state" to "Approved"), arrayOf("code" to "ok"))) {
             val said = OtherApprovals.said("Approve", result(Outcome.SAVED, "Saved.", *fields), null, null, now)
             assertEquals(OtherApprovals.NO_ANSWER_READ, said.sentence)
+            assertTrue("b137: checked by itself, never a button first", said.unknown)
             assertTrue(said.keepId)
             assertFalse(said.done)
         }
@@ -476,6 +482,7 @@ class OtherApprovalsTest {
         for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null, damagedDone)) {
             val r = OtherApprovals.reopened(listOf(approve to unknown))!!
             assertEquals(OtherApprovals.CHECK_FAILED, r.said!!.sentence)
+            assertTrue("b137: checked by itself", r.said!!.unknown)
             assertTrue(r.said!!.keepId)
         }
         // Done, but refused first with a known code: known not decided, by that code; never "could not check".

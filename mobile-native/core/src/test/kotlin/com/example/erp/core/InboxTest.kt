@@ -358,7 +358,17 @@ class ApprovalsTest {
     @Test
     fun a2_aLostAnswerKeepsTheIdSoTheRetryIsTheSameRequest() {
         for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
-            assertEquals(outcome.name, Said("no", done = false, keepId = true), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+            // b137 (G5): a lost answer or a server failure is checked by itself; signed out is not (the person signs in first).
+            assertEquals(outcome.name, Said("no", done = false, keepId = true, unknown = outcome != Outcome.NOT_SIGNED_IN), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+        }
+    }
+
+    @Test
+    fun a2_aLostAnswerSaysTheAppChecksNeverToTap() {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED)) {
+            val lost = Approvals.said(Verdict.APPROVE, result(outcome, NO_ANSWER), null)
+            assertEquals("No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once.", lost.sentence)
+            assertTrue(lost.unknown && lost.keepId)
         }
     }
 
@@ -366,7 +376,13 @@ class ApprovalsTest {
     fun a3_stillInProgressIsSentAgainWithTheSameId() {
         val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "in_progress")
         assertTrue(said.keepId)
-        assertEquals("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", said.sentence)
+        assertEquals("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", said.sentence)
+        assertTrue(said.unknown)
+        // b137: busy, when the outbox could not keep it, is checked by itself too, with the same ID.
+        val busy = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "busy")
+        assertTrue(busy.keepId && busy.unknown && !busy.done)
+        // P319: a kind set to 0 hours is not kept: look again and decide again.
+        assertEquals(Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), SignedDecision.BUSY_NOT_KEPT_CODE))
     }
 
     @Test

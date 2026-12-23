@@ -290,6 +290,11 @@ class SheetReviewTest {
             "Sent. 1 worker was not changed. Read the sheet again.",
             SheetReview.told("r", names.take(2), listOf(done("A"), skipped)).sentence,
         )
+        // All refused: never "Approval sent.".
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names.drop(1), listOf(skipped, refused)),
+        )
         // An entry with no result, no readable answer, or names that cannot be read: never said to be approved.
         for (answer in listOf(listOf(done("A"), done("B")), listOf(done("A"), skipped), emptyList<Any?>(), "not a list", null)) assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", names, answer))
         assertEquals(SheetReview.SENT_NOT_KNOWN, SheetReview.told("r", null, listOf(done("A"))).sentence)

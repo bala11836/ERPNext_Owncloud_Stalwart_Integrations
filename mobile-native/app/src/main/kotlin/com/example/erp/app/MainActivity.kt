@@ -916,6 +916,7 @@ class MainActivity : FragmentActivity() {
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         // b113: People, Settings and Site setup only where the start answer's contract has their calls.
                         adminPhone = com.example.erp.core.AdminPhone.server((now as? Door.In)?.contract),
+                        settingsVersion = (now as? Door.In)?.person?.settingsVersion,
                         // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
                         zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
                         walk = if (now is Door.In) serverWalk else null,

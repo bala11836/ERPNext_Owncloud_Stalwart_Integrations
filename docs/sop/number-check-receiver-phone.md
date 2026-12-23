@@ -12,10 +12,12 @@ holds the SIM) keeps the app open and the phone charged. Who they are is in the 
 **Not in the present app version (owner, 23 December 2026):** the app no longer asks for Android's SMS permission,
 because Google Play Protect then blocks its install from the download page. No phone can receive number checks with
 this version: "Receive number checks" says so, the phone does not check in, and the admin gets the two alerts below.
-Do not add a receiver now: its test message would never arrive in the system. A way without the permission is being
-looked at. Numbers are verified [in person](number-check-in-person.md) meanwhile. The project manager's list in the app
-shows a person only after the day's tries are used up, and a try can start only while a confirmed receiver is switched
-on; the message sent to that receiver is lost.
+A way without the permission is being looked at.
+- **Switch every receiver off now, and add none.** A confirmed receiver that stays on is still named to people and, on
+  the public page, to [vendors](vendor-number-check.md), when none is checking in; their messages to it are lost.
+- With every receiver off, no number check starts. The project manager's list for the check
+  [in person](number-check-in-person.md) then stays empty too: it shows a person only after the day's tries are used
+  up, and no try can start. So with this version nobody's number is verified in the app.
 
 **When:** when a receiver is added, changed or removed; at once when an alert about a receiver arrives; whenever a
 receiver's phone or SIM changes, or the person leaves.

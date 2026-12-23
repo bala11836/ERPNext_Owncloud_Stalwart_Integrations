@@ -1041,7 +1041,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Add a receiver phone" (`number_check_receiver_add`: the person's sign-in address, the SIM's number), "Switch off"
   and "Switch on again" (`number_check_receiver_remove`, `_add` with the row's own person), each with a reason of 5 to
   1,000 characters, signed with the fingerprint and sent once per request ID (since b113 a signed decision, `act` and
-  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer). The receiver's own part (S6 option A,
+  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer).
+  **While this version cannot hear number checks** (`ReceiversScreen` `hears` is false) the page says "This version of the
+  app cannot receive number checks.", shows a receiver that is on as "Switched on" (never "In use" or silent) and offers
+  only "Switch off". The receiver's own part (S6 option A,
   b88; `core` `NumberReceiver`, `app` `ReceiverScreen.kt`): "Receive number checks" under More, only while `bootstrap`
   `granted` holds `number_receiver` and someone is signed in. **In this version the page only says "This version of the
   app cannot receive number checks.": the app hears no SMS** (Play Protect blocks an install from a web
@@ -1621,7 +1624,7 @@ build already; the MASVS review is plan step 4).
 The merged release manifest asks for exactly these (the app's own ID is written APP); `checkReleaseContents` fails
 when one is added or removed without its line here. No SMS or MMS permission, notification listener or accessibility
 service, also not from a library: Google Play Protect then blocks the install from the download page. The task
-`checkDebugInstallsFromTheWeb` / `checkReleaseInstallsFromTheWeb` stops every APK and bundle that has one.
+`checkDebugInstallsFromTheWeb` / `checkReleaseInstallsFromTheWeb` stops the build before an APK or a bundle with one is written.
 
 | Permission | Why |
 |:--|:--|

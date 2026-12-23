@@ -20,7 +20,8 @@ discussion that led to a decision is not repeated here.
   nobody would then read.
 - **What the server sees:** after three missed check-ins the admin is told about that phone, and as critical once no
   confirmed receiver checks in. **But** with none checking in, the server still names the confirmed receiver heard last,
-  so people's messages to it are lost. With every receiver switched off a check does not start ("Number checks are not
+  so the messages of people, and of vendors on the public page, to it are lost: every receiver must be switched off.
+  The admin's page says that this version cannot receive number checks and offers only "Switch off". With every receiver switched off a check does not start ("Number checks are not
   switched on yet."), and then the project manager's list in the app does not show the person either: it shows only who
   used up the day's tries.
 - **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping. A
@@ -28,12 +29,13 @@ discussion that led to a decision is not repeated here.
 - **An updated phone:** messages an earlier version had sealed are still handed over; each hand-over also counts at the
   server as a sign of life for three check-ins' time. Sign-out, a wipe and the end of the receiver role empty them.
   Android drops a permission the new version does not declare; the app no longer names the old listener.
-- **A check stops the return:** no APK or bundle is made when its merged manifest, libraries included, declares one of
+- **A check stops the return:** no APK or bundle is written when its merged manifest, libraries included, declares one of
   these, an SMS or MMS permission, or such a service.
 - **Not checked:** the install on a real phone with Play Protect on, and an update over a phone that was a receiver.
-- **Where:** guide `docs/guides/number-verification.md`; SOP `docs/sop/number-check-receiver-phone.md`; `mobile-native`:
-  `AndroidManifest.xml`, `app/build.gradle.kts` (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, README;
-  tests `ReceiverScreenTest`, `ReceiverInboxTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+- **Where:** guide `docs/guides/number-verification.md`; SOPs `docs/sop/number-check-receiver-phone.md`,
+  `docs/sop/vendor-number-check.md`; `mobile-native`: `AndroidManifest.xml`, `app/build.gradle.kts`
+  (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
+  `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 

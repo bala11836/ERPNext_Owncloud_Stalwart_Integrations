@@ -591,8 +591,8 @@ androidComponents {
                 check(found.isEmpty()) { "Play Protect would block installing this ${variant.name} build from a web page: $found" }
             }
         }
-        // Before every APK or bundle that is made, so no build can skip it.
-        tasks.matching { it.name == "package$name" || it.name == "bundle$name" }.configureEach { dependsOn(check) }
+        // Before the task that writes the APK and the one that writes the bundle, so neither file is made without it.
+        tasks.matching { it.name == "package$name" || it.name == "package${name}Bundle" }.configureEach { dependsOn(check) }
     }
 }
 

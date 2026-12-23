@@ -180,7 +180,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertIn(f'"{name}"', blocked)
             for path in sources:
                 self.assertNotIn(name, path.read_text(encoding='utf-8'), path)
-        self.assertIn('it.name == "package$name" || it.name == "bundle$name" }.configureEach { dependsOn(check) }', gradle)
+        self.assertIn('it.name == "package$name" || it.name == "package${name}Bundle" }.configureEach { dependsOn(check) }', gradle)
 
     def test_the_number_receiver_hears_nothing_and_keeps_nothing_else(self):
         # S6 (b88), without the SMS permission: no listener, never reading older messages, never sending one, never the

@@ -70,6 +70,10 @@ discussion that led to a decision is not repeated here.
 - **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
   sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
   recorded, written or sent; the sign-out's one last try is for the reports alone.
+- **On the wipe's path (23 December 2026):** `PhoneReports.forget` tries each deletion a second time. A speed record still
+  being written while the wipe empties the folder kept that folder from going, and the person would have read that the
+  sign-out is not finished. The reports' own files had the same gap. Two tries, no more: what then stays still counts as
+  not finished, and the wipe runs again at the next start, as before (P323).
 - **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
   (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
   before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.

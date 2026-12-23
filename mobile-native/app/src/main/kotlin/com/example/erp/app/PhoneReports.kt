@@ -216,11 +216,12 @@ object PhoneReports {
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
      * meanwhile, so a report, mark, time or key being made while this runs never survives it.
      * P323: false when a file or the key stayed; each is tried all the same, and a sign-out's wipe then runs again.
+     * A file is tried twice: one still being written meanwhile (a speed record, a report) keeps its folder from going the first time.
      */
     fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it).deleteRecursively() }
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
         return lock.forget() && files.all { it }
     }
 

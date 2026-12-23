@@ -399,4 +399,48 @@ class SpeedTest {
         Account.reportsContact = ""
         assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
     }
+
+    /** A row still being written while a wipe empties the folder: the wipe is still whole, never "not finished" for it. */
+    @Test
+    fun aRowWrittenWhileAWipeEmptiesTheFolderNeverFailsTheWipe() {
+        record(1)
+        Speed.drain()
+        val many = 3_000
+        repeat(many) { File(speed.folder, "1-1-$it.bin").createNewFile() }
+        val write = PhoneReports.writeFile
+        val writing = CountDownLatch(1)
+        PhoneReports.writeFile = { file, bytes ->
+            writing.countDown()
+            val until = System.currentTimeMillis() + 10_000
+            while ((speed.folder.list()?.size ?: 0) >= many && System.currentTimeMillis() < until) Unit // until the wipe is at the folder's files
+            write(file, bytes)
+            Thread.sleep(1_500) // a slow phone is still writing: the writer's own clean-up comes later
+        }
+        try {
+            Speed.flush()
+            assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("the wipe is done", PhoneReports.forget(app))
+            Speed.drain()
+        } finally {
+            PhoneReports.writeFile = write
+        }
+        assertFalse("and nothing came back", speed.folder.parentFile!!.exists())
+    }
+
+    /** The second try hides nothing: what cannot be deleted still leaves the wipe unfinished, and a later one finishes it. */
+    @Test
+    fun aRowThatCannotBeDeletedStillLeavesTheWipeUnfinished() {
+        record(1)
+        Speed.flush(waitMs = 5_000)
+        assertEquals(1, speed.files().size)
+        assertTrue(speed.folder.setWritable(false))
+        try {
+            assertFalse(PhoneReports.forget(app))
+            assertEquals(1, speed.files().size)
+        } finally {
+            speed.folder.setWritable(true)
+        }
+        assertTrue(PhoneReports.forget(app))
+        assertFalse(speed.folder.exists())
+    }
 }

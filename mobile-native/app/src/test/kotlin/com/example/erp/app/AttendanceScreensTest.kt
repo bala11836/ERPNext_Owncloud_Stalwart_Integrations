@@ -1147,9 +1147,10 @@ class AttendanceScreensTest {
     /** P24: a day HR cancelled, in My days: not counted, now a Half Day, or (an older server) only that HR changed it. */
     @Test
     fun cd11_aCancelledDayOfMyOwnSaysWhatItIsNow() {
-        val day = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today.minusDays(2), "Cancelled", now.minusDays(2))
+        val day = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today.minusDays(2), "Cancelled", now.minusDays(2), autoCheckOutAt = now.minusDays(2).plusHours(11))
         showOwn(Script(), ownFacts.copy(days = listOf(day.copy(halfDay = false))))
         shown("HR cancelled this approved day. It is not counted. If this is wrong, tell HR.")
+        absent("by itself")
         ownFacts = ownFacts.copy(days = listOf(day.copy(halfDay = true)))
         compose.waitForIdle()
         shown("HR changed this day to a Half Day. If this is wrong, tell HR.")

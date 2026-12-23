@@ -934,14 +934,18 @@ def cancelled_day(name=None):
 
 def tell_half_day(rows, key='name'):
     """Puts `half_day` on each row of entries the caller may read already (owner, 23 December 2026, #225), `key` naming the
-    entry: for a Cancelled one whether its worker has a submitted Half Day of that date and shift now, else None."""
+    entry. For a Cancelled one: True, its worker has a submitted Half Day of that date and shift now; False, no submitted
+    Attendance of that date with that shift or without one counts (Absent does not), so the day is not counted; None, another
+    one does (HR's own marking has no shift; a correction; a leave), so nobody is told "not counted". Else None."""
     told = lambda row: row.get('state') == 'Cancelled' and row.get(key)
     names = [row[key] for row in rows if told(row)]
-    half = set(frappe.db.sql("""SELECT f.name FROM `tabField Attendance Entry` f JOIN `tabAttendance` a
-        ON a.employee=f.employee AND a.attendance_date=f.attendance_date AND COALESCE(a.shift,'')=COALESCE(f.shift,'')
-        WHERE f.name IN %(names)s AND a.docstatus=1 AND a.status='Half Day'""", {'names': names}, pluck=True)) if names else set()
+    counted = dict(frappe.db.sql("""SELECT f.name,
+            MAX(CASE WHEN a.status='Half Day' AND COALESCE(a.shift,'')=COALESCE(f.shift,'') THEN 1 ELSE 0 END)
+        FROM `tabField Attendance Entry` f JOIN `tabAttendance` a ON a.employee=f.employee
+            AND a.attendance_date=f.attendance_date AND COALESCE(a.shift,'') IN ('',COALESCE(f.shift,''))
+        WHERE f.name IN %(names)s AND a.docstatus=1 AND a.status<>'Absent' GROUP BY f.name""", {'names': names})) if names else {}
     for row in rows:
-        row['half_day'] = row[key] in half if told(row) else None
+        row['half_day'] = {None: False, 1: True}.get(counted.get(row[key])) if told(row) else None
     return rows
 
 

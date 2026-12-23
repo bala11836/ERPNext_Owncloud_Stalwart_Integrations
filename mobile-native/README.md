@@ -840,7 +840,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   exceptions, under Done, as "Approved day cancelled" (X20; the list asks for this kind with `cancelled_days`), where photo and place open as after a rejection. The worker's notice
   has "Open the day" (`attendance_day_cancelled`): that one day with the notice's own sentence, without photo and place, never kept on the phone.
   My attendance (also by month in HR) and My team say of a cancelled day whether it is not counted or now a Half Day (`half_day`); where the server does
-  not say, only that HR changed it.
+  not say, or another attendance of that date decides (marked by hand, corrected, a leave), only that HR changed it.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without

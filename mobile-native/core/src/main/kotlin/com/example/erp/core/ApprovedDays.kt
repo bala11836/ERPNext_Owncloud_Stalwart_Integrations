@@ -33,7 +33,8 @@ import java.time.LocalDate
  * |     | without being taken   | names the cancel and when it was made ([told])         | nobody knows), never "approve again"           |
  * | CD8 | the worker's day      | the same without the shift, state Cancelled            | anything else: unreadable                      |
  * | CD11| a cancelled day in My | `half_day`: now a Half Day, or not counted             | not sent (an older server, an entry not mine   |
- * |     | attendance and My team|                                                        | to open): only that HR changed the day         |
+ * |     | attendance and My team|                                                        | to open), or null (marked by hand, corrected,  |
+ * |     |                       |                                                        | a leave): only that HR changed the day         |
  */
 object ApprovedDays {
     private const val HR = "erpnext_drive_integrations.custom_hr.api."

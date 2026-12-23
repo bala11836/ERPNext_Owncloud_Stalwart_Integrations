@@ -106,7 +106,8 @@ import java.util.Locale
  * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
  * | O43 | `my_attendance`'s `auto_checkout_at`     | My days says "Checks out by itself at 20:00." while open, "Checked    |
  * |     | (S3, AT-1; absent on older servers)      | out by itself at 20:00." once it did; nothing when absent or when the |
- * |     |                                          | person checked out themselves (another day: date and time)            |
+ * |     |                                          | person checked out themselves (another day: date and time), or on a   |
+ * |     |                                          | cancelled, rejected or older returned day                             |
  * | O44 | an online signed check-in (S7, OUT-2)    | `device_captured_at` (the selfie's phone time) and `clock_offset_s`,  |
  * |     |                                          | signed; a resend after a lost answer sends the same, so it keeps the  |
  * |     |                                          | first time (the server holds it inside the cue's window)              |
@@ -561,7 +562,7 @@ data class OwnEntry(
     val reviewRemarks: String? = null,
     /** S3, AT-1: when the automatic check-out is due (fixed at check-in); null from servers without it. */
     val autoCheckOutAt: LocalDateTime? = null,
-    /** P24: a cancelled day is now a Half Day (true) or not counted (false); null: any other state, or not sent. */
+    /** P24: a cancelled day is now a Half Day (true) or not counted (false); null: any other state, not sent, or another attendance of that date decides. */
     val halfDay: Boolean? = null,
 )
 
@@ -904,8 +905,9 @@ object Attendance {
         )
     }
 
-    /** O43: the automatic check-out of an own day, in words; null when the server gave none or the person checked out. */
+    /** O43: the automatic check-out of an own day, in words; null when the server gave none, the person checked out, or the day was rejected or cancelled. */
     fun autoCheckOut(entry: OwnEntry): String? {
+        if (EntryState.of(entry.state) in setOf(EntryState.CANCELLED, EntryState.REJECTED, EntryState.RETURNED)) return null
         val due = entry.autoCheckOutAt ?: return null
         val at = if (due.toLocalDate() == entry.attendanceDate) clock(due) else Format.dayTime(due)
         return when (entry.checkOutTime) {

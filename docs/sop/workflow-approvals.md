@@ -130,9 +130,11 @@ would let them approve their own.
 - **An approver's phone says "1 decision ran out of time":** they open the app where there is signal (without
   signal it cannot check yet). It checks and says "Approval sent." or "This approval could not be sent in time. Please
   approve again."; only after the second do they open the document and decide again. For a whole attendance sheet it may
-  say "Attendance sheet sent ..." instead: see the next line (P319).
-- **An approver sees "Attendance sheet sent: 3 approved, 2 not approved":** the kept sheet went through, but the company
-  system left some entries out (for example one with a warning). They open the sheet again and look at what is left (P319).
+  say "Sent. 2 workers were not changed. ..." instead: see the next line (P319, P315).
+- **An approver sees "Sent. 1 worker was not changed. Read the sheet again."** (or "2 workers were not changed"): the
+  kept sheet went through, but the company system left some entries out (for example one with a warning). They open the
+  sheet again and look at what is left (P319, P315). The same for "Attendance sheet sent, but the app cannot tell
+  whether every entry was approved": what the sheet still lists is not decided.
 - **An approver's phone says "1 decision is waiting to send":** the decision is kept on the phone. Open the app with
   signal; it sends by itself. Past its kind's window it says "Please approve again" (P311, P319).
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role

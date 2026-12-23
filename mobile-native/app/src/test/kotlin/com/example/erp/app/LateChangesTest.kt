@@ -58,11 +58,12 @@ class LateChangesTest {
         const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm."
         const val MADE = "This was done: $NAMED."
         const val MINUTE = 60_000L
+        val BLOCKED = mapOf("user" to USER, "reason" to "lost the phone")
 
         /** `request_status`'s answer; [first]: the call's own first answer in it, as JSON. */
-        fun status(state: String, first: String? = null) = Reply.Answer(200, fields = mapOf(
+        fun status(state: String, first: String? = null, method: String = "person_block") = Reply.Answer(200, fields = mapOf(
             "received" to "${state != "not_received"}", "state" to state, "keep_days" to "90",
-            "found" to if (first == null) "[]" else """[{"what": "call", "method": "person_block", "answer": $first}]""",
+            "found" to if (first == null) "[]" else """[{"what": "call", "method": "$method", "answer": $first}]""",
         ))
     }
 
@@ -100,7 +101,7 @@ class LateChangesTest {
     private fun flush(server: Server) = box().flush(server, server, Tracer(), now = { clock.wallMs }, pause = {})
 
     /** The person's fingerprint for [QUESTION], the header made, and the first send's answer ([left]: it may have gone out whole). */
-    private fun signed(left: Boolean, method: String = AdminLists.BLOCK, fields: Map<String, String?> = mapOf("user" to USER, "reason" to "lost the phone"), request: String = java.util.UUID.randomUUID().toString()) {
+    private fun signed(left: Boolean, method: String = AdminLists.BLOCK, fields: Map<String, String?> = BLOCKED, request: String = java.util.UUID.randomUUID().toString()) {
         id = request
         val args = fields + ("request_id" to id)
         val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
@@ -164,21 +165,25 @@ class LateChangesTest {
     @Test
     fun afterTheMinutes_partlyDone_isSaidSo() {
         val sheet = com.example.erp.core.SheetReview.METHOD
-        for ((method, first, words) in listOf(
+        val names = mapOf("names" to """[{"name": "A"}, {"name": "B"}]""")
+        val rows = """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]"""
+        val words = "Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left."
+        for ((method, first, said) in listOf(
             Triple(AdminLists.BLOCK, """{"code": "partly"}""", "Only a part of this was done: $NAMED. Do it again: blocking twice does no harm."),
-            Triple(sheet, """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]""", "Only a part of this was done: $NAMED. Open it and do the rest."),
+            // A whole sheet by its results per entry (P319, core SheetReview S16).
+            Triple(sheet, rows, words),
             Triple(AdminLists.BLOCK, null, "The company system has your change: $NAMED. If you are not sure that it worked, do it again: blocking twice does no harm."),
         )) {
-            signed(left = true, method = method)
+            signed(left = true, method = method, fields = if (method == sheet) names else BLOCKED)
             later(2 * MINUTE)
-            flush(Server(status("done", first)))
-            assertEquals(words, box().told.single().sentence)
+            flush(Server(status("done", first, method.substringAfterLast('.'))))
+            assertEquals(said, box().told.single().sentence)
             box().dismiss(id)
         }
         // The second send's own answer, within the minutes.
-        signed(left = false, method = sheet)
-        flush(Server(status("not_received"), change = Reply.Answer(200, fields = mapOf("results" to """[{"name": "B", "ok": false}]"""))))
-        assertEquals("Only a part of this was done: $NAMED. Open it and do the rest.", box().told.single().sentence)
+        signed(left = false, method = sheet, fields = names)
+        flush(Server(status("not_received"), change = Reply.Answer(200, fields = mapOf("results" to rows))))
+        assertEquals(words, box().told.single().sentence)
     }
 
     /** B1 (security review): a send from the change's own page is noted by [OutboxStore.leaving]; also while a run is already asking. */

@@ -191,6 +191,13 @@
             android:directBootAware="false"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- b137: brings back the "decisions waiting to send" entry when a network returns and 2 hours before they
+             expire; it never sends or reads anything. Only the job scheduler binds it. -->
+        <service
+            android:name=".DecisionReminder"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The phone asks Google for a delivery address only when the app asks for one, never by itself. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <!-- MediaPipe (the face finder of the in-app camera) sends usage statistics to Google through Google's data

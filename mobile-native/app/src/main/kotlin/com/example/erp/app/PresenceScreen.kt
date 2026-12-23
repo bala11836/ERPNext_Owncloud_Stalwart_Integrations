@@ -267,7 +267,7 @@ private fun IncidentPage(
         // SD13 (cleanup 3.62 a): the outbox still keeps this incident's signed decision: said so, no button.
         val held = heldDecision(setOf(Presence.DECIDE), incident.name)
         // Opus review 4: once the outbox finished it, the list is read again (never this page with its buttons).
-        WhenHeldEnds(held && !onWay, onFresh) // not while this page sends: the answer is its own
+        WhenHeldEnds(held, onWay, kept = answer?.second == SignedDecision.KEPT, onFresh)
         answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
         when {
             // On its way (also one sent before this page was opened again): no button, and the line says why Back waits.

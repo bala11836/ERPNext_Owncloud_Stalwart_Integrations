@@ -96,12 +96,12 @@ class PresenceScreenTest {
     private val reader = Transport { method, _, _ ->
         if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to me)) else list.also { listReads.incrementAndGet(); listGate?.await(20, TimeUnit.SECONDS) }
     }
-    /** Set: the next send is answered `busy` first, so the outbox holds it for a moment. */
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
     @Volatile
-    private var busyFirst: BusyFirst? = null
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
-        busyFirst?.sending(method, args)
+        beforeAnswer(method, args)
         gate?.await(20, TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "PI-1", "state" to "Cleared", "version" to "v3"))
     }
@@ -464,6 +464,7 @@ class PresenceScreenTest {
         Session.open(ByteArray(32) { 7 })
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
         try {
+            beforeAnswer = { method, args -> assertTrue(box.keepDecision(method, args, args["request_id"]!!, "eyJ1Ijoi.MEUCIQ")) } // in the outbox before the page has its answer, as Account does
             answers += Reply.NoConnection("timeout", sent = true, kept = true)
             show()
             tap("Worker One")
@@ -471,7 +472,6 @@ class PresenceScreenTest {
             tap("Suspend the key")
             compose.waitUntil(WAIT_MS) { sent.size == 1 }
             waitFor(com.example.erp.core.SignedDecision.KEPT)
-            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             absent("with your fingerprint")
             val before = listReads.get()
             box.forget()
@@ -487,7 +487,7 @@ class PresenceScreenTest {
     /** The page's own decision, held by the outbox for a moment after a `busy`: its result stays on the page until Back. */
     @Test
     fun aDecisionAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
-        busyFirst = busy
+        beforeAnswer = busy::sending
         show()
         tap("Worker One")
         reason("Signed in while absent.")
@@ -507,7 +507,7 @@ class PresenceScreenTest {
     /** The same for a refusal, also when the page sees the hold end before its answer comes: the words, and the buttons again. */
     @Test
     fun aDecisionAnsweredBusyFirstStillSaysItsRefusal() = BusyFirst(compose).use { busy ->
-        busyFirst = busy
+        beforeAnswer = busy::sending
         answers += Reply.Answer(417, fields = mapOf("code" to "signin_service_error"))
         show()
         tap("Worker One")
@@ -521,5 +521,24 @@ class PresenceScreenTest {
         busy.laterHold(sent[0].method, sent[0].args)
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Away-day").fetchSemanticsNodes(); listReads.get() > before }
         waitFor("Away-day incidents")
+    }
+
+    /** The page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: the list, read again. */
+    @Test
+    fun aKeptDecisionTheOutboxFinishedUnseenLeadsBackToAFreshList() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        show()
+        tap("Worker One")
+        reason("Signed in while absent.")
+        tap("Suspend the key")
+        val before = listReads.get()
+        busy.finish()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Away-day").fetchSemanticsNodes(); listReads.get() > before }
+        waitFor("Away-day incidents")
+        absent(com.example.erp.core.SignedDecision.KEPT)
+        compose.waitForIdle()
+        assertEquals("read again once", before + 1, listReads.get())
+        assertEquals(1, sent.size)
     }
 }

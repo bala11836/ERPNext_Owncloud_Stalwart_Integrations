@@ -2011,6 +2011,7 @@ class AccountTest {
         Safe(app).put("test-note", "a note")
         app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("deciding", setOf("mark-1")).commit()
         app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).putString(TEXT_SIZE_KEY, TextSize.LARGER.name).commit()
+        BatteryAsk(app).apply { ask { true }; card(true) }
         SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.REMIND_HOURS, 9)!!
         val leave = StandInDraft.requestId
         val task = StandInTaskDraft.requestId
@@ -2046,7 +2047,7 @@ class AccountTest {
         assertNotEquals("the next task action is a new request", taskAction, TaskIds.of("TASK-1|3|start"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
-        assertEquals("the phone's own Outdoor switch and text size (P317) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER"), plain("display"))
+        assertEquals("the phone's own Outdoor switch, text size (P317) and battery questions (P334) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER", BatteryAsk.ASKED to true, BatteryAsk.CARD_DONE to true), plain("display"))
         assertEquals(Welcome.NeedsSignIn(Account.SIGNED_OUT), screen(KeyState.NONE, false, account))
 
         tellServer()

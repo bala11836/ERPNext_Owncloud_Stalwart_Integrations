@@ -107,6 +107,11 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
+- **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
+  says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
+  Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
+  after "Allow" (Android's pop-up does not switch on Autostart). Each once per install, never again by itself; the
+  buttons under Alerts and under This phone, "Background running", stay. Google Play may refuse the permission.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
 - **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
@@ -272,4 +277,4 @@ For the first 3 months the release app sends the app team a report of its own st
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334.

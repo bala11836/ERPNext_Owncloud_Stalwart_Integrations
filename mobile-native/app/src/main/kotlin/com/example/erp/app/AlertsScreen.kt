@@ -18,6 +18,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.erp.core.Alerts
 import com.example.erp.core.AppSettings
+import com.example.erp.core.BATTERY_ASK
+import com.example.erp.core.BATTERY_CARD_LATER
+import com.example.erp.core.BATTERY_CARD_TEXT
+import com.example.erp.core.BATTERY_CARD_TITLE
 
 /**
  * What the phone had alerts for at one moment ([AlertCenter.waitingMarks]): the marks Inbox lists, the count of
@@ -55,6 +59,10 @@ class AlertActions(
     val registerAgain: () -> Unit = {},
     /** b120: the phone's own settings read again (battery optimisation and the rest) each time the battery note is shown or comes back to the front. */
     val reread: () -> Unit = {},
+    /** P334: the app's line before it was read: Android's own battery question now. */
+    val askBattery: () -> Unit = {},
+    /** P334: the battery card's two buttons: true opens this app's settings, false is "Not now". */
+    val batteryCard: (settings: Boolean) -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -165,8 +173,7 @@ private fun ClosedApp(view: AlertsView, actions: AlertActions) {
 
 /**
  * b108: the same steps under This phone, "Background running" (#225 3g): the maker's steps and the button to the closest
- * settings page. Only shown, never asked for: the app works without it.
- * OWNER-AGENT: whether Xiaomi, Oppo and Vivo users also get it once by itself after sign-in (#225 3g); off until he says.
+ * settings page. Only shown, never asked for: the app works without it. What comes once by itself is [BatteryCard].
  */
 @Composable
 fun BackgroundRunning(view: AlertsView, actions: AlertActions) {
@@ -183,9 +190,33 @@ private fun MakerSteps(view: AlertsView, actions: AlertActions, intro: String) {
     // on opening and at every resume, never only at the app's start.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.reread() }
     Text(intro, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-    view.maker.steps.forEachIndexed { n, step -> Text("${n + 1}. $step", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    Steps(view)
     if (view.batteryFree) Notice(StatusKind.OK, "Battery: Android's battery optimisation is off for this app.")
     else Notice(StatusKind.WARN, "Battery: Android's battery optimisation is on for this app. It may hold back alerts while the app is closed.")
     OutlineButton(Fix.BATTERY.label, { actions.fix(Fix.BATTERY) })
     NoPage(view, Fix.BATTERY)
+}
+
+@Composable
+private fun Steps(view: AlertsView) =
+    view.maker.steps.forEachIndexed { n, step -> Text("${n + 1}. $step", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+
+/** P334: the app's line, then Android's own question. Any way of closing it leads there: "Don't allow" is Android's to offer. */
+@Composable
+fun BatteryQuestion(actions: AlertActions) = AppAlertDialog(
+    onDismissRequest = actions.askBattery,
+    text = { Text(BATTERY_ASK, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+    confirmButton = { SmallAction("OK", actions.askBattery) },
+    dismissButton = {},
+)
+
+/** P334: once per install on the makers with a switch of their own (core `batteryStep`), among Cockpit's cards. */
+@Composable
+fun BatteryCard(view: AlertsView, actions: AlertActions) = Panel {
+    Status(StatusKind.WARN, BATTERY_CARD_TITLE, style = MaterialTheme.typography.titleMedium)
+    Text(BATTERY_CARD_TEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    Steps(view)
+    MainButton(Fix.BATTERY.label, { actions.batteryCard(true) })
+    NoPage(view, Fix.BATTERY)
+    SmallAction(BATTERY_CARD_LATER, { actions.batteryCard(false) })
 }

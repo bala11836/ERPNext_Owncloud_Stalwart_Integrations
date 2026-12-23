@@ -532,6 +532,9 @@ class MainActivity : FragmentActivity() {
     private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
     private var askedForAlerts = false
 
+    /** P334: Android's battery question and the maker's card, each once per install. */
+    private val battery by lazy { BatteryAsk(this) }
+
     private fun readAlerts() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
@@ -565,8 +568,10 @@ class MainActivity : FragmentActivity() {
     }
 
     /** The first page that opens; none: the screen's note under [part]. Any later button clears an earlier note. */
-    private fun opened(pages: List<Intent>, part: Fix) {
-        alerts = alerts.copy(noPage = if (AlertCenter.openFirst(pages, ::startActivity)) null else part)
+    private fun opened(pages: List<Intent>, part: Fix): Boolean {
+        val opened = AlertCenter.openFirst(pages, ::startActivity)
+        alerts = alerts.copy(noPage = if (opened) null else part)
+        return opened
     }
 
     private fun fixAlerts(fix: Fix) {
@@ -760,6 +765,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        battery.back()
         // P135 P4: the phone's faces are hidden and locked (never deleted) after `wipe_after_days` without an answer,
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
@@ -908,6 +914,7 @@ class MainActivity : FragmentActivity() {
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux, textSize = textSize,
                         alerts = alerts,
+                        battery = if (now is Door.In) battery.step(alerts) else null,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
@@ -982,6 +989,8 @@ class MainActivity : FragmentActivity() {
                         signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
                         registerAgain = ::registerAgain,
                         reread = ::readAlerts,
+                        askBattery = { battery.ask { opened(batteryQuestion(packageName), Fix.BATTERY) } },
+                        batteryCard = { page -> battery.card(!page || opened(batteryPages(packageName), Fix.BATTERY)) },
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
@@ -1095,9 +1104,8 @@ private const val ASK_ALERTS = 7
 
 /**
  * The closest pages to a closed app's battery and autostart switches, in order (b11): the app's own page (Battery,
- * and Autostart on Xiaomi), the battery optimisation list, Settings. The standard battery question
- * (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used: Google Play allows it only for a few kinds of app, and alerts
- * come through Google's messaging.
+ * and Autostart on Xiaomi), the battery optimisation list, Settings. Android's own battery question is asked once by
+ * itself (P334, [batteryQuestion]), never by the buttons that open these pages.
  */
 internal fun batteryPages(packageName: String): List<Intent> = listOf(
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
@@ -1114,5 +1122,5 @@ internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySet
 /** The person's own Outdoor switch, for a page without the light sensor ([EraseActivity]). */
 internal fun keptOutdoor(context: Context): Boolean = displaySettings(context).getBoolean("outdoor-forced", false)
 
-/** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
-private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)
+/** The phone's display settings: the two Outdoor switches, the text size and what [BatteryAsk] asked; nothing about a person, kept at sign-out. */
+internal fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

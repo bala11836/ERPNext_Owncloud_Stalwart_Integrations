@@ -533,7 +533,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
     leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
-    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
+    the text size, and whether the battery question and card were answered (P334).
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
@@ -1303,8 +1304,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
   while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
   (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
-  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
-  battery question is not used). It never promises that alerts will arrive.
+  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings). It never
+  promises that alerts will arrive.
+  **Once by itself after sign-in (P334):** core `batteryStep` decides, `BatteryAsk` keeps what was asked. On every phone
+  Android's own battery question (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), after one line of the app; the settings pages
+  only when it does not open. Then, on Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus and Vivo/iQOO, one card on Cockpit with the
+  maker's steps, also after "Allow", which does not switch on the maker's Autostart. Each once per install (sign-out
+  keeps it), never together, only over the first page.
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -1606,6 +1612,7 @@ when one is added or removed without its line here.
 | `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
 | `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
 | `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
+| `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Android's own question whether the app may run in the background, asked once after sign-in (P334); Google Play may refuse it if the app is ever published there |
 | `android.permission.RECEIVE_BOOT_COMPLETED` | "Remind me in 2 hours" set again after a restart |
 | `android.permission.USE_BIOMETRIC` | The fingerprint lock |
 | `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |

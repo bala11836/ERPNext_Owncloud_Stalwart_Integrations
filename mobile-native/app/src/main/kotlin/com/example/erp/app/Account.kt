@@ -1315,7 +1315,8 @@ class Account(
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
  * 16. the site maps (P298): the kept sealed copies and their open plain ones (`noBackupFilesDir/site-maps`,
  *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
-     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
+     * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).

@@ -268,8 +268,12 @@ internal fun ApprovalPage(
     fun show(decision: OtherDecision, answer: Said) {
         stuck = false
         said = decision to answer
-        // P15: read again and asked again.
-        if (answer.lookAgain) readCount++
+        // P15: read again and asked again. The item read before goes in the same step: no frame offers its buttons, and
+        // "I have looked" is off even when the new reading (of the same version) comes before the next frame.
+        if (answer.lookAgain) {
+            open = null
+            readCount++
+        }
         if (answer.done || answer.reread) onDecided()
     }
 

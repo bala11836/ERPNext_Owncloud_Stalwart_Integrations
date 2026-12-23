@@ -202,7 +202,7 @@ object AlertCenter {
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
-    private fun allowed(context: Context) =
+    internal fun allowed(context: Context) = // also DecisionReminder (P319)
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app itself at a place; the fingerprint is asked there before anything is shown. */

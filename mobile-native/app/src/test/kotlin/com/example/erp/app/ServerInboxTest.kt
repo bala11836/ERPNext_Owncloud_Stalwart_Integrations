@@ -23,7 +23,6 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
-import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Slot
@@ -93,6 +92,9 @@ class ServerInboxTest {
     private val read = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val sent = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val answers = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+
+    /** b137 (G5): `request_status`' answers in turn; none queued: the request never arrived. */
+    private val statuses = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
     @Volatile
     private var listReply: Reply? = null
 
@@ -179,6 +181,7 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
@@ -382,6 +385,110 @@ class ServerInboxTest {
         assertEquals("Approve", sent[0].args["decision"])
         assertEquals("3", sent[0].args["version"])
         assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
+    }
+
+    private val busy get() = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+
+    /** P319 (Opus review): a `busy` decision the phone could not keep goes again by itself from its page: the same request, no "Try again", no new fingerprint. */
+    private fun sentAgainByThePage(done: String) {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        absent("Try again")
+        val asked = signed.size
+        compose.waitForIdle()
+        assertEquals("nothing before the app's pass", 1, sent.size)
+        passNow()
+        waitSent(2)
+        waitFor(done)
+        assertEquals(sent[0].method, sent[1].method)
+        assertEquals("the same request", sent[0].args, sent[1].args)
+        assertEquals("no new fingerprint", asked, signed.size)
+        assertEquals("done: never again", 2, sent.size)
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionIsSentAgainByThePageItself() {
+        answers += busy
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved.")
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestIsSentAgainByThePageItself() {
+        answers += busy
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved. The worker's team is set now")
+    }
+
+    /** P319: still being carried out: the team request page checks by itself, as its sentence says; done: said so, no tap. */
+    @Test
+    fun p319_aTeamRequestStillBeingCarriedOutIsCheckedByItself() {
+        answers += Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertTrue("its request ID is spent", InboxIds.under("").none { it.second == sent[0].args["request_id"] })
+    }
+
+    private val busyNotKept get() = Reply.Answer(409, com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, mapOf("code" to com.example.erp.core.SignedDecision.BUSY_NOT_KEPT_CODE))
+
+    /** P319 (Opus): a kind with 0 hours still busy: not kept, never sent again by the page; the person looks again and decides anew. */
+    private fun lookedAtAgainNeverResent() {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT)
+        assertEquals("no such button", 0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        tap("Look at it again")
+        compose.waitForIdle()
+        waitFor("Site A")
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        assertTrue("a new request", sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
+    private fun openTeamRequest() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("Team change to decide")
+        waitFor("Site: Site A")
+        tap("I have looked at everything above")
     }
 
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
@@ -758,17 +865,40 @@ class ServerInboxTest {
         // A rejection of attendance asks no reason (P155).
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor(NO_ANSWER)
+        waitFor(Approvals.NO_ANSWER_CHECKED)
+        absent("Tap Try again")
         absent("Nothing was sent")
+        // b137 (G5): checked by itself; the server says not received, so Try again is offered.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("still being carried out")
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(3)
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf("Reject", "Reject", "Reject"), sent.map { it.args["decision"] })
         assertEquals("one request for one decision", 1, sent.map { it.args["request_id"] }.toSet().size)
         assertTrue(sent.none { "remarks" in it.args })
+    }
+
+    /** b137 (G5): a lost answer to an attendance decision is checked by itself; done: said so and the list read again, no tap. */
+    @Test
+    fun a2_aLostAttendanceAnswerThatArrivedIsCheckedBySelf() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("sent once, never again", 1, sent.size)
+        // Opus P319: its request ID is forgotten, so deciding the same entry again is a new request, never the old answer.
+        val first = sent.single().args["request_id"]!!
+        assertTrue(InboxIds.under("").none { it.second == first })
     }
 
     @Test

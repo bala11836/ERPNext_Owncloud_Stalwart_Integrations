@@ -17,6 +17,8 @@ APP = 'erpnext_drive_integrations'
 PHONE = 'Phone App Settings'
 # These two have a step of their own (custom_hr.face_settings.materialise, thinclient_sessions.setup.store_defaults).
 OWN_STEP = {'Field Face Settings', 'Thin Client Profile Settings'}
+# Nothing to fill: no default at all, or only a tick box whose default is off (empty is off already, and saves).
+NOTHING_TO_FILL = {'Desk App Access', 'Mailbox Administration', 'Cockpit Settings'}
 
 
 class Row(dict):
@@ -142,15 +144,14 @@ class Fill(unittest.TestCase):
 
     def test_every_settings_page_with_a_default_is_filled_here_or_by_its_own_step(self):
         """A later page, or a later setting its page's reader does not know, fails here and not on a site."""
-        for doctype, fields in PAGES.items():
-            if doctype in OWN_STEP:
-                continue
-            # An empty tick box whose default is "off" already is off, and saves.
-            wanted = {f.fieldname for f in fields if f.default not in (None, '')
+        self.assertEqual(sorted(PAGES), sorted([*self.fill.PAGES, *OWN_STEP, *NOTHING_TO_FILL]), 'each page once')
+        for doctype in OWN_STEP | NOTHING_TO_FILL:
+            self.assertIn(doctype, ' '.join(self.fill.__doc__.split()), 'the reason is in the module text')
+        for doctype in set(PAGES) - OWN_STEP:
+            wanted = {f.fieldname for f in PAGES[doctype] if f.default not in (None, '')
                       and (f.fieldtype, f.default) != ('Check', '0')}
-            if wanted:
-                self.assertIn(doctype, self.fill.PAGES)
-                self.assertEqual(wanted - set(self.fill.PAGES[doctype]()), set(), doctype)
+            known = set() if doctype in NOTHING_TO_FILL else set(self.fill.PAGES[doctype]())
+            self.assertEqual(wanted - known, set(), doctype)
 
     def test_no_box_is_empty_after_an_update_and_nothing_that_applies_changes(self):
         for name in self.fill.PAGES:

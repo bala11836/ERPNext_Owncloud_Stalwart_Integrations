@@ -11,8 +11,14 @@ apply); once it is filled, the page's saved values apply again.
 Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
 never made (its Desk form shows all the defaults by itself, and one written row would end that).
 
-A new settings page is added to `PAGES` (tests/test_settings_fill.py fails without it). Field Face Settings and Thin
-Client Profile Settings have their own step. Written with AI assistance (Claude Code).
+Every settings page (Single) of the app is in `PAGES` or named here; tests/test_settings_fill.py fails for a new one that
+is neither:
+* Field Face Settings and Thin Client Profile Settings have their own step (`custom_hr.face_settings.materialise`,
+  `thinclient_sessions.setup.store_defaults`);
+* Desk App Access and Mailbox Administration have no setting with a default;
+* Cockpit Settings has one, the tick box `use_own_cards`, whose default is off: empty is off already, and saves.
+
+Written with AI assistance (Claude Code).
 """
 import frappe
 

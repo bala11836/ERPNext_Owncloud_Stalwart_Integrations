@@ -207,8 +207,10 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
     reason, and the exception links to it; nothing is created here).
 
     `found` is the linked Attendance as {employee, attendance_date, docstatus}, or None when there is none. It must
-    be for the rejected entry's employee and date, and not cancelled; a link needs a reason (at most 500
-    characters). Only a rejection has an attendance to correct."""
+    be for the rejected entry's employee and date, and submitted: a draft counts for nothing in HR, and nobody may
+    submit it once the exception is closed (guards.validate_attendance). A link needs a reason (at most 500
+    characters). Only a rejection has an attendance to correct. Asked at every review, so an exception that a draft
+    was linked to earlier is not closed until HR submits it or the link is replaced or removed."""
     record = str(attendance_record or '').strip() or None
     reason = str(reason or '').strip()
     if len(reason) > CORRECTION_LIMIT:
@@ -226,6 +228,8 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
     if found.get('employee') != employee or str(found.get('attendance_date')) != str(attendance_date):
         raise RuleError('The attendance record must be for the same employee and date as the rejected entry.',
                         'attendance_mismatch')
+    if int(found.get('docstatus') or 0) != 1:
+        raise RuleError('Only a submitted attendance record can be linked.', 'attendance_not_submitted')
     return record, reason
 
 

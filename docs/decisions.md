@@ -155,6 +155,48 @@ discussion that led to a decision is not repeated here.
   `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
   `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
 
+### Test reports from the phone, in the release app for the first 3 months (P331, 21 December 2026)
+
+- **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
+  reports in the production app for the first 3 months, as a log part and a screen part; the screen part is removed on
+  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports go at a key erase, a
+  deactivation and the server's wipe order (owner's review of PR #485).
+- **Changed, sign-out (both, 22 December 2026):** the owner: "at sign-out the phone first tries to send the unsent
+  reports, then deletes whatever is left, along with their mark file and name key."; the MD, asked the same with "I
+  suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
+  nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
+  for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
+- **Only the reports are tried (the owner's agent's review, 22 December 2026):** once a sign-out is asked for, no
+  sender of waiting work starts or goes on (`Account.signOutDue`): the person was told that it is erased. One guard on the
+  signed connection, asked before every single call (`Account.heldBack`), not one in each sender: a sender can make two
+  calls for one item. Asked once more when the request leaves: a call can wait a minute for its turn (P333). The background job and the 15-minute check of what waits (P321) have their own token, so their own check; chat has its own connection, so it is closed.
+- **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
+  storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
+  process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
+  attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
+  server after a closed app: the tokens, the send-only token and the mail sign-in among them, until they end by
+  themselves (the phone's copies are erased) and the phone's alert address until the next person signs in there; a phone without its key shows no alert.
+- **The notice to the person (the owner, 22 December 2026: "go"; replaces the plan of 21 December 2026, which had it in
+  test builds only):** on every phone where reports are switched on, also production in the first 3 months, once for each
+  person, before the app's screens, with one OK button. The words are the owner's; the title is "This is a test app" in
+  a test build and "This app sends reports to the app team" in any other. Whom to ask (a name and a phone number) is a
+  private build value, `erpReportsContact`; an app made with a server and without it stops the build. That it was read is
+  kept with the person's data and goes with the wipe, so someone who signs out and in again reads it once more: keeping
+  it longer would leave a trace of a person after a sign-out. Read first, then send (the review of 22 December 2026):
+  before the OK no phone report is taken, drawn or sent, also not when the server asks (the older crash report, P150, is
+  separate and still goes); a crash before a person's very first OK may go without a phone report.
+- **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
+  screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
+  of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the
+  next start or on a `test_report` data message, under its own sign-in only.
+- **Why:** test phones are not reached by cable; their problems are seen through these reports.
+- **Alternatives:** debug builds only (no data from the real app in its first months); a screen recording
+  (MediaProjection: a prompt each time, and it would show other apps); no picture (most reports need the screen).
+- **Where:** `mobile-native/app/src/main/kotlin/com/example/erp/app/PhoneReports.kt`, `ScreenCapture.kt`,
+  `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
+  phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -303,6 +345,41 @@ discussion that led to a decision is not repeated here.
 - **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
   `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
+  repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq`), also when the first step's alert and removal were both lost
+  (owner's review of #473, 22 December 2026): the phone keeps the server's time of the first reading that listed each
+  mark (the answer's `Date` in the site's time zone, never the phone's clock), or Inbox's own `waiting_since`, and an
+  alert with a later `seq` rings; a time that is not known rings too. Open: when the first step's removal and the next
+  step's alert are both lost, marks alone cannot tell the steps apart and the check stays quiet. What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
+  cannot be told apart. One ring too many is accepted; a silent approval is not.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS` except the number check's two receiver calls (P184), only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
 
 ### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
 
@@ -14278,7 +14355,138 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
+
+### An interrupted sign-out wipe is finished at the next start (P323, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026, on #225):** P323 agreed, with the owner's two conditions: (1) the note is
+  on the phone's storage before the first wipe step; (2) the unfinished wipe is finished before any sign-in can resume
+  (the stored session, the QR or key sign-in, a background job).
+- **What:** `Account.wipe()` writes a note (`account-wipe`, `wipe-started`, `commit`) before its first step and
+  removes it after the last. The account's constructor and `ErpApp.onCreate` finish a noted wipe before anything uses
+  the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
+  that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
+  sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the file of the kept
+  copies and the opened files are deleted; if it is still refused, every step runs, nobody signs in on that run, and
+  the note is written after the steps, so the next start finishes the wipe. The kept copies are now wiped by deleting
+  their file (emptying it is a write, which a full phone refuses). An error in one part of the lock's forget no longer
+  keeps the app's sign-in key, the number-check receiver's key, the lock's file and the alerts from going. An error of
+  the machine itself still ends the process, after the app is locked.
+- **Left out (22 December 2026):** finding a due wipe at the start without its note, by "the account names a person and
+  the lock's key is gone". Ordinary phones look the same: signed in and closed before the key was made; the key erased
+  after five misses or a new fingerprint; the reason read and the new key not made yet; a screen lock removed. They
+  would be signed out and lose their sign-up request by mistake. A test holds that none of them starts a wipe.
+- **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
+  re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
+  again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
+  erased. The background send job (`SendJob.runOnce`) and the send wake (`AlertService`) send nothing while a wipe is
+  unfinished.
+- **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
+  chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button of the entry of 22 December 2026 below, the app's storage cleared in the phone's settings, or the
+  app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
+- **Together with P331's sign-out mark (22 December 2026, the owner's agent's four points for this merge):** both stay.
+  The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
+  stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
+  for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
+  files and their key count as the other keys do (`PhoneReports.forget`).
+- **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
+- **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
+  blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
+  stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
+  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
+  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
+  Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
+  the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
+  it by its name (in the change of the entry of 22 December 2026 below), because Android gives an empty list when its
+  key store cannot list (read in its source for 9, 11, 12 and 16). Only a key that has no record is found in the chip's
+  list alone; it signs nothing. A phone being registered for face work at the very moment of a wipe can make its new
+  face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this change); the next wipe takes
+  it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face files and the team's
+  marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the
+  safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything
+  can use the account (condition 2), to be measured on a phone.
+- **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
+
+### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
+
+- **Decided (owner and MD, 22 December 2026, on #225):** the owner's "go" to item 5: "after 3 failed starts of the
+  sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
+  a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
+  stuck sign-out".
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
+  `EraseActivity` comes in place of the app: one button, one question, then
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed,
+  except the order for the sign-in keys (below). The offer needs a due wipe, and while one is due nobody can be signed
+  in; no link, alert or intent leads to the page. The question is not kept over a restart, so an erase always takes two
+  taps. Texts in one place (`EraseWords`).
+- **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
+  private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
+  and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
+- **What counts, decided while building and in the security review of 22 December 2026:** a start by an alert or a
+  background job counts, as the wipe really ran. The count is written before the wipe runs, so a start whose wipe never
+  came back (a key chip that does not answer has Android end the app) counts too; it goes only with a finished wipe. From
+  the fourth start on the wipe runs beside the app's start, which waits five seconds for it, and then the page comes even
+  while the wipe still hangs. The page therefore is a screen of its own and never asks for the account, which the hanging
+  wipe holds; should the wipe finish after all, the app opens as after any sign-out. If the storage refuses the count
+  twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
+  so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
+  P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
+  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
+  earlier sign-out.
+- **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
+  running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
+  a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
+  reruns (the limit of 21 December).
+- **While the wipe is unfinished nothing is taken for the earlier person (security review of 22 December 2026):** a wipe
+  that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
+  reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
+  nothing; the send job did already. A push that asks for a phone report (P331) finds nobody signed in.
+- **A sign-in key that stays keeps its record for the rerun (the owner's agent's re-review of the wipe, 22 December
+  2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
+  gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
+  came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+- **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
+  server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
+  with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
+  earlier person's alerts, until that person registers another phone, somebody signs in on this phone at the same
+  delivery address, Google reports the address gone, or it was not seen for 90 days. The phone shows none of them, and
+  after the erase its copies and key are gone.
+- **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
+  choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
+  the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
+  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
+  app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
+  take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
+  that screen lives; the next one offers it again.
+- **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`,
+  `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

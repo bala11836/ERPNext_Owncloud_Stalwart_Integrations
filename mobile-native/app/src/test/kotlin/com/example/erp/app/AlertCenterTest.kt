@@ -11,7 +11,9 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.Slot
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +58,7 @@ class AlertCenterTest {
         AlertCenter.inAppGone = null
         Session.lock()
         AlertCenter.clear(app)
+        SendSafe.wipe(app)
         key(false)
     }
 
@@ -74,6 +77,91 @@ class AlertCenterTest {
         } finally {
             AlertCenter.sendWake = null
         }
+    }
+
+    /** A4: a push sent twice (a server retry after a lost answer) shows once, by its id or by kind, mark and seq. */
+    @Test
+    fun aRepeatedPushShowsOnce() {
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        fun push(vararg more: Pair<String, String>) = service.onMessageReceived(
+            com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(payment + more.toMap()).build(),
+        )
+        val manager = app.getSystemService(NotificationManager::class.java)
+        push("alert_id" to "ev-1")
+        assertEquals("shown at once, from the push alone", "Payment waiting", shown()[Slot.DECIDE.id])
+        manager.cancelAll()
+        push("alert_id" to "ev-1")
+        assertEquals(emptyMap<Int, String?>(), shown())
+        push("alert_id" to "ev-2")
+        assertEquals("another alert is new", 2, shown().size)
+        manager.cancelAll()
+        push("seq" to "7")
+        manager.cancelAll()
+        push("seq" to "7")
+        assertEquals("no id yet: kind, mark and seq", emptyMap<Int, String?>(), shown())
+        push()
+        assertEquals("no id and no seq: never dropped", 2, shown().size)
+    }
+
+    private fun pushed(data: Map<String, String>) = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        .onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(data).build())
+
+    /** A4 (review of a9aad8e3): a push is remembered only once handled, so one refused (no key) shows when it comes again. */
+    @Test
+    fun aRefusedPushIsNotARepeat() {
+        key(false)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        key(true)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals("Payment waiting", shown()[Slot.DECIDE.id])
+    }
+
+    /** The check keeps and shows anything only while the person's send-only token is held (P321: not after a sign-out). */
+    private fun holdToken() {
+        SendSafe.chip = PlayedChip()
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, com.example.erp.core.SendToken("T".repeat(43), "a@example.com", System.currentTimeMillis())))
+    }
+
+    /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
+    @Test
+    fun theLastRemovalTakesTheMissedCountAway() {
+        holdToken()
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        assertEquals("1 waiting for you", shown()[AlertCenter.MISSED_ID])
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, decided)
+        assertEquals(null, shown()[AlertCenter.MISSED_ID])
+    }
+
+    /** #473: "Remind" on the backup ring is not dead: the phone holds no alert for what waits, so it rings once more and ends. */
+    @Test
+    fun remindOnTheBackupRing_ringsOnceMore() {
+        holdToken()
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val ring = app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.id == 101 }.notification
+        val button = ring.actions.single { it.title == AlertCenter.remindShort() }
+        AlertReceiver().onReceive(app, shadowOf(button.actionIntent).savedIntent)
+        assertEquals("the ringing stops", null, shown()[101])
+        assertEquals(1, reminders())
+        AlertReceiver().onReceive(app, android.content.Intent(AlertCenter.ACTION_REMIND_DUE))
+        assertEquals("Reminder: an approval is still waiting", shown()[101])
+        assertEquals("once: the phone cannot learn when it is decided", 0, reminders())
+    }
+
+    /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
+    @Test
+    fun clearForgetsArrivalsAndTheLastList() {
+        holdToken()
+        pushed(payment + ("alert_id" to "ev-1"))
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val prefs = app.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        assertTrue(prefs.contains("arrived") && prefs.contains("listed"))
+        AlertCenter.clear(app)
+        assertFalse(prefs.contains("arrived") || prefs.contains("listed"))
+        pushed(payment + ("alert_id" to "ev-1"))
+        assertEquals("not a repeat after a sign-out", "Payment waiting", shown()[Slot.DECIDE.id])
     }
 
     /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */
@@ -95,6 +183,25 @@ class AlertCenterTest {
         assertEquals(0, posted.size)
         wake.ask()
         assertEquals("after a cancel a wake is taken again", 1, posted.size)
+    }
+
+    /** P323: a sign-out that is not finished: the lock's record may still be there, but nobody is, so nothing shows or rings again. */
+    @Test
+    fun whileASignOutIsUnfinishedNoAlertAndNoReminderComes() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        assertEquals(1, reminders())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            AlertCenter.remindDue(app)
+            assertEquals(0, reminders())
+            AlertCenter.receive(app, approval("b".repeat(STAND_IN_PAYMENT.length), "payment"))
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            note.edit().clear().commit()
+        }
     }
 
     @Test

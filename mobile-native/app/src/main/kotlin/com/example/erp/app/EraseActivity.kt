@@ -29,7 +29,10 @@ class EraseActivity : ComponentActivity() {
         setContent {
             ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = keptOutdoor(this)), keptTextSize(this)) {
                 if (Account.eraseOffered(this)) {
-                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { EraseScreen { Account.eraseApp(this@EraseActivity) } }
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                        // Not offered any more: the wipe finished just as "Erase" was tapped. That is no refusal; the app opens.
+                        EraseScreen { Account.eraseApp(this@EraseActivity) || !Account.eraseOffered(this@EraseActivity) }
+                    }
                 } else LaunchedEffect(Unit) {
                     startActivity(Intent(this@EraseActivity, MainActivity::class.java))
                     finish()

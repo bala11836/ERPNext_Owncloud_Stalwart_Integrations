@@ -171,21 +171,24 @@ class LateChangesTest {
     @Test
     fun afterTheMinutes_partlyDone_isSaidSo() {
         val sheet = com.example.erp.core.SheetReview.METHOD
+        val names = mapOf("names" to """[{"name": "A"}, {"name": "B"}]""")
+        val rows = """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]"""
         for ((method, first, words) in listOf(
             Triple(AdminLists.BLOCK, """{"code": "partly"}""", "Only a part of this was done: $NAMED. Do it again: blocking twice does no harm."),
-            Triple(sheet, """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]""", "Only a part of this was done: $NAMED. Open it and do the rest."),
+            // A sheet by its results per entry (P319, core SheetReview S16).
+            Triple(sheet, rows, "Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left."),
             Triple(AdminLists.BLOCK, null, "The company system has your change: $NAMED. If you are not sure that it worked, do it again: blocking twice does no harm."),
         )) {
-            signed(left = true, method = method)
+            signed(left = true, method = method, fields = if (method == sheet) names else BLOCKED)
             later(2 * MINUTE)
             flush(Server(status("done", first)))
             assertEquals(words, box().told.single().sentence)
             box().dismiss(id)
         }
         // The second send's own answer, within the minutes.
-        signed(left = false, method = sheet)
-        flush(Server(status("not_received"), change = Reply.Answer(200, fields = mapOf("results" to """[{"name": "B", "ok": false}]"""))))
-        assertEquals("Only a part of this was done: $NAMED. Open it and do the rest.", box().told.single().sentence)
+        signed(left = false, method = sheet, fields = names)
+        flush(Server(status("not_received"), change = Reply.Answer(200, fields = mapOf("results" to rows))))
+        assertEquals("Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left.", box().told.single().sentence)
     }
 
     /** B1 (security review): a send from the change's own page is noted by [OutboxStore.leaving]; also while a run is already asking. */

@@ -21,6 +21,9 @@ discussion that led to a decision is not repeated here.
 - **In the app:** the two leave `NO_LATE`; they are still named, noted before every send and ended honestly ("not made" only
   when that is certain), and are sent by themselves while the app is open, also after a restart. "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
   "Your change is kept on this phone and will send by itself. It is not confirmed yet." The reminder outside the app counts them.
+- **With P319 (`busy`):** a page's try after a wait goes with the signature it was first sent with, also when the outbox finished
+  the kept decision meanwhile and forgot it (`Account.noted`); else it would go unsigned, or use up the signature of the next
+  question. A whole sheet the server took is told by its results per entry (P319's words), with the button "Open".
 - **Why:** a block made without signal must still work when the signal is back; a late setting must never overwrite a newer one.
 - **Order:** the server first. A new app on an old server would promise hours and be refused `decision_too_old`.
 - **Where:** `custom_hr/presence_rules.py` (`ADMIN_LATE`, `window_hours`), `custom_hr/presence.py` (`late_note`),

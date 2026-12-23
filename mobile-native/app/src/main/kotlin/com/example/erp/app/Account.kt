@@ -97,7 +97,7 @@ class Account(
         // P331 (the review of ca72f927c): not once a sign-out is asked for: the header holds the waiting check-in itself (who, where, when).
         http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }
         // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.
-        http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id)) }
+        http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id) ?: again[id]) }
         // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
         // with the sign-out, another person, a key erase and `no_access` only (TeamMarks), never with a withdrawal.
         store.senders = store.senders + (com.example.erp.core.TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app))
@@ -453,13 +453,25 @@ class Account(
     /**
      * SD22: one send, whoever asks for it (a screen's own retry, a try after `busy`): a kept change (`SignedDecision.change`)
      * is noted as "may have left" first; otherwise it is not sent, so "not made" is never said of a change that was made.
+     * [header]: a try after the first goes with the signature it was first sent with ([again]).
      */
-    private fun noted(method: String, args: Map<String, String?>, trackingId: String, expect: Int?): Reply {
-        if (SignedDecision.change(method)) (args["request_id"] ?: trackingId).let { id ->
-            if (!outbox.leaving(id)) return Reply.NoConnection("the send could not be noted on the phone", kept = outbox.keptDecision(id) != null)
+    private fun noted(method: String, args: Map<String, String?>, trackingId: String, expect: Int?, header: String? = null): Reply {
+        val id = args["request_id"] ?: trackingId
+        if (SignedDecision.change(method) && !outbox.leaving(id)) return Reply.NoConnection("the send could not be noted on the phone", kept = outbox.keptDecision(id) != null)
+        if (header == null) return signedOnce(method, args, trackingId, read = false, expect = expect)
+        again[id] = header
+        try {
+            return signedOnce(method, args, trackingId, read = false, expect = expect)
+        } finally {
+            again.remove(id)
         }
-        return signedOnce(method, args, trackingId, read = false, expect = expect)
     }
+
+    /**
+     * SD5, SD17: the signatures of the tries on their way now, by request ID. The outbox may finish the kept decision during the
+     * wait and forget its signature ([Decisions.done]); the try then goes neither unsigned nor with the next question's.
+     */
+    private val again = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /**
      * P319 (Opus B1): under what a decision began. Its later tries go only under the same sign-in ([signIn]). It is kept only
@@ -521,13 +533,13 @@ class Account(
                     return Reply.Answer(answer.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
                 }
                 if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, answer, begun)
-                answer = noted(method, args, trackingId, expect)
+                answer = noted(method, args, trackingId, expect, header)
                 continue
             }
             if (!SignedDecision.busy(answer) || inOutbox || tries >= SignedDecision.BUSY_TRIES) break
             if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && keepFor(begun, method, args, requestId, header)
             busyPause(SignedDecision.BUSY_WAIT_MS * ++tries)
-            answer = noted(method, args, trackingId, expect)
+            answer = noted(method, args, trackingId, expect, header)
         }
         if (SignedDecision.keeps(answer)) return kept(method, args, requestId, header, answer, begun)
         if (!keptHere) return SignedDecision.onlyWithSignal(answer, hours)

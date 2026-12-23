@@ -1849,7 +1849,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('HttpTransport(', main)
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
-        self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        # SD22: anything that is no read goes through `noted`, which sends once too.
+        self.assertIn('val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)', account)
         # P319 (Opus B1): a decision's later tries are bound to the sign-in it began under, and it is kept only for the person
         # it began under: asked and written in one step under the wipe's lock, and nowhere else in this class.
         self.assertIn('return decided(method, args, trackingId, reply, begun)', account.split('private fun signedCall(')[1].split('\n    }\n')[0])

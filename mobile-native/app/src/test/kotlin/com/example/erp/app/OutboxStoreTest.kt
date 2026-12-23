@@ -1873,7 +1873,7 @@ class OutboxStoreTest {
         val box = store()
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
         flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID))))
-        assertEquals(listOf(com.example.erp.core.Told(ID, words, ok = false)), box.told)
+        assertEquals("with the Open button", listOf(com.example.erp.core.Told(ID, words, ok = false, sheet)), box.told)
         assertTrue(box.waiting.isEmpty())
         box.dismiss(ID)
         // It had arrived: its first answer, from `request_status`; nothing is sent.
@@ -1888,7 +1888,7 @@ class OutboxStoreTest {
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
         val all = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": true, "code": "done"}]"""
         flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
-        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true, sheet)), box.told)
     }
 
     /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */

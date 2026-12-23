@@ -15207,9 +15207,9 @@ check themselves in keep their existing workflows.
   sent a second time. Chat does what it does every minute, once more: its look at the limit, and the word to the chat
   library that the page is in front. When the limit has passed, Mail hides at the return also during a reading. When it
   has not, the open mail and its place on the page stay.
-- **Which event:** `ON_START`. When the screen goes off, the system stops the page before it lets the phone sleep, so a
-  sleep is always followed by `ON_START`; it also comes before `ON_RESUME` (from reading Android's code; not measured on a
-  phone).
+- **Which event:** `ON_START`. When the screen goes off, the system normally stops the page before it lets the phone
+  sleep, so a sleep is normally followed by `ON_START`; otherwise the old wait of at most a minute applies. `ON_START` also
+  comes before `ON_RESUME` (from reading Android's code; not measured on a phone).
 - **What can still be seen:** nothing old is expected, because the page is hidden before the first new picture is drawn. A
   single picture of the old page cannot be ruled out on every phone.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`OnReturn`, `ServerChatScreen`), `ServerMailScreen.kt`

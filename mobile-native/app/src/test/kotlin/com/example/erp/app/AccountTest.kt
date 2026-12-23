@@ -2912,7 +2912,25 @@ class AccountTest {
         assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED)), account.door)
     }
 
-    /** P300 row 6: the same for `no_access`, found while locked: nothing goes until the next opening, then all of it. */
+    /** P300 row 6: `no_access` at a start while the app is open. */
+    @Test
+    fun p300_noAccessAtAStartErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED), retry = false), account.door)
+        assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
+        assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+    }
+
+    /** P300 row 6: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
     @Test
     fun p300_anEraseDueWhileLockedTakesWorkThatCannotBeReadAtTheNextOpening() = Pretend().use { server ->
         OutboxStoreTest.newStore()

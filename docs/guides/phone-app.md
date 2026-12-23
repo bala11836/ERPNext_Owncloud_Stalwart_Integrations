@@ -158,13 +158,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
-- **Unsent work is never erased or replaced without a word** (owner, 23 December 2026; P300): the question before the
-  sign-out names everything that waits: the outbox, a kept site walk, a leave request kept as a draft, site entry and
-  exit times and number-check messages, also what cannot be read (past the offline hours only how many). While the outbox
-  cannot be read, a line says so on every screen; it is left as it is. A walk or the receiver's messages that cannot be
-  read stay until the person removes them after a question. One team result that cannot be read never takes the others
-  with it. After "account disabled" or "no access" work that cannot be read is erased too, at the next unlock if the app
-  is locked. A locked app is never taken for damaged work.
+- **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
+  P300): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
+  walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
+  good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
+  so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person
+  removes them after a question. One team result that cannot be read never takes the others with it. After "account
+  disabled" or "no access" work that cannot be read is erased too, at the next unlock if the app is locked. A locked
+  app is never taken for damaged work.
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.

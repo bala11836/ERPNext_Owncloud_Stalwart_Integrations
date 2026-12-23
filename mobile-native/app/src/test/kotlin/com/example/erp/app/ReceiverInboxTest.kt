@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -142,16 +143,39 @@ class ReceiverInboxTest {
         assertEquals("the new one still goes", 1, ReceiverInbox.all().size)
         ReceiverInbox.done(ReceiverInbox.all().single())
         assertEquals("nor by its answer", "not a list", safe.get("waiting"))
+        assertNull(safe.sealed("waiting-later"))
         ReceiverInbox.heard(app, "+91", listOf("VERIFY WXYZ2345"))
+        assertTrue("sealed beside the old list", "WXYZ2345" in safe.get("waiting-later").orEmpty())
+        // After a process death (nothing in memory) the new one is found again, and both are named.
+        val sealed = listOf("waiting", "waiting-later").associateWith { safe.get(it)!! }
+        ReceiverInbox.forget(app)
+        assertTrue("a wipe takes both", safe.names().isEmpty())
+        safe.put(sealed)
+        assertEquals(listOf("VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertEquals(listOf("Number-check messages: 1", "Number-check messages that cannot be read"), ReceiverInbox.unsentWords(app))
         ReceiverInbox.dropUnreadable(app)
         assertFalse(ReceiverInbox.unreadable)
-        assertTrue("the new one is sealed now", "WXYZ2345" in safe.get("waiting").orEmpty())
+        assertTrue("in its own place now", "WXYZ2345" in safe.get("waiting").orEmpty())
+        assertNull(safe.sealed("waiting-later"))
         // Only the row that cannot be read is left out.
         val good = safe.get("waiting")!!
         ReceiverInbox.forget(app)
         safe.put("waiting", "[{\"sender\":\"+91\"}," + good.drop(1))
         assertEquals(listOf("VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
         assertFalse(ReceiverInbox.unreadable)
+    }
+
+    /** P300: rows, but none that can be read: unreadable, never empty. */
+    @Test
+    fun p300_aListOfWhichNoRowCanBeReadIsUnreadable_neverEmpty() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        safe.put("waiting", "[{\"sender\":\"+91\"}]")
+        assertTrue(ReceiverInbox.all().isEmpty())
+        assertTrue(ReceiverInbox.unreadable)
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        assertEquals("[{\"sender\":\"+91\"}]", safe.get("waiting"))
     }
 
     @Test

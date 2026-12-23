@@ -127,6 +127,9 @@ object TeamMarks {
     private fun finalNames(context: Context): List<String> =
         dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.sorted()
 
+    /** P300: how many marks refused for good (X32) a sign-out would erase, OK'd or not; counted without opening them. */
+    fun finalCount(context: Context): Int = finalNames(context).size
+
     /** X32: a final mark as kept: the mark and the age limit its outbox item had (null: the server's keep days). */
     private fun finalText(mark: TeamMark, limitMs: Long?): String =
         org.json.JSONObject().put("limit_ms", limitMs ?: org.json.JSONObject.NULL).put("mark", org.json.JSONObject(TeamOffline.text(mark))).toString()

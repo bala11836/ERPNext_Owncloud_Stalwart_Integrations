@@ -105,9 +105,9 @@ class OutboxStore private constructor(private val app: Context) {
 
     private data class Kept(val items: List<Pending> = emptyList(), val told: List<Told> = emptyList(), val clock: Long? = null, val clockAt: ClockMark? = null)
 
-    /** The last opened value, by the stored text it came from (the same text is never opened twice); dropped at the lock. */
+    /** The last opened value (P300: null: it cannot be read), by the stored text it came from (the same text is never opened twice); dropped at the lock. */
     @Volatile
-    private var memo: Pair<String, Kept>? = null
+    private var memo: Pair<String, Kept?>? = null
 
     private val running = AtomicBoolean(false)
 
@@ -134,19 +134,19 @@ class OutboxStore private constructor(private val app: Context) {
 
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
-     * (locked, or not sealed with this key). A failed opening is never remembered, and nothing is written over it.
+     * (locked, or not sealed with this key), and nothing is written over it. Locked is never remembered as damaged.
      * [damaged] is called only when the open app cannot read it (P300), never for a locked one.
      */
     @Synchronized
     private fun opened(damaged: () -> Unit = {}): Kept? {
         val text = safe.sealed(NAME) ?: return Kept()
         if (!Session.isOpen) return null
-        memo?.let { (from, value) -> if (from === text) return value }
-        val value = parse(safe.read(NAME) ?: return null) ?: return null.also { damaged() }
+        memo?.let { (from, value) -> if (from === text) return value ?: null.also { damaged() } }
+        val value = parse(safe.read(NAME) ?: return null)
         memo = text to value
         // Locked while it was opened: nothing opened stays in memory.
         if (!Session.isOpen) memo = null
-        return value
+        return value ?: null.also { damaged() }
     }
 
     /** For showing: what [opened] gives, nothing when it cannot be opened. */
@@ -768,10 +768,11 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
 /**
  * P300: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
  * site walk, a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
- * the receiver's messages. Only read here: nothing is changed or removed.
+ * the receiver's messages, the team marks refused for good. Only read here: nothing is changed or removed.
  */
 internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
     ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
     ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
     "Site entry and exit times".takeIf { com.example.erp.app.fence.FenceWatch.waiting(context) },
+    com.example.erp.face.TeamMarks.finalCount(context).takeIf { it > 0 }?.let { "Marks that could not be sent: $it" },
 ) + ReceiverInbox.unsentWords(context)

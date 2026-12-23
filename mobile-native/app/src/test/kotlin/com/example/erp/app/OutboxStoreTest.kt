@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
@@ -1836,6 +1837,7 @@ class OutboxStoreTest {
             ReceiverInbox.now = now
             ReceiverInbox.word = word
             times.edit().clear().commit()
+            com.example.erp.face.TeamMarks.wipe(app)
             Safe(app).remove(ServerWalk.KEPT)
             Safe(app).remove(ServerHr.DRAFT)
         }
@@ -1884,6 +1886,21 @@ class OutboxStoreTest {
         assertEquals(listOf("Site entry and exit times"), otherUnsent(app, emptyList()))
     }
 
+    /** P300: all five kinds at the largest text: the list scrolls, so the question is reached and both answers stay on screen. */
+    @Test
+    @Config(sdk = [35], fontScale = 2.0f)
+    fun p300_aLongListNeverPushesTheQuestionOutOfReach() = keptElsewhere {
+        store().keep(checkIn())
+        // Counted by its file, never opened here (kept that way by PhoneFacesTest's x32 cases).
+        java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
+        assertTrue("Marks that could not be sent: 1" in otherUnsent(app, emptyList()))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText("Marks that could not be sent: 1", substring = true).assertExists()
+        compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Sign out").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+    }
+
     /** P300: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
     @Test
     fun p300_theSafeTellsLockedFromDamaged() {
@@ -1906,6 +1923,15 @@ class OutboxStoreTest {
         compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
         compose.onNodeWithText(Outbox.CANNOT_READ).assertIsDisplayed()
         assertEquals("left as it is", "not an outbox", Safe(app).get(OutboxStore.NAME))
+        // Drawn again and again: the text that failed is remembered, never past the lock.
+        val memo = OutboxStore::class.java.getDeclaredField("memo").apply { isAccessible = true }
+        val first = memo.get(store())
+        assertNotNull(first)
+        assertTrue(store().unreadable && memo.get(store()) === first)
+        Session.lock()
+        assertFalse("locked is not damaged", store().unreadable)
+        Session.open(ByteArray(32) { 7 })
+        assertTrue(store().unreadable)
         // Readable again (or gone): no line.
         compose.runOnIdle { store().forget() }
         compose.waitForIdle()

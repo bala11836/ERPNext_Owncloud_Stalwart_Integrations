@@ -1689,6 +1689,7 @@ class PhoneFacesTest {
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
         assertTrue("still stored", finalFile.exists())
+        assertEquals("P300: and named before a sign-out", 1, TeamMarks.finalCount(app))
         TeamMarks.dismiss(app, "capture-0000000000000001")
         assertTrue(TeamMarks.shown(app, me).isEmpty())
         assertTrue(finalFile.exists())

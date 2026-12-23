@@ -183,7 +183,8 @@ class MobileNativeTests(unittest.TestCase):
         # No log, no trace, no plain file: a message is sealed in the safe or in memory, until the server's ok.
         for word in ('Log.', 'Tracer', 'tracer', 'getSharedPreferences', 'openFileOutput', 'File(', 'println', 'SmsManager', 'Telephony.Sms.Inbox', 'contentResolver', 'RoleManager'):
             self.assertNotIn(word, inbox, word)
-        self.assertIn('Safe(context, FILE).put(NAME, encode(items))', inbox)
+        self.assertIn('Safe(context, FILE).put(if (to == null) emptyMap() else mapOf(to to encode(items)), ', inbox)
+        self.assertEqual(inbox.count('encode(items)'), 1)
         # Switched by the server's answers only: every assignment of `granted` tells the listener; every wipe turns it off.
         self.assertIn('ReceiverInbox.follow(app, value)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         self.assertIn('ReceiverInbox.forget(context)', (KOTLIN / 'ReceiverScreen.kt').read_text(encoding='utf-8'))
@@ -2226,7 +2227,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val done = safe.put(NAME, text(next))', store)
         # A stored value that cannot be opened (locked, another key) is never written over (Opus review of b35).
         self.assertIn('val now = opened() ?: return false', store)
-        self.assertIn('parse(safe.read(NAME) ?: return null) ?: return null.also { damaged() }', store)
+        self.assertIn('val value = parse(safe.read(NAME) ?: return null)\n', store)
+        self.assertIn('return value ?: null.also { damaged() }\n', store)
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))

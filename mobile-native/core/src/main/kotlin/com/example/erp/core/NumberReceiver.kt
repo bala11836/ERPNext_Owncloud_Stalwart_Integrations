@@ -270,7 +270,7 @@ object NumberReceiver {
     }
 
     /** P300: messages sealed on this phone that cannot be read, and the question before they are removed. */
-    const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over. New messages are still handed over, but this phone cannot save them until you remove the older ones."
+    const val UNREADABLE = "Older messages saved on this phone cannot be read, so they cannot be handed over. New messages are still handed over."
     const val REMOVE_UNREADABLE = "Remove the older messages from this phone? They will not be handed over."
 
     const val ANDROID_WORDS = "Android's question says \"send and view SMS messages\". This app never sends a message and never reads your older ones."

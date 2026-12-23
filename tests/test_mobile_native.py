@@ -1030,24 +1030,24 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
-        # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file;
+        # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until a whole wipe clears this file;
         # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice.
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
         # And (P323) a yes that a wipe is under way, in a file of its own, so a stop half-way is finished at the next start.
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'WIPE_STARTED', 'FAILED_STARTS'])
+                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
+        self.assertIn('fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
-        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
+        self.assertIn('fun removed() = written(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
         self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
         for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
             self.assertIn(step, account)
         # P323 (Opus re-review of a508a5c75): every clearing step checks its write; an unfinished wipe starts no sign-in
         # and sends nothing.
-        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
+        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', 'check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit())\n', '{ check(SignupStore.forget(app)) }'):
             self.assertIn(step, account)
         self.assertIn('if (!wipeDue(app)) return true\n        val done = wipe()\n', account)
         # P298: the drawn fences' lock is the one the sign-out's wipe holds, and a sending pass stays with its sign-in.
@@ -1057,12 +1057,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
-        self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        self.assertIn('if (Account.signOutDue(app)) return\n', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8').split('fun plan(')[1].split('JobInfo')[0])  # the wake-up of `send_wake` too
         # What runs without a screen does nothing while a wipe is due: a hanging one runs beside the app from its fourth start on.
         alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
-        self.assertIn('if (Account.wipeDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
-        self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
-        self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
+        self.assertIn('if (Account.signOutDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
+        self.assertIn('if (!PhoneLock.hasKey(context) || Account.signOutDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
+        self.assertIn('if (Account.signOutDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
         # P319: the waiting decisions' entry too, in the one place that shows it, before anything else.
         self.assertIn('if (Account.signOutDue(app)) return false.also { cancel(app) }\n', kotlin['DecisionReminder.kt'].split('private fun post(')[1].split('SignedDecision.awayWords')[0])
         self.assertEqual(kotlin['DecisionReminder.kt'].count('.notify('), 1)
@@ -1091,6 +1091,9 @@ class MobileNativeTests(unittest.TestCase):
         # P323 (Opus review of 73c687413): nothing handed out while a wipe is due; a failed wipe is not called done.
         self.assertIn('private fun tokens(): Tokens? = if (wipeDue(app) || (PhoneLock.hasKey(app) && !Session.isOpen)) null else', account)
         self.assertIn('const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."', account)
+        # P323 (the owner, 22 December 2026): only when the note could not be written because the storage is full.
+        self.assertIn('const val SIGNOUT_STORAGE_FULL = "This phone\'s storage is full. Free some space, then come back to this app to finish signing out."', account)
+        self.assertIn('storageFull = !noted && noteStuck && freeBytes(app) < FULL_BYTES', account)
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
@@ -1693,7 +1696,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done. One step with the wipe: a rerun\n        // that finishes in between never has its sentence replaced by this one.\n        synchronized(this) { show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) }\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
         self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
@@ -1860,7 +1863,7 @@ class MobileNativeTests(unittest.TestCase):
         # and not called done when that wipe failed; the account's file, which holds the mark, is cleared last.
         self.assertIn('internal fun signOutDue(context: Context) = signOutMarked(context) || wipeDue(context)', account)
         self.assertIn('if (signOutMarked(app)) show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) else wipeCleared()', account)
-        self.assertIn('            { check(prefs.edit().clear().commit()) },\n        ).forEachIndexed', account)
+        self.assertIn('putBoolean(SIGN_OUT_DUE, true) }.commit())\n                if (failed && marked && since > 0) file.setLastModified(since)\n            },\n        ).forEachIndexed', account)
         self.assertEqual(account.count('var noteWritten'), 1)
         self.assertIn('|| Account.signOutDue(context)) return false', (KOTLIN / 'WaitCheck.kt').read_text(encoding='utf-8'))
         # P331: the waiting check-in (who, where, when) leaves in no header once a sign-out is asked for.
@@ -1897,10 +1900,10 @@ class MobileNativeTests(unittest.TestCase):
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done. One step with the wipe: a rerun\n        // that finishes in between never has its sentence replaced by this one.\n        synchronized(this) { show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) }\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
-        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'check(lock.forget())', 'check(prefs.edit().clear().commit())',
+        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'check(lock.forget())', 'check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit())',
                      'tracer.clear()', 'TestParts.forgetDrafts()', 'SettingsInUse.now = AppSettings.parse(base).settings'):
             self.assertIn(gone, wipe)
         forget = kotlin['PhoneLock.kt'].split('fun forget(): Boolean {')[1].split('\n    }\n')[0]

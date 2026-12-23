@@ -892,6 +892,8 @@ list.
   people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`
   and `mail_save_attachments` are the app's display choices, which no server of ours enforces.
 - `latest_app_version` reaches the app as `bootstrap`'s own field only while the download page really offers it.
+- **A setting that comes with an update** gets its default stored after the migrate (`settings_fill.py`), so its box is
+  never empty and the page can be saved. A box that holds anything stays as it is; no settings version is written for it.
 
 - **Modules by role:** the table "Modules by role" gives a role its own list of modules; a person holding listed
   roles sees all their rows' modules together, and the company-wide `modules` when none of their roles is listed.

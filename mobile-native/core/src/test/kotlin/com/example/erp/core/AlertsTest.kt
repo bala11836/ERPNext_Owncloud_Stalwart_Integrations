@@ -102,6 +102,23 @@ class AlertsTest {
         }
     }
 
+    /** P334: Android's question once on every phone; the card once, on three makers' phones, whatever was answered there. */
+    @Test
+    fun theBatteryQuestionComesFirstAndTheCardOnlyOnMakersWithTheirOwnSwitch() {
+        val carded = setOf(Maker.XIAOMI, Maker.OPPO, Maker.VIVO)
+        for (maker in Maker.entries) {
+            assertEquals("$maker, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = false))
+            assertEquals("$maker, card answered, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = true))
+            val card = BatteryStep.CARD.takeIf { maker in carded }
+            // "Allow" (free) and "Don't allow" lead to the same card; already free, Android's question is not needed.
+            assertEquals("$maker, allowed", card, batteryStep(maker, batteryFree = true, asked = true, cardDone = false))
+            assertEquals("$maker, refused", card, batteryStep(maker, batteryFree = false, asked = true, cardDone = false))
+            assertEquals("$maker, free before", card, batteryStep(maker, batteryFree = true, asked = false, cardDone = false))
+            for (free in listOf(true, false)) assertEquals("$maker, both done", null, batteryStep(maker, free, asked = true, cardDone = true))
+        }
+        assertEquals("Allow the app to run in the background, so approval alerts and check-ins arrive.", BATTERY_ASK)
+    }
+
     @Test
     fun aReminderSaysThatItIsOneAndHowLong() {
         assertEquals("Reminder: an approval has been waiting for 4 hours", Alerts.reminderWords(1, 4))

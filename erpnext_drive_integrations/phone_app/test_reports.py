@@ -26,6 +26,11 @@ Deletion: after 14 days. The daily job does it, and so does every upload and eve
 than 14 days is kept or served even when the scheduler stops. While `phone_report_screens` is `no` (the owner's
 setting), no screen is stored or served and the stored ones are deleted at the next of those.
 
+Speed records (P336): an upload of kind `speed` is one phone's day of call times, sizes and code words, never a log or a
+screen (`speed_rules.py`). It has its own daily limit, its own room (`speed/` inside the folder above, `sp-<32 hex>`) and
+its own size cap, so it never pushes a report out; it is encrypted, deleted after 14 days, read (`speed_batches`) and
+logged as the reports are. While the owner has `speed_record` off, for all or for that person, none is taken.
+
 Not in the app contract except the upload (`phone_app/api.py`): only the agents call the rest.
 """
 import hmac
@@ -41,13 +46,17 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe.rate_limiter import rate_limit
 
-from erpnext_drive_integrations.phone_app import crash
+from erpnext_drive_integrations.custom_hr.domain import at_own_path
+from erpnext_drive_integrations.phone_app import crash, speed_rules
 from erpnext_drive_integrations.phone_app import test_report_rules as rules
 
 FOLDER = ('private', 'test-phone-report')
 META_FILE = 'report.json'
 LOG_FILE = 'log.enc'
 SCREEN_FILE = 'screen.enc'
+SPEED = 'speed'  # the speed batches' own room inside FOLDER, never counted or listed with the reports
+SPEED_FILE = 'rows.enc'
+SPEED_NAME = re.compile(r'sp-[0-9a-f]{32}')
 READS = ('private', 'test-phone-report-reads.log')  # outside every report folder; append-only
 READS_KEEP_DAYS = 365
 READER_KEY = 'phone_report_reader'  # site config: the one reader account
@@ -150,8 +159,7 @@ def _own_path(call, module=MODULE):
     """The request's path is exactly this call's own `/api/method/<dotted path>`. Frappe also runs a method named in
     the form's `cmd` under any other path (`POST /api/method/frappe.ping` with `cmd=...test_reports.reports`), and
     the gateway sees only the path (its deny router, the upload's body cap), so every other form is refused here."""
-    path = getattr(getattr(frappe, 'request', None), 'path', None)
-    return isinstance(path, str) and path == f'/api/method/{module}.{call}'
+    return at_own_path(getattr(frappe, 'request', None), f'{module}.{call}')
 
 
 def require_reader(call):
@@ -285,15 +293,16 @@ def count_phone(user, values):
 
 # ---------- the store ----------
 
-def folder():
-    return frappe.get_site_path(*FOLDER)
+def folder(speed=False):
+    return frappe.get_site_path(*FOLDER, *([SPEED] if speed else []))
 
 
 def report_path(name, *parts):
-    """A report's folder (or a file in it), for a name of our own form only."""
-    if not isinstance(name, str) or not rules.NAME.fullmatch(name):
+    """A report's or a speed batch's folder (or a file in it), for a name of our own form only."""
+    speed = isinstance(name, str) and bool(SPEED_NAME.fullmatch(name))
+    if not isinstance(name, str) or not (speed or rules.NAME.fullmatch(name)):
         return None
-    return os.path.join(folder(), name, *parts)
+    return os.path.join(folder(speed), name, *parts)
 
 
 def _write(path, raw, mode=os.O_EXCL):
@@ -314,11 +323,11 @@ def read_record(name):
     return record if isinstance(record, dict) else None
 
 
-def all_records():
-    base = folder()
+def all_records(speed=False):
+    base, form = folder(speed), SPEED_NAME if speed else rules.NAME
     if not os.path.isdir(base):
         return []
-    return [r for r in (read_record(n) for n in sorted(os.listdir(base)) if rules.NAME.fullmatch(n)) if r]
+    return [r for r in (read_record(n) for n in sorted(os.listdir(base)) if form.fullmatch(n)) if r]
 
 
 def remove(name):
@@ -327,9 +336,12 @@ def remove(name):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def store_bytes():
+def store_bytes(speed=False):
+    """The bytes of all reports, or of all speed batches: each has its own cap."""
     total = 0
-    for root, _, files in os.walk(folder()):
+    for root, folders, files in os.walk(folder(speed)):
+        if not speed and root == folder() and SPEED in folders:
+            folders.remove(SPEED)
         total += sum(os.path.getsize(os.path.join(root, f)) for f in files)
     return total
 
@@ -348,7 +360,7 @@ def sealed(record, log_blob, screenshot):
 def store(name, parts):
     """Write one report's files (`sealed`): into an unfinished folder first, then renamed into place, so a reader never
     sees half a report."""
-    base = folder()
+    base = folder(bool(SPEED_NAME.fullmatch(name)))
     os.makedirs(base, mode=0o700, exist_ok=True)
     work = os.path.join(base, f'{UNFINISHED}{name}-{secrets.token_hex(4)}')
     os.mkdir(work, 0o700)
@@ -367,12 +379,15 @@ def keep_newest(user, keep):
 
 
 def expire(values=None):
-    """Reports older than 14 days, unfinished writes older than an hour, and every stored screen while the screen part
-    is off. Run by the daily job, every upload and every reader call. Answers how many reports went."""
-    base = folder()
+    """Reports and speed batches older than 14 days, unfinished writes older than an hour, and every stored screen while
+    the screen part is off. Run by the daily job, every upload and every reader call. Answers how many went."""
+    screens_on = (values or settings())['phone_report_screens'] == 'yes'
+    return _expire(folder(), rules.NAME, screens_on) + _expire(folder(speed=True), SPEED_NAME, True)
+
+
+def _expire(base, form, screens_on):
     if not os.path.isdir(base):
         return 0
-    screens_on = (values or settings())['phone_report_screens'] == 'yes'
     now = datetime.now(timezone.utc)
     removed = 0
     for name in os.listdir(base):
@@ -382,7 +397,7 @@ def expire(values=None):
                 shutil.rmtree(path, ignore_errors=True)
                 removed += 1
             continue
-        if not rules.NAME.fullmatch(name):
+        if not form.fullmatch(name):
             continue
         record = read_record(name)
         if not record or rules.expired(record.get('received_at'), now):
@@ -421,12 +436,18 @@ def _repeat(name, digest):
     return {'ok': True, 'name': name, 'repeated': True, 'screen_kept': bool(record.get('screen_kept'))}
 
 
+def _same_id(record):
+    sent = _header('X-Request-ID')
+    if sent and str(sent).strip().lower() != record['report_id']:
+        crash.refuse('The request ID is not this report\'s ID.', 'request_id_mismatch')
+
+
 def receive(fields):
     """One report from a signed-in phone (the fields in `test_report_rules.FIELDS`, every value text or null). Answers
     {ok, name, repeated, screen_kept}. Refused for good (417): report_invalid, report_field_not_allowed,
     report_too_large, screen_invalid, request_id_mismatch. Refused for now (429, the phone keeps it):
     report_rate_limited, report_store_full. Also not_signed_in (401), not_allowed (403; also at any path
-    but its own `/api/method/...upload_test_report`) and not_available (403)."""
+    but its own `/api/method/...upload_test_report`) and not_available (403). Kind `speed`: `_receive_speed`."""
     crash.require_feature()
     user = crash.require_user()
     crash.require_app_user(user)
@@ -434,6 +455,8 @@ def receive(fields):
         crash.refuse('A report is taken only at its own address.', 'not_allowed', frappe.PermissionError)
     if _body_size(getattr(frappe, 'request', None)) > rules.BODY_MAX:
         crash.refuse('A report may be at most 2.5 MB.', 'report_too_large')
+    if (fields or {}).get('kind') == speed_rules.KIND:
+        return _receive_speed(user, fields)
     values = settings()
     count_phone(user, values)
     fields = {k: v for k, v in (fields or {}).items() if k != 'cmd'}
@@ -442,9 +465,7 @@ def receive(fields):
         record, log, exits, screenshot = rules.check(fields, now)
     except rules.ReportError as error:
         crash.refuse(str(error), error.code)
-    sent = _header('X-Request-ID')
-    if sent and str(sent).strip().lower() != record['report_id']:
-        crash.refuse('The request ID is not this report\'s ID.', 'request_id_mismatch')
+    _same_id(record)
     expire(values)
     digest = rules.content_hash(fields)
     name = rules.name_for(crash.secret(), user, record['report_id'])
@@ -477,6 +498,72 @@ def receive(fields):
     return {'ok': True, 'name': name, 'repeated': False, 'screen_kept': bool(keep_screen)}
 
 
+def _receive_speed(user, fields):
+    """One day's speed records of a signed-in phone (`speed_rules.FIELDS`), with the server's own times put beside them.
+    Answers and refusals as a report's; also speed_off (417: the owner has it off for all or for this person, the phone
+    deletes it). At most `speed_rules.PER_DAY` a day (429), not counted with the reports."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    if app_settings.speed_record_for(app_settings.values(), user) != 'yes':
+        crash.refuse('Speed records are switched off.', 'speed_off')
+    now = datetime.now(timezone.utc)
+    if _bump(f'phone_app:speed:day:{_person(user)}:{now:%Y-%m-%d}', DAY) > speed_rules.PER_DAY:
+        crash.refuse('This account has sent its speed records for today. The rest wait.', 'report_rate_limited',
+                     frappe.RateLimitExceededError)
+    fields = {k: v for k, v in fields.items() if k != 'cmd'}
+    try:
+        record, rows = speed_rules.check(fields, now)
+    except rules.ReportError as error:
+        crash.refuse(str(error), error.code)
+    _same_id(record)
+    expire()
+    digest = rules.content_hash(fields)
+    name = 'sp-' + rules.name_for(crash.secret(), user, record['report_id'])[3:]
+    repeated = _repeat(name, digest)
+    if repeated:
+        return repeated
+    record.update(speed_rules.join(rows, _traces(user, rows), record['clock_offset_s']))
+    record.update(user=user, name=name, received_at=now.strftime('%Y-%m-%dT%H:%M:%SZ'), received_ns=time.time_ns(),
+                  screen_kept=False, content_hash=digest)
+    parts = {SPEED_FILE: _packed(rows), META_FILE: json.dumps(record, sort_keys=True).encode('utf-8')}
+    if store_bytes(speed=True) + sum(len(raw) for raw in parts.values()) > speed_rules.STORE_MB * 1024 * 1024:
+        crash.refuse('The speed record store is full for now. The records wait on the phone.', 'report_store_full',
+                     frappe.RateLimitExceededError)
+    try:
+        store(name, parts)
+    except OSError:
+        repeated = _repeat(name, digest)  # the same batch at the same moment, as for a report
+        if repeated:
+            return repeated
+        raise
+    return {'ok': True, 'name': name, 'repeated': False, 'screen_kept': False}
+
+
+def _packed(rows):
+    """The checked rows, built again from what passed the checks, zipped and encrypted with the site's key."""
+    import base64
+    import gzip
+
+    from frappe.utils.password import encrypt
+    return encrypt(base64.b64encode(gzip.compress(json.dumps(rows).encode('utf-8'))).decode()).encode()
+
+
+def _traces(user, rows):
+    """That person's own App Request Trace rows with the batch's request IDs, as `speed_rules.join` takes them."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.portal import trace
+    zone = late_save._tzinfo(late_save._zone())  # `creation` is written in the site's time zone, without naming it
+    ids, out = sorted({row['id'] for row in rows if 'id' in row}), []
+    for start in range(0, len(ids), 1000):
+        for found in frappe.get_all(trace.LOG, filters={'user': user, 'request_id': ['in', ids[start:start + 1000]]},
+                                    fields=['request_id', 'method', 'creation', 'server_ms'], order_by='creation asc',
+                                    limit_page_length=5000):
+            at = found.get('creation')
+            at = datetime.fromisoformat(at) if isinstance(at, str) else at
+            out.append((found.get('request_id'), found.get('method'), int(at.replace(tzinfo=zone).timestamp() * 1000),
+                        found.get('server_ms')))
+    return out
+
+
 # ---------- the reader's calls ----------
 
 def _note_read(reader, name, part, sign_in):
@@ -501,8 +588,8 @@ def read_log():
     return sorted(lines, key=lambda e: e['at'], reverse=True)
 
 
-def _found(name):
-    record = read_record(name)
+def _found(name, form=rules.NAME):
+    record = read_record(name) if isinstance(name, str) and form.fullmatch(name) else None
     if not record:
         crash.refuse('There is no such report (it may have been deleted).', 'not_found', frappe.DoesNotExistError)
     return record
@@ -545,6 +632,25 @@ def _screen(reader, sign_in, name):
         content = base64.b64decode(decrypt(stored.read()))
     _note_read(reader, name, 'screen', sign_in)
     return content
+
+
+def _speed(reader, sign_in, user=None, name=None):
+    """The batches' metadata, newest first; with `name`, that batch's rows too."""
+    expire()
+    if name:
+        import base64
+        import gzip
+
+        from frappe.utils.password import decrypt
+        record = _found(name, SPEED_NAME)
+        with open(report_path(name, SPEED_FILE), encoding='utf-8') as stored:
+            rows = json.loads(gzip.decompress(base64.b64decode(decrypt(stored.read()))))
+        _note_read(reader, name, 'speed', sign_in)
+        return {'batch': speed_rules.summary(record), 'rows': rows}
+    _note_read(reader, '-', 'speed list' if not user else 'speed list:' + str(user)[:140], sign_in)
+    found = sorted((r for r in all_records(speed=True) if not user or r.get('user') == user),
+                   key=rules.newest_first_key, reverse=True)
+    return {'batches': [speed_rules.summary(r) for r in found]}
 
 
 def _ask(user):
@@ -590,6 +696,14 @@ def report_screen(name=None):
     return response
 
 
+@frappe.whitelist(methods=['GET'])
+def speed_batches(user=None, name=None):
+    """P336: the kept speed batches, newest first, metadata and counts only; `user` narrows them to one person; with
+    `name` that one batch and its rows (times, sizes, counts and code words, the server's own time beside each call it
+    has). Every call is logged."""
+    return _speed(require_reader('speed_batches'), 'api_key', user, name)
+
+
 @frappe.whitelist(methods=['POST'])
 @rate_limit(limit=30, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
 def send_now(user=None):
@@ -628,6 +742,10 @@ def bench_report_screen(name=None):
     """The JPEG as base64, printed by bench to its output; no file is ever written."""
     import base64
     return {'name': name, 'jpeg_base64': base64.b64encode(_screen(_bench_reader(), 'bench', name)).decode()}
+
+
+def bench_speed_batches(user=None, name=None):
+    return _speed(_bench_reader(), 'bench', user, name)
 
 
 def bench_send_now(user=None):

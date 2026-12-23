@@ -48,7 +48,7 @@ MODULE_RULES = 'module_rules'  # the child table: which modules a role sees
 MODULES = ('cockpit', 'tasks', 'inbox', 'chat', 'mail', 'hr', 'drive')
 TASK_COUNTS = ('overdue', 'today', 'to_confirm')
 LATE_SIGNATURE_KINDS = ('correction', 'check_out', 'tasks')  # P217 (S10): send_token.late_kind
-DATE_FORMATS = ('d MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 26 Nov 2026, 26-11-2026, ...
+DATE_FORMATS = ('dd-MMM-yy', 'd MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 22-Dec-26 (P363), 22 Dec 2026, ...
 VERSION_TEXT = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,39}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
@@ -198,7 +198,7 @@ SETTINGS = (
             'app applies it, and the server too when its device keys (P82) are built', 1, 90, owner_only=True),
     Setting('trace_visible_to', 'admin', 'choice', 'Who sees an item\'s trail in the app', 'the server answers a '
             'task\'s trail only to these people', choices=('admin', 'all')),
-    Setting('date_format', 'd MMM yyyy', 'choice', 'How the app writes dates', '"26 Nov 2026" by default',
+    Setting('date_format', 'dd-MMM-yy', 'choice', 'How the app writes dates', '"22-Dec-26" by default',
             choices=DATE_FORMATS),
     Setting('time_format', '24h', 'choice', 'How the app writes times', '24h: 18:04; 12h: 6:04 pm',
             choices=('24h', '12h')),
@@ -298,6 +298,11 @@ SETTINGS = (
     Setting('boundary_corner_min_stood', 3, 'number', 'Fewest corners stood on in a corner walk',
             'corners tapped while standing on them; typed corners do not count; fewer are refused at finish '
             '(too_few_stood)', 3, 20),
+    # P298 (owner and MD, 22 December 2026): a line drawn on the 10 m picture can be 20-40 m off, so a drawn zone has its
+    # own largest area; the phone gets it in `drawn_zones` (site_zones.drawn_values).
+    Setting('drawn_max_area_m2', 200_000, 'number', 'Largest zone drawn on the map (m²)',
+            '200,000 m² is 20 hectares; a larger drawing is refused (area_too_large); never above the site config\'s '
+            'max_area_m2, which walked zones and circles keep', 10_000, 500_000_000, phone=False),
     # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
     # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
     # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.
@@ -346,6 +351,13 @@ SETTINGS = (
     Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
             'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
             owner_only=True, phone=False),
+    # P336, step 1 (owner and the MD, 22 December 2026): how fast the app worked, once a day through the reports' upload.
+    # The list never goes to a phone: each phone is told only yes or no for its own person (`speed_record_for`).
+    Setting('speed_record', 'yes', 'yes_no', 'Phones record how fast the app works',
+            'times, sizes and counts of the app\'s own calls, sent once a day; no: nothing is recorded or taken, and what a '
+            'phone has kept is deleted at its next start', owner_only=True),
+    Setting('speed_record_people_off', [], 'users', 'People whose phones record no speed',
+            'user accounts, one a line; empty: nobody is left out', owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -532,10 +544,11 @@ def _real_time(value):
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
 
 
-def trusted_users_problem(users, before, enabled):
-    """#391: an account newly put on `hr_link_trusted_users` must exist and be enabled ([enabled]: those of [users]
-    that are); one already on it may stay (a departed HR Head's account never counts anyway)."""
-    label = BY_KEY['hr_link_trusted_users'].label
+def trusted_users_problem(users, before, enabled, key='hr_link_trusted_users'):
+    """#391: an account newly put on `hr_link_trusted_users` (or on another `users` setting, `key`) must exist and be
+    enabled ([enabled]: those of [users] that are); one already on it may stay (a departed HR Head's account never counts
+    anyway)."""
+    label = BY_KEY[key].label
     for user in users or ():
         if user not in (before or ()) and user not in enabled:
             raise SettingError(f'{label}: {user} is not an enabled user account.', 'user_unknown')
@@ -653,6 +666,13 @@ def test_tier():
 
     import frappe
     return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
+
+
+def require_test_tier():
+    """For the live checks run through Bench (`*_integration_tests`): refused anywhere but on a marked test copy."""
+    if not test_tier():
+        import frappe
+        frappe.throw('Only on a marked test site.')
 
 
 def _existing_roles():
@@ -894,6 +914,12 @@ def auto_check_out_hours(at=None):
     return stricter(then, now)
 
 
+def speed_record_for(found, user):
+    """P336: `speed_record` as it applies to this person: no while it is off, or for someone on the off list."""
+    off = {str(name).lower() for name in found['speed_record_people_off']}
+    return 'yes' if found['speed_record'] == 'yes' and str(user).lower() not in off else 'no'
+
+
 def for_phone(user):
     """bootstrap's `settings`, `settings_version` and `decision_windows` (P311: how late each kind of signed decision
     may arrive, and the kind of every call) for this person."""
@@ -907,6 +933,7 @@ def for_phone(user):
         from erpnext_drive_integrations.private_network import phone
         if not phone.ready():
             settings['private_network'] = 'no'
+    settings['speed_record'] = speed_record_for(found, user)
     from erpnext_drive_integrations.custom_hr import presence_rules
     return {'settings': settings, 'settings_version': settings_version(),
             'decision_windows': presence_rules.decision_windows(found)}

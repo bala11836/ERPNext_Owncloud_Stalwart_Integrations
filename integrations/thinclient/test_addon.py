@@ -5,8 +5,9 @@ recommended", decision 2).
 One image is built, with the production profile's public update keys. Its six release files (vmlinuz, initrd.img,
 filesystem.squashfs, filesystem.squashfs.chunks, install.tar, boot.tar) are what is tested and, byte for byte, what is
 signed and released. What a test needs on top of them is a small second start-up image, tc-test-addon.img (a cpio
-archive), which a test stick's boot lines load after the release start-up image. Linux unpacks both into the same
-start-up file system. The add-on carries:
+archive), which a test stick's boot lines load next to the release start-up image (systemd-boot's lines before it,
+so the vault seal's PCR 9 prediction holds; GRUB's after it). Linux unpacks both into the same start-up file system.
+The add-on carries:
 
   /etc/thinclient/update-keyring-test.gpg   the throwaway test key's PUBLIC part. The start-time image check
                                             (tc-verify-slot) reads /etc/thinclient/update-keyring*.gpg, so a slot whose
@@ -293,12 +294,19 @@ class Esp:
 # --- the boot lines ---------------------------------------------------------------------------------------------------
 
 def sd_with_addon(text):
-    """A systemd-boot entry of ours with the add-on as its second initrd (only lines that start a thin-client slot)."""
+    """A systemd-boot entry of ours with the add-on as its FIRST initrd (only lines that start a thin-client slot).
+
+    First, not last (23 December 2026): systemd-boot pads every initrd but the last to 4 bytes when it joins them,
+    and the vault seal's prediction of PCR 9 (thinclient-stick seal_starts) joins them without padding. The add-on is
+    a cpio archive padded to 512 bytes, so with it first no padding is added and the prediction holds whatever the
+    size of the release initrd.img (b91c841's is 2 bytes over a multiple of 4). The add-on brings only files the
+    release start-up image does not have (its folders etc, etc/thinclient and scripts are folders there too), so
+    Linux unpacking it first loses nothing. GRUB's lines are unchanged (the add-on stays after initrd.img there)."""
     if not text.startswith(SD_MARK) or '\ninitrd ' not in text or f'initrd /{ESP_PATH}' in text:
         return text
     lines = text.splitlines(keepends=True)
-    last = max(i for i, line in enumerate(lines) if line.startswith('initrd '))
-    lines.insert(last + 1, f'initrd /{ESP_PATH}\n')
+    first = min(i for i, line in enumerate(lines) if line.startswith('initrd '))
+    lines.insert(first, f'initrd /{ESP_PATH}\n')
     return ''.join(lines)
 
 

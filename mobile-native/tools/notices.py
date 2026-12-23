@@ -68,6 +68,9 @@ MAPPED = {
     # Chat's library: its AAR carries no text; the Rust crates inside libmatrix_sdk_ffi.so, from its Cargo.lock.
     'org.matrix.rustcomponents:sdk-android': ({'The Apache Software License, Version 2.0'},
                                               [('matrix-rust-sdk-crates', 'the Rust crates built into libmatrix_sdk_ffi.so')]),
+    # The fence map (b144): MapLibre's archives carry no text; their repositories' texts (with what libmaplibre.so holds).
+    'org.maplibre.gl:android-sdk-opengl': ({'BSD'}, [('maplibre-native-android-LICENSE', 'MapLibre Native (BSD-2-Clause) and the code built into libmaplibre.so')]),
+    'org.maplibre.gl:maplibre-android-gestures': ({'BSD'}, [('maplibre-gestures-LICENSE', 'MapLibre gestures (BSD-2-Clause)')]),
     # JNA is offered under either licence; the app takes it under Apache-2.0 (its texts are in its own archive).
     'net.java.dev.jna:jna': ({'LGPL-2.1-or-later', 'Apache-2.0'}, []),
 }

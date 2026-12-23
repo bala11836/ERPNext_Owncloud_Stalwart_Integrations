@@ -272,7 +272,7 @@ object DrawnFence {
         val sizeBytes: Long,
         val sha256: String,
         val credit: String,
-        /** M2: "Photo from 30 Nov 2026" (`scene_date`, else `made_at`); null when the server sends no date. */
+        /** M2: "Photo from 30-Nov-26" (`scene_date`, else `made_at`); null when the server sends no date. */
         val photoDay: java.time.LocalDate? = null,
     )
 

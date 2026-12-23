@@ -167,10 +167,10 @@ class LateChangesTest {
         val sheet = com.example.erp.core.SheetReview.METHOD
         val names = mapOf("names" to """[{"name": "A"}, {"name": "B"}]""")
         val rows = """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]"""
-        val words = "Attendance sheet sent: 1 approved, 1 not approved. Open the sheet again to look at what is left."
+        val words = "Sent. 1 worker was not changed. Read the sheet again."
         for ((method, first, said) in listOf(
             Triple(AdminLists.BLOCK, """{"code": "partly"}""", "Only a part of this was done: $NAMED. Do it again: blocking twice does no harm."),
-            // A whole sheet by its results per entry (P319, core SheetReview S16).
+            // A whole sheet by its results per entry (P319, P315, core SheetReview S16).
             Triple(sheet, rows, words),
             Triple(AdminLists.BLOCK, null, "The company system has your change: $NAMED. If you are not sure that it worked, do it again: blocking twice does no harm."),
         )) {

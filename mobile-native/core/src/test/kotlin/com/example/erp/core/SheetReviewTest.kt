@@ -274,7 +274,7 @@ class SheetReviewTest {
         assertFalse(Regex("web|computer").containsMatchIn(SheetReview.MORE_WAIT))
     }
 
-    /** P319 (Opus): the server answers a sheet 200 also when it left entries out: the outbox says how many were not approved. */
+    /** P319 (Opus): the server answers a sheet 200 also when it left entries out: the outbox says how many were not changed (P315, the owner's words). */
     @Test
     fun s16_aKeptSheetIsToldByItsResultPerEntry() {
         val names = listOf("A", "B", "C").map { mapOf("name" to it, "revision" to 2) }
@@ -283,15 +283,20 @@ class SheetReviewTest {
         val refused = mapOf("name" to "C", "ok" to false, "code" to "changed")
         assertEquals(Told("r", "Approval sent.", ok = true), SheetReview.told("r", names, listOf(done("A"), done("B"), done("C"))))
         assertEquals(
-            Told("r", "Attendance sheet sent: 1 approved, 2 not approved. Open the sheet again to look at what is left.", ok = false),
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
             SheetReview.told("r", names, listOf(done("A"), skipped, refused)),
         )
         assertEquals(
-            "Attendance sheet sent: 2 not approved. Open the sheet again to look at what is left.",
-            SheetReview.told("r", names.drop(1), listOf(skipped, refused)).sentence,
+            "Sent. 1 worker was not changed. Read the sheet again.",
+            SheetReview.told("r", names.take(2), listOf(done("A"), skipped)).sentence,
+        )
+        // All refused: never "Approval sent.".
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names.drop(1), listOf(skipped, refused)),
         )
         // An entry with no result, no readable answer, or names that cannot be read: never said to be approved.
-        for (answer in listOf(listOf(done("A"), done("B")), "not a list", null)) assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", names, answer))
+        for (answer in listOf(listOf(done("A"), done("B")), listOf(done("A"), skipped), emptyList<Any?>(), "not a list", null)) assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", names, answer))
         assertEquals(SheetReview.SENT_NOT_KNOWN, SheetReview.told("r", null, listOf(done("A"))).sentence)
     }
 

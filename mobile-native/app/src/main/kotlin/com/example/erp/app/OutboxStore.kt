@@ -803,10 +803,12 @@ fun OutboxLines(
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    if (waiting.isEmpty() && told.isEmpty()) return
+    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0) return
     // The lines lie over the page: with the largest text they take at most half the window, and the rest scrolls.
     val half = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } / 2
     Column(modifier.heightIn(max = half).verticalScroll(rememberScrollState())) {
+        // P298 (M1): a fence drawn on the map, signed, waiting to be sent (it goes by itself).
+        if (DrawnWaiting.count > 0) Notice(StatusKind.WAIT, com.example.erp.core.DrawnFence.WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             val open = opens(each)

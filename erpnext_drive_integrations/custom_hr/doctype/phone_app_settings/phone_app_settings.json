@@ -106,6 +106,7 @@
   "boundary_corner_offset_max_m",
   "boundary_corner_offset_manual_max_m",
   "boundary_corner_min_stood",
+  "drawn_max_area_m2",
   "section_test_reports",
   "test_reports_per_hour",
   "test_reports_per_day",
@@ -843,6 +844,13 @@
    "fieldtype": "Int",
    "default": "3",
    "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
+  },
+  {
+   "fieldname": "drawn_max_area_m2",
+   "label": "Largest zone drawn on the map (m²)",
+   "fieldtype": "Int",
+   "default": "200000",
+   "description": "Default 200000 (20 hectares); allowed 10000 to 500000000. A larger drawing is refused (area_too_large). Never above the site config's max_area_m2, which walked zones and circles keep (P298)."
   },
   {
    "fieldname": "section_test_reports",

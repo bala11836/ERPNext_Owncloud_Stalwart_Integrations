@@ -305,7 +305,7 @@ class SignedDecisionTest {
         assertEquals("the page says it too", said, ahead.sentence)
         for (item in listOf(block(), block().copy(unsent = true)))
             assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, code) as Settled.Done).told.sentence)
-        assertEquals("an ordinary approval sent later", Told(id, "Not accepted: Approval. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
+        assertEquals("an ordinary approval sent later, by its document (SD18)", Told(id, "Not accepted: PE-1. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)

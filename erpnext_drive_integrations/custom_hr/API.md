@@ -3374,6 +3374,8 @@ For these the app promises nothing after a lost answer. It sends the change agai
 
 The site walk's close is not a decision: `site_boundary_service.close` (BoundaryWalk.CLOSE) carries its own boundary
 signature by the phone key over the walked points (`signed`, `signature`) and is never asked for `X-Signed-Decision`.
+A zone drawn on the map (`site_zones.propose_drawn`) carries its own signature over the corners too; the app sends no such
+header with it, so it is not in the list above and the app may send it again by itself.
 
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for

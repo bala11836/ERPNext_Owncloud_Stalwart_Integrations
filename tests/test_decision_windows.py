@@ -134,8 +134,11 @@ def listed_late():
 
 class RefusedLate(unittest.TestCase):
     def test_api_md_lists_every_call_that_is_refused_late(self):
-        # The site walk's close carries its own signature and is never asked for a signed decision (API.md).
-        found = refused_late() - {'custom_hr.site_boundary_service.close'}
+        # The site walk's close and a drawn zone carry their own signature, never a signed decision's header (API.md).
+        own = {'custom_hr.site_boundary_service.close', 'custom_hr.site_zones.propose_drawn'}
+        methods = phone_calls('val METHODS: Set<String> = ')
+        self.assertFalse(methods & {r.PACKAGE + each for each in own}, 'the phone signs no decision for these')
+        found = refused_late() - own
         self.assertGreater(len(found), 20, 'the search finds the calls')
         self.assertEqual(sorted(found), sorted(listed_late()))
 

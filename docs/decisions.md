@@ -23,7 +23,8 @@ discussion that led to a decision is not repeated here.
   `SignedDecision.METHODS`. A signed call added without a line there fails the test.
 - **Not changed:** signing, keys, clocks, time limits and what the server accepts. Wording only.
 - **Where:** `core/Saver.kt`, `core/Attendance.kt` (`RefusalCodes`), `core/Sessions.kt`, `core/PrivateNetwork.kt`,
-  `core/Outbox.kt`; `mobile-native/README.md`. AI-assisted by Claude Code.
+  `core/Outbox.kt`; `mobile-native/README.md`; guide [device and presence](guides/device-and-presence.md). AI-assisted by
+  Claude Code.
 
 ### Phone app: an admin change without an answer no longer promises to send itself (owner, 22 December 2026)
 

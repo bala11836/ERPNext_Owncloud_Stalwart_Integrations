@@ -621,7 +621,7 @@ class AccountTest {
             server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
             val box = OutboxStore.of(app).also { it.phoneClock = { com.example.erp.core.ClockMark(START_MS, 50_000, 3) } } // a phone that knows its starts
             onBusyPause = {
-                box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+                box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), now = { START_MS }, pause = {})
                 assertTrue("finished by the outbox: ${box.told}", box.waiting.isEmpty())
                 assertNull("and its signature forgotten", DECISIONS.made(callId))
                 armedNow() // the person's next question

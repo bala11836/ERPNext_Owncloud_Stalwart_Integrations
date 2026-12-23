@@ -675,4 +675,33 @@ class SendJobTest {
             note.edit(commit = true) { clear() }
         }
     }
+
+    /** P336 R3: what the job sent leaves one row, how long it waited since the tap; the open app adds none when it tells it. */
+    @Test
+    fun p336_aWaitTheJobEndedIsRecordedOnce() {
+        SpeedCatcher(app).use { speed ->
+            val id = java.util.UUID.randomUUID().toString()
+            Session.open(ByteArray(32) { 7 })
+            val box = outbox()
+            try {
+                // Tapped a minute before its send copy was made; the job runs 30 s after that.
+                assertTrue(box.keep(item(id).copy(madeAt = steady.wallMs - 60_000, args = mapOf("payload" to "{\"note\":\"Ramesh\",\"offline\":true}"))))
+                Session.lock()
+                SendJob.clock = { steady.copy(sinceBootMs = 80_000) }
+                assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+                Speed.stopped() // its process ended; what it recorded was written before
+                Speed.install(app)
+                Session.open(ByteArray(32) { 7 })
+                val none = Transport { _, _, _ -> Reply.NoConnection("no signal") }
+                box.flush(none, none, com.example.erp.core.Tracer(), pause = {})
+                assertTrue("told now", box.waiting.isEmpty())
+                val row = speed.rows().single { it["k"] == "wait" }
+                assertEquals(listOf(Attendance.CHECK_IN, id, 90_000, "done", 1), listOf("call", "id", "waited", "end", "offline").map(row::get))
+                assertFalse("$row", "Ramesh" in "$row" || "Site" in "$row")
+            } finally {
+                box.forget()
+                Session.lock()
+            }
+        }
+    }
 }

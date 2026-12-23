@@ -151,7 +151,7 @@ class MainActivity : FragmentActivity() {
         ServerWalk(
             account.reader, account.transport, account.tracer, user = { (account.door as? Door.In)?.person?.user },
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
-            load = { Safe(this).get(ServerWalk.KEPT) },
+            load = { Safe(this).read(ServerWalk.KEPT) },
             save = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
             },
@@ -185,8 +185,6 @@ class MainActivity : FragmentActivity() {
     private val chatLink by lazy {
         ChatLink(
             this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
-            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
-            tell = { _, _ -> },
             round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
         )
     }
@@ -244,7 +242,10 @@ class MainActivity : FragmentActivity() {
         }
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
-    private val sendLater = Runnable { sendWaiting() }
+    private val sendLater = Runnable {
+        sendWaiting()
+        work { ChatStore.registerAgain() } // C21: only while chat runs, and only when its last try failed
+    }
 
     /**
      * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
@@ -377,6 +378,9 @@ class MainActivity : FragmentActivity() {
         val changed = account.door
         runOnUiThread {
             door = account.door
+            // A tap waiting for the unlock goes with its person: signed out, or someone else. Not by the door alone: it is
+            // Out also in a just started app that still waits for the same person's fingerprint.
+            if (account.user != wishOf) wentThere()
             noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             planStartAgain(changed)
@@ -521,6 +525,15 @@ class MainActivity : FragmentActivity() {
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
+    /** Whose phone it was when an alert was tapped ([Account.user]; null: nobody's): the wish is never followed for another. */
+    private var wishOf: String? = null
+
+    private fun wentThere() {
+        goTo = null
+        goTool = null
+        goItem = null
+    }
+
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
 
@@ -531,6 +544,9 @@ class MainActivity : FragmentActivity() {
     private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
     private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
     private var askedForAlerts = false
+
+    /** P334: Android's battery question and the maker's card, each once per install. */
+    private val battery by lazy { BatteryAsk(this) }
 
     private fun readAlerts() {
         val blocked = AlertCenter.blocked(this)
@@ -565,8 +581,10 @@ class MainActivity : FragmentActivity() {
     }
 
     /** The first page that opens; none: the screen's note under [part]. Any later button clears an earlier note. */
-    private fun opened(pages: List<Intent>, part: Fix) {
-        alerts = alerts.copy(noPage = if (AlertCenter.openFirst(pages, ::startActivity)) null else part)
+    private fun opened(pages: List<Intent>, part: Fix): Boolean {
+        val opened = AlertCenter.openFirst(pages, ::startActivity)
+        alerts = alerts.copy(noPage = if (opened) null else part)
+        return opened
     }
 
     private fun fixAlerts(fix: Fix) {
@@ -611,6 +629,8 @@ class MainActivity : FragmentActivity() {
                     desk.offered != null && account.user != null -> {
                         goTo = Place.MORE
                         goTool = Tool.INVITE
+                        goItem = null
+                        wishOf = account.user
                     }
                 }
             }
@@ -619,11 +639,13 @@ class MainActivity : FragmentActivity() {
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
         AlertCenter.placeAsked(this, intent)?.let { lead ->
             val (place, tool) = alertPlace(lead)
+            wishOf = account.user
             goTo = place
             goTool = tool
+            // The one thing to open, or none: never an earlier tap's, still waiting for the unlock. It only chooses the
+            // screen; the lock and the signing stay as they are.
+            goItem = AlertCenter.asked(this, intent)
         }
-        // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
-        AlertCenter.asked(this, intent)?.let { goItem = it }
     }
 
     @Deprecated("The platform's older way of answering a permission question; see fixAlerts.")
@@ -760,6 +782,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        battery.back()
         // P135 P4: the phone's faces are hidden and locked (never deleted) after `wipe_after_days` without an answer,
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
@@ -795,6 +818,7 @@ class MainActivity : FragmentActivity() {
         desk.left()
         DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
+        Speed.flush() // P336
     }
 
     /** P323: this screen only sent the person on to [EraseActivity]; nothing of it was set up. */
@@ -910,6 +934,7 @@ class MainActivity : FragmentActivity() {
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux, textSize = textSize,
                         alerts = alerts,
+                        battery = if (now is Door.In) battery.step(alerts) else null,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
@@ -984,6 +1009,8 @@ class MainActivity : FragmentActivity() {
                         signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
                         registerAgain = ::registerAgain,
                         reread = ::readAlerts,
+                        askBattery = { battery.ask { opened(batteryQuestion(packageName), Fix.BATTERY) } },
+                        batteryCard = { page -> battery.card(!page || opened(batteryPages(packageName), Fix.BATTERY)) },
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
@@ -993,13 +1020,14 @@ class MainActivity : FragmentActivity() {
                     goTo = goTo,
                     goTool = goTool,
                     goItem = goItem,
-                    onWent = { goTo = null; goTool = null; goItem = null },
+                    onWent = ::wentThere,
                     line = line?.words,
                     inboxChanged = inboxChanged,
                     onLine = { open ->
                         val alert = line
                         line = null
                         if (open && alert != null) {
+                            wishOf = account.user
                             goTo = Place.INBOX
                             goItem = alert.item?.let { InboxJump(it, about = alert.about) }
                         }
@@ -1033,9 +1061,11 @@ class MainActivity : FragmentActivity() {
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
                 // P323: after a sign-out the person lands on "Request access", which draws only this: the sign-out's own
-                // sentence. "Not finished" on whichever page is in front (a key that could not be cleared).
-                trouble = view.trouble ?: desk.trouble
-                    ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED },
+                // sentence. "Not finished" on whichever page is in front (a key that could not be cleared), always as the door
+                // says it now: the desk's copy of it stays from its last try, also once the wipe has finished.
+                trouble = (view.trouble ?: desk.trouble?.takeIf { it != Account.SIGNOUT_UNFINISHED }
+                    ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED })
+                    ?.let { if (it == Account.SIGNOUT_UNFINISHED && Account.storageFull) Account.SIGNOUT_STORAGE_FULL else it },
                 busy = desk.busy,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
@@ -1097,9 +1127,8 @@ private const val ASK_ALERTS = 7
 
 /**
  * The closest pages to a closed app's battery and autostart switches, in order (b11): the app's own page (Battery,
- * and Autostart on Xiaomi), the battery optimisation list, Settings. The standard battery question
- * (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used: Google Play allows it only for a few kinds of app, and alerts
- * come through Google's messaging.
+ * and Autostart on Xiaomi), the battery optimisation list, Settings. Android's own battery question is asked once by
+ * itself (P334, [batteryQuestion]), never by the buttons that open these pages.
  */
 internal fun batteryPages(packageName: String): List<Intent> = listOf(
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
@@ -1116,5 +1145,5 @@ internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySet
 /** The person's own Outdoor switch, for a page without the light sensor ([EraseActivity]). */
 internal fun keptOutdoor(context: Context): Boolean = displaySettings(context).getBoolean("outdoor-forced", false)
 
-/** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
-private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)
+/** The phone's display settings: the two Outdoor switches, the text size and what [BatteryAsk] asked; nothing about a person, kept at sign-out. */
+internal fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

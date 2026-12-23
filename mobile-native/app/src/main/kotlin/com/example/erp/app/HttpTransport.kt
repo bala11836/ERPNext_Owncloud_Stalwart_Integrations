@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import com.example.erp.core.CallLimits
+import com.example.erp.core.CallTimes
 import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
 import com.example.erp.core.MailReply
@@ -8,6 +9,7 @@ import com.example.erp.core.Page
 import com.example.erp.core.Reply
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
+import com.example.erp.core.SpeedRecord
 import com.example.erp.core.Transport
 import java.io.File
 import java.io.IOException
@@ -103,14 +105,16 @@ open class HttpTransport(
     /**
      * b94: every connection is opened here. Through the private network's proxy only for the one host it carries; the
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
+     * P336: [times] (null: not recorded) is told here that the call goes through it, by the one answer it is opened with.
      */
     @androidx.annotation.VisibleForTesting
-    internal open fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
+    internal open fun open(uri: URI, signIn: Boolean = false, times: CallTimes? = null): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
         // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
         if (proxy == null && !signIn && held(uri)) throw PrivateLink.NotJoined()
         if (proxy == null) return uri.toURL().openConnection() as HttpURLConnection
+        times?.tunnelled()
         // b108 (PN17, PN18): through the node, the certificate must also match one of the company system's pins.
         return (uri.toURL().openConnection(proxy) as HttpURLConnection).also { (it as? javax.net.ssl.HttpsURLConnection)?.let(PrivateLink::pin) }
     }
@@ -257,19 +261,22 @@ open class HttpTransport(
         // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
         // and the answer is the server's own "slow down" again, at once, before any timer (a save says "Please try again
         // later."). Not the sign-in's own forms (the token, the revoke): never held, never holding (review S1).
-        if (wrapped && slowDown.held(method)) return Reply.Answer(429)
+        if (wrapped && slowDown.held(method)) return Reply.Answer(429).also { Speed.ended(timed(method, trackingId), "held") }
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
+        val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query"))
+            open(root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query"), times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
         // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
         // P333 review: a decision, the sign-in's own forms (the token, a renewal, the revoke: not [wrapped]) and its start
         // call ([start], also read before a refused decision's renewal) in [first].
         val urgent = start || !wrapped || SignedDecision.signs(method)
-        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent, go) { gate ->
+        return times.bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent, go) { gate ->
             sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took, sendToken, decision)
         }
     }
@@ -304,12 +311,13 @@ open class HttpTransport(
                 connection.connect()
                 gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
+                gate.times.written(bytes.size)
                 sent = true
             } else {
                 connection.connect()
                 gate.pass(body = false)
             }
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             // b56 S6 to S9: a 429 or 503 with Retry-After holds this call. Only here, after the answer came through the
             // connection's TLS check (https; plain http only to this phone's own loopback, for tests).
             if (wrapped) slowDown.note(method, status, connection.getHeaderField("Retry-After"), System.currentTimeMillis())
@@ -323,6 +331,7 @@ open class HttpTransport(
                 else -> MAX_BYTES
             }
             val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, if (document) cap + 1 else cap, gate) } ?: ByteArray(0)
+            gate.times.read(bytes.size)
             if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
             val text = String(bytes, Charsets.UTF_8)
             // P321: the server's own time, for a reading that must not trust the phone's clock (0: no `Date` header).
@@ -333,10 +342,12 @@ open class HttpTransport(
             return if (header != null && got is Reply.Answer && got.fields["code"] == null) got.copy(fields = got.fields + ("code" to header)) else got
         } catch (e: IOException) {
             // A certificate this app does not trust, or one for another name: not safe, never "no signal".
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // No signal, a timeout, an unknown host; or, after the request went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
             // answer, saying whether the request had gone out.
@@ -358,14 +369,17 @@ open class HttpTransport(
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val from = part.length()
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
+        val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method?$query"))
+            open(root.resolve("/api/method/$method?$query"), times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return Fetched.Lost(e.javaClass.simpleName)
         }
         // b83 (core CallLimits L6): the whole file within its limit; past it "no answer", the part file kept for the next
         // try's Range (as after any lost connection), never written again by this call ([Gate.unlessEnded]).
-        return bounded(fileLimit(method, size), connection, { Fetched.Lost(PAST_LIMIT) }, go = go) { gate ->
+        return times.bounded(fileLimit(method, size), connection, { Fetched.Lost(PAST_LIMIT) }, go = go) { gate ->
             fetchOn(connection, gate, bearer, part, from, size, trackingId, progress, seen)
         }
     }
@@ -384,7 +398,7 @@ open class HttpTransport(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.connect()
             gate.pass(body = false) // past the limit: the request never leaves
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             if (status != 200 && status != 206) {
                 if (status == 416) {
                     gate.unlessEnded { part.delete() }
@@ -414,6 +428,7 @@ open class HttpTransport(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        gate.times.read(n)
                         if (have + n > size) {
                             // More than the manifest's size: not this file.
                             gate.unlessEnded { out.close(); part.delete() }
@@ -429,10 +444,12 @@ open class HttpTransport(
                 }
             }
         } catch (e: IOException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             // What arrived stays in the part file: the next try asks for the rest.
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
@@ -451,13 +468,16 @@ open class HttpTransport(
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
+        val times = timed(method, trackingId)
         val connection = try {
-            open(root.resolve("/api/method/$method?$query"))
+            open(root.resolve("/api/method/$method?$query"), times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return null
         }
         // b83 (core CallLimits L6): the largest picture's limit in all; past it no picture.
-        return bounded(fileLimit(method, PICTURE_BYTES.toLong()), connection, { null }, go = go) { gate -> pictureOn(connection, gate, bearer, trackingId, refused) }
+        return times.bounded(fileLimit(method, PICTURE_BYTES.toLong()), connection, { null }, go = go) { gate -> pictureOn(connection, gate, bearer, trackingId, refused) }
     }
 
     private fun pictureOn(connection: HttpURLConnection, gate: Gate, bearer: String?, trackingId: String, refused: (Reply.Answer) -> Unit): ByteArray? {
@@ -475,7 +495,7 @@ open class HttpTransport(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.connect()
             gate.pass(body = false)
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             if (status >= 400) {
                 // Only the refusal's words and code are read (capped); the screen says it in its own words.
                 val text = connection.errorStream?.use { readCapped(it, gate = gate) }.orEmpty()
@@ -489,6 +509,7 @@ open class HttpTransport(
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
+                    gate.times.read(n)
                     gate.pass(body = false)
                     if (out.size() + n > PICTURE_BYTES) return null
                     out.write(buffer, 0, n)
@@ -496,8 +517,10 @@ open class HttpTransport(
                 out.toByteArray()
             }
         } catch (e: IOException) {
+            gate.times.failed(e, unsafe(e))
             return null
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             return null // some phones' network code throws unchecked errors (as in [send])
         } finally {
             connection.disconnect()
@@ -508,7 +531,7 @@ open class HttpTransport(
      * What the caller and the call's own thread agree on when the limit passes: once [close]d, [pass] stops the call
      * before anything more of it leaves the phone (a name lookup that answers late sends nothing).
      */
-    internal class Gate(private val go: () -> Boolean = { true }) {
+    internal class Gate(private val go: () -> Boolean = { true }, val times: CallTimes = unrecorded()) {
         private var closed = false
         private var out = false
         private var began = false
@@ -523,6 +546,7 @@ open class HttpTransport(
             if (!out && !go()) throw IOException("held back")
             out = true
             if (body) began = true
+            times.connected(body)
         }
 
         /**
@@ -551,37 +575,43 @@ open class HttpTransport(
      * P333: [ms] counts from when the call's thread starts it, never while it waits its turn in [CALLS]; that wait has
      * its own allowance ([queueMs]). A call that never started in it ends as [late] with nothing sent, and never runs later.
      * [urgent]: a decision or a sign-in step, in [first] instead, so it never waits behind the 4 (uploads, files).
+     * P336: however it ends, its times go to [Speed] once, off this thread; the wait for its turn is a time of its own.
      */
-    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, urgent: Boolean = false, go: () -> Boolean = { true }, work: (Gate) -> T): T {
-        val gate = Gate(go)
-        if (ms == null) return work(gate)
+    private fun <T> CallTimes.bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, urgent: Boolean = false, go: () -> Boolean = { true }, work: (Gate) -> T): T {
+        val gate = Gate(go, this)
+        if (ms == null) return try { work(gate) } finally { Speed.ended(this) }
         val turn = java.util.concurrent.atomic.AtomicInteger(WAITING)
         val from = java.util.concurrent.atomic.AtomicLong()
         val started = java.util.concurrent.CountDownLatch(1)
         val task = FutureTask {
             if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)
             from.set(System.nanoTime())
-            started.countDown()
+            started.countDown() // first: nothing of the recording may keep the caller from knowing it began
+            turned()
             work(gate)
         }
         (if (urgent) first else calls).execute(task)
         return try {
             if (!started.await(queueMs(ms), TimeUnit.MILLISECONDS) && turn.compareAndSet(WAITING, GAVE_UP)) {
                 task.cancel(false) // never started: it never will
+                stop(PAST)
                 return late(gate.close())
             }
             started.await() // it took its turn just as the allowance passed: at once
             val left = ms - (System.nanoTime() - from.get()) / 1_000_000
             if (left > 0) task.get(left, TimeUnit.MILLISECONDS) else if (task.isDone) task.get() else throw TimeoutException()
         } catch (e: TimeoutException) {
+            stop(PAST)
             late(gate.close())
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
+            stop(PAST)
             late(gate.close())
         } catch (e: ExecutionException) {
             // [work] answers every network fault itself; only an Error (out of memory) comes here.
             throw e.cause ?: e
         } finally {
+            Speed.ended(this)
             if (!task.isDone) {
                 // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
                 // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
@@ -592,6 +622,13 @@ open class HttpTransport(
             }
         }
     }
+
+    /** A step of the sign-in itself ([hop]): as every call, and never recorded (P336: nobody's yet). */
+    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, urgent: Boolean, work: (Gate) -> T): T =
+        unrecorded().bounded(ms, connection, late, urgent, work = work)
+
+    /** P336: the marks of a call that begins now; its name only when it is a known one (core [SpeedRecord.call]). */
+    private fun timed(name: String, trackingId: String? = null): CallTimes = Speed.begin(name, trackingId)
 
     /**
      * Mail (b61, core `Jmap`): one JMAP request ([json] posted, or a GET without it) to an address on this transport's
@@ -606,12 +643,15 @@ open class HttpTransport(
             return MailReply.NoConnection
         }
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return MailReply.NoConnection
+        val times = timed(SpeedRecord.MAIL)
         val connection = try {
-            open(uri)
+            open(uri, times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return MailReply.NoConnection
         }
-        return bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late }) { gate -> mailOn(connection, gate, json, bearer) }
+        return times.bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late }) { gate -> mailOn(connection, gate, json, bearer) }
     }
 
     private fun mailOn(connection: HttpURLConnection, gate: Gate, json: Map<String, Any?>?, bearer: String): MailReply {
@@ -631,12 +671,14 @@ open class HttpTransport(
                 connection.connect()
                 gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
+                gate.times.written(bytes.size)
             } else {
                 connection.connect()
                 gate.pass(body = false)
             }
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, MAIL_BYTES + 1, gate) } ?: ByteArray(0)
+            gate.times.read(bytes.size)
             if (bytes.size > MAIL_BYTES) return MailReply.TooBig // J28: counted on the bytes read (b74), never half an answer
             val text = String(bytes, Charsets.UTF_8)
             // Nested too deep (b83, as the ERP's answers: JsonDepth) is unreadable, never a crash of the app.
@@ -649,9 +691,11 @@ open class HttpTransport(
             }
             return MailReply.Answer(status, body)
         } catch (e: IOException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
             return MailReply.NoConnection
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
             return MailReply.NoConnection
         } finally {
@@ -673,14 +717,17 @@ open class HttpTransport(
             return Fetched.Lost("not an address")
         }
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return Fetched.Lost("another host")
+        val times = timed(SpeedRecord.MAIL_FILE)
         val connection = try {
-            open(uri)
+            open(uri, times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return Fetched.Lost(e.javaClass.simpleName)
         }
         // b83 (core CallLimits L6): the whole attachment within its limit; past it "no answer" (the caller deletes the
         // folder, as on any failure), never written again by this call ([Gate.unlessEnded]).
-        return bounded(fileLimit(CallLimits.MAIL, size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
+        return times.bounded(fileLimit(CallLimits.MAIL, size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
     }
 
     private fun mailFileOn(connection: HttpURLConnection, gate: Gate, bearer: String, part: File, size: Long): Fetched {
@@ -693,7 +740,7 @@ open class HttpTransport(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.connect()
             gate.pass(body = false)
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             if (status != 200) return Fetched.Refused(status, null)
             gate.unlessEnded { java.io.FileOutputStream(part) }.use { out ->
                 connection.inputStream.use { input ->
@@ -702,6 +749,7 @@ open class HttpTransport(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        gate.times.read(n)
                         if (have + n > size) return Fetched.Damaged // more than the mail said: not this file
                         gate.unlessEnded { out.write(buffer, 0, n) }
                         have += n
@@ -710,9 +758,11 @@ open class HttpTransport(
                 }
             }
         } catch (e: IOException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
@@ -730,13 +780,16 @@ open class HttpTransport(
         require(Regex("(/[A-Za-z0-9._-]+)+/?").matches(path)) { "not a sign-in path" }
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
+        val times = timed(if (path == com.example.erp.core.MailSignIn.TOKEN) SpeedRecord.SIGNIN_TOKEN else SpeedRecord.SIGNIN_REVOKE)
         val connection = try {
-            open(at.resolve(path), signIn = true)
+            open(at.resolve(path), signIn = true, times = times)
         } catch (e: IOException) {
+            times.failed(e, unsafe(e))
+            Speed.ended(times)
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
         val ms = limit(if (path == com.example.erp.core.MailSignIn.TOKEN) com.example.erp.core.SignIn.TOKEN else "", false)
-        return bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent = true) { gate -> formOn(connection, gate, fields, ::took) }
+        return times.bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent = true) { gate -> formOn(connection, gate, fields, ::took) }
     }
 
     private fun formOn(connection: HttpURLConnection, gate: Gate, fields: String, took: () -> Long): Reply {
@@ -755,14 +808,18 @@ open class HttpTransport(
             connection.connect()
             gate.pass(body = true)
             connection.outputStream.use { it.write(bytes) }
+            gate.times.written(bytes.size)
             sent = true
-            val status = connection.responseCode
+            val status = gate.times.answered(connection.responseCode)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, gate = gate) }.orEmpty()
+            gate.times.read(text.length)
             return answer(status, text, took(), wrapped = false)
         } catch (e: IOException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
+            gate.times.failed(e, unsafe(e))
             if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } finally {
@@ -772,6 +829,10 @@ open class HttpTransport(
 
     private companion object {
         const val PAST_LIMIT = "past the call's time limit"
+        const val PAST = "past_limit"
+
+        /** Marks that go nowhere: of no epoch, so [Speed] keeps no row of them (P336). */
+        fun unrecorded() = CallTimes(SpeedRecord.OTHER, null, startedIn = -1)
 
         /**
          * The ordinary calls' own threads (P333): at most 4 at once ([FIRST]'s 2 beside them: 6 in all). One exception, as

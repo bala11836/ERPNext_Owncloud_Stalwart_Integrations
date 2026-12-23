@@ -233,8 +233,6 @@ class ServerHr(
     /** Whether the outbox already holds the leave request of [requestId] (it sends by itself; nothing to discard). */
     fun keptAlready(requestId: String): Boolean = outbox?.idOf("leave|new|$requestId") != null
 
-    private fun leaveWhat(form: LeaveForm) = "Leave request: ${Inbox.short(form.type.orEmpty())}, ${MyHr.span(form.from!!, form.to!!)}"
-
     /** A sealed leave request as stored: its form, request ID, people, when it was made and the clock offset then. */
     private class Sealed(val form: LeaveForm, val id: String, val employee: String, val account: String?, val made: Long, val offset: Long?)
 
@@ -245,13 +243,8 @@ class ServerHr(
             saveDraft(null)
             return null
         }
-        val day = { name: String -> json.optString(name).takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
-        val id = json.optString("request_id").takeIf { it.isNotEmpty() } ?: return null
-        val form = LeaveForm(
-            json.optString("leave_type").takeIf { it.isNotEmpty() }, day("from_date") ?: return null, day("to_date") ?: return null,
-            json.optBoolean("half_day"), day("half_day_date"), json.optString("description"), json.optBoolean("work_from_home"),
-        )
-        return Sealed(form, id, json.optString("employee"), json.optString("account").takeIf { it.isNotEmpty() }, json.optLong("made"), json.opt("offset_s").let { (it as? Number)?.toLong() })
+        val form = draftForm(json) ?: return null
+        return Sealed(form, json.getString("request_id"), json.optString("employee"), json.optString("account").takeIf { it.isNotEmpty() }, json.optLong("made"), json.opt("offset_s").let { (it as? Number)?.toLong() })
     }
 
     /**
@@ -352,6 +345,28 @@ class ServerHr(
     companion object {
         /** The safe's name of the leave request being sent (wiped with the safe at sign-out and key erase). */
         const val DRAFT = "hr_leave_draft"
+
+        private fun leaveWhat(form: LeaveForm) = "Leave request: ${Inbox.short(form.type.orEmpty())}, ${MyHr.span(form.from!!, form.to!!)}"
+
+        /** The sealed draft's form; null when it, or its request ID, cannot be read. */
+        private fun draftForm(json: JSONObject): LeaveForm? {
+            val day = { name: String -> json.optString(name).takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+            if (json.optString("request_id").isEmpty()) return null
+            return LeaveForm(
+                json.optString("leave_type").takeIf { it.isNotEmpty() }, day("from_date") ?: return null, day("to_date") ?: return null,
+                json.optBoolean("half_day"), day("half_day_date"), json.optString("description"), json.optBoolean("work_from_home"),
+            )
+        }
+
+        /**
+         * P370: the leave request sealed as a draft ([text], as [Safe.read]) as the sign-out question names it; null: none,
+         * or the outbox holds it already ([inOutbox], by its request ID) and names it there.
+         */
+        internal fun draftWords(text: String?, inOutbox: (String) -> Boolean): String? {
+            val json = runCatching { JSONObject(text ?: return null) }.getOrNull()
+            val form = json?.let(::draftForm) ?: return "A leave request that cannot be read"
+            return leaveWhat(form).takeUnless { inOutbox(json.getString("request_id")) }
+        }
         const val SENT = "Sent. Your leave approver decides it; its state shows under My requests."
         const val CANCELLED = "Cancelled. Your leave approver no longer has it."
         const val SENDING = "This request is being sent now. Wait for its answer."

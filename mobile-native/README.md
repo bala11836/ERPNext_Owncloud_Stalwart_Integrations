@@ -1181,10 +1181,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
   out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
   end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
-  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but the server carries it out only
-  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry:
-  later it refuses it (`decision_too_old`) and the phone says "This approval could not be sent in time. Open it again and
-  decide again."; the answer per entry by its
+  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but only
+  within `decision_windows.signal_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry
+  (`SignedDecision.NO_LATE`): after that the app only asks what became of it and says so; the answer per entry by its
   `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
   that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
   memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
@@ -1198,7 +1197,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
   sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
   and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's
-  whole step (sent, its answer lost), the page shows the same sentence and no button; when it ended, the list is read again. With large text or
+  whole step (sent, its answer lost), the page says "No answer yet. This must reach the company system within 2 minutes. ..." and has no button (right after sending "Back to the Inbox"); when it ended, the list is read again. With large text or
   on a low screen the headline and the button's bar scroll with the list, the bar after the last worker. The Rejects are in memory only: the app locking, leaving Inbox or
   the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
   worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,

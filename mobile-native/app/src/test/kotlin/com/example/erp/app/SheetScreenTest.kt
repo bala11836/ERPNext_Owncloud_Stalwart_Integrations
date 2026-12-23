@@ -778,7 +778,7 @@ class SheetScreenTest {
         compose.waitForIdle()
         none("Will be")
         none("with your fingerprint")
-        shown("Back to the Inbox")
+        none("Back to the Inbox") // only right after sending (SD21)
         box.forget()
         waitFor("Ready to approve")
         assertEquals(2, read.count { it.method == SheetReview.APPROVALS })

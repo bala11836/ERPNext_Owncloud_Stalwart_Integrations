@@ -150,8 +150,8 @@ private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
 
 /**
  * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, never from a kept
- * copy. Without signal the signed step is kept and sent by itself, but the server takes it only within
- * `decision_signature_seconds` of the fingerprint (120 by default); later it refuses it and the person decides again. Workers without a warning are approved
+ * copy. Without signal the signed step is kept and sent by itself only within `decision_windows.signal_seconds` of the
+ * fingerprint (120 by default, SD22); after that the app only asks what became of it and says so. Workers without a warning are approved
  * unless rejected in their row; a warned one may be rejected in its row and is approved only on its own page (P332), opened through [onOne] like the others the server takes one at a time.
  * The button waits, with its reason in words, until the list was seen to its end (owner, 20 Dec 2026). The fingerprint
  * question names the site, both counts and the rejected workers.
@@ -337,7 +337,7 @@ internal fun SheetPage(
                     // SD21: the server takes a whole step only within its first minutes: said so, also right after sending it.
                     stepKept && !sending -> {
                         Notice(StatusKind.WAIT, SignedDecision.noAnswer())
-                        OutlineButton("Back to the Inbox", back)
+                        if (got != null) OutlineButton("Back to the Inbox", back) // right after sending, as the other pages
                     }
                     got != null -> Answer(
                         // The rows as sent too: a step kept meanwhile has read the list again, without those it decided.

@@ -14709,7 +14709,8 @@ check themselves in keep their existing workflows.
   The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
   stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
   for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
-  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step; the mark stays in it
+  while an earlier step failed (the entry on the full storage below). A sign-out the app was
   closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
   files and their key count as the other keys do (`PhoneReports.forget`).
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
@@ -14717,8 +14718,8 @@ check themselves in keep their existing workflows.
   blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
   stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
-  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
-  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  deleted stays until another person signs in. Except when P331's mark is on the storage: the next start then runs the
+  wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
   plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
   Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
   the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
@@ -14762,8 +14763,9 @@ check themselves in keep their existing workflows.
   twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
   so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
   P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
-  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
-  earlier sign-out.
+  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew
+  (unless Android had lost the file in a refused write: the day then begins with that wipe, later and never sooner).
+  The file of the note is not asked then: a finished wipe leaves it empty, with the day of that earlier sign-out.
 - **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
   a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
@@ -14776,7 +14778,12 @@ check themselves in keep their existing workflows.
   2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
   gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
   came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
-  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before. The
+  same holds for a wipe whose note the storage refused before its steps (his review of the erase button, 22 December
+  2026): once the app is closed, nothing may hold a kept record back or run the wipe again. It is then not yet known
+  whether anything will, so the records also go first, and a rerun finds a key that stayed only in the chip's list, when
+  the note is written after the steps, when an earlier start's note is still there but this start's higher count could
+  not be written, and when the person comes back in the same run. In each the key has no record and signs nothing.
 - **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
   server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
   with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
@@ -14788,8 +14795,8 @@ check themselves in keep their existing workflows.
   delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
   choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
   the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
-  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  counts, unless P331's mark is on the storage: the next start then counts. If the wipe ends the app from outside its own
+  code at every start (a crash in native code, or Android ending the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
   the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
   app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
   sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
@@ -14800,6 +14807,35 @@ check themselves in keep their existing workflows.
   `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
   `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### A sign-out that a full storage stops says so (P323, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225, "go", point 7):** "This phone's storage is full. Free some space, then
+  come back to this app to finish signing out."
+- **Why:** when the storage refused the wipe's note, closing the app ends the tries, so "Close and open the app to finish
+  it." was wrong there. Coming back to the app runs the wipe again (the entry above).
+- **When:** only when the note could not be written, before nor after the wipe's steps, and less than 1 MB is free (the
+  limit below which Android itself calls the storage full). In every other case the sentence stays "Sign-out is not
+  finished. Close and open the app to finish it.": the note is on the storage, or it was refused for another reason.
+- **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
+  unfinished left "not finished" on the page after a later try had finished it.
+- **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December),
+  also when the app is opened again; except when the sign-out's mark (P331) is on the storage: the next start then
+  runs the wipe.
+- **With it, from the review of the erase button (22 December 2026):** the order for the sign-in keys when the note was
+  refused (the entry above), and the erase page's failure text comes only while the erase is still offered: a wipe that
+  finishes just as "Erase" is tapped is no refusal.
+- **From the review of the wipe merged with P331 (22 December 2026):** a sign-out's wipe with a failed step clears the
+  account's file but keeps the sign-out's mark in it. The next start then wipes again although the storage never took the
+  wipe's note, and says that the sign-out is done; before, it said nothing. Another person's wipe has no mark and stays
+  silent. No alert or reminder shows or rings from the tap on "Sign out" on, not only from the wipe on
+  (`AlertCenter.receive`, `remindDue`). The wipe and its sentence are one step, so a rerun that finishes in between is
+  never called unfinished. A write that throws counts as refused. If the file cannot be loaded at all, the start stops
+  at the read before it, as before.
+- **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
+  `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 
@@ -14971,3 +15007,64 @@ check themselves in keep their existing workflows.
   `test_invitations.mjs`).
 - **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
   `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.
+
+### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
+
+- **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because
+  going into Settings is hard for people on site. The same day the owner agreed one card, once, on some makers' phones.
+- **Agreed on 22 December 2026:** the card's final wording, iQOO with Vivo, and the card also after "Allow".
+- **The pop-up:** on every phone, once, on the first open after sign-in, the app says "Allow the app to run in the
+  background, so approval alerts and check-ins arrive." and "OK" leads to Android's own question
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Where that does not open, the phone's settings page for the app opens instead.
+  Back, or a tap outside the line, opens Android's question too. After "Don't allow" nothing more opens (the card
+  below still comes on its makers' phones); the settings page is only for a phone without the pop-up. A phone where
+  Android already leaves the app alone is not asked.
+- **The card:** then, once, on Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO only, among Cockpit's cards:
+  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" (the filled main button) and
+  "Not now". Either one ends the card; the steps stay under Alerts and This phone. It comes after
+  "Allow" too: Android's question does not switch on the maker's Autostart, and an app cannot ask for that.
+- **Once per install:** what was asked is kept with the phone's display settings and stays at sign-out. The app never asks
+  again by itself; Alerts and This phone, "Background running", keep their button. If no settings page opens, the card
+  stays and says so.
+- **Never in the way:** one at a time, only on the first page itself, never over the check-in, an approval opened from an
+  alert, the lock or the sign-in.
+- **Replaces:** the choice of 2 December 2026 (b11) not to use Android's battery question. Its reason was Google Play's
+  rule, which allows it for few kinds of app; the app is installed from the company's own page. **Before the app is ever
+  published on Google Play, look at this again: Play may refuse the permission.**
+- **Known limit:** the card is part of Cockpit, so with the cockpit module switched off it is not shown; the pop-up still is.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `core/Alerts.kt` (`batteryStep`), `app/BatteryAsk.kt`,
+  `AlertsScreen.kt`, `AppFrame.kt`, `TodayScreen.kt`, `MainActivity.kt`, the manifest, their tests.
+  AI-assisted by Claude Code.
+
+### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P370, 23 December 2026)
+
+- **Decided (owner, 23 December 2026, "go", on #225, to the proposal of six silent cases found by reading the code):**
+  (1) the question before the sign-out names everything it would erase, also work it cannot read; the sign-out itself
+  does not change; (2) a line shows while kept work cannot be read; (3) after "account disabled" or "no access" the
+  phone is erased also when its work cannot be read, as the present rule says a deactivated person's data goes; (4) only
+  a row that cannot be read is skipped, never the whole list, and a site walk that cannot be read is asked about before
+  it is replaced. Reading the outbox item by item comes later, on its own. Not now: putting unreadable team marks aside
+  instead of deleting them.
+- **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
+  request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
+  many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
+  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
+  not named (P331's entry).
+- **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
+  readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
+  locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.
+- **An unreadable outbox at a deactivation** goes when the app is open, the team's waiting marks with the workers' photos
+  first; found while locked, at the next unlock, as before. It cannot be counted, so the person reads that work that
+  could not be read was erased.
+- **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
+  checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
+  meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
+- **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
+  request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
+  decision.
+- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
+- **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
+  `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
+  `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
+  AI-assisted by Claude Code.

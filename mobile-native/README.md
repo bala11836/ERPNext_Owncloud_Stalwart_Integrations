@@ -354,7 +354,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   save, decision) only when it is the one the sign-up names as this person's enrolled key; any other key record on the
   phone signs nothing, and a key the sign-up gives up (a new key asked for, or refused by the sign-in service) is
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
-  they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
+  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, a sealed leave draft, site
+  entry and exit times, the receiver's messages, team marks refused for good); a key erase, another person and `no_access` erase them too. An outbox that
+  cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
+  the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
   manager's done on someone else's task) until the owner decides. Cleanup row 2.78. Only a phone shows the camera's step and the
@@ -541,7 +544,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
     leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
-    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
+    the text size, and whether the battery question and card were answered (P334).
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
@@ -550,19 +554,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
     refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
-    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
-    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
-    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
-    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
-    plain account file (name, user ID, lock numbers) as it was.
+    refuses, every step runs, nobody signs in on that run, and the note is written after the steps, for the next
+    start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
+    is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known
+    limit: refused then too (or the app stopped before then), closing the app ends the retries, unless the
+    sign-out's mark (P331) is on the storage: a wipe with a failed step keeps it, and the next start runs the wipe and
+    counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the plain account file (name,
+    user ID, lock numbers) as it was.
   - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
     count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
     question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
     storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
-    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    with the sign-out's mark (P331) while there is no note (a failed wipe writes that file again but keeps its time);
+    that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
-    alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
-    (the waiting decisions' entry and the send job `Account.signOutDue`, which includes the tap on "Sign out") first and do nothing. A note the storage refuses: the wipe runs
+     alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+     (or `signOutDue`, which asks the mark too) first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
@@ -973,7 +980,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
-  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
+  replaced by a new start), after a question. One walk at a time on a phone.
 - **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
@@ -1060,7 +1068,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   safe while the app is open (in memory while locked), at most 20, none older than 24 hours; every other message is
   dropped on the spot. Each is handed over (`number_check_receive`) signed by the receiver key under its own request ID,
   the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
-  check-in, while the app is open. The page says only how many wait. Not yet: check-ins and hand-overs while the app is
+  check-in, while the app is open. The page says only how many wait. A sealed list that cannot be read is never replaced by the
+  next message: the page asks before it is removed, and new ones are sealed beside it until then (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
@@ -1311,8 +1320,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
   while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
   (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
-  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
-  battery question is not used). It never promises that alerts will arrive.
+  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings). It never
+  promises that alerts will arrive.
+  **Once by itself after sign-in (P334):** core `batteryStep` decides, `BatteryAsk` keeps what was asked. On every phone
+  Android's own battery question (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), after one line of the app; the settings pages
+  only when it does not open. Then, on Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus and Vivo/iQOO, one card on Cockpit with the
+  maker's steps, also after "Allow", which does not switch on the maker's Autostart. Each once per install (sign-out
+  keeps it), never together, only over the first page.
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -1614,6 +1628,7 @@ when one is added or removed without its line here.
 | `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
 | `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
 | `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
+| `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Android's own question whether the app may run in the background, asked once after sign-in (P334); Google Play may refuse it if the app is ever published there |
 | `android.permission.RECEIVE_BOOT_COMPLETED` | "Remind me in 2 hours" set again after a restart |
 | `android.permission.USE_BIOMETRIC` | The fingerprint lock |
 | `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |

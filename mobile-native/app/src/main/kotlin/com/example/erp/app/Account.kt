@@ -786,10 +786,10 @@ class Account(
         grantedBy++
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)
-        if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+        if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
-    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now. */
+    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). */
     private fun eraseOutbox(): Int = outbox.forget() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
 
     /**
@@ -981,7 +981,7 @@ class Account(
                     grantedBy++
                     freshStart = null
                     safe.remove(START)
-                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
+                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased != 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
                 ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
@@ -1109,9 +1109,10 @@ class Account(
         val answer = startMap(text)
         val who = SignIn.who(answer)
         if (firstHand && who != null) {
-            // P331 (the review of b33d59e38): a new sign-in (its pair is nobody's yet) beside a sign-out whose wipe failed at
-            // the start: that wipe now, for the same person too, or the mark would hold back and later erase their new work.
-            // Not for a start answer that comes while a sign-out runs: that sign-out sends its reports first, then wipes.
+            // P331 (the review of b33d59e38): a new sign-in (its pair is nobody's yet) while a sign-out's mark still stands: the
+            // wipe now, for the same person too, or the mark would hold back and later erase their new work. A wipe that failed
+            // does not come here: while it is due no sign-in starts ([wipeCleared]) and no pair is handed out ([tokens]).
+            // Not for a start answer of the person who signs out: that sign-out sends its reports first, then wipes.
             val unfinished = fresh != null && freshOwner == null && signOutDue
             if (unfinished || SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
                 // S24: the earlier person's data goes, the key too, before anything of this one is written.
@@ -1207,7 +1208,7 @@ class Account(
         // S-b: an erase decided while locked runs now, and the person is told how much went.
         if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
             prefs.edit(commit = true) { remove(ERASE_DUE) }
-            if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+            if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
         }
         if (tokens() == null) {
             if (door !is Door.Out) show(Door.Out())
@@ -1250,8 +1251,8 @@ class Account(
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val held = tokens() ?: fresh
         // P331 (the owner's review of 259da64e4): marked on the phone's storage first, so a sign-out whose app is closed
-        // before the wipe is done at the next start ([finishWipe]). The wipe clears the mark with this file.
-        val marked = noteWritten(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
+        // before the wipe is done at the next start ([finishWipe]). A whole wipe clears the mark with this file.
+        val marked = written(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
         ChatStore.close() // chat sends what waits by itself, on its own connection: closed as at the lock; the wipe deletes its store
         // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
         // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left. No mark (the storage
@@ -1262,8 +1263,9 @@ class Account(
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
         val tell = tellServer(last, alertAddress, registered)
-        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.
-        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))
+        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done. One step with the wipe: a rerun
+        // that finishes in between never has its sentence replaced by this one.
+        synchronized(this) { show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) }
         return tell
     }
 
@@ -1339,7 +1341,8 @@ class Account(
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
  * 16. the site maps (P298): the kept sealed copies and their open plain ones (`noBackupFilesDir/site-maps`,
  *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
-     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
+     * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).
@@ -1347,12 +1350,13 @@ class Account(
     @Synchronized
     @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the note was written
     private fun wipe(): Boolean {
+        val marked = signOutMarked(app)
         // P323 (owner's condition 1): noted on the phone's storage before the first step, in a file of its own (the plain
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
         // P323 (Opus review of 73c687413, 5): a note that did not reach the storage is a failed wipe, never a silent one.
         // Opus re-review of a508a5c75, 3: tried once more before the steps.
-        fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }
+        fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }
         var noted = note() || note()
         if (!noted) {
             // P323 (owner's review of 3086bd617, 1): a full storage: the wipe's own copies and opened files go first, to make
@@ -1363,6 +1367,7 @@ class Account(
         }
         // Still not written: every step runs, the sign-out says it did not finish, and this run lets nobody sign in.
         if (!noted) noteStuck = true
+        noteSaved = noted
         var failed = !noted
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
@@ -1414,8 +1419,16 @@ class Account(
             },
             // P298: the kept site maps and their open copies (`Safe.wipe` does it too); false when a file stays.
             { check(ServerSiteMaps.wipe(app)) },
-            // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file, so it stays until everything above was tried.
-            { check(prefs.edit().clear().commit()) },
+            // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
+            // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
+            // The file keeps its time, from which [finishWipe] counts [ERASE_AFTER_MS]: else each failed start began the day anew.
+            // 0: a write Android refused before left no file; its time is unknown, so the day begins now (later, never sooner).
+            {
+                val file = prefsFile(app, FILE)
+                val since = file.lastModified()
+                check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit())
+                if (failed && marked && since > 0) file.setLastModified(since)
+            },
         ).forEachIndexed { step, run ->
             // P323 (round-2 audit R2-2, proposal H): a step that throws never stops the others nor the app's start; the note
             // stays, so the whole wipe runs again at the next start. Only the step's number is logged (nothing of the person).
@@ -1441,7 +1454,7 @@ class Account(
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
             // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).
-            fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }
+            fun removed() = written(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }
             if (removed() || removed()) {
                 noteStuck = false
                 eraseReady = false
@@ -1450,6 +1463,8 @@ class Account(
                 failed = true
             }
         }
+        // Left alone by a wipe that finished: the door still says "not finished" for a moment, with the sentence shown until now.
+        if (failed) storageFull = !noted && noteStuck && freeBytes(app) < FULL_BYTES
         return !failed
     }
 
@@ -1542,6 +1557,8 @@ class Account(
 
         private fun wiping(context: Context) = context.applicationContext.getSharedPreferences(WIPING, Context.MODE_PRIVATE)
 
+        private fun prefsFile(context: Context, name: String) = java.io.File(context.applicationContext.dataDir, "shared_prefs/$name.xml")
+
         /** P323: a wipe was started and not finished (the app was stopped half-way). */
         fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)
 
@@ -1552,8 +1569,38 @@ class Account(
         @Volatile
         internal var noteStuck = false
 
+        /**
+         * P323: this wipe's own write of its note reached the storage before its steps, so the next start surely runs it again
+         * ([AppKey.forget]). False also when only a later or an earlier write did.
+         */
+        @Volatile
+        internal var noteSaved = false
+
+        /**
+         * P323: the last wipe that failed could not write its note, and the phone has no space left: closing the app would
+         * end the tries, so the person reads [SIGNOUT_STORAGE_FULL] in place of [SIGNOUT_UNFINISHED].
+         */
+        internal var storageFull by mutableStateOf(false)
+            private set
+
+        /** The space left for the app; a test sets its own. Below [FULL_BYTES] Android itself calls the storage full. */
+        @SuppressLint("UsableSpace") // nothing is to be written: lint's getAllocatableBytes counts the cache too and may throw inside the wipe
+        internal var freeBytes: (Context) -> Long = { it.dataDir.usableSpace }
+        internal const val FULL_BYTES = 1L shl 20
+
         /** Runs the write ([writing]) or removal of the note, and the write of [SIGN_OUT_DUE]; replaced in tests only, to play a storage that refuses it. */
         internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
+
+        /**
+         * [noteWritten], where a write that throws counts as refused: a failed wipe. Android's `commit` answers false for a
+         * full or broken storage. If the file cannot be loaded at all, the start stops at the read before it, as before.
+         */
+        private fun written(writing: Boolean, run: () -> Boolean): Boolean = try {
+            noteWritten(writing, run)
+        } catch (e: Exception) {
+            android.util.Log.w("Account", "note not written (${e.javaClass.simpleName})")
+            false
+        }
 
         /**
          * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe
@@ -1567,9 +1614,8 @@ class Account(
             val failed = wiping(context).getInt(FAILED_STARTS, 0) + 1
             // A sign-out the app was closed in before its wipe (P331) has no note yet: its mark's file says since when. Not the
             // note's file, which a finished wipe leaves empty, with the day of that earlier sign-out.
-            fun changed(file: String) = java.io.File(context.applicationContext.dataDir, "shared_prefs/$file.xml").lastModified()
-            val since = changed(if (wiping(context).getBoolean(WIPE_STARTED, false)) WIPING else FILE)
-            fun kept() = noteWritten(true) { wiping(context).edit().putBoolean(WIPE_STARTED, true).putInt(FAILED_STARTS, failed).commit() }
+            val since = prefsFile(context, if (wiping(context).getBoolean(WIPE_STARTED, false)) WIPING else FILE).lastModified()
+            fun kept() = written(true) { wiping(context).edit().putBoolean(WIPE_STARTED, true).putInt(FAILED_STARTS, failed).commit() }
             // Counted before it runs: a wipe that never comes back (a key chip that does not answer) has the phone end the app.
             if (!kept()) kept()
             if (failed <= ERASE_AFTER_STARTS) of(context) else {
@@ -1668,6 +1714,9 @@ class Account(
         const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
         /** P323: a sign-out whose wipe had a failed step; it is finished at the next start. */
         const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."
+
+        /** P323 (the owner, 22 Dec 2026): the same while [storageFull]; coming back to the app finishes it (`MainActivity.onStart`). */
+        const val SIGNOUT_STORAGE_FULL = "This phone's storage is full. Free some space, then come back to this app to finish signing out."
 
         /** The fields of `bootstrap` that are lists; every other field stays text (or yes/no, below). */
         private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes", "granted")

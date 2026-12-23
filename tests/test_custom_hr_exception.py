@@ -3048,6 +3048,16 @@ class CancelDay(Base):
         self.approved()
         self.assertEqual(self.act(revision='2')['revision'], 3, 'as the app sends it, a text')
 
+    def test_of_two_shifts_on_one_date_only_the_one_named_is_cancelled(self):
+        first = self.days['ATT-1']
+        second = self.approved('FAE-2', shift='Night', attendance='ATT-2')
+        self.days = {'ATT-1': first, 'ATT-2': self.Attendance(self.days['ATT-1'], name='ATT-2', shift='Night')}
+        answer = self.act(name='FAE-2', what='half_day')
+        self.assertEqual((second['state'], self.days['ATT-2']['docstatus'], self.days[answer['attendance_record']]['shift']),
+                         ('Cancelled', 2, 'Night'))
+        self.assertEqual((self.entries['FAE-1']['state'], self.entries['FAE-1']['revision'], first['docstatus'], first['status']),
+                         ('Approved', 2, 1, 'Present'), 'the other shift stays')
+
     def test_two_hr_people_at_once_make_one_cancel(self):
         # The second read the entry before it waited for the first: the locking read shows what the first one wrote.
         self.newest['FAE-1'] = Row(self.entries['FAE-1'], state='Cancelled', revision=3)
@@ -3215,8 +3225,8 @@ class ClosedList(Base):
 
 class OpenDays(Base):
     """P24 (owner, 23 December 2026, #225): the approved days HR opens to cancel one, and the cancelled day its worker
-    opens from the notice. Worker, site, date and state only: never the photo or the place."""
-    DAY, ROW = date(2026, 11, 30), {'name', 'revision', 'employee', 'employee_name', 'site', 'site_label', 'attendance_date', 'state'}
+    opens from the notice. Worker, site, date and state only, in HR's list the shift too: never the photo or the place."""
+    DAY, ROW = date(2026, 11, 30), {'name', 'revision', 'employee', 'employee_name', 'site', 'site_label', 'shift', 'attendance_date', 'state'}
 
     def setUp(self):
         super().setUp()
@@ -3254,7 +3264,7 @@ class OpenDays(Base):
         return [Row({'name': name, 'user_id': user, **self.records_of.get(name, {})}) for name, user in self.employees.items()]
 
     def day(self, name, site='SITE-1', **more):
-        doc = self.entry(name, state='Approved', attendance_status='Present', work_from_home=0)
+        doc = self.entry(name, state='Approved', attendance_status='Present', work_from_home=0, shift='Day Shift')
         doc.update({'site': site, 'photo': '/private/files/a.jpg', 'latitude': 17.1, 'longitude': 78.1, 'accuracy_m': 5,
                     'check_in_time': NOW, 'remarks': 'r', 'review_remarks': 'seen', 'reviewed_by': 'pm@x',
                     'attendance': 'ATT-' + name}, **more)
@@ -3285,12 +3295,21 @@ class OpenDays(Base):
                     self.listed(user, **asked)
         self.assertEqual(self.asked, [], 'refused before any day is read')
 
-    def test_the_answer_holds_the_four_things_and_nothing_else(self):
+    def test_the_answer_holds_the_agreed_things_and_nothing_else(self):
         answer = self.listed()
         self.assertEqual(set(answer), {'days', 'more'})
         self.assertEqual(answer['days'], [dict(name='FAE-1', revision=2, employee='EMP-1', employee_name='Asha Worker',
-                                               site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, state='Approved')])
+                                               site='SITE-1', site_label='PROJ-1', shift='Day Shift', attendance_date=self.DAY,
+                                               state='Approved')])
         self.assertEqual(set(self.asked[0][1]) | {'site_label'}, self.ROW | {'attendance'}, 'nothing else is read')
+
+    def test_two_days_of_one_worker_on_one_date_are_told_apart_by_the_shift(self):
+        # The recorded name of the shift: nothing is looked up, so a Shift Type that is gone still shows; without one: None.
+        self.day('FAE-2', shift='Night Shift')
+        self.day('FAE-3', shift=None)
+        self.assertEqual([(r['name'], r['employee'], r['attendance_date'], r['shift']) for r in self.listed()['days']],
+                         [('FAE-1', 'EMP-1', self.DAY, 'Day Shift'), ('FAE-2', 'EMP-1', self.DAY, 'Night Shift'),
+                          ('FAE-3', 'EMP-1', self.DAY, None)])
 
     def test_a_day_a_later_leave_changed_is_not_listed(self):
         # The cancel would answer "This day changed after you opened it. Open it again." at every try.
@@ -3400,6 +3419,104 @@ class OpenDays(Base):
         source = (HR / 'api.py').read_text(encoding='utf-8')
         for name in ('attendance_days_approved', 'attendance_day_cancelled'):
             self.assertRegex(source, r"@frappe\.whitelist\(methods=\['GET'\]\)\ndef " + name)
+
+
+class HalfDayTold(Base):
+    """P24 (owner, 23 December 2026, #225): `my_attendance`, `team` and `entry` say whether a cancelled day is now a Half Day:
+    one value, to the people who read the row already. The real query on a small database."""
+
+    def setUp(self):
+        super().setUp()
+        import sqlite3
+        from erpnext_drive_integrations.custom_hr import api
+        self.api, self.asked, self.f = api, [], self.frappe
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript('CREATE TABLE `tabField Attendance Entry` (name, employee, attendance_date, shift);'
+                              'CREATE TABLE `tabAttendance` (employee, attendance_date, shift, status, docstatus);')
+        self.patch(self.f.db, 'sql', self.sql)
+        self.team_rows = []
+
+    def sql(self, query, values=None, as_dict=False, pluck=False):
+        if 'tabField Worker Assignment' in query:
+            return [Row(total=len(self.team_rows), missing=0)] if 'COUNT(*)' in query else [Row(r) for r in self.team_rows]
+        self.asked.append(values['names'])
+        found = self.db.execute(query.replace('%(names)s', f"({','.join('?' * len(values['names']))})"), values['names']).fetchall()
+        return [r[0] for r in found]
+
+    def add(self, name, shift='Day', state='Cancelled', **attendance):
+        self.db.execute('INSERT INTO `tabField Attendance Entry` VALUES (?, ?, ?, ?)', (name, 'EMP-1', '2026-11-30', shift))
+        a = {'employee': 'EMP-1', 'attendance_date': '2026-11-30', 'on_shift': shift, 'status': 'Half Day', 'docstatus': 1, **attendance}
+        self.db.execute('INSERT INTO `tabAttendance` VALUES (?, ?, ?, ?, ?)', tuple(a.values()))
+        return Row(name=name, state=state)
+
+    def told(self, *rows):
+        return {r['name']: r['half_day'] for r in self.m.exc.tell_half_day(list(rows))}
+
+    def test_only_a_submitted_half_day_of_that_worker_date_and_shift(self):
+        self.assertEqual(self.told(
+            self.add('HALF'), self.add('NO-SHIFT', shift=None),
+            self.add('NIGHT', shift='Night', status='Present')), {'HALF': True, 'NO-SHIFT': True, 'NIGHT': False})
+        for n, more in enumerate(({'docstatus': 2}, {'docstatus': 0}, {'status': 'Present'}, {'status': 'On Leave'},
+                                  {'on_shift': 'Other'}, {'on_shift': None}, {'employee': 'EMP-2'}, {'attendance_date': '2026-11-29'})):
+            with self.subTest(more):
+                self.db.execute('DELETE FROM `tabAttendance`')
+                self.assertEqual(self.told(self.add(f'E{n}', **more)), {f'E{n}': False}, 'not counted')
+
+    def test_any_other_state_has_no_value_and_nothing_is_read(self):
+        for state in ('Draft', 'Submitted', 'Verified', 'Approved', 'Rejected', 'Returned', None):
+            self.assertEqual(self.told(self.add('FAE-1', state=state)), {'FAE-1': None}, state)
+        self.assertEqual(self.asked, [])
+
+    def test_my_attendance_says_it(self):
+        self.patch(self.api, 'require_user', lambda: 'worker@x')
+        self.employees['EMP-1'] = 'worker@x'
+        rows = [self.add('FAE-1'), self.add('FAE-2', shift='Night', docstatus=2), self.add('FAE-3', state='Approved')]
+        self.patch(self.f.db, 'get_value', lambda *a, **k: 'EMP-1')
+        self.patch(self.f, 'get_all', lambda *a, **k: rows)
+        self.assertEqual([(r['name'], r['half_day']) for r in self.api.my_attendance()],
+                         [('FAE-1', True), ('FAE-2', False), ('FAE-3', None)])
+
+    def test_my_team_says_it_only_where_the_entry_may_be_opened(self):
+        api = self.api
+        for name, value in (('require_user', lambda: 'sup@x'), ('require_site', lambda site: Row(name=site)),
+                            ('site_access', lambda site, role, user: role == 'Supervisor'), ('supervised_users', lambda site, user: [])):
+            self.patch(api, name, value)
+        for name, value in (('may_request', lambda site, user: False), ('marking_departments', lambda site, user: {'Civil'}),
+                            ('project_manager_anywhere', lambda user: False)):
+            self.patch(api.teams, name, value)
+        self.patch(api.service, 'shift_details', lambda site, shift: {'attendance_date': '2026-11-30'})
+        from unittest import mock
+        import erpnext_drive_integrations.custom_hr as package
+        faces = types.SimpleNamespace(may_ask_reregistration=lambda *a: False)
+        with mock.patch.object(package, 'face_sync', faces, create=True):
+            self.team_answer(api)
+
+    def team_answer(self, api):
+        self.patch(self.f, 'get_all', lambda *a, **k: [])
+        self.team_rows = [Row(employee=f'E{n}', department='Civil', supervisor='sup@x', entry=self.add(f'FAE-{n}', **more).name,
+                              state=state, captured_by=by, responsible_supervisor=by)
+                          for n, state, by, more in ((1, 'Cancelled', 'sup@x', {}), (2, 'Cancelled', 'sup@x', {'shift': 'Night', 'docstatus': 2}),
+                                                     (3, 'Cancelled', 'sup2@x', {}), (4, 'Approved', 'sup@x', {}))]
+        self.assertEqual([(w.employee, w.entry, w.half_day) for w in api.team('SITE-1', 'Day')['workers']],
+                         [('E1', 'FAE-1', True), ('E2', 'FAE-2', False), ('E3', None, None), ('E4', 'FAE-4', None)])
+        self.assertEqual(self.asked, [['FAE-1', 'FAE-2']], "another supervisor's entry is not even read")
+
+    def test_an_entry_says_it_to_whoever_may_open_it(self):
+        api = self.api
+        self.patch(api, 'require_user', lambda: 'sup@x')
+        for name in ('person_name', 'role_word', 'ready_for_approval'):
+            self.patch(api.service, name, lambda *a: None)
+        doc = self.add('FAE-1')
+        self.patch(self.f, 'get_doc', lambda *a: doc)
+        self.patch(api, 'seen_by', lambda doc: True)
+        self.assertIs(api.entry('FAE-1')['half_day'], True)
+        self.db.execute("UPDATE `tabAttendance` SET docstatus=2")
+        self.assertIs(api.entry('FAE-1')['half_day'], False)
+        self.asked.clear()
+        self.patch(api, 'seen_by', lambda doc: False)
+        self.assertTrue(self.refused(lambda: api.entry('FAE-1')))
+        self.assertEqual(self.asked, [])
 
 
 if __name__ == '__main__':

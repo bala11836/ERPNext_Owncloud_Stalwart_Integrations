@@ -99,7 +99,8 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      key phone; it is linked at once and the project manager still reviews and closes.
    - **If an approved day was wrong** (the worker was not there, or worked only half a day; owner, 1 and 22 December 2026,
      P24): the HR Exec of the site or the HR Head cancels it, before payroll for that day. Not one who marked or checked that
-     worker that day: another HR person does it. On the approved day: **Cancel this day**, say what is right (**The worker
+     worker that day: another HR person does it. Check the shift first: a worker may have two approved days on one date. On the
+     approved day: **Cancel this day**, say what is right (**The worker
      was not there**, or **The worker worked half a day**), say why it happened, write the reason, and confirm with the
      fingerprint on the key phone. The approval and the photo stay, the day is not counted (or is now a Half Day), and it is
      kept as an exception of kind **Approved day cancelled**, already closed: the project manager has nothing to do. The

@@ -660,7 +660,11 @@ months can be read one by one; a month that cannot be read is refused `month_inv
 record is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `auto_checkout_at` (when the
 automatic check-out is due, fixed at check-in; AT-1, 10 December 2026), `check_out_time`,
 `checkout_method`, `captured_offline`, `location_missing`, `revision` (send it to `self_correct`), `review_remarks`,
-`attendance` (the HR Attendance, once approved).
+`attendance` (the HR Attendance, once approved), and `half_day`.
+
+`half_day` (P24; owner, 23 December 2026) is on each row here, on each worker of `team` and in `entry`. It is `null` unless the entry
+is `Cancelled`; then it says whether the worker has a submitted HR Attendance `Half Day` of that date and shift now: `true`, the day
+became a Half Day; `false`, it is not counted. Without it (an older server) an app says only that HR changed the day.
 
 ## The person's own leave
 
@@ -738,7 +742,7 @@ after this page remain), `offset`, `next_offset` (the `offset` of the next page,
 Each worker: `employee`, `employee_name`, `designation`, `machine_required`, `supervisor`, `locked` (HR or the
 admin reserved this assignment; before 1 December 2026 an approver did), `assignment_source` (`Approver` for a
 reserved one, the value older apps know), `entry` (the entry's name, or null when there is none or the person may not
-open it), `state`, `revision`, and what the person may do: `can_capture`, `can_edit`, `can_transfer` (P159: the
+open it), `state`, `half_day` (as in `my_attendance`; also `null` where `entry` is), `revision`, and what the person may do: `can_capture`, `can_edit`, `can_transfer` (P159: the
 project's HR Exec, the HR Head and the admin may **ask** for a team change; nobody moves a worker directly). Since
 P159 also `department`, `other_team` (true for another team's worker of a department the person marks for: they may
 mark them, and the entry is flagged for the project manager) and `team_request_pending` (a team request for the worker
@@ -846,7 +850,7 @@ exceptions (HR and the admin) for an entry whose rejection opened one (P156); an
 manager's check-in that needs their confirmation.
 
 Answers `name`, `employee`, `employee_name`, `site`, `project`, `attendance_date`, `shift`, `attendance_status`,
-`state`, `work_mode`, `asset`, `machine_required`, `remarks`, `review_remarks`, `photo` (a private file address;
+`state`, `half_day` (as in `my_attendance`), `work_mode`, `asset`, `machine_required`, `remarks`, `review_remarks`, `photo` (a private file address;
 use `entry_photo`), `latitude`, `longitude`, `accuracy_m`, `captured_at`, `captured_by`, `responsible_supervisor`,
 `check_in_time`, `auto_checkout_at`, `check_out_time`, `checkout_method`, `verified_by`, `verified_at`,
 `verification_method`, `revision`, `request_id`, `attendance`, `face_chosen_by`, `face_score`,
@@ -1366,8 +1370,11 @@ for the cancel itself. Only days `attendance_day_cancel` can take back: approved
 still as the approval left it (not cancelled, or changed by a leave or request approved later). Never the person's own day.
 
 Answers `days[]`, by site and worker: `name` (the Field Attendance Entry), `revision` (both are what the cancel needs),
-`employee`, `employee_name`, `site`, `site_label` (the site's name), `attendance_date` and `state` (`Approved`); and
-`more` (true when rows follow this page). **Nothing else**: no photo, no place, no times, not who marked or approved it.
+`employee`, `employee_name`, `site`, `site_label` (the site's name), `shift`, `attendance_date` and `state` (`Approved`); and
+`more` (true when rows follow this page). `shift` is the recorded Shift Type's own name (its ID in ERPNext), also when that Shift
+Type is gone since; empty or `null` when the entry has none. A worker may have two approved days on one date, one for each shift: the
+app must show the shift in the list and in the question the fingerprint answers. The cancel itself takes the entry's `name` and
+`revision`, never the shift. **Nothing else**: no photo, no place, no times, not who marked or approved it.
 `entry` and `entry_photo` stay refused to HR for such a day; they open after the cancel, through its exception, as after a
 rejection.
 
@@ -1380,7 +1387,7 @@ rejection.
 ### `attendance_day_cancelled` (GET)
 
 (P24; owner, 23 December 2026.) The one day the worker's notice names. Takes `name` (the notice's document). Answers one
-row as in `attendance_days_approved`, with `state` `Cancelled`. Only to the worker whose day it is (the Employee's user), also
+row as in `attendance_days_approved`, without `shift`, with `state` `Cancelled`. Only to the worker whose day it is (the Employee's user), also
 when a supervisor marked it, and only while the entry is `Cancelled`. No photo, no place, no reason, not who cancelled it. For anybody
 else, any other state and an unknown name the answer is the same: `not_allowed` (403).
 

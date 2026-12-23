@@ -14481,7 +14481,8 @@ check themselves in keep their existing workflows.
   worker still cannot be marked again from the site for that shift, also by a phone that was offline, and a late check-out changes
   nothing.
 - **Who opens what (owner, 23 December 2026, #225 comment 7978439811):** the site's HR Exec and the HR Head may open the approved days
-  of their sites from a list by date, to reach the cancel. The list shows worker, site, date and state only; photo and place
+  of their sites from a list by date, to reach the cancel. The list shows worker, site, date and state only (the shift too since
+  his answer in the next point); photo and place
   open only after the cancel, as after a rejection. The worker's notice opens that one cancelled day, without photo and place.
   Built as two reads: `attendance_days_approved` (paged; never a project manager or the admin, as the cancel) and
   `attendance_day_cancelled` (the worker's own day, only while Cancelled; every other request gets the same refusal).
@@ -14489,6 +14490,17 @@ check themselves in keep their existing workflows.
   4-hour notice mail. `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
   Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from
   home, changed since by a leave or request) and HR's own day.
+- **Changed by the owner the same day (23 December 2026, #225 comment 7982893996, "go as recommended"):** (1) the list also shows
+  the **shift**, and so do the day HR opens and the question the fingerprint answers: a worker may have two approved days on one date,
+  one for each shift, and the wrong one could be cancelled. Before: worker, site, date and state only. (2) The server says
+  whether a cancelled day is now a Half Day, so My attendance and My team can say it; the same people read it as before.
+  (3) The Employee number on the opened day: yes, as built. He also agreed the 19 new sentences.
+  Built so: `shift` is the Shift Type's own name (its ID), because no two shifts share it; the site's words "Day" and "Night" would name two
+  shifts alike after a site changed its shifts. It also shows when that Shift Type is gone. The cancel is still judged by the entry's name and
+  revision, never by the shift. `half_day` is on the rows of `my_attendance` and `team` and in `entry`: `null` unless Cancelled, then
+  whether a submitted Half Day of that date and shift exists now; `null` in `team` where the person may not open the entry. The worker's
+  `attendance_day_cancelled` has neither: his answer names HR's list, the day HR opens and the fingerprint question, and the notice's
+  own sentence already says which of the two it is.
 - **From the security review (23 December 2026):** a worker has no right to read an attendance entry, so the Inbox dropped this notice while
   the home counted it. It now lets through this one notice, only for the worker's own cancelled day, with no Desk link there or in the
   mail; no role was widened. An app that does not know the kind `Approved day cancelled` could not read the **Done** list with one in

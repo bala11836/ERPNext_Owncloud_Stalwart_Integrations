@@ -511,7 +511,9 @@ class AdminTools(gates.Site):
                       'goes with the first signature, so it does not give you more time', 'its send-only token is live again',
                       'No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again',
                       '"Your change was not made: ..." or "It could not be checked whether this was done: ...": block the person again.',
-                      '"This was done: ...": the block was carried out.'):
+                      '"This was done: ...": the block was carried out.',
+                      '"Only a part of this was done: ... Do it again: blocking twice does no harm.": block the person again.',
+                      '"The company system has your change: ... If you are not sure that it worked, do it again: blocking twice does no harm."'):
             self.assertIn(words, case)
         # P368: what the app no longer says for a block.
         for words in ('by itself.', 'could not be sent in time', 'Approval sent.'):

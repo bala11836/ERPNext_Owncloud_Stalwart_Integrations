@@ -150,7 +150,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
     // Review 6 (SD13): a step the outbox still keeps for this receiver (or any kept add, for a new one) is not offered again.
     val held = if (row == null) heldWhere(setOf(AdminLists.RECEIVER_ADD))
     else heldWhere(setOf(AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE)) { it["receiver"] == row.name || (row.user != null && it["user"] == row.user) }
-    WhenHeldEnds(held, onFresh)
+    WhenHeldEnds(held && !onWay, onFresh) // not while this page sends: the answer is its own
     // Review 3: Switch on again has its own words; the add words only for a real add.
     val again = step == ReceiverStep.ADD && row != null
     val button = if (again) "Switch on" else step.button

@@ -531,3 +531,20 @@ internal fun whileHeld(method: String, args: Map<String, String?>, test: (end: (
         Session.lock()
     }
 }
+
+/**
+ * A page's own send of a change by [method] is under way ([start] begins it; its answer waits for [gate]), and the outbox
+ * keeps the same change and finishes it meanwhile, as after a "busy". [idle] lets the page follow. Then the answer comes.
+ */
+internal fun finishedWhileSending(method: String, args: Map<String, String?>, gate: java.util.concurrent.CountDownLatch, idle: () -> Unit, start: () -> Unit) = try {
+    whileHeld(AdminLists.LIFT, mapOf("name" to "another phone")) { _ ->
+        start()
+        val box = OutboxStore.of(RuntimeEnvironment.getApplication())
+        assertTrue(box.keepDecision(method, args, "req-meanwhile-00001", "a.b"))
+        idle()
+        box.remove("req-meanwhile-00001")
+        idle()
+    }
+} finally {
+    gate.countDown()
+}

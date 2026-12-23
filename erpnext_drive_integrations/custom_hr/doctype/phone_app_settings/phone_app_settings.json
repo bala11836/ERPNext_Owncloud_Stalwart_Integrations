@@ -101,6 +101,7 @@
   "fence_times",
   "fence_shift_margin_minutes",
   "fence_keep_days",
+  "own_face_hint",
   "section_site_edges",
   "boundary_corner_points",
   "boundary_corner_offset_max_m",
@@ -112,7 +113,9 @@
   "test_reports_per_day",
   "test_reports_kept_per_phone",
   "test_report_store_mb",
-  "phone_report_screens"
+  "phone_report_screens",
+  "speed_record",
+  "speed_record_people_off"
  ],
  "fields": [
   {
@@ -812,6 +815,15 @@
    "description": "Default 45; allowed 1 to 90. Then deleted by the daily job; a missed check-in can be claimed only within these days."
   },
   {
+   "fieldname": "own_face_hint",
+   "label": "Offer the \"Looks like you\" hint at one's own check-in",
+   "fieldtype": "Select",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. Yes: a person who agrees on their phone keeps a sealed copy of their own registered face there (never in backups) and downloads the face model once, for a \"Looks like you\" hint at their own check-in; the server's check stays final (P349).",
+   "options": "yes\nno"
+  },
+  {
    "fieldname": "section_site_edges",
    "label": "Site edges (P302)",
    "fieldtype": "Section Break"
@@ -892,6 +904,22 @@
    "options": "yes\nno",
    "default": "yes",
    "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record",
+   "label": "Phones record how fast the app works",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Times, sizes and counts of the app's own calls, sent once a day. No: nothing is recorded or taken, and what a phone has kept is deleted at its next start. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record_people_off",
+   "label": "People whose phones record no speed",
+   "fieldtype": "Small Text",
+   "description": "Default empty; allowed user accounts, one a line. Empty: nobody is left out. The list never goes to a phone. Security setting (owner only).",
    "permlevel": 1
   }
  ],

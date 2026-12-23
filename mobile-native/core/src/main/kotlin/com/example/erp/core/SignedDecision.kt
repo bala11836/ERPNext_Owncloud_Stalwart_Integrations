@@ -264,13 +264,16 @@ object SignedDecision {
         hours > 0 -> reply
         busy(reply) -> Reply.Answer(NOT_SIGNED_STATUS, BUSY_NOT_KEPT, mapOf("code" to BUSY_NOT_KEPT_CODE))
         keeps(reply) -> Reply.Answer(NOT_SIGNED_STATUS, NOT_KEPT, mapOf("code" to NOT_KEPT_CODE))
-        reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE && reply.fields["reason"] != CLOCK_AHEAD ->
+        reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE && !clockAhead(reply.fields) ->
             Reply.Answer(reply.status, SIGNAL_ONLY, mapOf("code" to SIGNAL_ONLY_CODE))
         else -> reply
     }
 
     /** P311: the server's `reason` beside `signature_expired` when the phone signed ahead of the server's clock (S3). */
     const val CLOCK_AHEAD = "clock_ahead"
+
+    /** P311: refused because the phone's clock is ahead: the code and its `reason` together, so the reason alone never hides another refusal. */
+    fun clockAhead(fields: Map<String, String?>): Boolean = fields["code"] == EXPIRED_CODE && fields["reason"] == CLOCK_AHEAD
 
     /** SD4: the phone's own answer when its key did not sign; nothing was sent (never a server code). */
     const val NOT_SIGNED_CODE = "phone_not_signed"
@@ -345,7 +348,12 @@ object SignedDecision {
         else -> told(item, "The company system has your change: ${named(item)}. If you are not sure that it worked, do it again: $BLOCK_AGAIN", ok = true)
     }
 
-    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. It must reach the company system within ${within((item.limitMs ?: (signalSeconds * 1000L)).div(1000).toInt())}. Do it again when there is a connection.", ok = false)
+    fun lateNotMade(item: Pending): Told {
+        val s = (item.limitMs ?: (signalSeconds * 1000L)).div(1000).toInt()
+        // Kept for hours by an older app: that was never the server's limit, so no time is named.
+        val limit = if (s < 3600) "It must reach the company system within ${within(s)}. " else ""
+        return told(item, "Your change was not made: ${named(item)}. ${limit}Do it again when there is a connection.", ok = false)
+    }
 
     /**
      * SD22: refused because the phone's clock is ahead ([CLOCK_AHEAD]), so not "too late"; [why] is the server's sentence.

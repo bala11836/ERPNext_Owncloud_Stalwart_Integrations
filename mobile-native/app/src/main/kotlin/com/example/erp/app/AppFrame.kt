@@ -67,6 +67,7 @@ import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
+import com.example.erp.core.BatteryStep
 import com.example.erp.core.FaceWork
 import com.example.erp.core.Part
 import com.example.erp.core.Lead
@@ -340,6 +341,8 @@ class FrameState(
     /** P317: the text size picked on Display; kept on this phone. */
     val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
+    /** P334: Android's battery question or the maker's card is due, for the signed-in person's first page; null: neither. */
+    val battery: BatteryStep? = null,
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
     /** What the server sent wrongly (each replaced by its default); shown in test builds. */
@@ -526,6 +529,8 @@ fun AppFrame(
     // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for, or the site of a waiting zone (the admin's start page); forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }
     fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about; fromConsole = false }
+    // SD22: "Open" on a line at the bottom draws its screen anew, also the one that is open already and for the same person as before.
+    var openTaps by remember { mutableIntStateOf(0) }
     // A step made in More or in one of its screens; null: back.
     fun openFromMore(to: Tool?, about: String? = null) {
         val job = tool == Tool.ADMIN_HOME && to != null
@@ -544,7 +549,12 @@ fun AppFrame(
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
-    var jump by remember { mutableStateOf<InboxJump?>(null) }
+    // The one thing it asked for belongs to that screen ([screenCode]) and is forgotten when the person leaves it.
+    var asked by remember { mutableStateOf<Pair<String, InboxJump>?>(null) }
+    val jump = asked?.takeIf { it.first == screenCode }?.second
+    LaunchedEffect(screenCode) { if (asked?.first != screenCode) asked = null }
+    // P334: an alert led here and the person has not used the bar since: what it opened may be on screen ([jump] is gone by then).
+    var led by rememberSaveable { mutableStateOf(false) }
     // A tapped alert whose place cannot be opened here: one line says why ([NOT_FOR_YOU], [NOT_IN_THIS_VERSION]).
     // Each new tap shows it for the full time again.
     var missing by remember { mutableStateOf<String?>(null) }
@@ -748,13 +758,14 @@ fun AppFrame(
                 fromCockpit = false
                 go(Place.MORE)
                 open(Tool.FACE_CHECKS)
-                jump = null
+                asked = null
             } else if (goTo in places && (goTool == null || goTool in tools)) {
                 // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
                 fromCockpit = false
                 go(goTo)
                 open(goTool)
-                jump = goItem
+                asked = goItem?.let { item -> (goTool?.let { "MORE.${it.name}" } ?: goTo.name) to item }
+                led = true
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): said so, never the web (MD, 13
                 // Dec). Otherwise this person's roles or the modules hide it here.
@@ -765,6 +776,9 @@ fun AppFrame(
             onWent()
         }
     }
+    // P334: only over the first page itself, never over a screen opened from it (My attendance) or while an alert leads
+    // elsewhere; where Inbox is the first page (no Cockpit, no Tasks), not over what an alert opened in it either.
+    if (state.battery == BatteryStep.ASK && place == places.first() && tool == null && cardList == null && goTo == null && (place == Place.COCKPIT || !led)) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
@@ -778,7 +792,7 @@ fun AppFrame(
                 item(
                     selected = place == item,
                     // A tap on More always shows More's own list, also when one of its screens is open.
-                    onClick = { go(item); open(null); fromCockpit = false },
+                    onClick = { go(item); open(null); fromCockpit = false; led = false },
                     // The number sits in the icon's slot, at the icon's corner (see [BarIcon]), not in Material's own badge slot.
                     icon = { BarIcon(item, place == item, (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }, asLastRead = lastRead[item] == true) },
                     label = { BarLabel(item.label, place == item) },
@@ -792,24 +806,24 @@ fun AppFrame(
         val density = LocalDensity.current
         // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
         val outbox = OutboxStore.of(LocalContext.current)
-        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty()
+        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
-            val more = @Composable {
+            val more = @Composable { androidx.compose.runtime.key(openTaps) {
                 MoreScreen(
                     state, tools, tool, { openFromMore(it) }, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
-                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { jump = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
-                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
+                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { asked = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
+                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { asked = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, act = act, keys = keys,
                     toInbox = if (Place.INBOX in places) ({ open(null); go(Place.INBOX) }) else null,
                     adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it }, onAdminJob = { job, about -> openFromMore(job, about) }, refresh = inboxChanged,
                 )
-            }
+            } }
             val onLead = { lead: Lead ->
                 when (lead) {
                     Lead.INBOX -> { fromCockpit = true; go(Place.INBOX) }
@@ -847,6 +861,8 @@ fun AppFrame(
                         faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
+                        // ponytail: the card lives in Cockpit's own scroll; with the cockpit module off it is not shown (the Alerts screen has the same steps).
+                        notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }
@@ -860,7 +876,7 @@ fun AppFrame(
                 }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { jump = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
+                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { asked = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
@@ -869,12 +885,12 @@ fun AppFrame(
                         onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
                         faces = facesRead.value.takeIf { facesServer != null && !facesOffline },
                     )
-                    else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                    else TestParts.Inbox(sign, jump = jump, onJumped = { asked = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> {
                     val server = state.chat
-                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { jump = null })
-                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { asked = null })
+                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { asked = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
                 }
                 Place.MORE -> more()
             }
@@ -886,7 +902,7 @@ fun AppFrame(
                 missing?.let { words -> LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
                 OutboxLines(outbox, opens = { told ->
                     if (told.method == com.example.erp.core.SheetReview.METHOD) ({ fromCockpit = false; go(Place.INBOX) }).takeIf { Place.INBOX in places }
-                    else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about) } }
+                    else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about); openTaps++ } }
                 })
             }
             // The thin line along the top of the bottom bar.
@@ -1091,7 +1107,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PHONES) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) } }
+        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.RECEIVERS) {
@@ -1099,15 +1115,15 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PEOPLE) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { PeopleScreen(it, act, onLeave = { onTool(null) }, open = incident) } }
+        state.adminLists?.let { PeopleScreen(it, act, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.ADMIN_SETTINGS) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { AdminSettingsScreen(it, act, onLeave = { onTool(null) }, settingsVersion = state.settingsVersion, open = incident) } }
+        state.adminLists?.let { AdminSettingsScreen(it, act, onLeave = { onTool(null) }, settingsVersion = state.settingsVersion, open = incident) }
         return
     }
     if (tool == Tool.SITES) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { SiteSetupScreen(it, act, onLeave = { onTool(null) }, first = incident) } }
+        state.adminLists?.let { SiteSetupScreen(it, act, onLeave = { onTool(null) }, first = incident) }
         return
     }
     if (tool == Tool.ZONES) {

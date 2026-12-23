@@ -1092,6 +1092,60 @@ class ServerApprovalsTest {
         assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
     }
 
+    /**
+     * A payment approved and answered busy, up to the frame in which its second read starts. That read is held by the
+     * answered latch, and no frame is drawn from here on until the test lets the clock run again.
+     */
+    private fun busyThenReadingAgain(): java.util.concurrent.CountDownLatch {
+        answers += Reply.Answer(409, SignedDecision.BUSY_NOT_KEPT, mapOf("code" to SignedDecision.BUSY_NOT_KEPT_CODE))
+        openItem()
+        look()
+        waitFor("Approve with your fingerprint")
+        val button = reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()))
+        compose.waitForIdle()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        hang = gate
+        val before = read.count { it.method == OtherApprovals.ONE }
+        compose.mainClock.autoAdvance = false
+        button.performClick()
+        repeat(500) {
+            compose.mainClock.advanceTimeByFrame()
+            // Time for the calls' own threads, so the frame that starts the read is the last one drawn.
+            Thread.sleep(20)
+            if (read.count { it.method == OtherApprovals.ONE } > before) return gate
+        }
+        throw AssertionError("never read again")
+    }
+
+    /** From the first frame after the busy answer the item read before is gone: nothing can be tapped on it. */
+    @Test
+    fun p16_theItemReadBeforeIsGoneFromTheFirstFrameAfterTheBusyAnswer() {
+        val gate = busyThenReadingAgain()
+        try {
+            absent("Title of payment")
+            absent("with your fingerprint")
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    /** The second read ends before the next frame is drawn, with the same version: "I have looked" is off all the same. */
+    @Test
+    fun p16_iHaveLookedIsAskedAnewHoweverQuicklyTheItemIsReadAgain() {
+        busyThenReadingAgain().countDown()
+        // The page's steps after the read, each on its own thread and back, with no frame between them.
+        repeat(20) {
+            Thread.sleep(10)
+            compose.mainClock.scheduler.runCurrent()
+        }
+        compose.mainClock.autoAdvance = true
+        waitFor(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitForIdle()
+        shown("Title of payment")
+        absent("with your fingerprint")
+        assertEquals(1, sent.size)
+    }
+
     @Test
     fun p18_p20_aLostAnswerIsAskedAboutThenResentWithTheSameId() {
         answers += Reply.NoConnection("timeout", sent = true)

@@ -325,7 +325,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     val back = { if (!onWay) (if (sent) onFresh() else onBack()) }
     // SD13, SD22: while the outbox keeps this person's confirmation there is no button; once it is closed, the list is read again.
     val held = heldWhere(setOf(NumberCheck.IN_PERSON)) { it["user"] == person.user }
-    WhenHeldEnds(held, onFresh)
+    WhenHeldEnds(held && !onWay, onFresh) // not while this page sends: the answer is its own
 
     fun send(what: Confirmation) {
         if (busy()) return

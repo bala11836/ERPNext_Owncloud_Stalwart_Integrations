@@ -160,7 +160,7 @@ object PrivateNetwork {
      */
     fun refusal(reply: Reply): String {
         val refused = (reply as? Reply.Answer)?.takeIf { it.status >= 400 }
-        if (refused?.fields?.get("reason") == SignedDecision.CLOCK_AHEAD) readable(refused.message)?.let { return it }
+        if (refused != null && SignedDecision.clockAhead(refused.fields)) readable(refused.message)?.let { return it }
         val code = refused?.fields?.get("code")
         return when (code) {
             "private_network_off" -> REFUSED_OFF

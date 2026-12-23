@@ -189,6 +189,11 @@ SETTINGS = (
             'nothing (outside_shift)', 0, 180),
     Setting('fence_keep_days', 45, 'number', 'Days site entry and exit times are kept', 'then deleted by the daily '
             'job; a missed check-in can be claimed only within these days', 1, 90),
+    # P349 (the owner and the MD, 19 and 21 December 2026): the person's own face on their phone for the "Looks like
+    # you" hint at their own check-in (own_face.py). The owner's switch; the phone learns it from bootstrap's `own_face`.
+    Setting('own_face_hint', 'no', 'yes_no', 'Offer the "Looks like you" hint at one\'s own check-in',
+            'yes: a person who agrees on their phone keeps a sealed copy of their own registered face there (never in '
+            'backups) and downloads the face model once; the server\'s check stays final', owner_only=True, phone=False),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),
@@ -351,6 +356,13 @@ SETTINGS = (
     Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
             'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
             owner_only=True, phone=False),
+    # P336, step 1 (owner and the MD, 22 December 2026): how fast the app worked, once a day through the reports' upload.
+    # The list never goes to a phone: each phone is told only yes or no for its own person (`speed_record_for`).
+    Setting('speed_record', 'yes', 'yes_no', 'Phones record how fast the app works',
+            'times, sizes and counts of the app\'s own calls, sent once a day; no: nothing is recorded or taken, and what a '
+            'phone has kept is deleted at its next start', owner_only=True),
+    Setting('speed_record_people_off', [], 'users', 'People whose phones record no speed',
+            'user accounts, one a line; empty: nobody is left out', owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -537,10 +549,11 @@ def _real_time(value):
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
 
 
-def trusted_users_problem(users, before, enabled):
-    """#391: an account newly put on `hr_link_trusted_users` must exist and be enabled ([enabled]: those of [users]
-    that are); one already on it may stay (a departed HR Head's account never counts anyway)."""
-    label = BY_KEY['hr_link_trusted_users'].label
+def trusted_users_problem(users, before, enabled, key='hr_link_trusted_users'):
+    """#391: an account newly put on `hr_link_trusted_users` (or on another `users` setting, `key`) must exist and be
+    enabled ([enabled]: those of [users] that are); one already on it may stay (a departed HR Head's account never counts
+    anyway)."""
+    label = BY_KEY[key].label
     for user in users or ():
         if user not in (before or ()) and user not in enabled:
             raise SettingError(f'{label}: {user} is not an enabled user account.', 'user_unknown')
@@ -906,6 +919,12 @@ def auto_check_out_hours(at=None):
     return stricter(then, now)
 
 
+def speed_record_for(found, user):
+    """P336: `speed_record` as it applies to this person: no while it is off, or for someone on the off list."""
+    off = {str(name).lower() for name in found['speed_record_people_off']}
+    return 'yes' if found['speed_record'] == 'yes' and str(user).lower() not in off else 'no'
+
+
 def for_phone(user):
     """bootstrap's `settings`, `settings_version` and `decision_windows` (P311: how late each kind of signed decision
     may arrive, and the kind of every call) for this person."""
@@ -919,6 +938,7 @@ def for_phone(user):
         from erpnext_drive_integrations.private_network import phone
         if not phone.ready():
             settings['private_network'] = 'no'
+    settings['speed_record'] = speed_record_for(found, user)
     from erpnext_drive_integrations.custom_hr import presence_rules
     return {'settings': settings, 'settings_version': settings_version(),
             'decision_windows': presence_rules.decision_windows(found)}

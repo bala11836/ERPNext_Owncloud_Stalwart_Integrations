@@ -268,7 +268,6 @@ class Checksum(unittest.TestCase):
 
 class Buildings(unittest.TestCase):
     def test_details_too_large_for_the_server_go_without_buildings_or_not_at_all(self):
-        from tests.test_site_map import ROOT
         server = (ROOT / 'erpnext_drive_integrations/custom_hr/site_map.py').read_text(encoding='utf-8')
         self.assertIn('\nMAX_DETAILS = 8 << 20 ', server)
         self.assertEqual(m.MAX_DETAILS, 8 << 20, 'the same limit as the server')

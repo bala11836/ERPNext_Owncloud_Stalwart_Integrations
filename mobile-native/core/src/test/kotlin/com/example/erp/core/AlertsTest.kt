@@ -2,6 +2,7 @@ package com.example.erp.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -99,6 +100,23 @@ class AlertsTest {
             assertTrue(maker.name, maker.steps.isNotEmpty())
             assertFalse(maker.name, maker.steps.joinToString().contains("will work") || maker.steps.joinToString().contains("guarantee"))
         }
+    }
+
+    /** P334: Android's question once on every phone; the card once, on three makers' phones, whatever was answered there. */
+    @Test
+    fun theBatteryQuestionComesFirstAndTheCardOnlyOnMakersWithTheirOwnSwitch() {
+        val carded = setOf(Maker.XIAOMI, Maker.OPPO, Maker.VIVO)
+        for (maker in Maker.entries) {
+            assertEquals("$maker, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = false))
+            assertEquals("$maker, card answered, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = true))
+            val card = BatteryStep.CARD.takeIf { maker in carded }
+            // "Allow" (free) and "Don't allow" lead to the same card; already free, Android's question is not needed.
+            assertEquals("$maker, allowed", card, batteryStep(maker, batteryFree = true, asked = true, cardDone = false))
+            assertEquals("$maker, refused", card, batteryStep(maker, batteryFree = false, asked = true, cardDone = false))
+            assertEquals("$maker, free before", card, batteryStep(maker, batteryFree = true, asked = false, cardDone = false))
+            for (free in listOf(true, false)) assertEquals("$maker, both done", null, batteryStep(maker, free, asked = true, cardDone = true))
+        }
+        assertEquals("Allow the app to run in the background, so approval alerts and check-ins arrive.", BATTERY_ASK)
     }
 
     @Test
@@ -223,12 +241,49 @@ class AlertsTest {
         // The sender's "unread" is the person's total over all rooms; "missed_calls" may ride along and is not read.
         assertEquals(AlertAction.Show(Slot.MESSAGE, "New message", Strength.QUIET, item = "!abc"), Alerts.handle(mapOf("room_id" to "!abc", "event_id" to "$2", "unread" to "5", "prio" to "normal", "missed_calls" to "1"), AlertState()).second)
         // Without a "prio", or with one the app does not know, a message is never silenced.
-        for (odd in listOf(mapOf("room_id" to "!abc"), mapOf("room_id" to "!abc", "prio" to "low"), mapOf("room_id" to "!abc", "prio" to ""))) {
+        val message = mapOf("room_id" to "!abc", "event_id" to "$3")
+        for (odd in listOf(message, message + ("prio" to "low"), message + ("prio" to ""))) {
             assertEquals(odd.toString(), Strength.ALERT, (Alerts.handle(odd, AlertState()).second as AlertAction.Show).strength)
         }
         // Whatever else that sender puts in is never shown.
-        val loaded = mapOf("room_id" to "!abc", "sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
+        val loaded = message + mapOf("sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
         assertEquals("New message", (Alerts.handle(loaded, AlertState()).second as AlertAction.Show).words)
+    }
+
+    /** P73, chat phase 4: the chat sender's push only in exactly its own shape; it never rings, and "nothing unread" clears. */
+    @Test
+    fun p73_onlyTheChatSendersExactShapeIsAChatPush() {
+        val message = mapOf("room_id" to "!abc:chat.example.com", "event_id" to "$" + "e".repeat(43), "unread" to "2", "prio" to "high")
+        assertEquals("message", Alerts.chatPush(message))
+        assertEquals("message", Alerts.chatPush(message - "unread" - "prio"))
+        assertEquals("read-chat", Alerts.chatPush(mapOf("unread" to "0", "prio" to "high")))
+        assertEquals("read meanwhile", "read-chat", Alerts.chatPush(message + ("unread" to "0")))
+        val held = Alerts.handle(message, AlertState()).first
+        for (bad in listOf(
+            emptyMap(), message - "event_id", message - "room_id", message + ("event_id" to ""),
+            message + ("room_id" to "abc"), message + ("room_id" to "!a b"), message + ("room_id" to "!a\nb"), message + ("room_id" to "!" + "a".repeat(200)),
+            message + ("event_id" to "abc"), message + ("event_id" to "$" + "a".repeat(255)),
+            mapOf("room_id" to "!abc", "unread" to "0"), mapOf("unread" to "3"), mapOf("unread" to "00"), mapOf("unread" to ""), mapOf("missed_calls" to "1"),
+            message + ("content" to "x".repeat(4096)), message + (1..20).associate { "f$it" to "x" },
+        )) {
+            assertEquals(bad.toString().take(120), null, Alerts.chatPush(bad))
+            assertEquals(bad.toString().take(120), held to AlertAction.Ignore, Alerts.handle(bad, held))
+        }
+        // A `room` beside the checked IDs is nobody's: the tap gets the room ID, and "nothing unread" still clears all.
+        val beside = "room" to "x".repeat(150)
+        assertEquals("!abc:chat.example.com", (Alerts.handle(message + beside, AlertState()).second as AlertAction.Show).item)
+        assertEquals(Alerts.handle(message, AlertState()), Alerts.handle(message + beside, AlertState()))
+        assertEquals(AlertState() to AlertAction.Remove(Slot.MESSAGE), Alerts.handle(mapOf("unread" to "0", beside), held))
+        // The same message pushed twice has one repeat key, whatever its counts say by then; a "nothing unread" has none.
+        val key = Alerts.repeatKey(message)
+        assertTrue(key != null && message.getValue("event_id") !in key && message.getValue("room_id") !in key)
+        assertEquals(key, Alerts.repeatKey(message + ("unread" to "3")))
+        assertNotEquals(key, Alerts.repeatKey(message + ("event_id" to "\$other")))
+        assertEquals(null, Alerts.repeatKey(mapOf("unread" to "0")))
+        assertEquals(null, Alerts.repeatKey(message + ("room_id" to "abc")))
+        // A signal that names its kind is the ERP's, whatever else it carries.
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "approval")))
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "")))
     }
 
     @Test

@@ -59,7 +59,7 @@ object ReceiverInbox : HeardQueue {
     var count by mutableIntStateOf(0)
         private set
 
-    /** Compose state (P300): the sealed copy cannot be read although the app is open; it stays until the person removes it. */
+    /** Compose state (P300): the sealed copy cannot be read although the app is open; it stays until the person removes it, or [forget] or the grant's end clears all. */
     var unreadable by mutableStateOf(false)
         private set
 
@@ -179,7 +179,7 @@ object ReceiverInbox : HeardQueue {
         val lists = texts.mapValues { decode(it.value) }
         damaged = lists.filterValues { it == null }.keys.toList()
         unreadable = damaged.isNotEmpty()
-        val kept = lists.values.filterNotNull().flatten()
+        val kept = lists.values.filterNotNull().flatten().distinctBy { it.requestId }
         if (kept.isNotEmpty()) items = NumberReceiver.keep(kept.filter { k -> items.none { it.requestId == k.requestId } } + items, null, now(context), keepMs(context))
         loaded = true
     }

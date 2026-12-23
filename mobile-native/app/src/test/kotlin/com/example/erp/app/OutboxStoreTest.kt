@@ -1893,12 +1893,20 @@ class OutboxStoreTest {
         store().keep(checkIn())
         // Counted by its file, never opened here (kept that way by PhoneFacesTest's x32 cases).
         java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
-        assertTrue("Marks that could not be sent: 1" in otherUnsent(app, emptyList()))
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
-        compose.onNodeWithText("Marks that could not be sent: 1", substring = true).assertExists()
+        compose.onNodeWithText("Number-check messages: 1. Also erased: 1 team mark the company system refused.", substring = true).assertExists()
         compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertIsDisplayed()
         compose.onNodeWithText("Cancel").assertIsDisplayed()
+    }
+
+    /** P300: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
+    @Test
+    fun p300_refusedTeamMarksHaveTheirOwnSentence() {
+        val two = "Also erased: 2 team marks the company system refused."
+        assertEquals(two, unsentWords(emptyList(), list = true, refused = 2))
+        assertEquals("1 saved on this phone not sent yet. Signing out erases them. $two", unsentWords(listOf(checkIn()), list = false, refused = 2))
+        assertNull(unsentWords(emptyList(), list = true, refused = 0))
     }
 
     /** P300: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */

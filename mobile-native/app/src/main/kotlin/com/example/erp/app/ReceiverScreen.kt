@@ -361,7 +361,7 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, allowedNow: (Con
             NumberReceiver.waitingWords(ReceiverInbox.count)?.let { Status(StatusKind.WAIT, it) }
             if (ReceiverInbox.unreadable) {
                 var removing by remember { mutableStateOf(false) }
-                Notice(StatusKind.WARN, if (removing) NumberReceiver.REMOVE_UNREADABLE else NumberReceiver.UNREADABLE)
+                Notice(StatusKind.WARN, if (removing) NumberReceiver.REMOVE_UNREADABLE else NumberReceiver.unreadableWords(allowed))
                 if (removing) {
                     OutlineButton("Yes, remove them", { removing = false; ReceiverInbox.dropUnreadable(context) }, danger = true)
                     OutlineButton("No, keep them", { removing = false })

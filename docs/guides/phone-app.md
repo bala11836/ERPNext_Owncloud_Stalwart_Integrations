@@ -163,9 +163,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
   good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
   so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person
-  removes them after a question. One team result that cannot be read never takes the others with it. After "account
-  disabled" or "no access" work that cannot be read is erased too, at the next unlock if the app is locked. A locked
-  app is never taken for damaged work.
+  removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
+  result that cannot be read never takes the others with it. After "account disabled" or "no access" work that cannot
+  be read is erased too, at the next unlock if the app is locked. A locked app is never taken for damaged work.
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.

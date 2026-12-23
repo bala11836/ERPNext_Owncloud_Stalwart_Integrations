@@ -178,6 +178,25 @@ class ReceiverInboxTest {
         assertEquals("[{\"sender\":\"+91\"}]", safe.get("waiting"))
     }
 
+    /** P300: an update made the old list readable again: both lists merge once, and the next write leaves only the normal name. */
+    @Test
+    fun p300_bothListsReadableAgainMergeOnce() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        val safe = Safe(app, "safe-receiver")
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        val old = safe.get("waiting")!!
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY WXYZ2345"))
+        val both = safe.get("waiting")!! // holds the first one too, so it stands under both names
+        ReceiverInbox.forget(app)
+        safe.put(mapOf("waiting" to old, "waiting-later" to both))
+        assertEquals(listOf("VERIFY ABCD2345", "VERIFY WXYZ2345"), ReceiverInbox.all().map { it.text })
+        assertFalse(ReceiverInbox.unreadable)
+        ReceiverInbox.done(ReceiverInbox.all().first())
+        assertNull(safe.sealed("waiting-later"))
+        assertTrue("WXYZ2345" in safe.get("waiting")!! && "ABCD2345" !in safe.get("waiting")!!)
+    }
+
     @Test
     fun keptSealedWhileTheAppIsOpen() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

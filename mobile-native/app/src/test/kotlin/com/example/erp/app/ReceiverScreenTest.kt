@@ -232,7 +232,7 @@ class ReceiverScreenTest {
             ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
             ReceiverInbox.all()
             show(allowed = true)
-            shown(NumberReceiver.UNREADABLE)
+            shown(NumberReceiver.unreadableWords(allowed = true))
             fun tap(label: String) = compose.onNode(hasText(label) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
             tap("Remove them from this phone")
             shown(NumberReceiver.REMOVE_UNREADABLE)
@@ -240,7 +240,27 @@ class ReceiverScreenTest {
             tap("Yes, remove them")
             compose.waitForIdle()
             assertNull(safe.sealed("waiting"))
-            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.UNREADABLE).fetchSemanticsNodes().size)
+            assertEquals(0, compose.onAllNodesWithText(NumberReceiver.UNREADABLE, substring = true).fetchSemanticsNodes().size)
+        } finally {
+            ReceiverInbox.forget(app)
+            Session.lock()
+        }
+    }
+
+    /** P300: the app may not receive text messages: it never says that new ones are still handed over. */
+    @Test
+    fun p300_withoutThePermissionNothingIsSaidOfNewMessages() {
+        val app = RuntimeEnvironment.getApplication()
+        ReceiverInbox.canSend = { false }
+        Session.open(ByteArray(32) { 5 })
+        try {
+            ReceiverInbox.forget(app)
+            Safe(app, "safe-receiver").put("waiting", "not a list")
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.all()
+            show(allowed = false)
+            shown(NumberReceiver.UNREADABLE)
+            assertEquals(0, compose.onAllNodesWithText("still handed over", substring = true).fetchSemanticsNodes().size)
         } finally {
             ReceiverInbox.forget(app)
             Session.lock()

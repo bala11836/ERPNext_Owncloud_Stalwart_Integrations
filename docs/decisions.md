@@ -14580,8 +14580,9 @@ check themselves in keep their existing workflows.
   instead of deleting them.
 - **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
   request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
-  many number-check messages wait, how many team marks were refused for good, and each of these that cannot be read.
-  Past the offline hours it says only how many, never what. Unsent chat messages are still not named (P331's entry).
+  many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
+  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
+  not named (P331's entry).
 - **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
   readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
   locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.
@@ -14589,8 +14590,8 @@ check themselves in keep their existing workflows.
   first; found while locked, at the next unlock, as before. It cannot be counted, so the person reads that work that
   could not be read was erased.
 - **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
-  checks", after a question; new messages are handed over meanwhile and sealed beside it. Before, the next message
-  replaced it, also when the app locked at the wrong moment.
+  checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
+  meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
 - **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
   request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
   decision.

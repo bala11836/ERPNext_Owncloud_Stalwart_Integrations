@@ -81,6 +81,10 @@ data class Zone(
     val proposedOn: LocalDateTime?,
     val decidedBy: String?,
     val decidedOn: LocalDateTime?,
+    /** F15 (b144): a drawn zone's on-site line (confirmed, words); null: not drawn, or the server does not say. */
+    val onSite: Pair<Boolean, String>? = null,
+    /** b144: the server says the zone was drawn on the map (`source` `drawn`). */
+    val drawn: Boolean = false,
 )
 
 /** The site's three settings; null: a value this app does not know. */
@@ -174,6 +178,8 @@ object Zones {
                 row.text("name") ?: return null, row.text("zone_label") ?: return null, row.text("shape") == "Circle",
                 ZoneState.of(row.text("status") ?: return null), row.number("radius_m"), row.number("area_m2"), row.list("points")?.size ?: 0,
                 row.person("proposed_by"), row.time("proposed_on"), row.person("decided_by"), row.time("decided_on"),
+                DrawnFence.onSite(r as Map<*, *>),
+                row.text("source") == "drawn",
             )
             if (row.bad) return null
             zone
@@ -186,7 +192,11 @@ object Zones {
 
     /** Z1: what the zone is, in a line: its kind, size and who proposed and decided it. */
     fun line(zone: Zone, now: LocalDateTime): String = listOfNotNull(
-        if (zone.circle) zone.radiusM?.let { "Circle of ${whole(it)} m around its centre" } ?: "Circle" else "Walked, ${zone.points} ${if (zone.points == 1) "point" else "points"}",
+        if (zone.circle) zone.radiusM?.let { "Circle of ${whole(it)} m around its centre" } ?: "Circle"
+        // P298 (M3 of the Opus review): a drawn zone says its area, so the approver sees how much it takes in.
+        else if (zone.drawn) "Drawn on the map, ${zone.points} ${if (zone.points == 1) "corner" else "corners"}" +
+            zone.areaM2?.let { ", " + FenceShape.areaWords(it.toDouble()).replaceFirstChar(Char::lowercase) }.orEmpty()
+        else "Walked, ${zone.points} ${if (zone.points == 1) "point" else "points"}",
         zone.proposedBy?.let { who -> "Proposed by $who" + zone.proposedOn?.let { ", ${Format.dateTime(it, now)}" }.orEmpty() },
         zone.decidedBy?.let { who -> "Decided by $who" + zone.decidedOn?.let { ", ${Format.dateTime(it, now)}" }.orEmpty() },
     ).joinToString("\n")
@@ -319,6 +329,8 @@ object Zones {
         "circle_invalid" -> "The centre or the radius is not right. Check the numbers."
         "area_too_small" -> "This circle is too small for a zone. Make the radius bigger."
         "area_too_large" -> "This circle is too big for a zone. Make the radius smaller."
+        // P298 (owner, 22 December 2026, #476): approving a drawing; the server's site_zones.OVER_THE_LIMIT_NOW.
+        "drawn_too_large" -> "This drawing is larger than the limit set now. Ask for a smaller one, or raise the limit in the settings."
         "zone_label_invalid" -> "This name cannot be used. Give a name of at most $LABEL_MAX letters."
         "zone_label_taken" -> "This site already has a zone with this name. Choose another name."
         "zone_limit_reached" -> "This site has as many zones as it may have. Stop using one first."
@@ -347,7 +359,7 @@ object Zones {
      * whose contract is known and not one of these has no zones, so a missing `outside_zones` there means "not outside";
      * an unknown or missing contract may be newer and stays strict.
      */
-    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "cd5d3d2ab7ee", "8e95269e8bd6", "2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "1c7fd88a7909", "bfb2db5c9d8d", "dc89fc661a31", "e3f44921a022", "0286ab0788c0", "38d2e50222a1", "6b6a70fde74a")
+    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "cd5d3d2ab7ee", "8e95269e8bd6", "2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "1c7fd88a7909", "bfb2db5c9d8d", "dc89fc661a31", "e3f44921a022", "6dbc54010b83", "21970997e75f", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c", "cbed8e6f3223", "a425e6c41bbe", "dd07727b38fe", "329b15b3ff9e", "89153dbb3a2b", "6b84afbca833", "015040a7ec2c", "e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced", "adeba4b6ab75", "f23f9c9640d5", "6b6a70fde74a", "eb477a05ee6f")
 
     fun zonesServer(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ZONE_CONTRACTS
 

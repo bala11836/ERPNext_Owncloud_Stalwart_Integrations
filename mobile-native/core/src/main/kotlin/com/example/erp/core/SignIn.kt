@@ -213,6 +213,8 @@ data class SignedIn(
     val officeMailbox: String? = null,
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
+    /** P349: the server offers the person's own face for the check-in hint (`own_face`); null on a server without it. */
+    val ownFace: OwnFace.Offer? = null,
 ) {
     /**
      * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
@@ -462,14 +464,69 @@ object SignIn {
         "0286ab0788c0",
         // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
         "cf96263c3e3f", "98e28489cc68",
+        // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
+        "6dbc54010b83",
+        // 21 Dec 2026, P298 after the Opus review (additive): 21970997e75f, `site_map` URL-encodes the site in its `url`.
+        "21970997e75f",
+        // 21 Dec 2026 (additive): 3140ae79b584, P298 merged with the owner's main 6e7fe5b7 (b931936690b6); both sides kept.
+        "3140ae79b584",
+        // 21 Dec 2026 (additive): 18bc581c5304, then `site_map_file` answers with no-store and nosniff.
+        "18bc581c5304",
+        // 21 Dec 2026 (additive): 5612f99a564c, then the site map upload only from the private side (Opus review).
+        "5612f99a564c",
         // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
         "dc89fc661a31",
         // 22 Dec 2026 (additive): e3f44921a022, P331 (98e28489cc68) merged with the owner's main 9fdbc5a1 (P310, dc89fc661a31); both sides kept.
         "e3f44921a022",
+        // 22 Dec 2026 (additive): 95a2582b83b6, P298 (5612f99a564c) merged with the owner's main 9fdbc5a1 (dc89fc661a31); both sides kept.
+        "95a2582b83b6",
+        // 22 Dec 2026 (additive): 29eb5338091d, then `propose_drawn` refuses over the corner cap first (the owner's review).
+        "29eb5338091d",
+        // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
+        "b71032abb88e",
+        // 22 Dec 2026 (additive): 132a8f3b2130, P298 (b71032abb88e) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "132a8f3b2130",
+        // 22 Dec 2026 (additive): 253800c10e1c, P298: corners nested too deep refused, a drawing's own largest area (also in `decide_zone`).
+        "253800c10e1c",
         // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
         "38d2e50222a1",
+        // 22 Dec 2026 (additive): d9f69f66ef7c, P298 (253800c10e1c) merged with the owner's main 73357ddca (P352/P353, 38d2e50222a1); both sides kept.
+        "d9f69f66ef7c",
+        // 21 Dec 2026 (additive): cbed8e6f3223, P349 on the owner's main 33a98440: the `own_face` call and bootstrap's `own_face` offer.
+        "cbed8e6f3223",
+        // 22 Dec 2026 (additive): a425e6c41bbe, P349 (cbed8e6f3223) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "a425e6c41bbe",
+        // 22 Dec 2026 (additive): dd07727b38fe, P349 (a425e6c41bbe) merged with the owner's main cca79145 (P352/P353, 38d2e50222a1); both sides kept.
+        "dd07727b38fe",
+        // 23 Dec 2026 (additive): 329b15b3ff9e, P349 (dd07727b38fe) merged with P298 (#476, d9f69f66ef7c); both sides kept.
+        "329b15b3ff9e",
+        // 22 Dec 2026 (additive): 89153dbb3a2b, P364's server part (admin work on a computer) on the owner's main a240569d (e3f44921a022).
+        "89153dbb3a2b",
+        // 22 Dec 2026 (additive): 6b84afbca833, P364's server part (89153dbb3a2b) merged with the owner's main 1385ee8a (P352/P353, 38d2e50222a1); both sides kept.
+        "6b84afbca833",
+        // 23 Dec 2026 (additive): 015040a7ec2c, P364 (6b84afbca833) merged with P349 on P298 (#482 on #476, 329b15b3ff9e); both sides kept.
+        "015040a7ec2c",
+        // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
+        // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
+        "e48a71ca195e", "43c4b34fe2cb",
+        // 0d1b73eaf3e8, P315 with `site` on `review_many` (mixed_sites), on his main 08b55513.
+        "0d1b73eaf3e8",
+        // 21 Dec 2026 (additive): e793d4c20318, P315 merged with the owner's main 8bcfa2bb (#447, #452 P313 72a591ce189d); both sides kept.
+        "e793d4c20318",
+        // 21 Dec 2026 (additive): 670cb2b9816b, the #457 review's review_many docstring on e793d4c20318.
+        "670cb2b9816b",
+        // 21 Dec 2026 (additive): af5aaa1d110a, P315 merged with the owner's main 6e64c2fc (#460 P316 b931936690b6); both sides kept.
+        "af5aaa1d110a",
+        // 22 Dec 2026 (additive): fc477f994ced, P315 (af5aaa1d110a) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "fc477f994ced",
+        // 22 Dec 2026 (additive): adeba4b6ab75, P315 (fc477f994ced) merged with the owner's main 2697ba4e (P352/P353, 38d2e50222a1); both sides kept.
+        "adeba4b6ab75",
+        // 23 Dec 2026 (additive): f23f9c9640d5, P315 (adeba4b6ab75) merged with P364 on P349 and P298 (#496, 015040a7ec2c); both sides kept.
+        "f23f9c9640d5",
         // 23 Dec 2026 (additive): 6b6a70fde74a, P24 adds attendance_day_cancel, attendance_days_approved and attendance_day_cancelled, the entry state Cancelled, an exception kind (core ApprovedDays), and half_day in my_attendance, team and entry.
         "6b6a70fde74a",
+        // 23 Dec 2026 (additive): eb477a05ee6f, P24 (6b6a70fde74a) merged with P315 on P364, P349 and P298 (#457, f23f9c9640d5); both sides kept.
+        "eb477a05ee6f",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -733,6 +790,7 @@ object SignIn {
             mailboxes = texts(answer["mailboxes"]), officeMailbox = text("office_mailbox"),
             // A number, or the number as text (the connection hands every field on as text).
             settingsVersion = (answer["settings_version"] as? Number)?.toInt() ?: text("settings_version")?.toIntOrNull(),
+            ownFace = OwnFace.offer(answer["own_face"]),
         )
         @Suppress("UNCHECKED_CAST")
         val sent = (answer["settings"] as? Map<String, Any?>).orEmpty()

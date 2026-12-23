@@ -87,16 +87,16 @@ class ExceptionsTest {
 
     @Test
     fun x4TheSummary() {
-        assertEquals("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026.", Exceptions.summary(one(rejection())))
+        assertEquals("Worker One: the day of 02-Dec-26 was rejected on 03-Dec-26.", Exceptions.summary(one(rejection())))
         assertEquals("A worker: the day was rejected.", Exceptions.summary(one(rejection("employee" to null, "employee_name" to null, "attendance_date" to null, "rejected_at" to null))))
-        assertEquals("EMP-1: the day of 2 Dec 2026 was rejected on 3 Dec 2026.", Exceptions.summary(one(rejection("employee_name" to null))))
+        assertEquals("EMP-1: the day of 02-Dec-26 was rejected on 03-Dec-26.", Exceptions.summary(one(rejection("employee_name" to null))))
         // The supervisor is a user ID: never shown.
         val said = Exceptions.summary(one(supervisor()))
-        assertEquals("The supervisor marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.", said)
+        assertEquals("The supervisor marked 6 of 50 workers by hand (12 %) between 01-Dec-26 and 07-Dec-26.", said)
         assertFalse(said.contains("@"))
-        assertEquals("The supervisor marked 6 of 48 workers by hand (12.5 %) between 1 Dec 2026 and 7 Dec 2026.", Exceptions.summary(one(supervisor("team_marks" to 48, "hand_mark_percent" to 12.5))))
-        assertEquals("Staff Two checked in or out without a location on 3 days between 1 Dec 2026 and 7 Dec 2026.", Exceptions.summary(one(noLocation())))
-        assertEquals("Someone checked in or out without a location on 1 day between 1 Dec 2026 and 7 Dec 2026.", Exceptions.summary(one(noLocation("employee" to null, "employee_name" to null, "no_location_check_ins" to 1))))
+        assertEquals("The supervisor marked 6 of 48 workers by hand (12.5 %) between 01-Dec-26 and 07-Dec-26.", Exceptions.summary(one(supervisor("team_marks" to 48, "hand_mark_percent" to 12.5))))
+        assertEquals("Staff Two checked in or out without a location on 3 days between 01-Dec-26 and 07-Dec-26.", Exceptions.summary(one(noLocation())))
+        assertEquals("Someone checked in or out without a location on 1 day between 01-Dec-26 and 07-Dec-26.", Exceptions.summary(one(noLocation("employee" to null, "employee_name" to null, "no_location_check_ins" to 1))))
     }
 
     @Test
@@ -119,7 +119,7 @@ class ExceptionsTest {
         val read = page(rejection(), "entry_details" to entry)
         assertEquals(listOf("Supervisor", "Process", "Technical", "Other"), read.causes)
         assertEquals(
-            listOf("Marked: present", "Shift: Day", "In: 08:00", "Recorded: 2 Dec 2026, 08:05", "Recorded without a location", "Remarks: Came late",
+            listOf("Marked: present", "Shift: Day", "In: 08:00", "Recorded: 02-Dec-26, 08:05", "Recorded without a location", "Remarks: Came late",
                 "Reason for rejecting: Not on site", "The engineer flagged it: Photo unclear"),
             read.details,
         )
@@ -130,7 +130,7 @@ class ExceptionsTest {
         assertFalse(read.details.any { "@" in it || "12.9" in it })
         val capture = mapOf("state" to "Rejected", "shift" to "Night", "captured_at" to "2026-12-02 22:00:00", "captured_offline" to true, "note" to "Two faces", "has_photo" to false)
         val fromCapture = page(rejection("entry" to null, "face_capture" to "FFC-3"), "capture_details" to capture)
-        assertEquals(listOf("Shift: Night", "Recorded: 2 Dec 2026, 22:00", "Recorded without signal, sent later", "Note: Two faces"), fromCapture.details)
+        assertEquals(listOf("Shift: Night", "Recorded: 02-Dec-26, 22:00", "Recorded without signal, sent later", "Note: Two faces"), fromCapture.details)
         assertEquals(listOf("Recorded without signal, sent later"), fromCapture.warnings)
         assertFalse(fromCapture.hasPhoto)
         assertEquals(emptyList<String>(), page(supervisor()).details)
@@ -237,11 +237,11 @@ class ExceptionsTest {
     fun x14OtherPeople() {
         val named = one(rejection("captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi",
             "rejected_by_role_word" to "Project Manager", "reviewed_by_name" to "Meena", "reviewed_by_role_word" to null, "reviewed_at" to "2026-12-04 10:00:00"))
-        assertEquals("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026 by Ravi (Project Manager).", Exceptions.summary(named))
-        assertEquals(listOf("Marked by Sam (Supervisor).", "Last reviewed 4 Dec 2026 by Meena."), Exceptions.people(named))
-        assertEquals("Sam (Supervisor) marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.",
+        assertEquals("Worker One: the day of 02-Dec-26 was rejected on 03-Dec-26 by Ravi (Project Manager).", Exceptions.summary(named))
+        assertEquals(listOf("Marked by Sam (Supervisor).", "Last reviewed 04-Dec-26 by Meena."), Exceptions.people(named))
+        assertEquals("Sam (Supervisor) marked 6 of 50 workers by hand (12 %) between 01-Dec-26 and 07-Dec-26.",
             Exceptions.summary(one(supervisor("supervisor_name" to "Sam", "supervisor_role_word" to "Supervisor"))))
-        assertEquals("no name: the supervisor stays unnamed", "The supervisor marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.",
+        assertEquals("no name: the supervisor stays unnamed", "The supervisor marked 6 of 50 workers by hand (12 %) between 01-Dec-26 and 07-Dec-26.",
             Exceptions.summary(one(supervisor("supervisor_role_word" to "Supervisor"))))
         assertEquals(emptyList<String>(), Exceptions.people(one(rejection())))
         // The detail hands every top field on as text: the same words.
@@ -331,7 +331,7 @@ class ExceptionsTest {
             listOf("Supervisor", "Process", "Technical", "Other", "Weather").map(Exceptions::causeWord))
         assertEquals("Already answered by Meena at 10:00.", Exceptions.answeredBy(one(rejection("reviewed_by_name" to "Meena", "reviewed_at" to "2026-12-04 10:00:00"))))
         assertEquals("Already answered by someone else.", Exceptions.answeredBy(one(rejection())))
-        assertEquals("Worker One's day was rejected, 2 Dec 2026", Exceptions.title(one(rejection())))
+        assertEquals("Worker One's day was rejected, 02-Dec-26", Exceptions.title(one(rejection())))
         assertEquals("Site A - open 4 days", Exceptions.rowLine(one(rejection())))
     }
 

@@ -9,7 +9,8 @@ otherwise; an Apple sign-in never counts). The lists change nothing, hold no sec
   presence incident does) and `sessions` (every sign-in session of the person ends: at once in the ERP's registry
   with their app tokens, and at the sign-in service in every application, as the kill switch does). Never for
   oneself; another admin only while a second admin with an enrolled phone key is left. Recorded in the Activity Log
-  (subject `block-person`) and the admin alerted (no names). Lifting is as before: `face_phone_lift` and
+  (subject `block-person`) and the admin alerted (no names); a block the database undid is alerted as not finished
+  until the person is blocked (`tell_unfinished`). Lifting is as before: `face_phone_lift` and
   `presence_incident_decide` (Lift) or the sign-in service's lift.
 * `face_phone_list`, `blocked_tablets`: the lists the admin's screens call revoke, lift and `tablet_allow` from.
   `face_phone_list` also answers the HR Head (HR Manager), who already removes and lifts face phones (NP-14); each
@@ -30,6 +31,9 @@ from erpnext_drive_integrations.custom_hr import presence_rules as rules
 RECORD = 'block-person'
 LIST_CAP = 500   # as the sign-up `pending` list
 DONE, NOTHING, FAILED = 'done', 'nothing_to_do', 'failed'
+# Both agreed by the owner, 22 December 2026 (#225, P319).
+UNFINISHED = 'A block of a person was not finished. Open the app and block the person again.'
+TOKEN_LEFT = "Not done: this person's phone may still send waiting work. Block the person again."
 PHONE = 'Field Face Phone'
 
 
@@ -67,6 +71,11 @@ def face_phone_list():
     user = frappe.session.user
     if not (access.is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
         presence.refuse(_('Only HR or the admin can see the face phones.'), 'not_allowed', frappe.PermissionError)
+    return read_face_phones()
+
+
+def read_face_phones():
+    """`face_phone_list` without its check of who asks (P364: `computer_changes`, after its own check)."""
     rows = frappe.get_all(PHONE, fields=[
         'name', 'user', 'state', 'face_granted', 'attested_at', 'last_contact', 'revoked_at', 'revoked_by',
         'revoked_reason', 'revoked_kind', 'revocation_lifted', 'lifted_by', 'lifted_at', 'lift_reason'],
@@ -92,8 +101,13 @@ def face_phone_list():
 def blocked_tablets():
     """The people whose tablet key is blocked at the sign-in service: `user`, `full_name`, `since`, `reason`. A
     sign-in service that cannot be read is a refusal (`signin_service_error`), never an empty list."""
-    from erpnext_drive_integrations.custom_hr import signin_service
     require_admin()
+    return read_blocked_tablets()
+
+
+def read_blocked_tablets():
+    """`blocked_tablets` without its check of who asks (P364, as `read_face_phones`)."""
+    from erpnext_drive_integrations.custom_hr import signin_service
     try:
         rows = signin_service.blocked_tablets()
     except signin_service.Unavailable as error:
@@ -186,17 +200,35 @@ def _suspend_key(user, reason):
 
 
 def _end_sessions(user, reason):
-    """ERP first (at once, so a failing sign-in service leaves nobody signed in here), then the sign-in service."""
+    """ERP first (at once, so a failing sign-in service leaves nobody signed in here), then the sign-in service. Ending
+    the send-only token logs its own error and goes on (`send_token.end`), so whether one is left is looked at here,
+    after the sign-in service was asked: a look that fails never stops that."""
     from erpnext_drive_integrations.custom_hr import signin_service
     presence.end_all_sessions(user)
+    unavailable = False
     try:
         try:
             signin_service.end_other_sessions(user, RECORD)
         except signin_service.Refused:   # its policy does not know the kill switch yet (as kill_switch.end)
             signin_service.end_second_device_sessions(user, RECORD)
     except signin_service.Unavailable:
-        return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': True}
+        unavailable = True
+    left = _send_token_left(user)
+    if unavailable:
+        return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': not left}
+    if left:
+        return {'outcome': FAILED, 'code': 'send_token_not_ended', 'ended_here': False}
     return {'outcome': DONE, 'ended_here': True}
+
+
+def _send_token_left(user):
+    """Whether a live send-only token of the person is left. One that could not be looked at counts as left."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    try:
+        return bool(send_token._live(user))
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{RECORD}: the send-only token could not be read')
+        return True
 
 
 def block_person(user, reason):
@@ -227,7 +259,41 @@ def block_person(user, reason):
     # P242: the owners first, so the Activity Log row says when none was told.
     told = _tell_owners_blocked() if _an_owner(user) else True
     record(admin, user, steps, reason, failed, owners_told=told)
+    if not failed:
+        _unfinished(user, 'resolved')
     return {'code': 'partly' if failed else 'done', 'user': user, 'steps': steps}
+
+
+def tell_unfinished(user):
+    """The database undid a block (`request_log.once`, `undone`): the key is suspended and the sign-ins are ended, but
+    the face phones are registered and the send-only token is live again, and the Activity Log row and the block's own
+    alert are gone. One critical admin alert, without a name, so it is not forgotten when nobody sends the block again."""
+    _unfinished(user, 'open')
+
+
+def _unfinished(user, state):
+    """One entry per person, so a second undone block repeats it and the finished block closes it. The key is a keyed
+    mark, which nobody can turn back into the person."""
+    from frappe.utils.password import get_encryption_key
+
+    from erpnext_drive_integrations.custom_hr import app_settings
+    from erpnext_drive_integrations.notifications import rules as notice_rules
+    try:
+        key = notice_rules.mark(get_encryption_key(), str(user or '').strip().casefold(), 'User', RECORD)
+        app_settings.alert(f'{RECORD}-unfinished-{key}', UNFINISHED, '', state=state, severity='critical')
+    except Exception:  # noqa: BLE001 - the block stands
+        frappe.log_error(title=f'{RECORD} alert not sent')
+
+
+def _not_done(steps, failed):
+    """What the alert says of the steps that failed. A send-only token that is left is ended by blocking again, not at
+    the sign-in service."""
+    sessions = steps['sessions']
+    by_hand = [name for name in failed if name != 'sessions' or sessions.get('code') != 'send_token_not_ended']
+    said = ['Not done: ' + ', '.join(by_hand) + '. Finish it at the sign-in service by hand.'] if by_hand else []
+    if sessions.get('ended_here') is False:
+        said.append(TOKEN_LEFT)
+    return ' '.join(said) or 'Every step was done.'
 
 
 def _an_owner(user):
@@ -280,9 +346,7 @@ def record(admin, user, steps, reason, failed, owners_told=True):
         from erpnext_drive_integrations.custom_hr import app_settings
         stamp = frappe.utils.now_datetime().strftime('%Y%m%d%H%M%S')
         app_settings.alert(f'{RECORD}-{stamp}', 'A person was blocked from the admin\'s phone',
-                           'Who and why is in the Activity Log (subject "' + RECORD + '"). ' + (
-                               'Not done: ' + ', '.join(failed) + '. Finish it at the sign-in service by hand.'
-                               if failed else 'Every step was done.'),
+                           'Who and why is in the Activity Log (subject "' + RECORD + '"). ' + _not_done(steps, failed),
                            severity='critical' if failed else 'warning')
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} alert not sent')

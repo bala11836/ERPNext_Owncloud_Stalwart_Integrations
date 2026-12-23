@@ -82,7 +82,7 @@ package com.example.erp.core
  * | B60 | key_unused_days                  | 7                  | 14          | 1, 90           | 0 → 1, 91 → 90 | "7"       |
  * | B61 | auto_check_out_hours             | 12                 | 10          | 1, 24           | 0, 25         | "12"       |
  * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
- * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
+ * | B63 | date_format                      | dd-MMM-yy          | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
  * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
  * | B65 | same_network_rule                | no                 | yes         | 1               | 2             | "nein"     |
  * | B66 | same_network_check_minutes       | 15                 | 20          | 15, 30          | 14, 31        | "15"       |
@@ -100,6 +100,7 @@ package com.example.erp.core
  * | B78 | fence_keep_days                  | 45                 | 30          | 1, 90           | 0, 91         | "45"       |
  * | B83 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
  * | B84 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
+ * | B85 | speed_record                     | no                 | yes         | 1               | 2             | "nein"     |
  * | B79 | boundary_corner_points           | yes                | no          | 0               | 2             | "nein"     |
  * | B80 | boundary_corner_offset_max_m     | 50                 | 30          | 5, 100          | 4, 101        | "50"       |
  * | B81 | boundary_corner_offset_manual_max_m | 15              | 10          | 5, 30           | 4, 31         | "15"       |
@@ -309,6 +310,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val fenceKeepDays: Int get() = this[FENCE_KEEP_DAYS]
     val tasksSoonDays: Int get() = this[TASKS_SOON_DAYS]
     val faceCountWindowDays: Int get() = this[FACE_COUNT_WINDOW_DAYS]
+    val speedRecord: Boolean get() = this[SPEED_RECORD]
     val boundaryCornerPoints: Boolean get() = this[BOUNDARY_CORNER_POINTS]
     val boundaryCornerOffsetMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MAX_M]
     val boundaryCornerOffsetManualMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M]
@@ -365,8 +367,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val KEY_UNUSED_DAYS = Whole("key_unused_days", "B60", "Sign in again after the app was not opened for", 7, 1, 90, "days", toNearestLimit = true)
         val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the company system's)", 12, 1, 24, "hours")
         val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the company system's)", "admin", listOf("admin", "all"))
-        val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
-        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
+        val DATE_FORMATS = listOf("dd-MMM-yy", "d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
+        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "dd-MMM-yy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
         /** The owner's switch (round 8): an own check-in without signal is kept on the phone and sent later (core `Outbox`). */
         val CHECK_IN_OFFLINE_ALLOWED = YesNo("check_in_offline_allowed", "B67", "Own check-in without signal, kept on the phone and sent later", true)
@@ -423,6 +425,9 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B83", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
         val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B84", "Faces: days hand marks are counted over", 7, 7, 30, "days")
 
+        /** B85 (P336, owner only; the server's default is yes): this person's phone records its own call times. A server that does not send it takes none: no. */
+        val SPEED_RECORD = YesNo("speed_record", "B85", "This phone records how fast the app works", false)
+
         /**
          * B79, B80 (P302, owner and MD, 19 Dec 2026): a site's edge recorded by tapping its corners (core BoundaryWalk
          * W27), and the longest typed distance to a corner nobody can reach (W29). The server refuses either way.
@@ -450,7 +455,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
             PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS, HR_ATTENDANCE_ON_PHONE,
             FENCE_TIMES, FENCE_SHIFT_MARGIN_MINUTES, FENCE_KEEP_DAYS,
-            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS,
+            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS, SPEED_RECORD,
             BOUNDARY_CORNER_POINTS, BOUNDARY_CORNER_OFFSET_MAX_M, BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M, BOUNDARY_CORNER_MIN_STOOD,
         )
 

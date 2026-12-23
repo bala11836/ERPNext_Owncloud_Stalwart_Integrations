@@ -41,6 +41,7 @@ class EraseRouteTest {
     private val oneBefore = oneAccount.get(null)
     private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val deskBefore = oneDesk.get(null)
+    private val eraserBefore = Account.eraser
 
     @After
     fun restore() {
@@ -49,6 +50,7 @@ class EraseRouteTest {
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         Account.wipeStepFault = {}
         Account.eraseReady = false
+        Account.eraser = eraserBefore
         note(false)
         Session.lock()
     }
@@ -58,11 +60,11 @@ class EraseRouteTest {
 
     private fun main() = Robolectric.buildActivity(MainActivity::class.java)
 
-    /** The account's own file cannot be cleared either (step 18, the last), so the earlier person's name is still on the phone. */
+    /** The account's own file cannot be cleared either (step 19, the last), so the earlier person's name is still on the phone. */
     @Before
     fun stuck() {
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").putString("name", NAME).commit()
-        Account.wipeStepFault = { if (it == 3 || it == 18) error("still broken") }
+        Account.wipeStepFault = { if (it == 3 || it == 19) error("still broken") }
         note(true)
     }
 
@@ -124,6 +126,40 @@ class EraseRouteTest {
         compose.onNodeWithText(EraseWords.QUESTION).assertIsDisplayed()
         assertTrue("the question", org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.filterTouchesWhenObscured)
         page.pause().stop().destroy()
+    }
+
+    /** The wipe finishes while the question is open: "Erase" erases nothing and shows no failure; the app opens. */
+    @Test
+    fun aWipeThatFinishesAsEraseIsTappedIsNoRefusal() {
+        var asked = 0
+        Account.eraser = { asked++; false }
+        fun refusals() = compose.onAllNodesWithText(EraseWords.REFUSED).fetchSemanticsNodes().size
+        Account.eraseReady = true
+        val page = Robolectric.buildActivity(EraseActivity::class.java).setup()
+        compose.waitForIdle()
+        compose.onNodeWithText(EraseWords.BUTTON).performClick()
+        compose.waitForIdle()
+        note(false) // the wipe's last write; the flag follows it a moment later
+        compose.onNodeWithText(EraseWords.YES).performClick()
+        compose.waitForIdle()
+        assertEquals("Android was not asked", 0, asked)
+        assertEquals("no failure text", 0, refusals())
+        Account.eraseReady = false
+        compose.waitForIdle()
+        assertTrue("the app opens", page.get().isFinishing)
+        page.pause().stop().destroy()
+        // Still due: a refusal by the phone is said, as before.
+        note(true)
+        Account.eraseReady = true
+        val again = Robolectric.buildActivity(EraseActivity::class.java).setup()
+        compose.waitForIdle()
+        compose.onNodeWithText(EraseWords.BUTTON).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(EraseWords.YES).performClick()
+        compose.waitForIdle()
+        assertEquals(1, asked)
+        assertEquals(1, refusals())
+        again.pause().stop().destroy()
     }
 
     /** No wipe due: the flag alone opens nothing, and no other app can open the page. */

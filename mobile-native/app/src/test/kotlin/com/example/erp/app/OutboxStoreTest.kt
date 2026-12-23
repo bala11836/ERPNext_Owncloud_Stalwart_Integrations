@@ -1963,16 +1963,37 @@ class OutboxStoreTest {
             compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}, list.value) } }
             compose.onNodeWithText("Not sent yet, and erased by signing out: Chat messages: 3.").assertIsDisplayed()
             compose.onNodeWithText("Concrete", substring = true).assertDoesNotExist()
-            // Past the offline hours the store is closed: the count it closed with, and only how many things.
+            // Past the offline hours, or Chat not opened since the app started: the number chat left, and only how many things.
             ChatStore.close()
+            assertNull("no number: not known", ChatStore.unsentCount(app))
+            val folder = ChatStore.dir(app).apply { mkdirs() }
+            assertTrue(ChatStore.note(folder, 2))
             assertEquals(3, ChatStore.unsentCount(app))
             list.value = false
             compose.onNodeWithText("At least 1 saved on this phone not sent yet. Signing out erases them.").assertIsDisplayed()
             compose.onNodeWithText("hat", substring = true).assertDoesNotExist()
-            // The app was started past the offline hours: chat is signed in, its store was never opened.
+            // Nothing waits: nothing is said, also without Chat opened.
+            ChatStore.unsent.clear()
+            assertTrue(ChatStore.note(folder, 0))
+            assertEquals(0, ChatStore.unsentCount(app))
+            assertTrue(otherUnsent(app, emptyList()).none { "hat" in it })
+            // Not known, damaged, or a new number that could not be written: never an old number.
+            for (kept in listOf("?", "", "-1", "two")) {
+                java.io.File(folder, "unsent").writeText(kept)
+                assertNull(kept, ChatStore.unsentCount(app))
+            }
+            assertTrue(ChatStore.note(folder, 0))
+            java.io.File(folder, "unsent.new").mkdirs()
+            assertFalse(ChatStore.note(folder, 1))
+            assertNull(ChatStore.unsentCount(app))
+            java.io.File(folder, "unsent.new").delete()
+            assertTrue(ChatStore.note(folder, 4))
+            // The wipe takes the number with the store; a late write never brings the folder back.
             ChatStore.forget(app)
             assertEquals("a wipe leaves no count", 0, ChatStore.unsentCount(app))
-            Safe(app).put(ChatStore.SESSION, "a chat session")
+            assertFalse(ChatStore.note(folder, 4))
+            assertFalse(folder.exists())
+            Safe(app).put(ChatStore.SESSION, "the next person's chat session")
             assertNull(ChatStore.unsentCount(app))
             assertEquals("Chat messages not sent yet could not be counted. Signing out erases them.", unsentWords(emptyList(), list = true, chatUnknown = true))
             assertEquals("This phone may hold more that is not sent yet. Signing out erases it.", unsentWords(emptyList(), list = false, chatUnknown = true))

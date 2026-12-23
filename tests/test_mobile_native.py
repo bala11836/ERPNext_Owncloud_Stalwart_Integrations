@@ -2400,6 +2400,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
         self.assertIn('Safe(context).remove(SESSION)', link)
         self.assertIn('Safe(context).remove(STORE_KEY)', link)
+        # P370: chat's own files hold one thing in the clear, the number of unsent messages, in the store's own folder.
+        self.assertEqual(link.count('FileOutputStream('), 1)
+        self.assertIn('out.write((count?.toString() ?: "?").toByteArray())', link)
+        matrix = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(matrix, r'FileOutputStream|writeText|writeBytes|openFileOutput')
         # The chat library's TLS helper is never fetched from a repository other than Google's and Maven Central.
         settings = (NATIVE / 'settings.gradle.kts').read_text(encoding='utf-8')
         self.assertNotIn('maven(', settings)

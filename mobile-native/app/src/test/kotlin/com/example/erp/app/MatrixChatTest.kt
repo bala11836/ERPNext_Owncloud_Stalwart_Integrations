@@ -274,7 +274,10 @@ class MatrixChatTest {
         }
     }
 
-    private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(File("unused"), "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
+    /** The store's folder; not there unless a test makes it. */
+    private var dir = File("unused")
+
+    private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(dir, "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
 
     /** Chat on the stand-in [server]; [front]: the Chat screen in front, so a failed read is tried again (after 10 ms). */
     /** The message content the app hands the library, as a stand-in (the real one is made natively); [text] kept to check. */
@@ -340,6 +343,71 @@ class MatrixChatTest {
         waitFor("the rooms") { rooms(second).size == 2 }
         assertNull(second.queued)
         runBlocking { withTimeout(5_000) { second.close().join() } }
+    }
+
+    /**
+     * P370, point 4: the number kept on the phone for the sign-out question: put right when chat opens, written before the
+     * library has a message (an app stopped there says one too many, never one too few), also from two rooms at once, lowered
+     * when one was sent or not taken, and never written again once chat is closed.
+     */
+    @Test
+    fun p370_c3_theNumberKeptOnThePhoneIsNeverTooLow() {
+        dir = java.nio.file.Files.createTempDirectory("chat").toFile()
+        val file = File(dir, "unsent")
+        fun says(what: String, n: String) = waitFor("$what: $n, it says ${file.takeIf { it.exists() }?.readText()}") { file.exists() && file.readText() == n }
+        try {
+            file.writeText("7") // left too high by an app stopped in between
+            val server = Server()
+            server.queue += "txn-1"
+            val chat = chat(server)
+            waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 && server.rooms.values.all { it.timelines.isNotEmpty() } }
+            says("counted anew", "1")
+            val a = timeline(server, "a-eng")
+            a.hold = CompletableDeferred()
+            actions(chat).send("a-eng", null, "One", "c1")
+            actions(chat).send("b-eng", null, "Two", "c2")
+            runBlocking { withTimeout(5_000) { a.sending.await() } }
+            assertEquals("before the library has it", "2", file.readText())
+            a.hold!!.complete(Unit)
+            says("both on their way", "3")
+            waitFor("both queued") { ChatStore.unsent.isEmpty() }
+            val told = server.queueTold!!
+            told.onUpdate("a-eng", RoomSendQueueUpdate.NewLocalEvent("txn-2"))
+            told.onUpdate("b-eng", RoomSendQueueUpdate.NewLocalEvent("txn-3"))
+            told.onUpdate("a-eng", RoomSendQueueUpdate.SentEvent("txn-1", "event-1"))
+            says("one sent, each counted once", "2")
+            a.refuse = true
+            actions(chat).send("a-eng", null, "Three", "c3")
+            waitFor("not taken") { ChatStore.unsent["c3"]?.failed == true }
+            told.onUpdate("a-eng", RoomSendQueueUpdate.CancelledLocalEvent("txn-2"))
+            says("one removed, one not taken", "1")
+            runBlocking { withTimeout(5_000) { chat.close().join() } }
+            assertEquals("1", file.readText())
+            told.onUpdate("b-eng", RoomSendQueueUpdate.SentEvent("txn-3", "event-3"))
+            Thread.sleep(100)
+            assertEquals("closed: nothing is written any more", "1", file.readText())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** The library cannot tell its queue: an earlier run's number stands until something is sent; then the number is not known. */
+    @Test
+    fun p370_c3_anUncountedQueueIsNeverKeptAsANumber() {
+        dir = java.nio.file.Files.createTempDirectory("chat").toFile()
+        try {
+            File(dir, "unsent").writeText("0")
+            val server = Server().also { it.queueFails = true }
+            val chat = chat(server)
+            waitFor("rooms") { rooms(chat).size == 2 && server.rooms["a-eng"]?.timelines?.isNotEmpty() == true }
+            assertEquals("0", File(dir, "unsent").readText())
+            actions(chat).send("a-eng", null, "One", "c1")
+            waitFor("queued") { timeline(server, "a-eng").sent.size == 1 }
+            assertNull(File(dir, "unsent").readText().toIntOrNull())
+            runBlocking { withTimeout(5_000) { chat.close().join() } }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     /** C21: no signal, or a call that never ends, holds up neither the rooms nor the closing. */

@@ -15207,9 +15207,14 @@ check themselves in keep their existing workflows.
     that (one exception under "Known limits"). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
     before.
   - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
-    word of them. Chat's store opens only when the person opens Chat, so for everybody whose chat is signed in and who did not
-    open Chat since the app started, on any day, the question says the messages could not be counted. It is not opened only to count. Once
-    Chat was open, the last count of this run of the app is used while it is closed.
+    word of them. Chat's store opens only when the person opens Chat, so the queue's number is also kept on the phone, in
+    chat's own folder: a number only, in the clear, never a word, a room or a person. A message can start to wait only while
+    Chat is open (no reply from an alert, no share into chat), so the number is written before a message enters the queue and
+    again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
+    puts it right. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
+    opened since this update or since its sign-in) or cannot be read or written. The number goes with the folder, so with
+    every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
+    It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
   it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
   write.
@@ -15223,7 +15228,7 @@ check themselves in keep their existing workflows.
   second part (drawn fences and the four points) go to him with the pull request.
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
-  `FenceWatch.kt`, `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`), `MatrixChat.kt` (`queued`),
+  `FenceWatch.kt`, `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row
   numbers are those of the agreed table of sentences, `c3` the four points) in `OutboxStoreTest`, `AccountTest`,
   `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,

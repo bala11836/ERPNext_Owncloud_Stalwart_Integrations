@@ -14905,6 +14905,63 @@ check themselves in keep their existing workflows.
   `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
 
+### The own-face hint: the person's own face on their phone for "Looks like you" — P349 (owner and MD, 19 and 21 December 2026)
+
+- **Why:** a person checking themselves in waits for the server's match to know whether the selfie will pass; a quick
+  hint on the phone saves a retake.
+- **Decided (the MD, 19 and 21 December 2026: "kept privately on the phone and never in backups"; the owner, 21
+  December 2026 on #225: "every phone that shows the hint downloads the face model once ... The server match stays
+  final"; the owner's agent, 21 December 2026: "`own_face` must refuse any call that doesn't come from the app's phone
+  sign-in"):**
+  - `custom_hr.face_api.own_face(version, consent_version)` (GET) answers the caller's own confirmed face only; it
+    takes no employee, so no other person's face can be asked for, and the caller's Employee counts only when its
+    user link counts (#391's stamp, `hr_writes.link_counts`; else no face, no offer, no model files). A waiting registration or a blocked face answers
+    `registered: false`.
+  - It answers only the phone app's own sign-in: our native app's checked token whose device is `phone`, and no
+    send-only token (`phone_app_only` otherwise). Chosen over the registered face phone (`face_download`'s
+    `device_id`) because most people who check themselves in have no registered face phone; the token's device is
+    set at the app's sign-in and is the one the request trace records. A cookie session's device is not taken.
+  - The phone keeps it sealed with its data key in the no-backup folder and wipes it wherever it wipes the face files
+    (sign-out, another person, deactivation, a key erase or new fingerprint, every emptying of the safe; for people with
+    face work also the server's wipe order), on a new
+    version, on `registered: false`, on a "no", when the sign-in ends by itself (refused, or too long unused; the yes
+    stays, so the same person's next sign-in fetches it again), and after `days_without_contact_wipe` of proven time; an
+    untrusted clock only locks it. The days are looked at when the app's process starts and whenever its screen
+    comes to the front (also locked, signed out, without signal or at "update needed"), when a start finds the offline
+    limit passed, at every start answer that lets the person in and at every use. An app that is never started looks at
+    nothing; its copy goes at its next start. At a sign-out the copy, its times, the yes and the role answer are parts of the wipe that
+    say whether they went: one that stays leaves the sign-out unfinished, and the next start runs the wipe again (P323).
+    "Remove my face from this phone" on My attendance takes the yes back: the yes first, then the copy, then the yes
+    once more if the storage refused it. Not finished (a full phone, a folder that cannot be deleted): an empty mark file
+    beside the copy holds it, nothing is fetched or asked while it stands, the row stays with one sentence, and the next
+    time the app starts or comes to the front finishes it. A face wipe with a part that stayed is done again the same way (an account switched off).
+    Known limit: a storage that refuses even an empty file holds the removal in the running app only. The hint never
+    refuses, delays or changes a check-in; nothing it decides is sent: a person without face work keeps the plain
+    camera and the model reads the given photo for the hint only.
+  - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
+    sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
+    model files are also listed for a person offered the hint (public model files only).
+  - `own_face` allows at most 30 calls an hour per person, fixed in code and not a setting (the owner's agent, 22
+    December 2026): a rate limit protecting the face service is a safety limit, not an operating choice.
+  - The phone drops its copy when the server's `model_id` differs from its own model (the owner's agent, 22 December
+    2026: "Numbers from two models must never be compared ... Drop it silently, show no hint until a new copy is made,
+    and treat it like 'Remove my face'"). The app names its model (`OwnFace.MODEL_ID`, equal to
+    `deployment/face-models.json`'s; a test keeps them equal). The usual path when the server changes its model: it
+    first answers `registered: false` (nobody is registered with the new model yet), so the copy goes and the yes stays;
+    once HR registered the person again, the phone notes that the yes met another model and shows no card. There is
+    then no asking, fetching or downloading until the app has a new model, the server a new sentence, or the person
+    signs in anew. Only a phone that still holds its copy when it hears of the other model (it missed the time without
+    a registration), or an updated app that finds a copy of its earlier model, drops the copy and the yes together: the
+    card asks once more. A new server model therefore needs an app version with that model for the hint to come back;
+    the check-in is not affected.
+- **The two sentences of a removal that is not finished (the owner, 23 December 2026: yes, #225 7982893996, C1):**
+  - the phone's storage is full: "Not removed yet. This phone is full. Free some space; the app then removes it by itself."
+  - any other reason: "Not removed yet. The app tries again when it is next opened."
+- **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
+  (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
+  `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP
+  `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.
+
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 
 - **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"

@@ -8,6 +8,7 @@ import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.Outcome
+import com.example.erp.core.OwnFace
 import com.example.erp.core.Reply
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
@@ -18,6 +19,8 @@ import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
+import com.example.erp.face.FaceLine
+import com.example.erp.face.OwnFaceKeep
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -52,6 +55,7 @@ class AccountTest {
     private val settingsBefore = SettingsInUse.now
     private val eraserBefore = Account.eraser
     private val freeBefore = Account.freeBytes
+    private val ownFaceClock = OwnFaceKeep.clock
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
@@ -379,6 +383,11 @@ class AccountTest {
         Account.freeBytes = freeBefore
         oneAccount.set(null, oneBefore)
         Account.reportsContact = BuildConfig.REPORTS_CONTACT
+        OwnFaceKeep.set(app, null, null, null)
+        OwnFaceKeep.removing = false
+        OwnFaceKeep.notRemoved.value = null
+        OwnFaceKeep.clock = ownFaceClock
+        OwnFaceKeep.upAtAnswer = null
     }
 
     /**
@@ -4355,6 +4364,132 @@ class AccountTest {
         for (name in listOf("state", "pause", "1-5-rows.bin", "batch-1-5.bin")) File(dir, name).writeText("x")
     }
 
+    /** P349: where the person's own face is kept; beside it the plain files with its times and with the role answer. */
+    private val ownFace get() = File(app.noBackupFilesDir, "own-face/own.sealed")
+
+    /** P349: this person's own face on the phone, as the app keeps it: their yes in the safe, the server's answer sealed, its times, the role answer. */
+    private fun keepOwnFace(server: Pretend, account: Account) {
+        val random = java.util.Random(1)
+        val numbers = java.nio.ByteBuffer.allocate(2048).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { repeat(512) { putFloat(random.nextGaussian().toFloat()) } }.array()
+        val answer = 200 to """{"message": {"user": "${server.user}", "registered": true, "employee": "EMP-0001", "version": "7", "model_id": "${OwnFace.MODEL_ID}",
+            "templates": ["${java.util.Base64.getEncoder().encodeToString(numbers)}"], "match_line": 0.6, "wipe_after_days": 3}}"""
+        server.scripted[OwnFace.CALL] = ArrayDeque(List(3) { answer }) // the start's own look may ask too
+        OwnFaceKeep.set(app, OwnFace.Offer(OwnFace.CONSENT, "4"), server.user, FaceLine.of(account))
+        assertTrue(Safe(app).put(OwnFaceKeep.CONSENT, "yes\n" + OwnFace.CONSENT))
+        OwnFaceKeep.refreshNow(app)
+        OwnFaceKeep.faceWork(app, false)
+        assertTrue("the own face is kept", ownFace.exists())
+        assertTrue("with its times", plain("own-face").isNotEmpty())
+        assertTrue("and the role answer", plain("own-face-work").isNotEmpty())
+    }
+
+    /** P349: nothing of the own face is left; its yes was in the safe. */
+    private fun assertNoOwnFace(why: String) {
+        assertFalse("$why: the own face is gone", ownFace.parentFile!!.exists())
+        assertEquals("$why: its times are gone", nothing, plain("own-face"))
+        assertEquals("$why: the role answer is gone", nothing, plain("own-face-work"))
+    }
+
+    /** P349: the time since the phone started, as the own face's days read it. */
+    private inner class OwnFaceDays(var up: Long = 1_000L) : com.example.erp.face.FaceClock {
+        override fun wall(context: Context) = wall
+        override fun up(context: Context) = up
+        override fun boot(context: Context) = 3
+        override fun networkNow(context: Context): Long? = null
+    }
+
+    /** P349 (review of 0e17bbebb): a sign-in that ended by itself takes the own face; the yes stays for the same person's next one. */
+    @Test
+    fun p349_theEndOfASignInTakesTheOwnFaceAndKeepsTheYes() = Pretend().use { server ->
+        val ends = mapOf<String, (Account) -> Unit>(
+            "a bare 401" to { a -> serverEndsIt(server, a) },
+            "too long unused" to { a -> wall += 40 * 86_400_000L; a.start() },
+        )
+        for ((why, end) in ends) {
+            val account = signedInAndOpen(server)
+            until("in") { account.door is Door.In }
+            keepOwnFace(server, account)
+            end(account)
+            assertTrue("$why: signed out", account.door is Door.Out)
+            assertFalse("$why: the own face is gone", ownFace.exists())
+            assertEquals("$why: the yes stays", "yes\n" + OwnFace.CONSENT, Safe(app).get(OwnFaceKeep.CONSENT))
+        }
+    }
+
+    /** P349: a phone without signal, opened every day: the offline limit's door comes first, and the own face goes all the same once its days passed. */
+    @Test
+    fun p349_theOwnFacePastItsDaysGoesBehindTheOfflineDoor() = Pretend().use { server ->
+        val days = OwnFaceDays()
+        OwnFaceKeep.clock = days
+        val account = offlineAfterAnAnswer(server)
+        assertTrue(open(account))
+        keepOwnFace(server, account)
+        running += 3 * 3_600_000L + 1
+        fun openedAfter(d: Int) {
+            days.up += d * 86_400_000L
+            account.start()
+            assertEquals(offlineStuck, account.door)
+        }
+        openedAfter(1)
+        Thread.sleep(300)
+        assertTrue("within its days", ownFace.exists())
+        openedAfter(2)
+        until("the own face goes") { !ownFace.exists() }
+    }
+
+    /** P349: and when the app's process starts (a push, an alarm, the icon), locked and before any answer. */
+    @Test
+    fun p349_theOwnFacePastItsDaysGoesWhenTheProcessStarts() = Pretend().use { server ->
+        val days = OwnFaceDays()
+        OwnFaceKeep.clock = days
+        keepOwnFace(server, signedInAndOpen(server))
+        OwnFaceKeep.upAtAnswer = null
+        days.up += 3 * 86_400_000L
+        startAgain()
+        until("the own face goes") { !ownFace.exists() }
+        assertFalse("and nothing else was wiped", Account.wipeDue(app))
+        assertTrue(storedRaw().isNotEmpty())
+    }
+
+    /** P349: a sign-out while a start answer is on its last lines: that answer leaves no role answer and no offer behind the wipe. */
+    @Test
+    fun p349_aStartAnswerDuringTheSignOutLeavesNothingOfTheOwnFace() = Pretend().use { server ->
+        val beforeLast = wipeSteps(server) - 2
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(503 to "{}"))
+        account.alertsAt("address-1") // refused once, so the next start tells it again
+        val told = java.util.concurrent.CountDownLatch(1)
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        val wiping = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        val before = server.asked.count { it == SignIn.REGISTER_PHONE }
+        lateinit var starting: Thread
+        account.onChange = {
+            // After the door was set, just before the own face's lines.
+            if (Thread.currentThread() === starting && server.asked.count { it == SignIn.REGISTER_PHONE } > before) {
+                told.countDown()
+                goOn.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        starting = Thread { account.start() }.apply { isDaemon = true; start() }
+        assertTrue("the answer is held", told.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        // The wipe is held before its last step, still under the account's lock: the face step is done, the person still named.
+        var steps = 0
+        Account.afterWipeStep = { steps = it; if (it == beforeLast) { wiping.countDown(); finish.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+        val out = Thread { account.signOut(null) }.apply { isDaemon = true; start() }
+        assertTrue("the wipe is held, after step $steps", wiping.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        goOn.countDown()
+        until("the start waits for the wipe, or ran past it") { starting.state == Thread.State.BLOCKED || !starting.isAlive }
+        finish.countDown()
+        out.join(5_000)
+        starting.join(5_000)
+        assertFalse(starting.isAlive || out.isAlive)
+        assertEquals("no role answer after the wipe", nothing, plain("own-face-work"))
+        assertNull("no offer either", OwnFaceKeep.offer)
+        assertTrue(account.door is Door.Out)
+    }
+
     /** What a finished wipe leaves: nothing of the person, no note, and no sign-in that can be taken up again. */
     private fun assertWiped(next: Account, why: String) {
         assertFalse("$why: the note is gone", Account.wipeDue(app))
@@ -4366,6 +4501,7 @@ class AccountTest {
         assertFalse("$why: the speed records are gone (P336)", PhoneReports.speedDir(app).exists())
         assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
         assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
+        assertNoOwnFace(why)
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)
@@ -4383,6 +4519,7 @@ class AccountTest {
             keptSiteMap()
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
+            keepOwnFace(server, account)
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
             Account.afterWipeStep = {}
@@ -4461,6 +4598,7 @@ class AccountTest {
             keptSiteMap()
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
+            keepOwnFace(server, account)
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }
@@ -4474,6 +4612,7 @@ class AccountTest {
                 assertEquals("the memory's own step", 0, DrawnWaiting.count)
             }
             assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
+            assertNoOwnFace("step $bad broken at the sign-out") // P349: two steps delete it, so one broken step never keeps it
             // The next start, with the step still broken: no crash, every step runs again, the note stays.
             Session.lock()
             ran.clear()
@@ -4496,6 +4635,7 @@ class AccountTest {
     @Test
     fun p323_aWipeStoppedHalfWayInTheLockLeavesNothingToTakeUp() = Pretend().use { server ->
         val account = signedInAndOpen(server)
+        keepOwnFace(server, account)
         Safe.wipeFault = { throw Broken() }
         try {
             account.signOut(null)
@@ -4504,6 +4644,7 @@ class AccountTest {
         }
         assertTrue("the note stays", Account.wipeDue(app))
         assertEquals("the sign-out says it is not finished", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertNoOwnFace("stopped half-way in the lock, at the sign-out")
         val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
         assertNull("no pair handed out", tokens.invoke(account))
         assertFalse("no sign-in taken up", account.opened())
@@ -4772,9 +4913,13 @@ class AccountTest {
             "the speed records" to { speedFiles(); stuck(PhoneReports.speedDir(app)) }, // P336
             "the phone reports" to { stuck(File(app.noBackupFilesDir, "phone-reports")) },
             "the kept site maps (P298)" to { stuck(ServerSiteMaps.dir(app)) },
+            "the own face's folder" to { stuck(ownFace.parentFile!!) }, // P349
+            "the own face's times" to { refusing("own-face") },
+            "the own face's role answer" to { refusing("own-face-work") },
         )
         for ((part, block) in parts) {
             val account = signedInAndOpen(server)
+            keepOwnFace(server, account)
             val end = block()
             try {
                 account.signOut(null)

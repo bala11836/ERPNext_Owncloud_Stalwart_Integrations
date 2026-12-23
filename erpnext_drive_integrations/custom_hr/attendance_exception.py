@@ -509,8 +509,8 @@ def _row(doc, user, now):
 
 def listing(site=None, state=None, kind=None, cancelled_days=None):
     """The exceptions for the signed-in reviewer: by default those not closed (Open and Under review), oldest
-    first, at most 200; `state` picks one state (Closed: newest first, so what was closed today is always there), `site`
-    one site, `kind` one kind. P24: an app that knows the kind Approved day cancelled says so with `cancelled_days` 1, or
+    first, at most 200; `state` picks one state (Closed: newest opened first, so a day cancelled today, opened and closed at
+    once, is there; an old problem closed today may fall outside the 200), `site` one site, `kind` one kind. P24: an app that knows the kind Approved day cancelled says so with `cancelled_days` 1, or
     asks for that kind; an older one cannot read a list with it, so it gets none of them."""
     user = require_reviewer()
     if state not in (None, '') and state not in rules.STATES:

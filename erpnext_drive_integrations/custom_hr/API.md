@@ -1277,7 +1277,8 @@ closed) and `days_open` (whole days since it was opened).
 Takes optionally `site` (one site), `state` (`Open`, `Under review` or `Closed`; any other value is refused with
 417, code `state_unknown`) and `kind` (`Rejection`, `Supervisor review`, `No-location review` or `Approved day cancelled`; otherwise `kind_unknown`). Without
 `state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, at most 200, oldest first;
-with `state` `Closed` newest first, so one closed today is always in it (P24). **`cancelled_days`** (P24), optional: `1` from an app
+with `state` `Closed` newest first by `opened_at`, so a day cancelled today is in it (it opens and closes at that moment); an old
+problem closed today may fall outside the 200 (P24). **`cancelled_days`** (P24), optional: `1` from an app
 that knows the kind `Approved day cancelled`. Without it, and without asking for that `kind`, the list leaves those out, because an
 older app cannot read a list that has them (they are always `Closed`, so only that list has any). Since 10 December 2026 (NP-11, NM-1) each exception here and in `attendance_exception_detail` also carries
 `captured_by_name`, `rejected_by_name`, `supervisor_name`, `reviewed_by_name` (as `entry`'s `captured_by_name`) and
@@ -1385,8 +1386,9 @@ else, any other state and an unknown name the answer is the same: `not_allowed` 
 
 The app knows the notice by its `reason` `day_cancelled` in `team_tasks.inbox.items` (`inform`), never by its sentence. The worker has no
 right to read the entry, so this is the only notice about an entry the Inbox gives them, only for their own cancelled day, with `path`
-`null`: nothing opens on the Desk, and the 4-hour mail has no link for it. While the
-notification service is off (`cloud_features.notifications`) the notice has no reason, and the app does not open it.
+`null`: nothing opens on the Desk, and the 4-hour mail has no link for it. **It depends on the notification service:** the reason
+is in that service's own record. While the service is off (`cloud_features.notifications`), or when writing that record fails, the
+notice has no reason, so it is not in the worker's Inbox, while the home still counts it.
 
 ### `attendance_day_cancel` (POST)
 

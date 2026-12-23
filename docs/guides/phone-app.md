@@ -95,6 +95,22 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shift and its margin; never a position or a route. Kept 45 days (`fence_keep_days`), then deleted. "I was at the site
   but missed my check-in" in HR sends an attendance request the approver decides with that day's times. Guide
   [site entry and exit times](fence-times.md); every text in [the texts](fence-times-texts.md).
+- **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
+  owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a
+  yes the phone downloads the face model once (Wi-Fi) and a sealed copy of the person's own confirmed face (never
+  anyone else's), kept in the app's no-backup folder. After the selfie it shows "✓ Looks like you" on a match and
+  nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
+  The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
+  "No, thanks", a tap on "Remove my face from this phone" (My attendance), when the sign-in ends by itself (the yes stays
+  for the same person's next sign-in), and after `days_without_contact_wipe` days without the server: the app looks at
+  each start and whenever it comes to the front, also locked or without signal. A removal the phone could not finish (a full phone) says so beside that
+  button and the next opening finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
+  from two models are never compared): first because nobody is registered with the new model yet, and after the person
+  is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
+  A person without face work keeps the plain check-in camera. The server sends the copy only
+  to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
+  record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
+  protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
@@ -291,7 +307,7 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   (`app_home`, tested by `tests/test_app_home.py`).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
-  `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
+  `face_standing`, `face_addon_manifest`, `face_addon_file`, `own_face` (P349), `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
   and Inbox calls, the notification and push calls. Answers and codes: `custom_hr/API.md`.
 - **Codes the app handles:** `no_access` (403), `account_disabled` (401, a disabled user, in the body and in the header `X-Unformat-Code`; the app wipes the faces it holds only on this code, never on a 401 without it), `sign_in_expired` (401), `refresh_reused` (401, P216: an old renewal token was used again after its newer pair; the sign-in was ended for safety, the person signs in again), `refresh_raced` (401, P216: another renewal of the same token won; ignored when the app's other request holds the new pair), `client_revoked` (401, P216: the app may not sign in now; nothing was ended, the app tries again later), `in_progress` (409), `request_id_used`,
   `limit_reached` (429), `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported`,

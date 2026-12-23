@@ -201,8 +201,8 @@ const val COMPUTER_LATER = "Sign in on a computer comes in a later build."
 /** The notice's heading, over its sentence. */
 const val COMPUTER_TITLE = "Computer sign-in"
 
-/** The date of Cockpit's first line with no breaking spaces, so "5 Dec 2026" is never split (the delta of 5 Dec, G-4). */
-fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0')
+/** The date of Cockpit's first line with no breaking spaces or hyphens, so "05-Dec-26" is never split (the delta of 5 Dec, G-4; P363). */
+fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0').replace('-', '\u2011')
 
 /**
  * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date, on one

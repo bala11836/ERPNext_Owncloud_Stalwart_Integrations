@@ -149,10 +149,17 @@ class ServerApprovalsTest {
 
     /** A document is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
     @org.junit.Before
-    fun unlocked() = Session.open(ByteArray(32) { 7 })
+    fun unlocked() {
+        Recover.reset()
+        Session.open(ByteArray(32) { 7 })
+    }
 
     @org.junit.After
-    fun locked() = Session.lock()
+    fun locked() {
+        Session.lock()
+        Recover.reset()
+        Recover.clock = android.os.SystemClock::elapsedRealtime
+    }
 
     /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
     @Volatile
@@ -219,8 +226,10 @@ class ServerApprovalsTest {
         }
     }
 
-    private fun waitFor(text: String) = try {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until(text) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun until(what: String, there: () -> Boolean) = try {
+        compose.waitUntil(WAIT_MS, there)
     } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
         // What the screen said instead, so a failure names it.
         val said = mutableListOf<String>()
@@ -229,14 +238,15 @@ class ServerApprovalsTest {
             node.children.forEach(::walk)
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
-        throw AssertionError("not shown: $text; shown: $said", e)
+        // GitHub's log prints one line number and no message: the caller's, not this helper's.
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
     /** b62: the button is waited for first; a list still being read has no row to tap yet. */
     private fun tap(label: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        until("$label, to tap") { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 
@@ -1231,19 +1241,20 @@ class ServerApprovalsTest {
     /**
      * The app's own seconds (its watcher's tick), one at every look, until `request_status` was asked [n] times. Not one
      * forced pass: "Checking by itself" shows from the first ask on, and a pass while that ask is on its way asks nothing.
+     * "Try again" is never offered meanwhile, also after an answer that says the server is still at it.
      */
     private fun secondsUntilAsked(n: Int) = compose.waitUntil(WAIT_MS) {
         val at = Recover.clock() + 1_000
         Recover.clock = { at }
         Recover.tick(open = true)
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        absent("Try again")
         read.count { it.method == Requests.STATUS } >= n
     }
 
     /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
     @Test
     fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
-        Recover.reset()
         answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
         statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
         openItem()
@@ -1262,25 +1273,30 @@ class ServerApprovalsTest {
     /** A pass that comes while the first check is still on its way asks nothing twice, and the app asks again by itself later. */
     @Test
     fun aPassDuringTheFirstCheckIsNotTheLastOne() {
-        Recover.reset()
         answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
         statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
-        val gate = java.util.concurrent.CountDownLatch(1)
-        statusHang = gate
-        openItem()
-        approve()
-        waitFor(com.example.erp.core.Recovery.ASKING)
-        compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
         val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
             "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
         statuses += done
         statuses += done
-        passNow()
-        compose.waitForIdle()
-        assertEquals(1, read.count { it.method == Requests.STATUS })
-        gate.countDown()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        statusHang = gate
+        try {
+            openItem()
+            approve()
+            waitFor(com.example.erp.core.Recovery.ASKING)
+            compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
+            passNow()
+            compose.waitForIdle()
+            // The checks run on the IO threads, which take their work in order: a second one started by the pass is almost certainly counted by now.
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {}
+            assertEquals("the pass asks nothing while the first check is on its way", 1, read.count { it.method == Requests.STATUS })
+        } finally {
+            gate.countDown()
+        }
         secondsUntilAsked(2)
         waitFor("Done: Approve.")
+        assertEquals("the first check, the one after it, and the reading of the first answer", 3, read.count { it.method == Requests.STATUS })
         assertEquals(1, sent.size)
     }
 

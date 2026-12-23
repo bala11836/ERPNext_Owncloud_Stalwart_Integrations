@@ -14361,5 +14361,7 @@ check themselves in keep their existing workflows.
   16 December snapshot. The first snapshot.debian.org time with .159 in `debian-security` is `20261220T084516Z`; the
   build takes `debian-security/<snapshot>` (`thinclient.py`, `sources`), so moving the snapshot is how the fix comes in.
   Owner, 22 December 2026: "go, rebuild with the chromium fix".
-- **Where:** the files above; the test round of the rebuilt version is recorded in the pull request. AI-assisted by
-  Claude Code.
+- **Where:** the files above; SOP `docs/sop/thin-client-image.md` (step 1: moving `debian.snapshot` for a security
+  fix); guide `docs/guides/thin-clients.md` sections 16 (the base made from the pinned Debian snapshot) and 17 (build
+  once: the round tests the one image that is released); the test round of the rebuilt version is recorded in the pull
+  request. AI-assisted by Claude Code.

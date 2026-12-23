@@ -57,12 +57,15 @@ discussion that led to a decision is not repeated here.
   and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until
   a sign-out. More's "Reporting on" line names the speed record only while it is on for the person (their OK and
   `speed_record`); before, it looked at the OK alone, which nothing could give.
-- **Until the new OK:** no speed record is taken or sent. The phone reports of a person who had tapped OK before go on:
-  they read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK sends
-  neither, as before.
+- **Until the new OK:** no speed record is taken or sent, and nothing measured before it is recorded later: a call on
+  its way at the OK, or a queue item tapped before it, gives no record (`On.from`, `SpeedRecord.madeSince`; an item whose
+  time cannot be told gives none either).
+- **Our proposal, to be confirmed by the owner:** the phone reports of a person who had tapped OK before go on until the
+  new OK. They read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK
+  sends neither, as before.
 - **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The
   setting is not changed here; its default is yes. The owner switches it off with no, or for one person with
-  `speed_record_people_off`.
+  `speed_record_people_off`. Switched to yes later, it begins without a new notice for everyone who tapped this OK.
 - **Alternatives:** holding the phone reports back too until the new OK (a crash in between would go unreported, with
   nothing new to agree to about them); a version number in place of the second yes (a kept value to convert, for the same effect).
 - **Where:** `mobile-native/app/.../Account.kt` (`reportsNoticeDue`, `reportsNoticeRead`, `speedAllowed`),
@@ -85,7 +88,7 @@ discussion that led to a decision is not repeated here.
 - **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
   in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
   older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
-  file beside them (a keyed hash of the person, a day, a count) is not.
+  file beside them (a keyed hash of the person, a day, a count, when the recording began) is not.
 - **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
   itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
 - **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the

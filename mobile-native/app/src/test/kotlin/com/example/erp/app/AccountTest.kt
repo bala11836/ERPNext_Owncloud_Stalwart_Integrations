@@ -4655,6 +4655,42 @@ class AccountTest {
         assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
     }
 
+    /** P336: the tap on OK itself begins the recording, only while the setting is yes; a call on its way at the tap is not in it. */
+    @Test
+    fun p336_theOkBeginsTheRecordingOnlyWhileTheSettingIsYes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val working = { Thread.getAllStackTraces().keys.any { it.name == "phone-report-start" } }
+        until("the start's own look ends") { !working() }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val settings = SettingsInUse.now
+        SpeedCatcher(app).use { speed ->
+            fun call() = Speed.begin("frappe.ping", java.util.UUID.randomUUID().toString())
+            fun rowsAfterTheOk(yes: Boolean): Int {
+                speed.noticed(false)
+                speed.start(record = false)
+                SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, yes)!!
+                val onItsWay = call()
+                account.reportsNoticeRead()
+                until("the OK's own work ends") { !working() }
+                Speed.ended(onItsWay)
+                Speed.ended(call())
+                Speed.flush(waitMs = 5_000)
+                return speed.files().sumOf { it.name.split("-")[1].toInt() }
+            }
+            try {
+                one.set(null, account)
+                assertEquals("the setting is no", 0, rowsAfterTheOk(false))
+                assertEquals("the call begun after the OK", 1, rowsAfterTheOk(true))
+            } finally {
+                until("nothing runs on") { !working() }
+                SettingsInUse.now = settings
+                one.set(null, before)
+            }
+        }
+    }
+
     /**
      * P331 (the reviews of a697b1608 and b33d59e38): the sign-in ends just after [PhoneReports.signedIn] read who it is (played
      * at that very read). The notice is then not due, as nobody is in, and still nothing is allowed: it was not read.

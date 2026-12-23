@@ -239,12 +239,14 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
 - **Whose:** only after the person tapped OK on the reports' notice that names it (its text since 23 December 2026; an OK
   on the one before allows none, `Account.speedAllowed`). From that OK on it is on while `speed_record` is yes for the
-  person, which is its default; nothing else switches it on. Another person signing
+  person, which is its default; nothing else switches it on. Nothing from before that is recorded: a call on its way
+  then, or a queue item tapped earlier, gives no record. With the setting on no at the OK and yes later, the recording
+  begins at the phone's next start without a new notice. Another person signing
   in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
   recorded or sent.
 - **Kept:** the records sealed with the reports' key, at most 1 MB; older than 7 days they are never sent and are deleted
   when the app next starts or writes; the oldest go first, and the next batch says how many. A small file beside them is
-  not sealed: a keyed hash of the person, a day and a count.
+  not sealed: a keyed hash of the person, a day, a count and when the recording began.
 - **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
   reports' own rules (a batch without an answer waits and goes again unchanged).
 - **Never in the way:** a call only hands its record over; a full queue or a fault of the recording loses records, never

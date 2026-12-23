@@ -35,7 +35,10 @@ import java.util.zip.GZIPOutputStream
  *   reports', and its epoch stops what is still in memory or on its way.
  * - **Kept** as the reports are (their key, in their folder): at most [WAITING_BYTES] of rows waiting and one batch made of
  *   as much (base64: a third more), under 1 MB in all; older than 7 days: never sent, gone when the app next starts or writes
- *   ([trim]); the oldest go first and are counted. Not sealed: [STATE], a keyed hash of the person, a day and a count.
+ *   ([trim]); the oldest go first and are counted. Not sealed: [STATE], a keyed hash of the person, a day, a
+ *   count and when the recording began.
+ * - **Nothing from before it began:** a call on its way then, or an item tapped before, gives no row (the person's OK, or
+ *   the setting's yes, may have come in between).
  * - No timer and no wake-up: rows are written at [BUFFER] of them, at the first one after [FLUSH_MS], when the app is left
  *   and at the end of a send job.
  */
@@ -53,8 +56,12 @@ internal object Speed {
     const val ROWS_MOST = 30_000
     const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
-    /** Whose rows, since which epoch, the day the last batch was made, rows dropped since. Only [line] touches it. */
-    private class On(val who: String, val e: Int, var day: Long, var dropped: Long)
+    /**
+     * Whose rows, since which epoch, the day the last batch was made, rows dropped since, when the recording [began] (its
+     * wall time by the server's clock; [Long.MAX_VALUE]: not known). [from]: the same as [System.nanoTime]; null: before
+     * this process. Only [line] touches it.
+     */
+    private class On(val who: String, val e: Int, var day: Long, var dropped: Long, val began: ClockMark, val from: Long? = null)
 
     private var on: On? = null
     private val buffer = ArrayList<String>()
@@ -102,9 +109,10 @@ internal object Speed {
         app = context.applicationContext
         val e = PhoneReports.epochNow()
         post {
-            val kept = runCatching { file(STATE).readText().split("\n") }.getOrNull()?.takeIf { it.size == 3 }
+            val kept = runCatching { file(STATE).readText().split("\n") }.getOrNull()?.takeIf { it.size == 6 }
             if (kept == null || !Account.speedAllowed(app!!) || PhoneReports.moved(e) || ending()) return@post
-            val me = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L)
+            val began = ClockMark(kept[3].toLongOrNull() ?: return@post, kept[4].toLongOrNull() ?: return@post, kept[5].toIntOrNull() ?: return@post)
+            val me = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L, began)
             on = me
             trim(me)
         }
@@ -116,7 +124,7 @@ internal object Speed {
     /** A call is over (once per call). */
     fun ended(times: CallTimes, why: String? = null) {
         times.stop(why)
-        if (app != null) post { add(times.startedIn) { times.row(net(), open()) } }
+        if (app != null) post { add(times.startedIn) { if (on?.from?.let { times.began - it < 0 } == true) null else times.row(net(), open()) } }
     }
 
     /** [item] left the offline send queue ([end]: core [SpeedRecord.WAIT_ENDS]). */
@@ -124,7 +132,7 @@ internal object Speed {
         if (app == null) return
         val e = PhoneReports.epochNow()
         val at = runCatching(now).getOrNull() ?: return
-        post { add(e) { SpeedRecord.wait(item, end, at, offsetS, open()) } }
+        post { add(e) { if (on?.let { SpeedRecord.madeSince(item, it.began) } == true) SpeedRecord.wait(item, end, at, offsetS, open()) else null } }
     }
 
     private fun add(e: Int, row: () -> String?) {
@@ -177,10 +185,14 @@ internal object Speed {
         dir().deleteRecursively() // off, or another person's
         if (!record) return
         dir().mkdirs()
-        on = On(who, e, today(), 0).also(::save)
+        val at = SendJob.clock(app!!)
+        val offset = serverOffset()
+        on = On(who, e, today(), 0, at.copy(wallMs = offset?.let { at.wallMs + it * 1000 } ?: Long.MAX_VALUE), System.nanoTime()).also(::save)
     }
 
-    private fun save(me: On) = PhoneReports.write(file(STATE), me.e, "${me.who}\n${me.day}\n${me.dropped}".toByteArray())
+    private fun save(me: On) = PhoneReports.write(file(STATE), me.e, with(me.began) { "${me.who}\n${me.day}\n${me.dropped}\n$wallMs\n$sinceBootMs\n$boot" }.toByteArray())
+
+    private fun serverOffset(): Long? = runCatching { OutboxStore.of(app!!).clockOffsetS }.getOrNull()
 
     private fun dir() = PhoneReports.speedDir(app!!)
 
@@ -215,7 +227,7 @@ internal object Speed {
         val rows = waiting.sumOf { it.third }
         val now = System.currentTimeMillis()
         // The header's times by the server's clock, where its offset is known: it refuses one more than 10 minutes ahead.
-        val offset = runCatching { OutboxStore.of(app!!).clockOffsetS }.getOrNull()
+        val offset = serverOffset()
         fun at(ms: Long) = Instant.ofEpochMilli(ms + (offset ?: 0) * 1000).toString()
         val fields = JSONObject().put("report_id", UUID.randomUUID().toString()).put("kind", KIND)
             .put("occurred_at", at(minOf(waiting.first().second, now))).put("taken_at", at(now))

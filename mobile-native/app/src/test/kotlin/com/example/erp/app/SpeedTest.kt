@@ -207,12 +207,46 @@ class SpeedTest {
             started()
             assertFalse("the old text", folder.exists())
             speed.noticed(true)
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS // the setting is no, or an older server sends none
+            started()
+            assertFalse("the OK alone", folder.exists())
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
             started()
             assertEquals("a text that names it", 1, speed.files().size)
         } finally {
             PhoneReports.signIn = before
             SettingsInUse.now = settings
             ok.edit().clear().commit()
+        }
+    }
+
+    /** Nothing measured before the recording began (the OK, or the setting's yes) is a row, also not after a restart of the app. */
+    @Test
+    fun whatBeganBeforeTheRecordingGivesNoRow() {
+        val clock = SendJob.clock
+        fun item(tapped: Long) = com.example.erp.core.Pending(UUID.randomUUID().toString(), "frappe.ping", emptyMap(), "a", "d", "k", "u", tapped, mark = com.example.erp.core.ClockMark(tapped, tapped, 3))
+        fun at(ms: Long) = { com.example.erp.core.ClockMark(ms, ms, 3) }
+        try {
+            SendJob.clock = { com.example.erp.core.ClockMark(50_000, 50_000, 3) }
+            speed.start(record = false)
+            val early = call()
+            speed.start()
+            val late = call()
+            Speed.ended(early)
+            Speed.ended(late)
+            assertEquals("the call begun after it alone", 1, speed.rows().size)
+            val before = item(49_000)
+            val after = item(51_000)
+            for (one in listOf(before, after)) Speed.waited(one, "done", at(60_000), null)
+            assertEquals(listOf(after.id), speed.rows().map { it["id"] })
+            // The app starts again with the OK given: the same line between them; a call needs none.
+            Speed.stopped()
+            Speed.install(app)
+            Speed.ended(call())
+            for (one in listOf(before, after)) Speed.waited(one, "done", at(70_000), null)
+            assertEquals(listOf("call", "wait"), speed.rows().map { it["k"] })
+        } finally {
+            SendJob.clock = clock
         }
     }
 

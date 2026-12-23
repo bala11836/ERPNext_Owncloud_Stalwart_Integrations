@@ -273,6 +273,69 @@ change, and the sign-out question names it.
 **Setup checklist.** (1) The owner checks `phone_admin_roles` (Phone App Settings). (2) The admin is enrolled on a
 phone key and checks in. (3) At least two enabled admins, so neither is the last.
 
+## Admin work on a computer, confirmed on the key phone (P364)
+
+**Workflow.** An admin at their own signed-in computer reads the admin lists there and may **start** the change of one
+setting: the new value and a reason. The computer then shows a QR code. The admin scans it with the app on their key
+phone, sees the setting, "now" and "after", the reason and where it was started, and confirms with the fingerprint or
+taps "Not me". Only then is the setting saved. This page describes the server part; the computer's page and the
+phone's screens are later pull requests of P364; until then there is no screen for it.
+
+**Logic.**
+- **These calls save no setting from the computer.** The Desk's own settings pages are another way: an admin's computer
+  sign-in can still save there without the phone until the last part of P364 closes them. `computer_change_start` tries
+  the value on a copy with the page's own checks (an empty value is its default, and is shown as that number) and keeps
+  one waiting change (Computer Change Request): person, setting, value before, new value, reason, end time and the
+  computer sign-in. One waiting change a person; a new one cancels the older.
+- **The QR code** holds `ERP-CHANGE:1:` and a random ID (128 bits): no value, no name, no web address. The ID opens
+  nothing by itself.
+- **The phone** fetches the change with its own sign-in (`computer_change`) and sends the signed call every settings
+  change of the phone uses, `admin_setting_set`, with the ID beside it (`computer_request`): the phone key signs the
+  setting, the value before, the new value, the reason, the ID and the request ID. Keys, signature format, the one-use
+  mark and the signature's time limits are unchanged.
+- **The save** (`computer_changes.confirm`) is one transaction, always in this order: the request ID; the guard of every
+  approval (key phone, check-in, signature); the change's row locked, then: same person, still waiting, in time, the
+  computer still signed in, every value equal to what was started; the setting locked and equal to "before"; the save
+  through the page's own checks; the stored value read again, which must be the one shown (`not_saved`); the row closed. Any refusal undoes all of it. A second confirmation waits for the row
+  and gets `change_gone`; a lost answer sent again under its request ID gets the first answer.
+- **What is shown is what is saved.** Every settings page stores the value its checks worked out, never the raw one. A
+  reason or value with characters nobody can see (control characters, marks that turn the writing direction) is refused
+  (`text_not_allowed`); the joiners Indian scripts need inside a word are allowed in the reason. While another security
+  setting of the app or face page was changed outside its page, no setting of that page is saved from the phone or the
+  computer, by the owner either: the save would make it official unseen. The page in the ERP shows it; the owner
+  confirms or restores it there. The reason is shown as it was stored: Frappe may take markup out of it.
+- **After a save every empty field holds its default.** All seven settings pages write the default into a field that was
+  empty, at the first save of the page, whichever field was changed. From then on the site keeps that value: **a later
+  change of a default in the code does not reach a site whose page was ever saved.** Such a change needs a patch, or
+  the new value set on each site. A tick box is different: one added to a page that was saved before has no stored
+  value until the next save, Frappe reads it as off, and that save stores off, whatever its default is. A new tick box
+  that should be on needs a patch too.
+- **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
+  everyone, the owner included; the owner changes them on the key phone.
+- **Which computer:** only a browser session made by a verified sign-in with a device mark in
+  `computer_changes.COMPUTER_DEVICES` (today: signed in by the key phone, `qr`), not older than
+  `second_device_max_hours`; never an app token, an API key or a password session. Closed until known: the mark a
+  computer sign-in with the passkey gets is read on the test site first (SOP below).
+- **"Not me"** (`computer_change_stop`) cancels the change, also one that has run out, and tells every owner (ERP notice
+  and mail) and the admin alert inbox (critical) without a name or a value. It needs no fingerprint: it only stops.
+- **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
+  sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
+  another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
+  once an hour for the same person and change. A change nobody confirmed is deleted after
+  `computer_change_keep_days` (30, 7 to 90). The code in the QR and the computer's session are read by no role in the ERP.
+
+**Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
+computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`
+(`computer_list`, `computer_change_start`, `computer_change_status`, `computer_change_cancel`; for the phone
+`computer_change`, `computer_change_stop` and `admin_setting_set`), the settings `computer_change_minutes` and
+`computer_change_keep_days` in `custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+Tests: `tests/test_computer_changes.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
+
+**Setup checklist.** (1) The owner checks `computer_change_minutes` (Phone App Settings; 5, 2 to 10). (2)
+`decision_signature` is on: without signatures no change can be started on the computer or confirmed; the lists can
+still be read. (3) The owners are named on the server
+(`custom_hr_owners`), so a "Not me" reaches them. (4) The device mark is read on the test site.
+
 ## Sending while the phone is locked: the send-only token (owner, 6 December 2026)
 
 **Workflow.** The person works on their key phone as before; what they finish without signal (an own check-in, team

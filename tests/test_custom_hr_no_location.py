@@ -650,7 +650,7 @@ class RoleWords(More):
         self.assertEqual(s.sole_site('sup@x'), 'S1', 'a switched-off site does not count')
         rows = s.with_names([Row(user='en@x'), Row(user='pm@x')], 'user', site_of=s.sole_site)
         self.assertEqual([r['user_role_word'] for r in rows], ['Engineer', None])
-        self.assertIn('site_of=service.sole_site', source('admin_tools', 'face_phone_list'))
+        self.assertIn('site_of=service.sole_site', source('admin_tools', 'read_face_phones'))
 
     def test_the_exception_rows_name_every_person(self):
         x = self.m.exception

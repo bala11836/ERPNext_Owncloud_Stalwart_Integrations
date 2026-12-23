@@ -468,6 +468,10 @@ object SignIn {
         "e3f44921a022",
         // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
         "38d2e50222a1",
+        // 22 Dec 2026 (additive): 89153dbb3a2b, P364's server part (admin work on a computer) on the owner's main a240569d (e3f44921a022).
+        "89153dbb3a2b",
+        // 22 Dec 2026 (additive): 6b84afbca833, P364's server part (89153dbb3a2b) merged with the owner's main 1385ee8a (P352/P353, 38d2e50222a1); both sides kept.
+        "6b84afbca833",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

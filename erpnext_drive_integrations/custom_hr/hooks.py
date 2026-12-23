@@ -76,6 +76,8 @@ scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr
                               # P291: the approver's role, again in full (a change missed by the background sync)
                               "erpnext_drive_integrations.custom_hr.approver_role.sync",
                               "erpnext_drive_integrations.custom_hr.request_log.purge",
+                              # P364: changes started on a computer that were never confirmed
+                              "erpnext_drive_integrations.custom_hr.computer_changes.purge",
                               # P135: field attendance phones and the offline face rules
                               "erpnext_drive_integrations.custom_hr.face_phone.refresh_revocations",
                               "erpnext_drive_integrations.custom_hr.face_phone.sweep",

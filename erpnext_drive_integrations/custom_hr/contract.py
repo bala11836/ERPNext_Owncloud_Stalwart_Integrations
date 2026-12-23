@@ -36,7 +36,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '38d2e50222a1'  # renewed 22 December 2026: P352/P353 ('0286ab0788c0': `register_device` answers `waiting`, a count of the person's alerts waiting for a retry) merged with the owner's main a240569d (P331, 'e3f44921a022'); both sides kept, additive, no minimum raised.
+FINGERPRINT = '6b84afbca833'  # renewed 22 December 2026: P364 ('89153dbb3a2b': admin work on a computer: computer_list, computer_change*, admin_setting_set takes computer_request) merged with the owner's main 1385ee8a (P352/P353, '38d2e50222a1'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

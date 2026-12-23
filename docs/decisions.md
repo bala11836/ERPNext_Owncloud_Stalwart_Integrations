@@ -265,6 +265,57 @@ discussion that led to a decision is not repeated here.
   phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
 
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -14340,7 +14391,138 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
+
+### An interrupted sign-out wipe is finished at the next start (P323, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026, on #225):** P323 agreed, with the owner's two conditions: (1) the note is
+  on the phone's storage before the first wipe step; (2) the unfinished wipe is finished before any sign-in can resume
+  (the stored session, the QR or key sign-in, a background job).
+- **What:** `Account.wipe()` writes a note (`account-wipe`, `wipe-started`, `commit`) before its first step and
+  removes it after the last. The account's constructor and `ErpApp.onCreate` finish a noted wipe before anything uses
+  the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
+  that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
+  sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the file of the kept
+  copies and the opened files are deleted; if it is still refused, every step runs, nobody signs in on that run, and
+  the note is written after the steps, so the next start finishes the wipe. The kept copies are now wiped by deleting
+  their file (emptying it is a write, which a full phone refuses). An error in one part of the lock's forget no longer
+  keeps the app's sign-in key, the number-check receiver's key, the lock's file and the alerts from going. An error of
+  the machine itself still ends the process, after the app is locked.
+- **Left out (22 December 2026):** finding a due wipe at the start without its note, by "the account names a person and
+  the lock's key is gone". Ordinary phones look the same: signed in and closed before the key was made; the key erased
+  after five misses or a new fingerprint; the reason read and the new key not made yet; a screen lock removed. They
+  would be signed out and lose their sign-up request by mistake. A test holds that none of them starts a wipe.
+- **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
+  re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
+  again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
+  erased. The background send job (`SendJob.runOnce`) and the send wake (`AlertService`) send nothing while a wipe is
+  unfinished.
+- **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
+  chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button of the entry of 22 December 2026 below, the app's storage cleared in the phone's settings, or the
+  app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
+- **Together with P331's sign-out mark (22 December 2026, the owner's agent's four points for this merge):** both stay.
+  The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
+  stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
+  for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
+  files and their key count as the other keys do (`PhoneReports.forget`).
+- **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
+- **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
+  blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
+  stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
+  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
+  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
+  Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
+  the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
+  it by its name (in the change of the entry of 22 December 2026 below), because Android gives an empty list when its
+  key store cannot list (read in its source for 9, 11, 12 and 16). Only a key that has no record is found in the chip's
+  list alone; it signs nothing. A phone being registered for face work at the very moment of a wipe can make its new
+  face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this change); the next wipe takes
+  it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face files and the team's
+  marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the
+  safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything
+  can use the account (condition 2), to be measured on a phone.
+- **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
+
+### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
+
+- **Decided (owner and MD, 22 December 2026, on #225):** the owner's "go" to item 5: "after 3 failed starts of the
+  sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
+  a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
+  stuck sign-out".
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
+  `EraseActivity` comes in place of the app: one button, one question, then
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed,
+  except the order for the sign-in keys (below). The offer needs a due wipe, and while one is due nobody can be signed
+  in; no link, alert or intent leads to the page. The question is not kept over a restart, so an erase always takes two
+  taps. Texts in one place (`EraseWords`).
+- **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
+  private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
+  and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
+- **What counts, decided while building and in the security review of 22 December 2026:** a start by an alert or a
+  background job counts, as the wipe really ran. The count is written before the wipe runs, so a start whose wipe never
+  came back (a key chip that does not answer has Android end the app) counts too; it goes only with a finished wipe. From
+  the fourth start on the wipe runs beside the app's start, which waits five seconds for it, and then the page comes even
+  while the wipe still hangs. The page therefore is a screen of its own and never asks for the account, which the hanging
+  wipe holds; should the wipe finish after all, the app opens as after any sign-out. If the storage refuses the count
+  twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
+  so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
+  P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
+  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
+  earlier sign-out.
+- **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
+  running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
+  a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
+  reruns (the limit of 21 December).
+- **While the wipe is unfinished nothing is taken for the earlier person (security review of 22 December 2026):** a wipe
+  that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
+  reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
+  nothing; the send job did already. A push that asks for a phone report (P331) finds nobody signed in.
+- **A sign-in key that stays keeps its record for the rerun (the owner's agent's re-review of the wipe, 22 December
+  2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
+  gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
+  came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+- **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
+  server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
+  with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
+  earlier person's alerts, until that person registers another phone, somebody signs in on this phone at the same
+  delivery address, Google reports the address gone, or it was not seen for 90 days. The phone shows none of them, and
+  after the erase its copies and key are gone.
+- **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
+  choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
+  the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
+  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
+  app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
+  take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
+  that screen lives; the next one offers it again.
+- **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`,
+  `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

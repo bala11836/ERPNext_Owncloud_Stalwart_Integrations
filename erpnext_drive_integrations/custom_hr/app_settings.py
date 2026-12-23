@@ -346,6 +346,12 @@ SETTINGS = (
     Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
             'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
             owner_only=True, phone=False),
+    # P364 (the owner's agent, #225, 22 December 2026: "our rule that times are settings"): custom_hr/computer_changes.py.
+    Setting('computer_change_minutes', 5, 'number', 'Minutes a change started on a computer waits for the key phone',
+            'after it the code on the computer no longer works and the admin starts again', 2, 10, owner_only=True,
+            phone=False),
+    Setting('computer_change_keep_days', 30, 'number', 'Days a change from a computer that nobody confirmed is kept',
+            'then deleted; saved ones and those stopped with "Not me" stay as the record', 7, 90, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -377,7 +383,7 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
         try:
             number = float(raw)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
         if not math.isfinite(number) or number != int(number):
             raise SettingError(f'{label}: a whole number is needed.', 'setting_not_a_number')
@@ -808,6 +814,28 @@ def version_values(part):
     from erpnext_drive_integrations.custom_hr import face_settings
     keys = OWNER_ONLY if part == 'app' else face_settings.OWNER_ONLY
     return {k: record[k] for k in keys if k in record}
+
+
+def written_around(part, stored):
+    """The security keys of one page (`app` or `face`) whose `stored` value (a function of the key; empty: the
+    default) is not the newest version's. A value that cannot be read or is out of range is not the version's either:
+    it must be named here, never stop the save that puts it right."""
+    from erpnext_drive_integrations.custom_hr import face_settings
+
+    def now(key):
+        if part == 'app':
+            return effective(BY_KEY[key], stored(key))
+        number = face_settings.cast(face_settings.BY_KEY[key], stored(key))
+        return face_settings.DEFAULTS[key] if number is None else number
+    found = []
+    for key, official in version_values(part).items():
+        try:
+            same = now(key) == official
+        except ValueError:
+            same = False
+        if not same:
+            found.append(key)
+    return found
 
 
 def value(key):

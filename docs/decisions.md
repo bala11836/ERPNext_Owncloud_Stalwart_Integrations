@@ -8,15 +8,18 @@ discussion that led to a decision is not repeated here.
 
 - **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
   copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
-- **Why it can come back:** every pull request saved its own copy of Gradle's downloads, 1.6 GB each. GitHub keeps
-  10 GB per repository and removes the copies used least recently; a pull request's copy cannot be read by another one. So
-  copies nobody else could use took the room of main's, which every pull request can read.
+- **Why:** main had no kept copy of the jars yet, because a copy was saved only at the end of a green run. Besides, a
+  pull request whose run found no exact copy saved its own, 1.6 GB for Gradle's downloads (five of the seven copies
+  kept on 24 December were such ones). No other pull request can read it, while GitHub keeps 10 GB per repository and
+  removes the copies used least recently, so it can push main's copies out.
 - **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
   the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
   itself is retried as the jars' is.
 - **Not changed:** every checksum check, the keys, what is built and when.
-- **Cost:** a pull request that changes the build files downloads the difference in each of its runs until it is
-  merged.
+- **Cost and limits:** a pull request that changes the build files downloads the difference, and one that changes the
+  list of jars downloads all of them, in each of its runs until it is merged; it does not reuse its own earlier build
+  results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
+  copy of Gradle's downloads is saved only by the last one.
 - **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
   AI-assisted by Claude Code.
 

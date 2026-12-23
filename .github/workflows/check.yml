@@ -106,8 +106,8 @@ jobs:
       - name: JDK 17 (installed on the runner)
         if: steps.changed.outputs.build == 'true'
         run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-      # Only main's run saves: another pull request cannot read a pull request's copy, and at 1.6 GB each they pushed
-      # main's copies out of GitHub's 10 GB (the jars were then downloaded every time, until HTTP 429).
+      # Only main's run saves: a pull request's copy (1.6 GB) can be read by no other one, and takes the room of main's
+      # copies in GitHub's 10 GB.
       - name: Gradle's downloads kept between runs (P312)
         id: gradle-kept
         if: steps.changed.outputs.build == 'true'
@@ -151,7 +151,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/robolectric-jars
-          key: robolectric-${{ hashFiles('mobile-native/gradle/robolectric-jars.sha256') }}
+          key: ${{ steps.jars-kept.outputs.cache-primary-key }}
       - name: gradle checkAll
         if: steps.changed.outputs.build == 'true'
         working-directory: mobile-native
@@ -161,4 +161,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('mobile-native/**/*.gradle.kts', 'mobile-native/gradle.properties', 'mobile-native/gradle/verification-metadata.xml') }}
+          key: ${{ steps.gradle-kept.outputs.cache-primary-key }}

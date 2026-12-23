@@ -16,8 +16,9 @@ discussion that led to a decision is not repeated here.
   person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
   setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
 - **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
-  `web.idle_minutes` is ever 119 or more, the idle lock comes back. Lives in: the guide, section 25. AI-assisted by
-  Claude Code.
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
 
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 

@@ -358,15 +358,14 @@ object SignedDecision {
     /**
      * SD25: what a kept block that was refused with [code] waits for, or null: a refusal that passes. Nothing else would send
      * the block again, and one that arrives later does no harm. Not a setting: it ends, as every other approval.
-     * [hasEmployee]: the start answer names the person's employee record; without one the server answers `no_check_in` too,
-     * and there is nobody to check in as. `key_check_unavailable` is not always a silent service: it may name no single
+     * [NO_EMPLOYEE]: `no_check_in` of a person with no employee record, so there is nobody to check in as. `key_check_unavailable` is not always a silent service: it may name no single
      * key for this person, and that does not pass by itself, so the sentence names another way.
      */
-    fun waitsOn(item: Pending, code: String?, hasEmployee: Boolean = true): Told? {
+    fun waitsOn(item: Pending, code: String?): Told? {
         if (item.decision == null || item.method != AdminLists.BLOCK || late(item)) return null
         val why = when (code) {
-            NO_CHECK_IN -> if (hasEmployee) "Check in first, then it is sent by itself while the app is open."
-                else "Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record."
+            NO_CHECK_IN -> "Check in first, then it is sent by itself while the app is open."
+            NO_EMPLOYEE -> "Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record."
             "signin_service_error" -> "The login service did not answer. It is sent again by itself while the app is open."
             "key_check_unavailable" -> "The company system could not check this phone's key. It is sent again by itself while the app is open. If it cannot wait, ask another admin to block the person."
             else -> return null
@@ -376,6 +375,9 @@ object SignedDecision {
 
     /** P172: the day's check-in is missing. */
     const val NO_CHECK_IN = "no_check_in"
+
+    /** SD25: the app's own code for [NO_CHECK_IN] when the start answer names no employee record of the person. */
+    const val NO_EMPLOYEE = "no_employee"
 
     /** SD22: the change as the fingerprint question named it, without its reason; kept for the screen only, never for a log or an alert. */
     fun about(question: String): String = Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
@@ -484,10 +486,11 @@ object SignedDecision {
     /**
      * SD19 (b137, G2): the reminder while kept decisions wait to send and the app is not in front (rule 6: the count
      * only, never a document, name or amount); null when none waits. [checkIn]: how many of them wait for the day's check-in
-     * (SD25): opening the app alone does not send those.
+     * (SD25): opening the app alone does not send those. [noEmployee]: how many can have none ([NO_EMPLOYEE]).
      */
-    fun waitingWords(count: Int, checkIn: Int = 0): String? = when {
+    fun waitingWords(count: Int, checkIn: Int = 0, noEmployee: Int = 0): String? = when {
         count <= 0 -> null
+        noEmployee > 0 -> "$count ${if (count == 1) "decision is" else "decisions are"} waiting to send. Open the app to see why."
         checkIn >= count -> "$count ${if (count == 1) "decision is" else "decisions are"} waiting to send. Your check-in is needed first."
         checkIn > 0 -> "$count decisions are waiting to send. Open the app to send them. Your check-in is needed first for $checkIn."
         count == 1 -> "1 decision is waiting to send. Open the app to send it."
@@ -511,9 +514,9 @@ object SignedDecision {
      * SD19: how many kept decisions still wait, and every kept one's own window end ([ends], 0: none; an ended one too,
      * until the open app told the person about it), so a later count leaves out those whose window ended
      * ([stillWaiting]) and each window gets its own reminder ([nextReminder]). [checkIn]: those of [ends] that wait for the
-     * day's check-in (SD25).
+     * day's check-in (SD25), [noEmployee]: those whose person can have none.
      */
-    data class Waiting(val count: Int, val ends: List<Long> = emptyList(), val checkIn: List<Long> = emptyList())
+    data class Waiting(val count: Int, val ends: List<Long> = emptyList(), val checkIn: List<Long> = emptyList(), val noEmployee: List<Long> = emptyList())
 
     /**
      * SD19: the kept decisions among [items] (the outbox's, one person's) whose own window is still open at [nowMs] (the
@@ -523,7 +526,8 @@ object SignedDecision {
     fun waiting(items: List<Pending>, offsetNowS: Long?, now: ClockMark = ClockMark(Long.MIN_VALUE, 0, -1)): Waiting {
         val kept = items.filter { it.decision != null && !late(it) }.map { it to if (change(it)) now.wallMs + leftMs(it, now, offsetNowS) else Outbox.deadline(it, offsetNowS) ?: 0L }
         val ends = kept.map { it.second }
-        return Waiting(stillWaiting(ends, now.wallMs), ends, kept.filter { it.first.refusal == NO_CHECK_IN }.map { it.second })
+        fun of(code: String) = kept.filter { it.first.refusal == code }.map { it.second }
+        return Waiting(stillWaiting(ends, now.wallMs), ends, of(NO_CHECK_IN), of(NO_EMPLOYEE))
     }
 
     /** SD19: how many of [ends] (0: no end) are still open at [nowMs]. */
@@ -536,7 +540,8 @@ object SignedDecision {
      * SD19: what the entry says while the kept decisions with the windows [ends] are on the phone: how many still wait;
      * when none does, how many ran out ([endedWords]); null: nothing is kept.
      */
-    fun awayWords(ends: List<Long>, nowMs: Long, checkIn: List<Long> = emptyList()): String? = waitingWords(stillWaiting(ends, nowMs), stillWaiting(checkIn, nowMs)) ?: endedWords(ends.count { it in 1..nowMs })
+    fun awayWords(ends: List<Long>, nowMs: Long, checkIn: List<Long> = emptyList(), noEmployee: List<Long> = emptyList()): String? =
+        waitingWords(stillWaiting(ends, nowMs), stillWaiting(checkIn, nowMs), stillWaiting(noEmployee, nowMs)) ?: endedWords(ends.count { it in 1..nowMs })
 
     /**
      * SD19: every window ended. The first send's answer may have been lost, so a locked phone cannot tell whether the

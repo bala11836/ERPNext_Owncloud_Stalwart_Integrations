@@ -321,6 +321,7 @@ class SignedDecisionTest {
         // The same code for a person with no employee record, who can never check in; the hours are the item's own.
         val nobody = Outbox.settle(item.copy(limitMs = 6 * 3_600_000L), result(Outcome.NOT_ALLOWED), "no_check_in") { false } as Settled.Keep
         assertEquals("Not done yet: Block this person now: Worker One. Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record. It is kept for up to 6 hours after your fingerprint.", nobody.told?.sentence)
+        assertEquals("no_employee", nobody.refusal)
         assertEquals("only asked where it matters", settled(Outcome.REFUSED, "signin_service_error", item), Outbox.settle(item, result(Outcome.REFUSED), "signin_service_error") { error("asked") })
         assertEquals("Block this person now: Worker One. No answer yet.", SignedDecision.lateLine(item))
         assertEquals("Block this person now: Worker One. Still waiting on this phone.", SignedDecision.lateLine(item.copy(refused = "x")))
@@ -532,6 +533,11 @@ class SignedDecisionTest {
         assertEquals("1 decision is waiting to send. Your check-in is needed first.", SignedDecision.awayWords(listOf(2_000L), 1_000, listOf(2_000L)))
         assertEquals("2 decisions are waiting to send. Your check-in is needed first.", SignedDecision.awayWords(listOf(2_000L, 2_000L), 1_000, listOf(2_000L, 2_000L)))
         assertEquals("3 decisions are waiting to send. Open the app to send them. Your check-in is needed first for 1.", SignedDecision.awayWords(listOf(2_000L, 2_000L, 0L), 1_000, listOf(2_000L)))
+        // No employee record, so no check-in is asked for: also beside another decision.
+        val nobody = SignedDecision.waiting(listOf(block.copy(refusal = "no_employee")), 0, ClockMark(t0, 1_000, 3))
+        assertEquals(emptyList<Long>() to listOf(t0 + day), nobody.checkIn to nobody.noEmployee)
+        assertEquals("1 decision is waiting to send. Open the app to see why.", SignedDecision.awayWords(nobody.ends, t0, nobody.checkIn, nobody.noEmployee))
+        assertEquals("2 decisions are waiting to send. Open the app to see why.", SignedDecision.awayWords(nobody.ends + 0L, t0, nobody.checkIn, nobody.noEmployee))
         assertEquals("its window ended: the others only", "1 decision is waiting to send. Open the app to send it.", SignedDecision.awayWords(listOf(2_000L, 3_000L), 2_000, listOf(2_000L)))
     }
 

@@ -461,8 +461,11 @@ object Outbox {
     }
 
     /** SD25: a kept block refused for something that passes. */
-    private fun waits(item: Pending, result: SaveResult, code: String?, hasEmployee: () -> Boolean): Settled? =
-        if (result.outcome == Outcome.REFUSED || result.outcome == Outcome.NOT_ALLOWED) SignedDecision.waitsOn(item, code, code != SignedDecision.NO_CHECK_IN || hasEmployee())?.let { Settled.Keep(stop = false, soon = false, told = it, refusal = code) } else null
+    private fun waits(item: Pending, result: SaveResult, code: String?, hasEmployee: () -> Boolean): Settled? {
+        if (result.outcome != Outcome.REFUSED && result.outcome != Outcome.NOT_ALLOWED) return null
+        val why = if (code == SignedDecision.NO_CHECK_IN && !hasEmployee()) SignedDecision.NO_EMPLOYEE else code
+        return SignedDecision.waitsOn(item, why)?.let { Settled.Keep(stop = false, soon = false, told = it, refusal = why) }
+    }
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null, hasEmployee: () -> Boolean = { true }): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: waits(item, result, code, hasEmployee) ?: when (result.outcome) {

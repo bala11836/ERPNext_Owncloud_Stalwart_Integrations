@@ -107,9 +107,14 @@ class DecisionReminderTest {
             }
             box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
             assertEquals("1 decision is waiting to send. Your check-in is needed first.", title())
+            // An admin with no employee record can never check in.
+            box.hasEmployee = { false }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("1 decision is waiting to send. Open the app to see why.", title())
         } finally {
             SettingsInUse.windows = before
             box.phoneClock = clock
+            box.hasEmployee = { true }
         }
     }
 

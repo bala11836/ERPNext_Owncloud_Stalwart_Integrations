@@ -543,7 +543,10 @@ fun AppFrame(
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
-    var jump by remember { mutableStateOf<InboxJump?>(null) }
+    // The one thing it asked for belongs to that screen ([screenCode]) and is forgotten when the person leaves it.
+    var asked by remember { mutableStateOf<Pair<String, InboxJump>?>(null) }
+    val jump = asked?.takeIf { it.first == screenCode }?.second
+    LaunchedEffect(screenCode) { if (asked?.first != screenCode) asked = null }
     // P334: an alert led here and the person has not used the bar since: what it opened may be on screen ([jump] is gone by then).
     var led by rememberSaveable { mutableStateOf(false) }
     // A tapped alert whose place cannot be opened here: one line says why ([NOT_FOR_YOU], [NOT_IN_THIS_VERSION]).
@@ -749,13 +752,13 @@ fun AppFrame(
                 fromCockpit = false
                 go(Place.MORE)
                 open(Tool.FACE_CHECKS)
-                jump = null
+                asked = null
             } else if (goTo in places && (goTool == null || goTool in tools)) {
                 // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
                 fromCockpit = false
                 go(goTo)
                 open(goTool)
-                jump = goItem
+                asked = goItem?.let { item -> (goTool?.let { "MORE.${it.name}" } ?: goTo.name) to item }
                 led = true
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): said so, never the web (MD, 13
@@ -797,7 +800,7 @@ fun AppFrame(
         val density = LocalDensity.current
         // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
         val outbox = OutboxStore.of(LocalContext.current)
-        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty()
+        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
@@ -806,8 +809,8 @@ fun AppFrame(
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
-                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { jump = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
-                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
+                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { asked = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
+                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { asked = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, act = act, keys = keys,
@@ -867,7 +870,7 @@ fun AppFrame(
                 }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { jump = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
+                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { asked = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
@@ -876,12 +879,12 @@ fun AppFrame(
                         onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
                         faces = facesRead.value.takeIf { facesServer != null && !facesOffline },
                     )
-                    else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                    else TestParts.Inbox(sign, jump = jump, onJumped = { asked = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> {
                     val server = state.chat
-                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { jump = null })
-                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { asked = null })
+                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { asked = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
                 }
                 Place.MORE -> more()
             }

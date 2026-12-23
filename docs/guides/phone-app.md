@@ -107,6 +107,15 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
+- **Chat alerts** (P73; Chat is still a place of test builds only): the phone registers with the chat server when the
+  person opens Chat, and a message then shows "New message" or "New messages in 2 chats" with the normal sound, never a
+  name, a room or a text, also on the locked screen; nothing is shown while Chat itself is on the screen. A tap opens the
+  app (the fingerprint is asked if it is locked), then the room, if there is only one. The alert goes when Chat is opened
+  or everything was read on another device. Signed out, nothing is shown. Through Google go the room's and the message's
+  ID, the unread count and the time, no words and no names. If Google gives the phone a new address while chat is not
+  running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
+  gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
+  stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
 - **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
   says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
   Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
@@ -166,6 +175,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
+  P370): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
+  walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
+  good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
+  so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person
+  removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
+  result that cannot be read never takes the others with it. After "account disabled" or "no access" work that cannot
+  be read is erased too, at the next unlock if the app is locked. A locked app is never taken for damaged work.
 - **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
   waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
   counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
@@ -236,9 +253,34 @@ For the first 3 months the release app sends the app team a report of its own st
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server
   asks (the older crash report, P150, is separate and still goes); the OK then sends what is kept. So a crash before a person's very first OK may go unreported. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team. Never other apps."
+  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below; nobody yet) it says
+  "... to the app team, and once a day how fast it worked. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
   on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
+
+### How fast the app works (P336, step 1)
+
+While the owner's setting `speed_record` is yes for the person (Phone App Settings; the phone learns it at a start), the
+app records its own speed and sends it once a day (the owner and the MD, 22 December 2026).
+
+- **What a record holds:** for each server call its name, request ID, start, the times until its turn came, it was connected, sent,
+  answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
+  each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
+  only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
+- **Whose:** only after the person tapped OK on a notice that names it. Today's reports' notice does not yet, so nobody
+  is recorded (`Account.speedAllowed`); the owner and the MD decide the text and how it is asked. Another person signing
+  in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
+  recorded or sent.
+- **Kept:** the records sealed with the reports' key, at most 1 MB; older than 7 days they are never sent and are deleted
+  when the app next starts or writes; the oldest go first, and the next batch says how many. A small file beside them is
+  not sealed: a keyed hash of the person, a day and a count.
+- **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
+  reports' own rules (a batch without an answer waits and goes again unchanged).
+- **Never in the way:** a call only hands its record over; a full queue or a fault of the recording loses records, never
+  a call. No timer, no wake-up, no new permission.
+- **In the code:** `Speed.kt`, core `SpeedRecord.kt`; the marks are set in `HttpTransport.kt`, the waits in
+  `OutboxStore.kt` and `SendJob.kt`. A team mark the background job sent has two records: the job's sending and the open
+  app's reading of the answer.
 
 ## 5. In the code
 

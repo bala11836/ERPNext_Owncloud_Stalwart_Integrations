@@ -4,7 +4,9 @@ app_publisher = "Cloud"
 app_description = "Approved SSO and shared-browser logout"
 app_email = "postmaster@example.com"
 app_license = "MIT"
-before_request = ["erpnext_drive_integrations.portal.guard.refuse_rpc_cmd", "erpnext_drive_integrations.portal.sso.before_request",
+before_request = ["erpnext_drive_integrations.portal.guard.refuse_rpc_cmd",
+                  "erpnext_drive_integrations.portal.trace.before_request",  # P336: the start of `server_ms`
+                  "erpnext_drive_integrations.portal.sso.before_request",
                   "erpnext_drive_integrations.portal.mobile.refuse_expired_refresh",  # P134: maximum sign-in age
                   "erpnext_drive_integrations.portal.mobile.guard_refresh",  # RT-1: renewal grace and reuse
                   "erpnext_drive_integrations.portal.mobile.renew_stale_browser_sign_in"]

@@ -185,7 +185,8 @@ class MobileNativeTests(unittest.TestCase):
         # No log, no trace, no plain file: a message is sealed in the safe or in memory, until the server's ok.
         for word in ('Log.', 'Tracer', 'tracer', 'getSharedPreferences', 'openFileOutput', 'File(', 'println', 'SmsManager', 'Telephony.Sms.Inbox', 'contentResolver', 'RoleManager'):
             self.assertNotIn(word, inbox, word)
-        self.assertIn('Safe(context, FILE).put(NAME, encode(items))', inbox)
+        self.assertIn('Safe(context, FILE).put(if (to == null) emptyMap() else mapOf(to to encode(items)), ', inbox)
+        self.assertEqual(inbox.count('encode(items)'), 1)
         # Switched by the server's answers only: every assignment of `granted` tells the listener; every wipe turns it off.
         self.assertIn('ReceiverInbox.follow(app, value)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         self.assertIn('ReceiverInbox.forget(context)', (KOTLIN / 'ReceiverScreen.kt').read_text(encoding='utf-8'))
@@ -718,7 +719,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(again.index('sign(Delegations.questionAll('), again.index('if (signed) {'))
         # Another app can start the first screen, so a wish to open one thing counts only with this app's own word.
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertIn('AlertCenter.asked(this, intent)?.let { goItem = it }', main)
+        self.assertIn('            goItem = AlertCenter.asked(this, intent)\n        }', main)
         self.assertNotIn('getStringExtra(AlertCenter.OPEN_ITEM)', main)
         self.assertIn('if (intent.getStringExtra(OPEN_TOKEN) != token(context)) return null', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
         self.assertLess(again.index('if (signed) {'), again.index('onDelegateAll(choice.to, choice.until)'))
@@ -1885,7 +1886,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
         # A call is never sent again once another sign-in began (owner's review, 30 Nov).
-        self.assertLess(transport.index('if (heldBack(method) || generation != mine) return reply'), transport.rindex('http.callAs('))
+        self.assertLess(transport.index('if (heldBack(held) || generation != mine) return reply'), transport.rindex('http.callAs('))
         self.assertIn('if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }', transport)
         # b93 (MD, 11 Dec 2026): the server's ending codes take the downloaded faces too; a bare 401 keeps them.
         self.assertIn('private fun endedBy(of: Int, code: String?) = ended(of, SignIn.endedBy(code), faces = code in SignIn.ENDING_CODES)', account)
@@ -2249,7 +2250,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val done = safe.put(NAME, text(next))', store)
         # A stored value that cannot be opened (locked, another key) is never written over (Opus review of b35).
         self.assertIn('val now = opened() ?: return false', store)
-        self.assertIn('safe.get(NAME)', store)
+        self.assertIn('val value = parse(safe.read(NAME) ?: return null)\n', store)
+        self.assertIn('return value ?: null.also { damaged() }\n', store)
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
@@ -2487,6 +2489,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('listOf("CHAT_SERVER" to "erpChatServer", "CHAT_ISSUER" to "erpChatIssuer")', gradle)
         self.assertIn('providers.gradleProperty(property).getOrElse("")', gradle)
         self.assertIn('providers.gradleProperty("erpChatClientId").getOrElse("")', gradle)
+        # The chat alert gateway's address and the app's ID there: private too, empty by default (no chat alerts then).
+        self.assertIn('providers.gradleProperty("erpChatAlertsUrl").getOrElse("")', gradle)
+        self.assertIn('providers.gradleProperty("erpChatAlertsApp").getOrElse("")', gradle)
 
     def test_the_app_never_replaces_its_own_connection(self):
         # cc41a423: Account takes the maker of its HttpTransport and HttpTransport is open, for AccountTest only. In

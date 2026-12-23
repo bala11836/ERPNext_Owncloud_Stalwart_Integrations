@@ -32,6 +32,8 @@ import org.matrix.rustcomponents.sdk.NoHandle
 import org.matrix.rustcomponents.sdk.QueueWedgeError
 import org.matrix.rustcomponents.sdk.RoomPowerLevels
 import org.matrix.rustcomponents.sdk.RoomPowerLevelsValues
+import org.matrix.rustcomponents.sdk.PusherIdentifiers
+import org.matrix.rustcomponents.sdk.PusherKind
 import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
 import org.matrix.rustcomponents.sdk.RoomType
 import org.matrix.rustcomponents.sdk.SendHandle
@@ -163,6 +165,10 @@ class MatrixChatTest {
         @Volatile var started = 0
         @Volatile var stopped = 0
 
+        /** What the chat server was asked about pushers, in order; [pusherGate] holds or fails a call. */
+        val pushers = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var pusherGate: suspend () -> Unit = {}
+
         /** The library's listeners for the spaces and for each space's rooms. */
         val told = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -176,6 +182,16 @@ class MatrixChatTest {
         override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
 
         override suspend fun restoreSession(session: Session) = Unit
+
+        override suspend fun setPusher(identifiers: PusherIdentifiers, kind: PusherKind, appDisplayName: String, deviceDisplayName: String, profileTag: String?, lang: String, append: Boolean) {
+            val http = (kind as PusherKind.Http).data
+            server.pushers += "set ${identifiers.pushkey} ${identifiers.appId} ${http.url} ${http.format} ${http.defaultPayload} $appDisplayName $deviceDisplayName $profileTag $append"
+            server.pusherGate()
+        }
+
+        override suspend fun deletePusher(identifiers: PusherIdentifiers) {
+            server.pushers += "delete ${identifiers.pushkey} ${identifiers.appId}"
+        }
 
         override fun syncService(): SyncServiceBuilder = object : SyncServiceBuilder(NoHandle) {
             val closed = closer("sync builder")
@@ -256,8 +272,105 @@ class MatrixChatTest {
         }
     }
 
-    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true) =
-        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { 10 }, content = { Content(it) }).also { if (front) it.front(true) }
+    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true, retryMs: Long = 10, alertsUrl: String = gateway, alertsApp: String = "com.example.app") =
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { retryMs }, content = { Content(it) }, alertsUrl = alertsUrl, alertsApp = alertsApp).also { if (front) it.front(true) }
+
+    /** A made-up alert gateway. */
+    private val gatewayHost = "gateway.example.com"
+    private val gateway = "http://$gatewayHost:5000/_matrix/push/v1/notify"
+
+    private fun set(address: String) = "set $address com.example.app $gateway EVENT_ID_ONLY null ERP Phone null false"
+
+    /** C21: the address is registered as an `http` pusher with IDs only; a new one replaces it, null removes it. */
+    @Test
+    fun c21ThePusherIsSetReplacedAndRemoved() {
+        val server = Server()
+        val chat = chat(server)
+        assertTrue(chat.pusher("address-1"))
+        waitFor("the first") { server.pushers.size == 1 }
+        assertTrue(chat.pusher("address-2"))
+        waitFor("the second") { server.pushers.size == 3 }
+        assertTrue(chat.pusher(null))
+        waitFor("removed") { server.pushers.size == 4 }
+        assertEquals(listOf(set("address-1"), "delete address-1 com.example.app", set("address-2"), "delete address-2 com.example.app"), server.pushers.toList())
+        runBlocking { chat.close().join() }
+        assertFalse("chat closed: the next start tells it", chat.pusher("address-3"))
+        assertEquals(4, server.pushers.size)
+    }
+
+    /** C21: no signal, or a call that never ends, holds up neither the rooms nor the closing. */
+    @Test
+    fun c21APusherCallWithoutAnAnswerHoldsNothingUp() {
+        val server = Server()
+        server.pusherGate = { throw ClientException.Generic("no signal", null) }
+        val chat = chat(server)
+        assertTrue(chat.pusher("address-1"))
+        waitFor("the failed call") { server.pushers.isNotEmpty() }
+        server.pusherGate = { kotlinx.coroutines.awaitCancellation() }
+        assertTrue(chat.pusher("address-2"))
+        waitFor("a call that hangs") { server.pushers.size >= 2 }
+        waitFor("the rooms") { rooms(chat).size == 2 }
+        assertEquals("a failed registration is no trouble the person reads", null, chat.trouble)
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { chat.close().join() } }
+        assertEquals("everything closed", emptyList<String>(), unclosed())
+    }
+
+    /** C21: a registration that failed is made again while chat runs, a few times only; a new address starts again. */
+    @Test
+    fun c21AFailedRegistrationIsMadeAgainAFewTimes() {
+        val server = Server()
+        server.pusherGate = { if (server.pushers.size < 3) throw ClientException.Generic("no signal", null) }
+        val chat = chat(server)
+        chat.pusher("address-1")
+        waitFor("the third call worked") { server.pushers.size == 3 }
+        server.pusherGate = { throw ClientException.Generic("no signal", null) }
+        chat.pusher("address-2")
+        var all = List(3) { set("address-1") } + "delete address-1 com.example.app" + List(1 + MatrixChat.PUSHER_RETRIES) { set("address-2") }
+        waitFor("the last try") { server.pushers.size == all.size }
+        Thread.sleep(700) // the next pause would be 320 ms
+        assertEquals("no more after the last", all, server.pushers.toList())
+        // "Try again", or the network back: a new round for the same address; one that is registered is not asked about.
+        chat.pusher("address-2")
+        all += List(1 + MatrixChat.PUSHER_RETRIES) { set("address-2") }
+        waitFor("the second round") { server.pushers.size == all.size }
+        Thread.sleep(700)
+        assertEquals("one round more, not two", all, server.pushers.toList())
+        server.pusherGate = {}
+        chat.pusher("address-3")
+        waitFor("a new address starts again, nothing to delete") { server.pushers.toList() == all + set("address-3") }
+        chat.pusher("address-3")
+        Thread.sleep(200)
+        assertEquals("registered: nothing is asked again", all + set("address-3"), server.pushers.toList())
+        runBlocking { chat.close().join() }
+    }
+
+    /** C21: the lock, a sign-out or a wipe closes chat in the middle of a pause: no call follows. */
+    @Test
+    fun c21ChatClosedDuringAPauseRegistersNothingMore() {
+        val server = Server()
+        server.pusherGate = { throw ClientException.Generic("no signal", null) }
+        val chat = chat(server, retryMs = 300)
+        chat.pusher("address-1")
+        waitFor("the failed call") { server.pushers.isNotEmpty() }
+        runBlocking { chat.close().join() }
+        assertFalse(chat.pusher("address-1"))
+        val then = server.pushers.toList()
+        Thread.sleep(1_000)
+        assertEquals(then, server.pushers.toList())
+    }
+
+    /** C27: a build without the gateway's address or the app's ID there sets no pusher, and chat runs as before. */
+    @Test
+    fun c27WithoutTheGatewaysValuesNothingIsSet() {
+        for ((url, app) in listOf("" to "com.example.app", gateway to "", "" to "")) {
+            val server = Server()
+            val chat = chat(server, alertsUrl = url, alertsApp = app)
+            assertFalse(chat.pusher("address-1"))
+            waitFor("the rooms") { rooms(chat).size == 2 }
+            assertEquals(emptyList<String>(), server.pushers.toList())
+            runBlocking { chat.close().join() }
+        }
+    }
 
     private fun actions(chat: MatrixChat) = chat.actions { _, done -> done(true, null) }
 

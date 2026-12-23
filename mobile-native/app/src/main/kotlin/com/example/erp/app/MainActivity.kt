@@ -151,7 +151,7 @@ class MainActivity : FragmentActivity() {
         ServerWalk(
             account.reader, account.transport, account.tracer, user = { (account.door as? Door.In)?.person?.user },
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
-            load = { Safe(this).get(ServerWalk.KEPT) },
+            load = { Safe(this).read(ServerWalk.KEPT) },
             save = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
             },
@@ -185,8 +185,6 @@ class MainActivity : FragmentActivity() {
     private val chatLink by lazy {
         ChatLink(
             this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
-            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
-            tell = { _, _ -> },
             round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
         )
     }
@@ -244,7 +242,10 @@ class MainActivity : FragmentActivity() {
         }
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
-    private val sendLater = Runnable { sendWaiting() }
+    private val sendLater = Runnable {
+        sendWaiting()
+        work { ChatStore.registerAgain() } // C21: only while chat runs, and only when its last try failed
+    }
 
     /**
      * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
@@ -377,6 +378,9 @@ class MainActivity : FragmentActivity() {
         val changed = account.door
         runOnUiThread {
             door = account.door
+            // A tap waiting for the unlock goes with its person: signed out, or someone else. Not by the door alone: it is
+            // Out also in a just started app that still waits for the same person's fingerprint.
+            if (account.user != wishOf) wentThere()
             noticeDue = account.reportsNoticeDue()
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             planStartAgain(changed)
@@ -521,6 +525,15 @@ class MainActivity : FragmentActivity() {
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
+    /** Whose phone it was when an alert was tapped ([Account.user]; null: nobody's): the wish is never followed for another. */
+    private var wishOf: String? = null
+
+    private fun wentThere() {
+        goTo = null
+        goTool = null
+        goItem = null
+    }
+
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
 
@@ -616,6 +629,8 @@ class MainActivity : FragmentActivity() {
                     desk.offered != null && account.user != null -> {
                         goTo = Place.MORE
                         goTool = Tool.INVITE
+                        goItem = null
+                        wishOf = account.user
                     }
                 }
             }
@@ -624,11 +639,13 @@ class MainActivity : FragmentActivity() {
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
         AlertCenter.placeAsked(this, intent)?.let { lead ->
             val (place, tool) = alertPlace(lead)
+            wishOf = account.user
             goTo = place
             goTool = tool
+            // The one thing to open, or none: never an earlier tap's, still waiting for the unlock. It only chooses the
+            // screen; the lock and the signing stay as they are.
+            goItem = AlertCenter.asked(this, intent)
         }
-        // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
-        AlertCenter.asked(this, intent)?.let { goItem = it }
     }
 
     @Deprecated("The platform's older way of answering a permission question; see fixAlerts.")
@@ -799,6 +816,7 @@ class MainActivity : FragmentActivity() {
         desk.left()
         DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
+        Speed.flush() // P336
     }
 
     /** P323: this screen only sent the person on to [EraseActivity]; nothing of it was set up. */
@@ -1000,13 +1018,14 @@ class MainActivity : FragmentActivity() {
                     goTo = goTo,
                     goTool = goTool,
                     goItem = goItem,
-                    onWent = { goTo = null; goTool = null; goItem = null },
+                    onWent = ::wentThere,
                     line = line?.words,
                     inboxChanged = inboxChanged,
                     onLine = { open ->
                         val alert = line
                         line = null
                         if (open && alert != null) {
+                            wishOf = account.user
                             goTo = Place.INBOX
                             goItem = alert.item?.let { InboxJump(it, about = alert.about) }
                         }

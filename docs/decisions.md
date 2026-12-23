@@ -109,6 +109,54 @@ discussion that led to a decision is not repeated here.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
   README; tests `SheetReviewTest`, `OutboxStoreTest`. AI-assisted by Claude Code.
 
+### Chat alerts on the phone: IDs only, the app's own words, removed after the wipe (P73, phase 4)
+
+- **Decision:**
+  - The phone registers its Google address as its pusher at the chat server (kind `http`, format `event_id_only`) each
+    time chat starts, which is when the person opens Chat after an unlock, and when Google gives a new address while chat
+    runs. A call that fails is made again up to 5 times, with pauses that double from 30 to 60 seconds. A new
+    round begins by itself when the network is back, and also at "Try again" on the Alerts screen and at chat's next
+    start. The gateway's address and the app's ID there are private build values; without them there is no pusher and
+    nothing fails.
+  - A chat push is told apart from the ERP's alerts by its shape: it has no `kind`. It is read strictly (a room ID and an
+    event ID, or `unread` 0) and with a size limit; anything else is dropped. The words are the app's own ("New message",
+    "New messages in 2 chats": the chats this phone counted, never the server's number). One normal alert, never the full
+    page.
+  - It is shown only to a person signed in to the app and to chat on this phone, with the lock's key there and no
+    sign-out due, and not while Chat is on the screen. The same message pushed twice counts once. The tapped room opens
+    once the app is unlocked, and only if chat knows it; it is forgotten when the person leaves Chat or changes.
+  - Every wipe of chat with the app unlocked reads the chat session first and tells the chat server afterwards: the pusher
+    removed, then the chat sign-in ended. Best effort, on a thread of its own: the wipe never waits for it. The erasure of
+    the key is the exception (see the limits).
+  - What passes through Google: the room's and the message's ID, the unread count and the time. No name, no text.
+- **Why:** an alert passes Google and lies on a locked screen, so it may carry nothing about people or work. Wiping the
+  phone must not depend on a signal, so the server is told last. Ending the chat sign-in also ends the phone's pusher when
+  the session's own short life was over already.
+- **Known limits:**
+  - A sign-out without signal, with the app locked, or finished at the next start leaves the pusher at the chat server
+    until that sign-in ends there or another person registers this phone. While nobody is signed in to chat here, what
+    arrives is dropped unseen. Once the next person has signed in to chat, a message for the earlier person can show "New
+    message" (no name, no text) until this phone's registration for the next one arrived.
+  - The same person signing in to chat again while a slow removal from their sign-out is still on its way can lose the new
+    pusher to it (a pusher belongs to person, app ID and address); chat's next start sets it again.
+  - The key erased, after five misses or because a new fingerprint was added to the phone, tells the chat server nothing,
+    with the app open or locked: `PhoneLock.erase` empties the safe before chat is wiped. Proposal for
+    the owner, not made here because that code is locked: `ChatStore.goodbye` before `Safe.wipe` there. Android's own
+    "Clear data", also behind the app's erase button, tells it nothing either.
+  - A sign-in that ended because it was unused too long does not wipe chat: the pusher stays and the chat server is not
+    told. What arrives is dropped.
+  - When only some chats were read on another device, the number may stay too high until Chat is opened, because the push
+    does not say which.
+  - A new address from Google while chat is not running is registered the next time the person opens Chat; until then no
+    chat alert arrives.
+- **Proposal for the owner (the server's side, not made here):** the alert filter (`integrations/chat/alerts_filter.py`)
+  can stop passing `default_payload` on, since this app never sends one.
+- **Alternative (not taken):** the server's `unread` number in the words (it counts all rooms, also those the person
+  saw on this phone); a full page or a ring as for approvals (a message is no decision).
+- **Where:** `mobile-native/core` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
+  `ChatStore`, `AlertCenter`, `Account.wipe`; `mobile-native/README.md`, guide `docs/guides/phone-app.md`. AI-assisted by
+  Claude Code.
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
@@ -151,6 +199,61 @@ discussion that led to a decision is not repeated here.
 - **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
+### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
+  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
+  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
+  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
+- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team, and once a day how fast it worked. Never other apps." Shown only to a person whose speed is
+  recorded; everyone else reads P331's line, without "and once a day how fast it worked".
+- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
+  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
+  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
+- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
+  in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
+  older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
+  file beside them (a keyed hash of the person, a day, a count) is not.
+- **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
+  itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
+- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
+  recording reaches a call. No new permission, library, timer or key.
+- **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
+  sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
+  recorded, written or sent; the sign-out's one last try is for the reports alone.
+- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
+  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
+  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
+  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
+- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
+  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
+- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
+  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
+- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
+  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
+  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
+  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`,
+  `AccountTest`.
+  AI-assisted by Claude Code.
+
+### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
+  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
+  record of a call can be matched with the server's.
+- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
+  can tell which. It works for every phone from the day it is installed, with no new app.
+- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
+  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
+- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
+  (would need the request ID there; may come later).
+- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
+  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
+  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
 
 ### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
 
@@ -14999,4 +15102,37 @@ check themselves in keep their existing workflows.
 - **Known limit:** the card is part of Cockpit, so with the cockpit module switched off it is not shown; the pop-up still is.
 - **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `core/Alerts.kt` (`batteryStep`), `app/BatteryAsk.kt`,
   `AlertsScreen.kt`, `AppFrame.kt`, `TodayScreen.kt`, `MainActivity.kt`, the manifest, their tests.
+  AI-assisted by Claude Code.
+
+### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P370, 23 December 2026)
+
+- **Decided (owner, 23 December 2026, "go", on #225, to the proposal of six silent cases found by reading the code):**
+  (1) the question before the sign-out names everything it would erase, also work it cannot read; the sign-out itself
+  does not change; (2) a line shows while kept work cannot be read; (3) after "account disabled" or "no access" the
+  phone is erased also when its work cannot be read, as the present rule says a deactivated person's data goes; (4) only
+  a row that cannot be read is skipped, never the whole list, and a site walk that cannot be read is asked about before
+  it is replaced. Reading the outbox item by item comes later, on its own. Not now: putting unreadable team marks aside
+  instead of deleting them.
+- **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
+  request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
+  many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
+  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
+  not named (P331's entry).
+- **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
+  readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
+  locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.
+- **An unreadable outbox at a deactivation** goes when the app is open, the team's waiting marks with the workers' photos
+  first; found while locked, at the next unlock, as before. It cannot be counted, so the person reads that work that
+  could not be read was erased.
+- **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
+  checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
+  meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
+- **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
+  request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
+  decision.
+- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
+- **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
+  `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
+  `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.

@@ -1084,11 +1084,13 @@ class AccountTest {
             val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
             OutboxStore.of(app).keep(waitingCheckIn()) // false after the first round: the same item waits already
             assertNotNull(code, Safe(app).sealed(OutboxStore.NAME))
+            val maps = keptSiteMap()
             server.requests.clear()
             server.valid.clear()
             server.renewStatus = 401
             server.renewCode = code
             account.reader.call(ping, emptyMap(), callId)
+            assertFalse("$code: the kept site maps go (P298)", maps.exists())
             assertEquals(code, Door.Out(why.sentence), account.door)
             assertEquals(code, listOf(ping, SignIn.TOKEN), server.asked)
             assertNull(code, stored(Account.TOKENS))
@@ -1146,10 +1148,12 @@ class AccountTest {
         try {
             switchedOff(server) { account ->
                 seedSecondSafe()
+                val maps = keptSiteMap()
                 server.valid.clear()
                 server.tokenCode = "account_disabled"
                 account.reader.call(ping, emptyMap(), callId)
                 assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
+                assertFalse("P298: the kept site maps go", maps.exists())
             }
         } finally {
             // The chip as it was before, also when the wipe throws.
@@ -1159,6 +1163,14 @@ class AccountTest {
                 SendSafe.chip = chipBefore
             }
         }
+    }
+
+    /** P298 (Opus review of fd78b039): a kept site map, its info and an open copy, as the draw page leaves them. */
+    private fun keptSiteMap() = ServerSiteMaps.dir(app).also { folder ->
+        java.io.File(folder, "open").mkdirs()
+        java.io.File(folder, "a.map").writeText("sealed")
+        java.io.File(folder, "a.info").writeText("sealed")
+        java.io.File(folder, "open/x.pmtiles").writeText("plain")
     }
 
     private fun seedSecondSafe() {
@@ -2247,11 +2259,13 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         mailKept()
+        val maps = keptSiteMap()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         mailGone()
+        assertFalse("P298: the kept site maps go on `no_access` too", maps.exists())
     }
 
     @Test
@@ -3626,6 +3640,7 @@ class AccountTest {
     /** P349: a sign-out while a start answer is on its last lines: that answer leaves no role answer and no offer behind the wipe. */
     @Test
     fun p349_aStartAnswerDuringTheSignOutLeavesNothingOfTheOwnFace() = Pretend().use { server ->
+        val beforeLast = wipeSteps(server) - 2
         val account = signedInAndOpen(server)
         until("in") { account.door is Door.In }
         server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(503 to "{}"))
@@ -3647,7 +3662,7 @@ class AccountTest {
         assertTrue("the answer is held", told.await(5, java.util.concurrent.TimeUnit.SECONDS))
         // The wipe is held before its last step, still under the account's lock: the face step is done, the person still named.
         var steps = 0
-        Account.afterWipeStep = { steps = it; if (it == 17) { wiping.countDown(); finish.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+        Account.afterWipeStep = { steps = it; if (it == beforeLast) { wiping.countDown(); finish.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
         val out = Thread { account.signOut(null) }.apply { isDaemon = true; start() }
         assertTrue("the wipe is held, after step $steps", wiping.await(5, java.util.concurrent.TimeUnit.SECONDS))
         goOn.countDown()
@@ -3669,6 +3684,8 @@ class AccountTest {
         assertEquals("$why: the plain file is empty", nothing, plain(Account.FILE))
         assertFalse("$why: the lock's key is gone", plain("lock").containsKey(PhoneLock.WRAPPED))
         assertNull("$why: the sign-up's record is gone", SignupStore(app).name)
+        assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
+        assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
         assertNoOwnFace(why)
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
@@ -3679,10 +3696,13 @@ class AccountTest {
     @Test
     fun p323_aWipeStoppedAfterAnyStepIsFinishedAtTheNextStart() = Pretend().use { server ->
         val steps = wipeSteps(server)
-        assertTrue("the wipe has its steps: $steps", steps >= 18)
+        assertTrue("the wipe has its steps: $steps", steps >= 20)
         for (stop in 0 until steps) {
             val account = signedInAndOpen(server)
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             keepOwnFace(server, account)
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
@@ -3759,6 +3779,9 @@ class AccountTest {
         for (bad in 0 until steps) {
             val account = signedInAndOpen(server)
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             keepOwnFace(server, account)
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
@@ -3766,6 +3789,12 @@ class AccountTest {
             account.signOut(null) // does not throw
             assertEquals("step $bad broken: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
             assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
+            // P298 (Opus review of 00ba1dffb, 2 and 3): without the lock's step, which empties the safe and all that goes with
+            // it, the account's own steps do it.
+            if (bad == 1) {
+                assertFalse("the maps' own step", ServerSiteMaps.dir(app).exists())
+                assertEquals("the memory's own step", 0, DrawnWaiting.count)
+            }
             assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
             assertNoOwnFace("step $bad broken at the sign-out") // P349: two steps delete it, so one broken step never keeps it
             // The next start, with the step still broken: no crash, every step runs again, the note stays.
@@ -4053,6 +4082,7 @@ class AccountTest {
             "the chat store" to { stuck(ChatStore.dir(app)) },
             "the account's plain file" to { refusing(Account.FILE) },
             "the opened files" to { stuck(DriveOpen.root(app)) },
+            "the kept site maps (P298)" to { stuck(ServerSiteMaps.dir(app)) },
             "the own face's folder" to { stuck(ownFace.parentFile!!) }, // P349
             "the own face's times" to { refusing("own-face") },
             "the own face's role answer" to { refusing("own-face-work") },

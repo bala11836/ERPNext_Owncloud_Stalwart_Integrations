@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone
 import frappe
 from frappe.rate_limiter import rate_limit
 
+from erpnext_drive_integrations.custom_hr.domain import at_own_path
 from erpnext_drive_integrations.phone_app import crash
 from erpnext_drive_integrations.phone_app import test_report_rules as rules
 
@@ -150,8 +151,7 @@ def _own_path(call, module=MODULE):
     """The request's path is exactly this call's own `/api/method/<dotted path>`. Frappe also runs a method named in
     the form's `cmd` under any other path (`POST /api/method/frappe.ping` with `cmd=...test_reports.reports`), and
     the gateway sees only the path (its deny router, the upload's body cap), so every other form is refused here."""
-    path = getattr(getattr(frappe, 'request', None), 'path', None)
-    return isinstance(path, str) and path == f'/api/method/{module}.{call}'
+    return at_own_path(getattr(frappe, 'request', None), f'{module}.{call}')
 
 
 def require_reader(call):

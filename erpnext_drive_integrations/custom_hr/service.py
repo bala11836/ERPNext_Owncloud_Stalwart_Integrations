@@ -438,7 +438,7 @@ def capture(data,actor=None,evidence=None):
         effective['machine_required']=bool(doc.machine_required)
         if doc.state in ('Pending Verification','Submitted','Verified','Approved','Rejected'):
             if doc.request_id==request_id:return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
-            if doc.state=='Rejected':stop('Attendance for this worker and shift was rejected. A rejection is final.','rejected_final')
+            if doc.state=='Rejected':stop(domain.REJECTED_FINAL,'rejected_final')
             frappe.throw('Attendance has already been submitted for this worker and shift.')
         if doc.get('other_team_mark') and not other_team and not (can_capture_own_team or can_capture_subteam):
             frappe.throw('This worker is no longer in one of your departments.', frappe.PermissionError)
@@ -601,6 +601,8 @@ def submit_entry(name, actor=None):
         frappe.throw('This is not your submission.', frappe.PermissionError)
     if doc.state in ('Pending Verification', 'Submitted', 'Verified', 'Approved'):
         return {'name': doc.name, 'state': doc.state}
+    if doc.state == 'Rejected':  # as `capture` refuses it: sent again, it would lose its verifier and be decided anew
+        stop(domain.REJECTED_FINAL, 'rejected_final')
     if engineer_capture and not removed and not own_engineer_team:
         _, _, effective = assignment(doc.employee, doc.site, doc.attendance_date, doc.shift, lock=True)
         if (effective['supervisor'] != doc.responsible_supervisor
@@ -852,6 +854,11 @@ def self_capture(data):
     if photo:
         from frappe.utils.file_manager import save_file
         doc.photo=save_file(f'field-{doc.name}-1.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    # P298 (Opus review): only an online check-in with the server's own cue and a passed face match confirms a drawn
+    # zone; an offline one, or one whose face is still to be matched, never does.
+    if not missing and not data.get('offline') and not proof.get('cue_offline') and not proof.get('own_face_problem'):
+        drawn_zones('Drawn zone not confirmed by the check-in',
+                    lambda zones:zones.confirm_by_check_in(site.name,user,lat,lon,accuracy,doc.name))
     if hr_needed:
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
@@ -862,6 +869,24 @@ def self_capture(data):
         from erpnext_drive_integrations.custom_hr import attendance_exception
         attendance_exception.no_location_check(doc,user)
     return self_answer(doc)
+
+
+def drawn_zones(failed,run):
+    """P298: what a check-in does to the site's zones drawn on the map: kept, it may confirm them on site
+    (site_zones.confirm_by_check_in); rejected, it takes that back (site_zones.unconfirm_rejected). Never stops the
+    check-in or its rejection: `run` (given site_zones) goes under a savepoint, any failure is undone and logged as
+    `failed`. The one exception is a database deadlock: the database undoes the whole request, which fails and is sent again."""
+    try:
+        frappe.db.savepoint('drawn_zone_confirm')
+    except Exception:  # noqa: BLE001  no savepoint: not done, and said
+        frappe.log_error(title=failed)
+        return
+    try:
+        from erpnext_drive_integrations.custom_hr import site_zones
+        run(site_zones)
+    except Exception:  # noqa: BLE001
+        frappe.db.rollback(save_point='drawn_zone_confirm')
+        frappe.log_error(title=failed)
 
 
 def own_photo_proof(data,employee):
@@ -978,6 +1003,9 @@ def hr_confirmations():
     return rows
 
 
+ZONE_KEPT='Drawn zone still confirmed by a rejected check-in'
+
+
 def hr_confirm(name,decision,remarks='',revision=None):
     """HR or the admin confirm (Approve) or reject a project manager's own check-in that needs it (owner, 1 December
     2026). Approve makes the HR attendance; Reject is final and, like every rejection, opens an attendance exception
@@ -993,6 +1021,7 @@ def hr_confirm(name,decision,remarks='',revision=None):
         if doc.state=='Approved' and decision=='Approve' and not checkout_only:
             return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
         if doc.state=='Rejected' and decision=='Reject':
+            drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a new request asks again, a resend does not
             return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
                     'exception':attendance_exception.exception_of(doc.name)}
     fail_rule(domain.may_hr_confirm,user,may_confirm_away(doc.site,user),bool(doc.get('hr_confirmation_required')),doc.state,
@@ -1015,6 +1044,7 @@ def hr_confirm(name,decision,remarks='',revision=None):
     answer={'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
     if doc.state=='Rejected':
         answer['exception']=attendance_exception.open_for(doc,user)
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))
     return answer
 
 
@@ -1372,6 +1402,7 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         name=attendance_exception.exception_of(doc.name)
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a new request (current revision) asks again, a resend does not
         # #460 review: the state the exception has, so the app says what happened and not what this repeat asked for.
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
                 'exception':name,'exception_state':attendance_exception.state_of(name)}
@@ -1392,4 +1423,5 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     if doc.state=='Rejected':
         answer['exception']=attendance_exception.open_for(doc,user,cause)  # in the rejection's transaction, once per entry
         answer['exception_state']=attendance_exception.state_of(answer['exception'])
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))
     return answer

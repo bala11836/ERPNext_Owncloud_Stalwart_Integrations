@@ -319,6 +319,8 @@ data class WaitingItem(
     val state: String? = null,
     /** The `about` code as the server sent it (R12): set while [about] is null means a kind this app does not know. */
     val aboutCode: String? = null,
+    /** The site it is about (`site`, the site's ID), when the server sends one: opened with it, never shown. */
+    val site: String? = null,
 )
 
 /**
@@ -435,7 +437,7 @@ object Approvals {
             WaitingItem(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
-                row.text("path"), state = row.text("state"), aboutCode = row.text("about"),
+                row.text("path"), state = row.text("state"), aboutCode = row.text("about"), site = row.text("site"),
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }

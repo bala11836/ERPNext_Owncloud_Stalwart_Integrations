@@ -299,7 +299,9 @@ class Site:
         if doctype == 'Employee':
             return self.employees.get(name)
         if doctype == LOG:
-            row = next((r for r in self.log.values() if r.request_id == name['request_id']), None)
+            row = next((r for r in self.log.values() if all(r.get(k) == v for k, v in name.items())), None)
+            if row and not as_dict:
+                return row.get(fields)
             return Row({f: row.get(f) for f in fields}) if row else None
         doc = self.docs.get((doctype, name))
         if doc is None:

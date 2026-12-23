@@ -84,6 +84,11 @@ discussion that led to a decision is not repeated here.
   clock, "Allow a tablet again" and joining the company network included.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
+- **With P319 (`busy` and the reminder outside the app):** a page's try after a wait goes with the signature it was first sent
+  with, also when the outbox finished the kept decision meanwhile and forgot it (`Account.noted`); else it would go unsigned,
+  or use up the signature of the next question. A whole sheet the server took is told by its results per entry (P319's words),
+  with the button "Open". The reminder never counts these changes: opening the app after the minutes sends nothing, so "waiting to
+  send" and "ran out of time. Open the app to see if you must decide again." are never said of them; the open app names them.
 - **Still to be built (owner, 22 December 2026, decided after this work began):** a late setting change (up to 24 hours) is
   saved only if the setting still has the old value, and otherwise the admin is told that nothing was saved; a late block
   of a person is allowed too. Roles, accounts and sites keep the limit. Until the server does this, it refuses all of them
@@ -13919,6 +13924,64 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### No approval lost: busy is sent again, unknown answers are checked, a count-only reminder — P319 (owner and MD, 20 December 2026)
+
+- **Why:** an app-wide check (19 December 2026) found that a resent approval answered `busy` (another approver
+  deciding the same document at that moment) was dropped as a refusal; an answer that could not be read showed a
+  "Try again" button first; decisions waiting in the phone's outbox were forgotten once the app left the front.
+- **Decided (owner, #225, 20 December 2026: P319 = "no lost approvals", after the CallBudgetTest flake fix and after
+  P318, reviewed line by line; the MD the same day: "P318 to P322 ok"):**
+  - `busy` is never final: the same request with the same header is sent again by itself twice (2 s, then 4 s),
+    kept in the outbox before the first wait (from the first `busy` on, a stopped app loses nothing; the server does
+    one request ID once); in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
+    online only, never kept;
+  - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
+    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words; its page
+    is read again and the person decides again there; it is never sent again by itself;
+  - on a page that could not keep a `busy` decision (`ServerInbox.kt` attendance entry, `TeamDecisionPage.kt` team
+    request, `SheetScreen.kt` whole sheet, `ServerApprovals.kt` the other approvals), the page sends the same request
+    again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first (MD,
+    9 December 2026: never ask the worker to tap again). Nothing is kept then, so it says "Keep this page open". The
+    corrected copy of a document and the sign-up checks keep their own words with "Try again";
+  - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
+    `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
+    was already decided by someone else."; G5, an unknown result is checked with `request_status` by
+    itself, "Try again" only when the server never got it or its first answer cannot be read either: on the other
+    approvals page an answer that cannot be read (a
+    lost answer and `in_progress` keep "Try again" there); on the attendance, team request and whole sheet pages a lost
+    answer, a server failure and `in_progress`;
+  - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
+    document, name or amount), once more when a network returns if there was none when the entry was made, and once for
+    each decision 2 hours before its window ends (each run plans the next one), also for a decision kept only after the
+    person left the app; planned as soon as a decision is kept, so a crash in front does not lose it; it sounds only from
+    07:00 to 21:00 (new in the app, an open question to the owner, not decided; the same hours as the server's day window for reminders): one that would fall at
+    night comes at 20:00 the evening before (an hour before 21:00, since an idle phone may run it late), or at 07:00 when
+    that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15 minutes later,
+    never as the person leaves; the count on the entry follows while the app is away: a decision whose own window ended
+    leaves it by a silent job at that moment (an idle phone may run it some time later), and when all ended the entry
+    says "1 decision ran out of time. Open the app to see if you must decide again." (the phone cannot tell while locked
+    whether a lost answer had carried it out; the opened app asks and says it); it stays when a sign-in ends but the
+    decisions stay on the phone, and goes when they are erased; the app still sends them only while open (SD10);
+    "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
+    in code here; making the 2 hours an admin setting is on the weekly list. **Open question to the owner:** are 07:00 to
+    21:00 the right hours for the app, and should they become an admin setting too (our suggestion: yes, together);
+  - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
+    P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
+    arrived shows its line per entry on the page, read from `request_status`;
+  - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
+    team request and sheet pages it is preparation;
+  - after a sign-out nothing of this goes on: once it is asked for, no further try of a decision leaves, also not under a
+    sign-in that began meanwhile; a try already on its way may still reach the server, but whatever its end the decision
+    is not kept on the phone again (nor when the account was refused and its unsent work erased); and from the tap to the
+    end of the wipe (P323) no entry is shown and one already shown goes. When only the server ended the sign-in the
+    decision stays, also after a 401 with a code, and goes once the same person signs in again, if its time is not over.
+- **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
+  P311, the send-only job (it never sends a decision).
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP
+  `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SignedDecision.kt` (SD17 to SD19),
+  `Outbox.kt`, `Inbox.kt`, `OtherApprovals.kt`; app `Account.kt`, `DecisionReminder.kt`, `Decisions.kt`,
+  `ServerApprovals.kt`, `ServerInbox.kt`, `TeamDecisionPage.kt`, `SheetScreen.kt`; README. AI-assisted by Claude Code.
+
 ### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
@@ -14372,12 +14435,13 @@ check themselves in keep their existing workflows.
   (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
   that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
   first there too, in a later PR, or tell me why it can't deadlock."
-- **Agreed (owner's agent, 22 December 2026):** "agreed, as a P332 follow-up bug fix with no new behaviour for
-  anyone", with three conditions: a row whose entry changed between the read and the lock (already checked out by
-  hand, or rejected) is skipped, not written; one row's error never ends the job early; the test covers one row
-  failing while the next row is still written. All three hold: the re-check runs after both locks, a failing row is
-  rolled back, logged and the loop goes on, and the test fails the second of four rows, sees the third written and
-  the fourth (checked out by hand meanwhile) skipped.
+- **Agreed by both agents as a bug fix within P332** (owner and MD agreed P332, 21 December 2026). The owner's
+  agent, 22 December 2026: "agreed, as a P332 follow-up bug fix with no new behaviour for anyone", with three
+  conditions: a row whose entry changed between the read and the lock (already checked out by hand, or rejected) is
+  skipped, not written; one row's error never ends the job early; the test covers one row failing while the next row
+  is still written. All three hold: the re-check runs after both locks, a failing row is rolled back, logged and the
+  loop goes on, and the test fails the second of four rows, sees the third written and the fourth (checked out by
+  hand meanwhile) skipped.
 - **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
   transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
   entries. The two orders could form a cycle.
@@ -14595,3 +14659,27 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
+
+- **Decided:** the owner, 22 December 2026: "force date format in dd-mmm-yy format as far as possible"; the MD,
+  22 December 2026: "ok" (the plan on #225).
+- **What:** `dd-MMM-yy` is a fifth choice of the setting `date_format` and its default, on the server and in the app,
+  first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
+  "22-Dec". A year outside 2000 to 2099 is written whole ("22-Dec-2126"), so a wrong century is seen. Month names are
+  a fixed list of English three-letter names in the app, never taken from language data (British English says "Sept").
+  The first line of Cockpit keeps the date in one piece (hyphens that do not break). The whole document of an approval
+  shows its Date and Datetime fields the same way (before: as stored, "2026-12-22"); a value that cannot be read is
+  shown as sent.
+- **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
+  like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
+  version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
+  wanted the old look on purpose cannot be told apart and sets it again. A settings version that cannot be read is
+  skipped and named in the error log, without what it holds: one bad row never stops a migrate.
+- **Unchanged:** amounts (already in the Indian grouping everywhere), times, month headings ("December 2026"), the
+  contract fingerprint (no call or record field changed). An app from before this change does not know the new value
+  and keeps showing "22 Dec 2026".
+- **Where:** `custom_hr/app_settings.py`, Phone App Settings, `custom_hr/patches/date_format_new_default.py`; app
+  `core/AppSettings.kt`, `core/Format.kt`, `core/ApprovalDocument.kt`, `TodayScreen.kt` (`unbrokenDate`); guide
+  `docs/guides/phone-app.md`; tests in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `ApprovalDocumentTest.kt`,
+  `AppSettingsTest.kt`. AI-assisted by Claude Code.

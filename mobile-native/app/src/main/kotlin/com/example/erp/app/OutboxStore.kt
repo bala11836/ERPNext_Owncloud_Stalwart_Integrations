@@ -30,6 +30,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.NextStep
 import com.example.erp.core.Saver
 import com.example.erp.core.Settled
+import com.example.erp.core.SheetReview
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.Spread
@@ -277,10 +278,14 @@ class OutboxStore private constructor(private val app: Context) {
             limitMs = limitMs, tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
             about = if (method in SignedDecision.NO_LATE) DECISIONS.what(id)?.let(SignedDecision::about) else null, unsent = unsent,
         )
-        val done = change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
+        var added = false
+        val kept = change { now -> if (now.items.any { it.id == id }) null else { added = true; now.copy(items = now.items + item) } }
         // SD22: a run of its own right after its time is over, so the person is told then, also without a connection.
-        if (done && SignedDecision.late(item) && mark != null) sendIn(maxOf(0L, limitMs - (phoneClock().sinceBootMs - mark.sinceBootMs)) + LATE_AFTER_MS)
-        return done
+        if (kept && SignedDecision.late(item) && mark != null) sendIn(maxOf(0L, limitMs - (phoneClock().sinceBootMs - mark.sinceBootMs)) + LATE_AFTER_MS)
+        // P319 (Opus): kept after the person left the app: the reminder is made now (leaving met an empty outbox).
+        // SD20: never for a change the server takes only within its first minutes: no reminder counts it.
+        if (kept && added) DecisionReminder.changed(app, this, kept = !SignedDecision.late(item))
+        return kept
     }
 
     /**
@@ -328,6 +333,7 @@ class OutboxStore private constructor(private val app: Context) {
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
         SendBox.remove(app, id)
+        if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
 
     /** The person read what they were told. */
@@ -345,9 +351,15 @@ class OutboxStore private constructor(private val app: Context) {
     /** OB7: the newest waiting own check-in's `<signed>.<signature>`, for the header; null when none waits. */
     fun pendingCheckIn(): String? = waiting.lastOrNull { it.header != null }?.header
 
+    /** P319: how often the outbox was erased in this run (a wipe, a refused account): a decision on its way then is not kept again. */
+    @Volatile
+    var erasures = 0
+        private set
+
     /** The memory goes with the safe (sign-out, another person): nothing of it is kept after the wipe. */
     @Synchronized
     fun forgetMemory() {
+        erasures++
         memo = null
         DECISIONS.forget()
         changes++
@@ -404,7 +416,12 @@ class OutboxStore private constructor(private val app: Context) {
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
+        if (gone && item.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
+
+    /** P319 (core SheetReview S16): a kept whole sheet the server took, told by its results per entry ([answer]), with the button of [told] (SD22); any other item: [told]. */
+    private fun toldBy(item: Pending, answer: Any?, told: Told): Told =
+        if (item.method == SheetReview.METHOD) SheetReview.told(item.id, ServerAttendance.nested(item.args["names"]), answer).copy(method = told.method, about = told.about) else told
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
@@ -447,7 +464,7 @@ class OutboxStore private constructor(private val app: Context) {
             Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
             // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
             for (item in here) if (!markTried(item)) return null
-            SendSafe.wipe(app)
+            SendSafe.wipe(app, outboxStays = true)
             return here.map { it.id }.toSet()
         }
         for ((id, _) in SendBox.ids(app).orEmpty()) {
@@ -576,7 +593,11 @@ class OutboxStore private constructor(private val app: Context) {
                 keepDays = status.keepDays
                 when (status.next) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
-                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, if (late) SignedDecision.lateMade(item, SignedDecision.partly(firstAnswer(reply))) else Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) {
+                        val first = ServerAttendance.nested((reply as? Reply.Answer)?.fields?.get("found"))
+                        val told = if (late) SignedDecision.lateMade(item, SignedDecision.partly(firstAnswer(first))) else Told(item.id, Outbox.doneWords(item), ok = true)
+                        settle(item, toldBy(item, SheetReview.firstAnswer(first), told)); continue
+                    }
                     NextStep.ASK_AGAIN_LATER -> {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
@@ -630,7 +651,10 @@ class OutboxStore private constructor(private val app: Context) {
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
-                Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to ServerAttendance.nested(result.fields["results"]))) else null)
+                val results = ServerAttendance.nested(result.fields["results"])
+                val done = Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to results)) else null)
+                // SD22: a sheet partly done is told by its results too.
+                if (done is Settled.Done && (done.told.ok || (late && result.outcome == com.example.erp.core.Outcome.SAVED))) Settled.Done(toldBy(item, results, done.told)) else done
             }
             when (settled) {
                 is Settled.Done -> settle(item, settled.told)
@@ -671,7 +695,7 @@ class OutboxStore private constructor(private val app: Context) {
         private const val LATE_AFTER_MS = 1_000L
 
         /** N2: the first answer of the call itself in `request_status`'s `found`; null when it names none. */
-        private fun firstAnswer(status: Reply): Any? = (ServerAttendance.nested((status as? Reply.Answer)?.fields?.get("found")) as? List<*>)
+        private fun firstAnswer(found: Any?): Any? = (found as? List<*>)
             ?.firstNotNullOfOrNull { (it as? Map<*, *>)?.takeIf { row -> row["what"] == "call" } }?.get("answer")
 
         /** The safe's name of the outbox. The safe binds each value to its name. */

@@ -463,9 +463,10 @@ object Outbox {
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
-            code == "in_progress" -> Settled.Keep(stop = false)
+            // SD17 (b137): `busy` is never final (the server kept nothing under the ID): kept and sent again like `in_progress`.
+            code == "in_progress" || code == SignedDecision.BUSY -> Settled.Keep(stop = false)
             // P311: the phone's clock is ahead: the server's own sentence, for an approval sent later too.
-            item.decision != null && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> Settled.Done(Told(item.id, "Not accepted: ${item.about ?: item.what}. ${result.sentence}", ok = false))
+            item.decision != null && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. ${result.sentence}", ok = false))
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
             item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
@@ -473,17 +474,22 @@ object Outbox {
             // SD12: `signature_used` while the request never arrived: it can never pass, so it is closed once.
             item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
+            // b137 (G14): decided first by another approver: the line names the document it was sent for.
+            item.decision != null && code in SignedDecision.DECIDED_CODES -> Settled.Done(Told(item.id, SignedDecision.decidedFirst(item.args), ok = false))
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
-            else -> Settled.Done(Told(item.id, "Not accepted: ${item.about ?: item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
+            else -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.about ?: item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${named(item)}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
+
+    /** b137 (G14): a kept decision is named by its change (SD22, [Pending.about]) or its document (the arguments it was sent with), else by its [Pending.what]. */
+    private fun named(item: Pending): String = item.about ?: item.decision?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
@@ -506,7 +512,7 @@ object Outbox {
     const val NOT_TAKEN_YET = "The company system did not take this yet. It is kept and tried again."
 
     /** Codes that pass: sending the same again later may be taken (never a reason to clear an item). */
-    private val PASSING = setOf("in_progress", "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")
+    private val PASSING = setOf("in_progress", SignedDecision.BUSY, "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")
 
     /**
      * OB3, OB10: whether [code], from the server's own answer to [method], is a lasting refusal: one this app knows

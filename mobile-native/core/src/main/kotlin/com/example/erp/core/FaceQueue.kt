@@ -209,7 +209,7 @@ object FaceQueue {
     /** S10 (SD11): the revision the person saw, when the server sent one; without it a late resend is `decision_too_old`. */
     private fun Map<String, String?>.withVersion(capture: QueuedCapture) = capture.version?.let { this + ("version" to it) } ?: this
 
-    /** Q5: who took it and when, and the shift: "Taken by Sam Supervisor, 3 Dec 08:15. Shift: Morning." */
+    /** Q5: who took it and when, and the shift: "Taken by Sam Supervisor, 03-Dec 08:15. Shift: Morning." */
     fun taken(capture: QueuedCapture): String {
         val by = capture.capturedByName?.let { "Taken by $it" } ?: "Taken"
         val at = capture.capturedAt?.let { ", ${Format.dayTime(it)}" } ?: capture.attendanceDate?.let { ", ${Format.date(it)}" }.orEmpty()

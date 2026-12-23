@@ -425,23 +425,33 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app key on the phone the lock's question as before, and the server refuses the unsigned decision in words. A Try
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
-  saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
+  saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet by its results per entry: how many were not approved, core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again."; with the reason `clock_ahead`, on every page that signs, the server's own
   sentence about the phone's clock instead (P372, `ClockAheadPagesTest`). `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
-  server keeps no request ID for them).
+  server keeps no request ID for them). b137: `busy` (another approver at the same moment) is never final: sent
+  again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (from the
+  first `busy` on, a stopped app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
+  accepted" (SD17). A kept decision decided first by someone else is told by its document: "Not
+  accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals page an answer that cannot be read, or a failed
+  check of an earlier decision, and on the attendance, team request and whole sheet pages a lost answer or `in_progress`, is checked with `request_status` by itself
+  ("Checking by itself whether it arrived."), with "Try again" only when the server never got it or its first answer cannot be read either. While kept
+  decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
+  app to send it."; no document, name or amount), once more when a network returns if there was none when the entry was made, and once for each one 2 hours before its window ends
+  (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
+  sends them only while open (SD10).
 - **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
   resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
   person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
   boot; the page says "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again." and has no
-  button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.signedCall`). Past them only `request_status` is asked (`OutboxStore.once`; a busy server again and again by itself, at most 5 minutes apart, or after the wait it names in `Retry-After`): made (or partly), not made, or could not be checked, naming
+  button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.noted`, also for a try after `busy`). Past them only `request_status` is asked (`OutboxStore.once`; a busy server again and again by itself, at most 5 minutes apart, or after the wait it names in `Retry-After`): made (or partly), not made, or could not be checked, naming
   the change (`Pending.about`: screen only) with one button "Open" (`changeTool`; only "OK" after a block, as a worker without a desk account is in no list of people). A phone's clock that is ahead (`clock_ahead`) is never "too late": `RefusalCodes` hands on no code, so the server's own sentence is shown (`Sessions.tabletSaid` and `PrivateNetwork.refusal`, with fixed sentences of their own, look at the reason first). "Not made" needs `Pending.unsent` (no
   send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out
-  of `NO_LATE`.
+  of `NO_LATE`. The entry outside the app (SD19) never counts them, and never says that they ran out of time.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -552,8 +562,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
     with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
-    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
-    first and do nothing. A note the storage refuses: the wipe runs
+    alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    (the waiting decisions' entry and the send job `Account.signOutDue`, which includes the tap on "Sign out") first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
@@ -1070,8 +1080,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
   revision seen and one request ID; Back waits while it is asked or sent ("Sending your decision. Wait for the answer." in place of the
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
-  nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
-  so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
+  nothing; the ID is kept in memory after a lost answer, no connection or 409 `in_progress` (checked by itself
+  with `request_status`, "Try again" only when the server never got it) and after a `busy` the phone could not keep (the page
+  sends the same request again by itself while it is open), so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (the owner's P118; `core`
   `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
@@ -1093,11 +1104,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
   "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
   background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
-  again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
+  again), `busy` (kept and sent by itself; not kept: sent again by the page while it is open; a payment: read again, and the
+  person decides again), `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
-  or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
-  the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
+  or damaged answer keeps the ID; a damaged one is checked by itself, and Try again first asks `request_status` (a done
+  first answer stands, otherwise the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
   app does not know is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
   asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
@@ -1614,7 +1626,8 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
 job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
-edit, and with Gradle's downloads kept between runs.
+edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
+fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
 **The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
 this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app

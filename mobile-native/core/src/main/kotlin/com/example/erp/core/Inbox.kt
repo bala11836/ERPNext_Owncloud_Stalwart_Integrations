@@ -365,7 +365,8 @@ enum class Verdict(val word: String, val server: String, val method: String) {
  * [reason]: N26, the server asks a reason for this rejection: it is typed on the page and the rejection goes again.
  */
 /** [kept] (S10, SD6): a signed decision kept on the phone, sent by itself: its ID stays, and no Try again is offered. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false)
+/** [unknown] (b137): whether it was done is not known yet; the page asks `request_status` by itself, never a button first. [busy] (P319): another approver at that moment; the page sends the same request again by itself. [arrived] (P319): it reached the server; good news, no refusal. */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false, val unknown: Boolean = false, val busy: Boolean = false, val arrived: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -707,7 +708,11 @@ object Approvals {
             done = true,
         )
         code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
-        code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
+        // b137 (G5): still being carried out, or another approver at the same moment: checked by itself, never a button first.
+        code == "in_progress" -> Said("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", false, keepId = true, unknown = true)
+        code == SignedDecision.BUSY -> Said(SignedDecision.BUSY_AGAIN, false, keepId = true, unknown = true, busy = true)
+        // A kind set to 0 hours, as a payment: not kept; looked at and decided again.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         // A12 (IN-2, the owner 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
         code == "not_approver" -> Said("You are not an approver of this site. Nothing was decided.", false)
@@ -734,6 +739,15 @@ object Approvals {
         code == "request_id_mismatch" || code == "request_id_needed" || code == "request_id_invalid" -> Said(Requests.sentence(code)!!, false)
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.
-        else -> Said(result.sentence, false, keepId = true)
+        // b137 (G5): a lost answer or a server failure is checked by itself (signed out: the person signs in first).
+        // Its words say so: never "Tap Try again" where no such button shows yet.
+        else -> Said(if (result.sentence == NO_ANSWER) NO_ANSWER_CHECKED else result.sentence, false, keepId = true, unknown = result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
     }
+
+    /** P319: [NO_ANSWER] on the pages that check by themselves (attendance entry, team request, whole sheet). */
+    const val NO_ANSWER_CHECKED = "No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once."
+
+    /** b137 (G5): `request_status` says the decision arrived: the list is read again to show where it stands. */
+    const val ARRIVED = "Your decision reached the company system. The list is read again to show where it stands."
+    val HAS_ARRIVED = Said(ARRIVED, false, reread = true, arrived = true)
 }

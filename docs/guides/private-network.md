@@ -230,7 +230,8 @@ the admin key: without the service configured phones never join, whatever else i
    asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
    on the record).
    **Once a day** the same regular job looks at every enabled user who has a join key and no Active Employee record, so a
-   change that no event told (a lost job, a value written straight to the database) is found within a day.
+   change that no event told (a lost job, a value written straight to the database) is normally found within a day
+   (a day later when that look itself failed). Disabled users are not looked at: their nodes go when they are disabled.
    **At a leaver, leave the User ID on the Left record; never clear it.** With the record there the person is refused
    whatever their roles. Without it, a leaver who held an HR or admin role counts as HR or the admin and may join again
    until that role is taken or their user is disabled.

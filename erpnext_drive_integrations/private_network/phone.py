@@ -350,7 +350,7 @@ def record_changed(user):
     `employee_deleted`). Decides nothing here: after the commit, never for a save that is rolled back, a job looks at the
     person as they are then (`remove_nodes_job`), so two saves in one request count as their end. The join keys are looked
     for after the commit too: a `pn_join` that did not see this change has recorded its key by then. Never fails the
-    caller's own save; a look that is lost comes again within a day (`_look_at_everyone`)."""
+    caller's own save; a look that is lost normally comes again within a day (`_look_at_everyone`)."""
     def look():
         try:
             if not _removals_off() and _has_keys(user):
@@ -449,13 +449,11 @@ def remove_nodes_job(user, why, at=None):
     their nodes still go. The keys are marked first and committed, and lose the mark when their part is done, so whatever
     stops this job, `retry_removals` goes on. For RECORD_CHECK it first asks `_on_record`, now, and does nothing to a
     person who may stay. Answers how many nodes."""
-    rows = [] if _removals_off() else _rows_of(user, at)
-    if not rows:
-        return 0
     if why == RECORD_CHECK:
-        frappe.clear_cache(user=user)   # roles another request may have kept from before the commit
-        if _on_record(user):
-            return 0
+        frappe.clear_cache(user=user)   # roles kept from before the commit; first, so a join not in `rows` sees the new ones
+    rows = [] if _removals_off() else _rows_of(user, at)
+    if not rows or (why == RECORD_CHECK and _on_record(user)):
+        return 0
     from erpnext_drive_integrations.custom_hr import send_token
     _mark(rows, {'removal': why, 'removal_since': frappe.utils.now_datetime()}, ('is', 'not set'))
     if why != send_token.REKEYED:   # all the person's keys go now: a waiting "new phone" no longer spares any
@@ -483,6 +481,18 @@ def retry_removals():
         waiting.setdefault((row['user'], row['removal']), []).append(row)
     maker, problem = _remover(log=False), None
     for (user, why), rows in waiting.items():
+        if why == RECORD_CHECK:   # the person may be back on a record since their keys were marked
+            try:
+                frappe.clear_cache(user=user)
+                stays = _on_record(user)
+            except Exception:  # noqa: BLE001 - not known now: asked again in 5 minutes, the others go on
+                problem = 'employee_record_unknown'
+                frappe.log_error(title='private-network: Employee record check failed')
+                continue
+            if stays:
+                _clear(rows, why)
+                frappe.db.commit()
+                continue
         _, wrong, stop = _remove(maker, user, why, rows)
         problem = wrong or problem
         if not wrong:

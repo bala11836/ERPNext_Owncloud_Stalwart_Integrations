@@ -994,6 +994,28 @@ class Join(unittest.TestCase):
         self.assertEqual(phone.retry_removals(), 0)
         self.assertEqual(self.frappe.logged, [('private-network: daily Employee record check failed', None)])
 
+    def test_a_person_back_on_a_record_loses_the_mark_not_the_phone(self):
+        # Second review of the record rule, 1: the User ID was cleared by mistake while the key service was down.
+        phone = self.phone = self.load()
+        self.record('17', 'back@x')
+        self.record('18', 'unknown@x')
+        self.record('19', 'gone@x')
+        self.frappe.employee, self.maker.remove_fails = [], True
+        for user in ('back@x', 'unknown@x', 'gone@x'):
+            phone.remove_nodes_job(user, phone.RECORD_CHECK)
+        self.assertEqual(self.marks(), ['employee_record_check'] * 3)
+        self.maker.remove_fails = False
+
+        def on_record(user):
+            if user == 'unknown@x':
+                raise RuntimeError('database down')
+            return user == 'back@x'
+        phone._on_record = on_record
+        self.assertEqual(phone.retry_removals(), 1, 'only the one that could not be looked at still waits')
+        self.assertEqual(self.maker.removals, [[('19', '2026-12-13T09:59:00Z')]])
+        self.assertEqual(self.marks(), [None, 'employee_record_check', None])
+        self.assertIn(('private-network: Employee record check failed', None), self.frappe.logged)
+
     def test_a_key_already_gone_is_no_error(self):
         phone = self.load()
         self.state['after_record'] = {'active': False}

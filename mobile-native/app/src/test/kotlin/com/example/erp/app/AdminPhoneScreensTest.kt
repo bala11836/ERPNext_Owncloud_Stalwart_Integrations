@@ -350,6 +350,22 @@ class AdminPhoneScreensTest {
         }
     }
 
+    /** SD24: an older server does not take a setting late, so its page promises nothing either. */
+    @Test
+    fun aKeptSettingOnAnOlderServer_promisesNothing() {
+        SettingsInUse.windows = TestWindows.OLDER
+        try {
+            answers += Reply.NoConnection("lost", sent = true, kept = true)
+            compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}, open = "app\ngrace_minutes") } }
+            type("New value", "20")
+            type("Reason", "Slow site")
+            tap("Save with your fingerprint")
+            shown("No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again.")
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+    }
+
     /** P311: the phone's clock is ahead: the page gives the company system's own sentence, never "could not be sent in time". */
     @Test
     fun aClockThatIsAhead_isSaidOnThePage() {

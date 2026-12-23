@@ -134,7 +134,8 @@ class MainActivity : FragmentActivity() {
         )
     }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
-    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture) }
+    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture,
+        cancelledDays = { com.example.erp.core.ApprovedDays.server((account.door as? Door.In)?.contract) }) }
     // A3, TR7: a team request without an answer is kept in the outbox (C58) and sent by itself.
     private val serverTeams by lazy { ServerTeams(account.reader, account.transport, account.tracer, keep = { outbox.keep(it) }, me = { outbox.user() }, keptId = { outbox.idOf(it) }) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }

@@ -107,7 +107,8 @@ void/cancel rules, supervisor roles and payroll/report effects using test worker
 HR's cancel of a wrong approved day is agreed (owner, 22 December 2026, #225) and built on the server
 (`attendance_day_cancel`, with HR's list of approved days by date and the worker's read of the one cancelled day,
 owner, 23 December 2026) and in the app (**Approved days** under People in HR, and the worker's notice); the Desk button
-follows. The app that knows the new kind and state is on every phone (`minimum_version`) before HR cancels the first day. It is part of the acceptance: one day on
+follows. An older app keeps working, but only the new one shows the state Cancelled and opens the worker's day, so every phone
+has it before the pilot. It is part of the acceptance: one day on
 the phone, one from the Desk, then a trial salary slip.
 
 ### P26 — Banking and payroll provider sandbox acceptance

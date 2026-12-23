@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.example.erp.core.Approvals
+import com.example.erp.core.ApprovedDays
 import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.LateSave
@@ -1871,6 +1872,51 @@ class OutboxStoreTest {
         flush(store(), server)
         assertEquals(0, server.count(com.example.erp.core.OtherApprovals.DECIDE))
         assertEquals("This approval could not be sent in time. Please approve again.", store().told.single().sentence)
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    private val cancelArgs = mapOf("name" to "FAE-1", "what" to "not_there", "cause" to "Technical", "reason" to "Wrong worker marked", "revision" to "3", "request_id" to ID)
+
+    private fun keepCancel() = assertTrue(store().keepDecision(ApprovedDays.CANCEL, cancelArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+
+    /** P24 (CD9): a kept cancel is called what it is, everywhere the outbox names it, and never asks HR to approve. */
+    @Test
+    fun p24_aKeptCancelIsNamedAndSentAsACancel() {
+        keepCancel()
+        val kept = store().waiting.single()
+        assertEquals("Waiting to send: Cancel a day.", com.example.erp.core.Outbox.waitingWords(kept, java.time.ZoneOffset.UTC, java.time.LocalDateTime.of(2026, 12, 21, 9, 0)).substringBefore(" Send by"))
+        val server = Server(Requests.STATUS to notReceived, ApprovedDays.CANCEL to Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Cancelled")))
+        flush(store(), server)
+        assertEquals(1, server.count(ApprovedDays.CANCEL))
+        assertTrue(store().told.single().sentence, store().told.single().sentence.startsWith("Sent: Cancel a day, made at "))
+    }
+
+    @Test
+    fun p24_aKeptCancelPastItsHoursSaysToLookAndCancelAgain() {
+        keepCancel()
+        wall += com.example.erp.core.SignedDecision.RESEND_MS
+        val server = Server(Requests.STATUS to notReceived)
+        flush(store(), server)
+        assertEquals(0, server.count(ApprovedDays.CANCEL))
+        endedAs(ApprovedDays.LATE)
+    }
+
+    @Test
+    fun p24_aKeptCancelTheServerNoLongerTakesHasItsOwnWords() {
+        val ends = listOf("signature_expired" to ApprovedDays.LATE, "decision_too_old" to ApprovedDays.LATE, "stale_decision" to ApprovedDays.LATE,
+            com.example.erp.core.SignedDecision.USED_LOST_CODE to ApprovedDays.LOST)
+        for ((code, words) in ends) {
+            keepCancel()
+            flush(store(), Server(Requests.STATUS to notReceived, ApprovedDays.CANCEL to Reply.Answer(409, "This approval is too old.", mapOf("code" to code))))
+            endedAs(words)
+            store().forget()
+        }
+    }
+
+    private fun endedAs(words: String) {
+        val told = store().told.single().sentence
+        assertTrue(told, told.startsWith("Cancel a day, made at ") && told.endsWith(words))
+        assertFalse(told, told.contains("approve again", ignoreCase = true) || told.contains("This approval"))
         assertTrue(store().waiting.isEmpty())
     }
 

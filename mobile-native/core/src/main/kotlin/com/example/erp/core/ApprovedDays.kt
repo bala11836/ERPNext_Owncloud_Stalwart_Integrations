@@ -25,6 +25,8 @@ import java.time.LocalDate
  * | CD6 | the answer            | Cancelled: not counted, or now a Half Day              | another state: could not be read, never done   |
  * | CD7 | refusals              | the server's own agreed sentences; payroll and the     | an unknown code: the server's sentence         |
  * |     |                       | signature in the app's existing words                  |                                                |
+ * | CD9 | a kept cancel ends    | too late, out of date, its signature lost: the outbox  | never "still approved" (after a lost answer    |
+ * |     | without being taken   | names the cancel and when it was made ([told])         | nobody knows), never "approve again"           |
  * | CD8 | the worker's day      | the same four fields, state Cancelled                  | anything else: unreadable                      |
  */
 object ApprovedDays {
@@ -34,7 +36,7 @@ object ApprovedDays {
     const val CANCELLED_DAY = HR + "attendance_day_cancelled"
 
     /** CD1: P24's contract (23 December 2026). */
-    val CONTRACTS = setOf("acd40b7a3d9f")
+    val CONTRACTS = setOf("b7da2bf0c9cc")
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 
@@ -57,11 +59,18 @@ object ApprovedDays {
     const val TITLE = "Approved days"
     const val MEANS = "Open a day that was approved by mistake to cancel it. The photo opens only after the day is cancelled."
     const val EMPTY = "No approved days at this site on this date."
-    const val NO_SITES = "You do not do HR work at any site. If this is wrong, ask the admin."
+    const val NO_SITES = "You cannot cancel approved days at any site. If this is wrong, ask the admin."
     const val WHAT_NEEDED = "Tap what is right first."
     const val UNREADABLE = "The answer could not be read. Read the list again to see if the day is still there."
-    const val TEAM_LINE = "HR cancelled this approved day. You have nothing to do."
-    const val WORKER_LINE = "HR cancelled this approved day. If this is wrong, tell HR."
+
+    // True for a day not counted and for one that is now a Half Day: these screens are not told which.
+    const val TEAM_LINE = "HR changed this approved day. You have nothing to do."
+    const val WORKER_LINE = "HR changed this approved day. If this is wrong, tell HR."
+
+    // CD9: true whether or not the cancel was carried out, except LOST (`request_status`: it never arrived).
+    const val LATE = "The cancel took too long, so this phone cannot say if the day is cancelled. Look in Approved days: if the day is still there, cancel it again."
+    const val LOST = "The cancel was not carried out. Look in Approved days: if the day is still there, cancel it again."
+    const val STILL = "The cancel is still being carried out. Wait a moment, then read the list again."
 
     /** What a cancel kept for later is called in the outbox's lines. */
     const val WHAT_KEPT = "Cancel a day"
@@ -126,5 +135,14 @@ object ApprovedDays {
     private val SERVER_WORDS = setOf("not_allowed", "own_record", "changed", "what_unknown", "cause_unknown", "reason_needed", "reason_too_long", "not_cancellable", "refused")
 
     /** CD7: the app's own words for a refusal; null: the server's sentence. */
-    fun refusal(code: String?): String? = if (code in SERVER_WORDS) null else HrWrites.refusal(code)
+    fun refusal(code: String?): String? = when (code) {
+        in SERVER_WORDS -> null
+        SignedDecision.EXPIRED_CODE, in SignedDecision.STALE_CODES -> LATE
+        SignedDecision.USED_LOST_CODE -> LOST
+        SignedDecision.USED -> STILL
+        else -> HrWrites.refusal(code)
+    }
+
+    /** CD9: the outbox's line for a kept cancel closed with [code] (one of the signature's own). */
+    fun told(item: Pending, code: String): String = "${item.what}, made at ${HrWrites.at(item.madeAt)}. ${refusal(code)}"
 }

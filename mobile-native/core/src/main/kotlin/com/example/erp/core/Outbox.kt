@@ -311,7 +311,7 @@ object Outbox {
     /** I8, OB8: what the person is told about an item too old to send. */
     fun tooOldWords(item: Pending): String = when {
         // SD7: the only case a person acts again.
-        item.decision != null -> SignedDecision.EXPIRED
+        item.decision != null -> decisionClosed(item, SignedDecision.EXPIRED_CODE)
         // Made with a connection, its answer lost, and no answer in the minutes its place and step are good for.
         item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
@@ -433,6 +433,10 @@ object Outbox {
     /** SD6: a kept decision carried out; an HR write for someone says when it was made offline (core HrWrites HW17). */
     private fun decisionSent(item: Pending): String = if (item.method in HrWrites.CHANGES || item.method == ApprovedDays.CANCEL) HrWrites.sent(item) else SignedDecision.SENT
 
+    /** SD7, SD11, SD12: a kept decision that ended without being taken; a cancel of an approved day never says "approve again" (P24, CD9). */
+    private fun decisionClosed(item: Pending, code: String): String =
+        if (item.method == ApprovedDays.CANCEL) ApprovedDays.told(item, code) else SignedDecision.sentence(code)!!
+
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
@@ -445,10 +449,9 @@ object Outbox {
             code == "in_progress" -> Settled.Keep(stop = false)
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
-            item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
-            item.decision != null && code in SignedDecision.STALE_CODES -> Settled.Done(Told(item.id, SignedDecision.STALE, ok = false))
             // SD12: `signature_used` while the request never arrived: it can never pass, so it is closed once.
-            item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
+            item.decision != null && (code == SignedDecision.EXPIRED_CODE || code in SignedDecision.STALE_CODES || code == SignedDecision.USED_LOST_CODE) ->
+                Settled.Done(Told(item.id, decisionClosed(item, code!!), ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
@@ -527,6 +530,7 @@ object Outbox {
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
         MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: if (code == null && LeaveSend.noMethod(sentence)) LeaveSend.OFF else sentence
+        ApprovedDays.CANCEL -> lateRefusal(code) ?: ApprovedDays.refusal(code) ?: sentence
         else -> lateRefusal(code) ?: sentence
     }
 

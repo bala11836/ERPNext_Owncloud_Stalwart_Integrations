@@ -18,7 +18,7 @@ class ApprovedDaysTest {
 
     @Test
     fun cd1TheServerHasThem() {
-        assertTrue(ApprovedDays.server("acd40b7a3d9f"))
+        assertTrue(ApprovedDays.server("b7da2bf0c9cc"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(ApprovedDays.CONTRACTS))
         assertTrue("newer: tried, the server decides", ApprovedDays.server("ffffffffffff"))
         assertFalse("the server before P24", ApprovedDays.server("38d2e50222a1"))
@@ -86,6 +86,23 @@ class ApprovedDaysTest {
         assertEquals(HrWrites.PAYROLL_DONE, ApprovedDays.refusal("payroll_done"))
         assertEquals(SignedDecision.sentence("signature_needed"), ApprovedDays.refusal("signature_needed"))
         assertTrue("read again after it", AdminPhone.stale("changed"))
+    }
+
+    /** Through the outbox's own two paths; `OutboxStoreTest` does the same from the fingerprint's answer on. */
+    @Test
+    fun cd9AKeptCancelEndsInItsOwnWords() {
+        val kept = Pending("o1", ApprovedDays.CANCEL, mapOf("name" to "FAE-1"), ApprovedDays.WHAT_KEPT, "doc", "key", "hr@x", 0L, decision = "signed.sig")
+        fun closed(code: String) = (Outbox.settle(kept, SaveResult(Outcome.REFUSED, "server words", Trace("t", "a", 0, emptyList())), code) as Settled.Done).told.sentence
+        val late = listOf(Outbox.tooOldWords(kept), closed(SignedDecision.EXPIRED_CODE)) + SignedDecision.STALE_CODES.map(::closed)
+        for (words in late) assertTrue(words, words.startsWith("Cancel a day, made at ") && words.endsWith(ApprovedDays.LATE))
+        assertTrue(closed(SignedDecision.USED_LOST_CODE).endsWith(ApprovedDays.LOST))
+        for (words in late + closed(SignedDecision.USED_LOST_CODE) + ApprovedDays.STILL) assertFalse(words, Regex("approve again|approval|still approved", RegexOption.IGNORE_CASE).containsMatchIn(words))
+        // On the screen itself too, never "This approval ...".
+        for (code in SignedDecision.STALE_CODES + SignedDecision.EXPIRED_CODE) assertEquals(ApprovedDays.LATE, ApprovedDays.refusal(code))
+        assertEquals(ApprovedDays.STILL, ApprovedDays.refusal(SignedDecision.USED))
+        // Refused later for another reason: this method's words, the server's own where it has none.
+        assertEquals(HrWrites.PAYROLL_DONE, Outbox.refusalWords(ApprovedDays.CANCEL, "payroll_done", "server words"))
+        assertEquals("server words", Outbox.refusalWords(ApprovedDays.CANCEL, "own_record", "server words"))
     }
 
     @Test

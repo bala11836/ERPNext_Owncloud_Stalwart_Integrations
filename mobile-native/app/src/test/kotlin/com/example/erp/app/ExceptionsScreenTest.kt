@@ -150,10 +150,14 @@ class ExceptionsScreenTest {
         gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to args["state"], "revision" to "2", "request_id" to args["request_id"]))
     }
-    private val server = ServerExceptions(reader, writer, Tracer()) { method, args, refused ->
+    private val server = ServerExceptions(reader, writer, Tracer(), cancelledDays = { cancelledDays }) { method, args, refused ->
         pictures += method to args
         photoBytes ?: null.also { refused(Reply.Answer(429, fields = mapOf("code" to photoCode))) }
     }
+
+    /** P24: this server has cancelled approved days. */
+    @Volatile
+    private var cancelledDays = false
 
     /** Set: the server's answer to a review waits until the test lets it go. */
     @Volatile
@@ -637,6 +641,25 @@ class ExceptionsScreenTest {
         chip("Site B")
         compose.waitUntil(WAIT_MS) { read.any { it.method == Exceptions.LIST && it.args["site"] == "Site B" } }
         assertEquals(emptyMap<String, String?>(), read.first { it.method == Exceptions.LIST }.args)
+    }
+
+    /** P24: the list asks a server that has them for cancelled approved days; their chip is only under Done, where they are. */
+    @Test
+    fun cancelledApprovedDays_areAskedFor_andOfferedOnlyUnderDone() {
+        cancelledDays = true
+        val word = com.example.erp.core.ExceptionKind.DAY_CANCELLED.word
+        show()
+        tap(Exceptions.FILTER)
+        waitFor("No location")
+        absent(word)
+        assertTrue(read.filter { it.method == Exceptions.LIST }.all { it.args["cancelled_days"] == "1" })
+        chip(Exceptions.DONE)
+        chip(word)
+        compose.waitUntil(WAIT_MS) { read.any { it.method == Exceptions.LIST && it.args["kind"] == word && it.args["state"] == "Closed" } }
+        // Back to what is not done: the chosen kind goes too, it would only ever be an empty list.
+        chip(Exceptions.NOT_DONE)
+        compose.waitUntil(WAIT_MS) { read.last { it.method == Exceptions.LIST }.args == mapOf("cancelled_days" to "1") }
+        absent(word)
     }
 
     @Test

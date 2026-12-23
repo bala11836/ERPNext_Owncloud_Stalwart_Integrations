@@ -383,7 +383,7 @@ object Exceptions {
         }
     }
 
-    /** X1: `attendance_exceptions`' list in the server's order (oldest first); null when the list or any row cannot be read. */
+    /** X1: `attendance_exceptions`' list in the server's order (oldest first; Closed newest first); null when the list or any row cannot be read. */
     fun list(value: Any?): List<AttendanceException>? = (value as? List<*>)?.map { exception(it) ?: return null }
 
     /** X6: `attendance_exception_detail`'s answer; null when it cannot be read. */
@@ -529,8 +529,12 @@ object Exceptions {
         listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim(), choice.orEmpty()).joinToString("\n")
 
     /** X10: the list's arguments; a filter not chosen is not sent. */
-    fun filters(state: ExceptionState?, kind: ExceptionKind?, site: String?): Map<String, String?> =
-        listOfNotNull(state?.let { "state" to it.server }, kind?.let { "kind" to it.server }, site?.let { "site" to it }).toMap()
+    fun filters(state: ExceptionState?, kind: ExceptionKind?, site: String?, cancelledDays: Boolean = false): Map<String, String?> =
+        listOfNotNull(state?.let { "state" to it.server }, kind?.let { "kind" to it.server }, site?.let { "site" to it }, if (cancelledDays) "cancelled_days" to "1" else null).toMap()
+
+    /** P24: the kinds to choose from; a cancelled approved day is always closed, so it is offered only under Done, by a server that has it. */
+    fun kinds(state: ExceptionState?, cancelledDays: Boolean): List<ExceptionKind> =
+        ExceptionKind.entries.filter { it != ExceptionKind.DAY_CANCELLED || (cancelledDays && state == ExceptionState.CLOSED) }
 
     /** X12: the refusals after which what is on screen is out of date: it is read again. */
     fun stale(code: String?, method: String = REVIEW): Boolean =

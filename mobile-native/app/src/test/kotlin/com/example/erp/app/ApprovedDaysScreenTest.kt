@@ -283,6 +283,16 @@ class ApprovedDaysScreenTest {
         assertEquals("S-1", listed.last()["site"])
     }
 
+    /** Also a project manager who is HR somewhere: the server refuses them, so the sentence does not say "you do no HR work". */
+    @Test
+    fun noSiteSaysSo() {
+        sites = emptyList()
+        show()
+        tap(ApprovedDays.TITLE)
+        shown("You cannot cancel approved days at any site. If this is wrong, ask the admin.")
+        assertTrue(listed.isEmpty())
+    }
+
     @Test
     fun aRefusedListSaysWhyNeverNoDays() {
         refused = true

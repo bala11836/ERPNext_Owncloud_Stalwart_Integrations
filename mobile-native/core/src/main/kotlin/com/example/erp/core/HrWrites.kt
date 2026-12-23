@@ -386,7 +386,7 @@ object HrWrites {
 
     // ---------- made offline (HW17) ----------
 
-    private fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
+    internal fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
 
     /** HW17: the kept-notice of an HR write the phone could not send yet, with when it was made. */
     fun kept(madeAtMs: Long): String = "Saved on this phone, made at ${at(madeAtMs)}. It will send by itself."

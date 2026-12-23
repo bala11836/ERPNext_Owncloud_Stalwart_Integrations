@@ -189,6 +189,11 @@ class ExceptionsTest {
         assertEquals(emptyMap<String, String?>(), Exceptions.filters(null, null, null))
         assertEquals(mapOf("state" to "Closed", "kind" to "No-location review", "site" to "Site A"), Exceptions.filters(ExceptionState.CLOSED, ExceptionKind.NO_LOCATION, "Site A"))
         assertEquals(mapOf("state" to "Under review"), Exceptions.filters(ExceptionState.UNDER_REVIEW, null, null))
+        // P24: the new kind only when asked for, and to choose from only under Done.
+        assertEquals(mapOf("state" to "Closed", "cancelled_days" to "1"), Exceptions.filters(ExceptionState.CLOSED, null, null, cancelledDays = true))
+        assertTrue(ExceptionKind.DAY_CANCELLED in Exceptions.kinds(ExceptionState.CLOSED, true))
+        for (state in listOf(null, ExceptionState.OPEN, ExceptionState.UNDER_REVIEW)) assertEquals(ExceptionKind.entries - ExceptionKind.DAY_CANCELLED, Exceptions.kinds(state, true))
+        assertEquals("a server without it", ExceptionKind.entries - ExceptionKind.DAY_CANCELLED, Exceptions.kinds(ExceptionState.CLOSED, false))
     }
 
     @Test

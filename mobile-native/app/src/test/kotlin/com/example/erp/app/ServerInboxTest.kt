@@ -1043,7 +1043,9 @@ class ServerInboxTest {
         phoneBack()
         tap(com.example.erp.core.Notices.OPEN_DAY)
         waitFor("Worker One")
-        waitFor(com.example.erp.core.ApprovedDays.WORKER_LINE)
+        // The notice's own sentence (the server says there whether it is now a Half Day), not the app's general one.
+        waitFor("Sentence of log/N1")
+        absent(com.example.erp.core.ApprovedDays.WORKER_LINE)
         waitFor("Cancelled")
         absent("photo")
         assertEquals("FAE-1", read.last { it.method == com.example.erp.core.ApprovedDays.CANCELLED_DAY }.args["name"])

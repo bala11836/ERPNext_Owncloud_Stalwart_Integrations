@@ -589,7 +589,8 @@ private fun CancelledDayPage(server: ServerInbox, notice: InfoNotice, onRead: ()
             is Part.Missing -> MissingRead(now.why, again = { version++ })
             is Part.Shown -> {
                 RowCard(R.drawable.ic_schedule, now.value.title, now.value.line, pill = StatusKind.NONE to EntryState.CANCELLED.word)
-                Text(ApprovedDays.WORKER_LINE, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                // The notice's own sentence: the server says there whether the day is not counted or now a Half Day.
+                Text(notice.subject.ifBlank { ApprovedDays.WORKER_LINE }, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             }
         }
     }

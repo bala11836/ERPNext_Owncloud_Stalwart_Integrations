@@ -91,6 +91,8 @@ import kotlinx.coroutines.withContext
  */
 class ServerExceptions(
     private val reader: Transport, writer: Transport, tracer: Tracer,
+    /** P24: this server has cancelled approved days; it sends them in the list only to an app that asks. */
+    val cancelledDays: () -> Boolean = { false },
     /** X15 (R17): one picture (GET) in memory only, its refusal handed to the third argument ([Account.picture]). */
     private val picture: (String, Map<String, String?>, (Reply.Answer) -> Unit) -> ByteArray? = { _, _, _ -> null },
 ) {
@@ -191,7 +193,7 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
     LaunchedEffect(version, state, kind, site) {
         read = null
         // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
-        val now = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.list(Exceptions.filters(state, kind, site)) }
+        val now = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.list(Exceptions.filters(state, kind, site, server.cancelledDays())) }
         (now as? Part.Shown)?.value?.map { it.site }?.let { seen -> if (!sites.containsAll(seen)) sites = (sites + seen).toSortedSet() }
         read = now
     }
@@ -209,11 +211,11 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
                 val many = ((read as? Part.Shown)?.value?.size ?: 0) > 10 || sites.size > 1
                 val filterOpen = filtering || kind != null || site != null
                 FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (choice in listOf(null, ExceptionState.CLOSED)) ChoiceChip(if (choice == null) Exceptions.NOT_DONE else Exceptions.DONE, choice == state, { state = choice })
+                    for (choice in listOf(null, ExceptionState.CLOSED)) ChoiceChip(if (choice == null) Exceptions.NOT_DONE else Exceptions.DONE, choice == state, { state = choice; if (kind !in Exceptions.kinds(choice, server.cancelledDays())) kind = null })
                     if (many && !filterOpen) CapsuleButton(Exceptions.FILTER, { filtering = true })
                 }
                 if (filterOpen) {
-                    Chips(listOf(null) + ExceptionKind.entries, kind, { it?.word ?: "All kinds" }) { kind = it }
+                    Chips(listOf(null) + Exceptions.kinds(state, server.cancelledDays()), kind, { it?.word ?: "All kinds" }) { kind = it }
                     if (sites.size > 1) Chips(listOf(null) + sites.toList(), site, { it ?: "All sites" }) { site = it }
                 }
                 when (val shown = read) {

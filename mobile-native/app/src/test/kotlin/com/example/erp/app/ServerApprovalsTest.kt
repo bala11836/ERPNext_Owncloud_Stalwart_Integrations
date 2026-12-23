@@ -184,8 +184,12 @@ class ServerApprovalsTest {
         Fetched.Whole
     }
 
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
+    @Volatile
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
+        beforeAnswer(method, args)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to args["doctype"], "name" to args["name"], "action" to args["action"], "state" to "Approved", "version" to "v2"))
     }
 
@@ -1316,5 +1320,46 @@ class ServerApprovalsTest {
             hang?.countDown()
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
+    }
+
+    /** R15: the page's own corrected copy, held by the outbox for a moment after a `busy`: its result stays, with no second form. */
+    @Test
+    fun r15_aCorrectedCopyAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to "Payment Entry", "name" to "DOC-payment-1", "amended_from" to "DOC-payment", "state" to "Draft", "version" to "v2"))
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        waitFor("Done: the corrected copy DOC-payment-1 is made as a draft.")
+        waitFor("Now: Cancelled")
+        absent("Make a corrected copy with your fingerprint")
+        assertEquals(1, sent.size)
+        // A later hold that ends still reads the page again.
+        val before = read.count { it.method == ApprovalDocument.READ }
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        absent("Done: the corrected copy")
+    }
+
+    /** R15: the page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: read again, once. */
+    @Test
+    fun r15_aKeptCorrectedCopyTheOutboxFinishedUnseenIsReadAgain() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        val before = read.count { it.method == ApprovalDocument.READ }
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        waitFor("Now: Cancelled")
+        absent(ApprovalDocument.KEPT)
+        assertEquals("read again once", before + 1, read.count { it.method == ApprovalDocument.READ })
+        assertEquals(1, sent.size)
     }
 }

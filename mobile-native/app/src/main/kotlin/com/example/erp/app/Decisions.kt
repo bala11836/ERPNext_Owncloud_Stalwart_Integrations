@@ -206,12 +206,21 @@ internal fun heldMadeAt(methods: Set<String>, matches: (Map<String, String?>) ->
  * leads back to the list or reads the page again, so the old page never offers its buttons once more.
  */
 @androidx.compose.runtime.Composable
-internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) {
-    var was by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(held) }
+internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) = WhenHeldEnds(held, sending = false, kept = false, then)
+
+/**
+ * The same for a page that sends decisions itself. While it is [sending] nothing is followed: the answer is its own.
+ * [kept]: that answer is "kept on the phone". The outbox has the item before the page gets that answer
+ * ([OutboxStore.keepDecision]), so with nothing [held] the outbox finished it before the page was drawn with the hold
+ * (the phone was put away, or the outbox was quicker). [then] takes that answer off the page.
+ */
+@androidx.compose.runtime.Composable
+internal fun WhenHeldEnds(held: Boolean, sending: Boolean, kept: Boolean, then: () -> Unit) {
+    var was by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(held && !sending) }
     val current = androidx.compose.runtime.rememberUpdatedState(then)
-    androidx.compose.runtime.LaunchedEffect(held) {
-        if (was && !held) current.value()
-        was = held
+    androidx.compose.runtime.LaunchedEffect(held, sending, kept) {
+        if (!held && !sending && (was || kept)) current.value()
+        was = held && !sending
     }
 }
 

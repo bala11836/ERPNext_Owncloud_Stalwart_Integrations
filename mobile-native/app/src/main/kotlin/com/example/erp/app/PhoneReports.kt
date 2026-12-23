@@ -96,8 +96,11 @@ object PhoneReports {
     internal fun signedIn(context: Context, account: Account, e: Int = epoch.get()): SignedIn? =
         account.signedInAs()?.takeIf { account.reportsAllowed() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }
 
-    /** [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. */
-    internal var signIn: (Context, Int) -> SignedIn? = { context, e -> signedIn(context, Account.of(context), e) }
+    /**
+     * [signedIn] of the app's account, with the epoch its caller began in; a test sets its own. P323: nobody while a wipe is
+     * due, asked before the account, which a wipe that hangs still holds.
+     */
+    internal var signIn: (Context, Int) -> SignedIn? = { context, e -> if (Account.wipeDue(context)) null else signedIn(context, Account.of(context), e) }
 
     /** The phone's own log of process [pid] since [since] (ms); a test sets its own (the computer has no `logcat`). */
     internal var logOf: (pid: Int, since: Long) -> String = ::log

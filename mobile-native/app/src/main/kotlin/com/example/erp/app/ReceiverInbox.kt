@@ -126,6 +126,7 @@ object ReceiverInbox : HeardQueue {
     /** One SMS from [SmsIn]: kept only when it is ours, then handed over when the app may send. */
     fun heard(context: Context, sender: String?, parts: List<String?>) {
         val a = context.applicationContext
+        if (Account.wipeDue(a)) return // P323: the sign-out is not finished: kept for nobody, and the wipe may hold the account
         app = a
         val at = now(a)
         val one = NumberReceiver.heard(sender, parts, word(a), at, UUID.randomUUID().toString()) ?: return

@@ -376,6 +376,7 @@ class MainActivity : FragmentActivity() {
     private fun registered(): Boolean? = if (account.door is Door.In) account.alertsRegistered else null
 
     override fun onDestroy() {
+        if (sentOn) return super.onDestroy()
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
         if (account.onSendsWaiting === inAppGone) account.onSendsWaiting = {}
@@ -725,6 +726,9 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
         if (!asking) readLock()
+        // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
+        // the app comes back to the front, off the main thread; [Account] says how it went.
+        if (Account.noteStuck) work { if (!account.wipeHolds()) runOnUiThread { if (!asking) readLock() } }
         readAlerts()
     }
 
@@ -762,8 +766,18 @@ class MainActivity : FragmentActivity() {
         Session.left()
     }
 
+    /** P323: this screen only sent the person on to [EraseActivity]; nothing of it was set up. */
+    private var sentOn = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // P323: before anything asks for the account, which a wipe that hangs still holds.
+        if (Account.eraseOffered(this)) {
+            sentOn = true
+            startActivity(Intent(this, EraseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         // No screenshots, and a blank card in the app switcher: the app will show personal data.
         // Test builds allow screenshots while the app is being built and tested on made-up data (the developer's
@@ -1066,6 +1080,9 @@ internal const val TEXT_SIZE_KEY = "text-size"
 
 /** P317: the text size picked on Display; Follow the phone when nothing is kept. */
 internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySettings(context).getString(TEXT_SIZE_KEY, null))
+
+/** The person's own Outdoor switch, for a page without the light sensor ([EraseActivity]). */
+internal fun keptOutdoor(context: Context): Boolean = displaySettings(context).getBoolean("outdoor-forced", false)
 
 /** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
 private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

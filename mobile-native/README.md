@@ -535,8 +535,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
     refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
     refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
     steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
-    retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
+    retries, unless the account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the
+    next start runs the wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
     plain account file (name, user ID, lock numbers) as it was.
+  - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
+    count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
+    question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the
+    storage refuses: the page comes 24 hours after the last write of the note's file, or of the account's file
+    with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
+    block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
+    alert, a due reminder, a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
+    first and do nothing. A note the storage refuses: the wipe runs
+    again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,

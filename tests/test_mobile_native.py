@@ -109,7 +109,7 @@ class MobileNativeTests(unittest.TestCase):
                              {'root', 'file', 'database', 'sharedpref', 'external'}, part)
         self.assertNotIn('<include', rules)
         # Screenshots are blocked in every build for people; only a test build, on made-up data, allows them.
-        for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
+        for page in ('MainActivity.kt', 'RingActivity.kt', 'EraseActivity.kt'):  # the app, its full page over a locked phone, the erase page
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
     def test_b68_no_photo_button_the_entry_photo_in_memory_and_held_faces_sealed(self):
@@ -448,7 +448,7 @@ class MobileNativeTests(unittest.TestCase):
         # Drawn from our own views only: never a recording, never PixelCopy, and the secure flag is never touched.
         self.assertNotRegex(screens, r'MediaProjection|PixelCopy|FLAG_SECURE|setFlags|addFlags|clearFlags')
         self.assertNotRegex(reports, r'MediaProjection|PixelCopy|FLAG_SECURE')
-        self.assertEqual(sum(text.count('FLAG_SECURE') for text in main.values()), 7)  # as on main 02b4f654: unchanged
+        self.assertEqual(sum(text.count('FLAG_SECURE') for text in main.values()), 9)  # as on main 02b4f654, and the erase page's own line (P323)
         # One fixed, read-only action: the push's kind only.
         self.assertEqual(re.findall(r'data\[("\w+")\]', reports), ['"kind"'])
         alerts = main['AlertCenter.kt']
@@ -1016,11 +1016,11 @@ class MobileNativeTests(unittest.TestCase):
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED'])
+                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
         self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
-        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).commit() }', account)
+        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
         self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
         for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
             self.assertIn(step, account)
@@ -1033,11 +1033,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
         self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # What runs without a screen does nothing while a wipe is due: a hanging one runs beside the app from its fourth start on.
+        alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        self.assertIn('if (Account.wipeDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
+        self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
+        self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
         # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
         signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
                      '    fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {', '    fun rekey(given: RekeyForm, keys: KeyAsk) {'):
             self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
+        # P323, the erase button: one place asks Android to clear the app's data, behind one check, and only its page calls it.
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'clearApplicationUserData' in text], ['Account.kt'])
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'eraseApp(' in text], ['Account.kt', 'EraseActivity.kt'])
+        self.assertIn('fun eraseOffered(context: Context): Boolean = eraseReady && wipeDue(context)', account)
+        self.assertIn('fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {', account)
+        # The app's screen sends on before it asks for the account; the page never asks for it (a wipe that hangs holds it).
+        self.assertIn('        super.onCreate(savedInstanceState)\n        // P323: before anything asks for the account, which a wipe that hangs still holds.\n        if (Account.eraseOffered(this)) {', kotlin['MainActivity.kt'])
+        self.assertNotIn('Account.of', kotlin['EraseActivity.kt'])
+        self.assertIn('if (Account.wipeDue(context)) null else signedIn(context, Account.of(context), e)', kotlin['PhoneReports.kt'])
+        self.assertIn('if (one != null || !signOutDue(context)) return', account)
+        # Counted on the storage before the wipe runs.
+        self.assertIn('            if (!kept()) kept()\n            if (failed <= ERASE_AFTER_STARTS) of(context) else {', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
         self.assertIn('if (removed() || removed()) {\n                noteStuck = false', account)
@@ -1650,7 +1667,7 @@ class MobileNativeTests(unittest.TestCase):
         # A real build's banner offers only "Open", which leads to the item's detail; the shortcuts are the stand-in's.
         self.assertIn('alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve"', center)
         self.assertIn('BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(', center)
-        self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
+        self.assertIn('if (!Account.wipeDue(this)) Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
         self.assertIn('val tellServer = try {\n                account.signOut()\n', main)
         self.assertIn('            tellServer()\n            tellMail()\n', main)

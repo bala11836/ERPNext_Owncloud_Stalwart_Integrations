@@ -63,8 +63,10 @@ class CallBudgetTest {
         const val WAIT_MS = 30_000L
         const val ME = "sup@example.com"
 
-        /** How long the pretend server takes for each answer, so calls sent together are seen on their way together. */
-        const val ANSWER_MS = 150L
+        /** An app open on Cockpit (CB1), which every test that opens the frame waits for before its first step. */
+        val OPEN = mapOf(
+            "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
+        )
     }
 
     @get:Rule
@@ -122,7 +124,7 @@ class CallBudgetTest {
     }
 
     /** Every call by the last part of its method, and the most on their way at the same moment. */
-    private class Meter(private val inner: Transport, private val answerMs: Long = ANSWER_MS) : Transport {
+    private class Meter(private val inner: Transport) : Transport {
         val calls = CopyOnWriteArrayList<String>()
         val bodies = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
         val onWay = AtomicInteger()
@@ -132,13 +134,25 @@ class CallBudgetTest {
         @Volatile
         var hold: Pair<String, java.util.concurrent.CountDownLatch>? = null
 
+        /**
+         * P312, the pretend clock: set, each call off the main thread waits (counted as on its way) until the test lets
+         * it go ([release]) once nothing more of the app's can start. So calls sent together are always seen on their
+         * way together, whatever the machine's speed, and no real time passes for an answer.
+         */
+        @Volatile
+        var gated = false
+        private val gate = java.util.concurrent.LinkedBlockingQueue<java.util.concurrent.CountDownLatch>()
+
         override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
             calls += method.substringAfterLast('.')
             bodies += method.substringAfterLast('.') to args
             most.accumulateAndGet(onWay.incrementAndGet(), ::maxOf)
             try {
                 hold?.let { (name, latch) -> if (name == method.substringAfterLast('.')) latch.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
-                if (answerMs > 0) Thread.sleep(answerMs)
+                // A call on the test's own (main) thread is answered at once: nothing else could let it go.
+                if (gated && !android.os.Looper.getMainLooper().isCurrentThread) {
+                    java.util.concurrent.CountDownLatch(1).also { gate += it }.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
                 return inner.call(method, args, trackingId)
             } finally {
                 onWay.decrementAndGet()
@@ -151,6 +165,9 @@ class CallBudgetTest {
         fun reset() {
             most.set(onWay.get())
         }
+
+        /** Lets every call waiting at the gate go; how many. */
+        fun release(): Int = generateSequence { gate.poll() }.onEach { it.countDown() }.count()
     }
 
     private val meter = Meter(server)
@@ -190,18 +207,75 @@ class CallBudgetTest {
         assertTrue("Call budget for \"$case\": ${meter.most.get()} calls on their way at once, at most $limit allowed (b58 adds the lanes).", meter.most.get() <= limit)
     }
 
-    /** Until nothing is on its way and nothing new started for a while (the screens' readings have all answered). */
+    /** Some of the app's own work runs off the main thread now (its code or a coroutine's, not parked or waiting). */
+    private fun running(): Boolean = Thread.getAllStackTraces().any { (thread, stack) ->
+        thread !== Thread.currentThread() && thread.state == Thread.State.RUNNABLE &&
+            stack.any { it.className.startsWith("com.example.erp.") || it.className.startsWith("kotlinx.coroutines.") }
+    }
+
+    /**
+     * P312: nothing of the app's runs off the main thread, a few looks apart, no call started meanwhile, and nothing
+     * is left due on the main looper (review B1: a post made during the looks is not lost; the next round runs it).
+     */
+    private fun calm(): Boolean {
+        val from = meter.calls.size
+        repeat(3) {
+            if (running()) return false
+            Thread.sleep(5)
+        }
+        return !running() && meter.calls.size == from && org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).isIdle
+    }
+
+    /** Set by the tests that show a screen: Compose's own wait is slow (seconds) with nothing shown, the looper's then does. */
+    private var shown = false
+
+    /** The main thread's waiting work done: Compose's (its effects too) with a screen shown, else the main looper's. */
+    private fun idle() = if (shown) compose.waitForIdle() else org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    /** Until [condition], letting the gated calls go each time the app is calm (the pretend server answers then). */
+    private fun until(condition: () -> Boolean) {
+        val end = System.nanoTime() + WAIT_MS * 1_000_000
+        while (true) {
+            idle()
+            if (condition()) return
+            if (System.nanoTime() > end) throw androidx.compose.ui.test.ComposeTimeoutException("Condition still not satisfied after $WAIT_MS ms")
+            if (calm()) meter.release()
+        }
+    }
+
+    /**
+     * Until each call of [expected] was made since [from] and nothing is on its way. A call that follows another one (Inbox's
+     * `phone_pending`, Cockpit's figures) starts only once the answer before it was written to the phone and handed to the
+     * screen: on a busy computer longer than [settle]'s quiet time. A call that never comes: the budget names it.
+     */
+    private fun arrived(from: Int, expected: Map<String, Int>) {
+        try {
+            until { meter.onWay.get() == 0 && meter.since(from).let { made -> expected.all { (name, times) -> (made[name] ?: 0) >= times } } }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            println("b57 calls: not all of $expected came in $WAIT_MS ms (${e.message})")
+        }
+    }
+
+    /** Until nothing is on its way and nothing new started for a while: a call too many is seen here. */
     private fun settle() {
         var seen = -1
         var quiet = 0
-        // Two quiet rounds in a row: a reading that starts only after another answered (Cockpit's figures) is seen too.
-        while (quiet < 2) {
-            compose.waitUntil(WAIT_MS) { meter.onWay.get() == 0 }
-            compose.waitForIdle()
-            Thread.sleep(3 * ANSWER_MS)
-            compose.waitForIdle()
-            quiet = if (meter.onWay.get() == 0 && meter.calls.size == seen) quiet + 1 else 0
-            seen = meter.calls.size
+        // Four quiet rounds in a row (review B1): a reading that starts only after another answered (Cockpit's figures),
+        // or after several hops between a worker and the main thread that make no call (Inbox's phone_pending), is seen too.
+        // The limit: a coroutine resuming on Compose's own test dispatcher is not in the main looper, only the next
+        // round's wait runs it. So settle() sees a call after at most three such silent hops in a row; anyone who adds a
+        // hop to a screen's reading must raise the round count.
+        // Not seen at all: a real-time pause (Thread.sleep, a coroutine delay on IO or Default, a main-looper postDelayed
+        // in paused mode); a call made after one would be missed. The measured paths have none today (Inbox's burst
+        // delay runs on the composition's dispatcher; the outbox tests pass pause = {}).
+        until {
+            if (calm()) {
+                quiet = if (meter.release() == 0 && meter.onWay.get() == 0 && meter.calls.size == seen) quiet + 1 else 0
+                seen = meter.calls.size
+            } else {
+                quiet = 0
+            }
+            quiet >= 4
         }
     }
 
@@ -209,6 +283,8 @@ class CallBudgetTest {
 
     /** The frame as MainActivity draws it for a signed-in person in a real build: the reads through the offline copies. */
     private fun showFrame(testBuild: Boolean = false) {
+        meter.gated = true
+        shown = true
         val reader = copies.around(meter)
         val tracer = Tracer()
         val attendance = ServerAttendance(reader, meter, tracer)
@@ -230,25 +306,38 @@ class CallBudgetTest {
         }
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun bar(place: Place) = compose.onNode(hasText(place.label) and isSelectable()).performClick()
 
     private fun row(title: String) {
         // b62: the row itself is waited for; a screen still reading has no button yet.
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        until { compose.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText(title) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
     }
 
-    /** One step and what it cost: the calls by name, and the most on their way at once during it. */
-    private fun step(action: () -> Unit): Map<String, Int> {
-        settle()
-        val from = meter.calls.size
+    /** The calls the steps so far have counted: one that comes only after its step ended counts in the next, never in none (except after the last step). */
+    private var counted = 0
+
+    /** One step and what it cost: the calls by name, and the most on their way at once during it; [expected] is waited for. */
+    private fun step(expected: Map<String, Int> = emptyMap(), action: () -> Unit): Map<String, Int> {
+        val from = counted
         meter.reset()
         action()
+        arrived(from, expected)
         settle()
-        return meter.since(from).also { println("b57 calls: $it, at most ${meter.most.get()} at once") }
+        val all = meter.calls.toList()
+        counted = all.size
+        return all.drop(from).groupingBy { it }.eachCount().toSortedMap().also { println("b57 calls: $it, at most ${meter.most.get()} at once") }
     }
+
+    /** One step, exactly within its budget. */
+    private fun budget(case: String, expected: Map<String, Int>, action: () -> Unit) {
+        budget(case, expected, step(expected, action))
+    }
+
+    /** The frame opened on Cockpit, all its calls made. */
+    private fun openFrame(testBuild: Boolean = false) = budget("app open", OPEN) { showFrame(testBuild); waitFor("Tasks Today") }
 
     /** CB1: the first screen of an open (Cockpit): the start answer once, not once for each half of the attendance cards. */
     @Test
@@ -259,51 +348,48 @@ class CallBudgetTest {
         meter.hold = "bootstrap" to held
         meter.reset()
         showFrame()
-        compose.waitUntil(WAIT_MS) { meter.calls.containsAll(listOf("bootstrap", "waiting", "mine")) && meter.onWay.get() == 1 }
+        until { meter.calls.containsAll(listOf("bootstrap", "waiting", "mine")) && meter.onWay.get() == 1 }
         // b58 (core `Lanes` L3): the open's reads are background reads, at most two on their way.
         atOnce("app open, Cockpit, first wave", Lanes.READS)
         meter.reset()
         held.countDown()
         waitFor("Tasks Today")
+        arrived(0, OPEN)
         settle()
         atOnce("app open, Cockpit, second wave", Lanes.READS)
-        budget(
-            "app open, Cockpit", mapOf(
-                "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
-            ), meter.since(0),
-        )
+        budget("app open, Cockpit", OPEN, meter.since(0))
     }
 
     /** CB2: each place from the bar, after the open: its own reads only. */
     @Test
     fun cb2_eachPlaceFromTheBar() {
-        step { showFrame(); waitFor("Tasks Today") }
-        budget("open Tasks", mapOf("mine" to 1, "board" to 1, "people" to 1), step { bar(Place.TASKS) })
+        openFrame()
+        budget("open Tasks", mapOf("mine" to 1, "board" to 1, "people" to 1)) { bar(Place.TASKS) }
         // Leaving Tasks reads the person's tasks again for the bar (a task may have been done there): one `mine`.
         // R8 (b114): every reading of Inbox's list asks `team_requests` beside `waiting` (the server lists none there).
         // P325: and its notices ("For my information", `items`), once, and the worked day of each closed day shown alone.
-        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1, "items" to 1, "attendance_exception_detail" to 1), step { bar(Place.INBOX) })
+        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1, "items" to 1, "attendance_exception_detail" to 1)) { bar(Place.INBOX) }
         // Cockpit reads all its parts again (seconds after the open; b58), and Inbox, just left, once for the bar.
-        budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "cockpit_cards" to 1, "get_result" to 1), step { bar(Place.COCKPIT) })
+        budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "cockpit_cards" to 1, "get_result" to 1)) { bar(Place.COCKPIT) }
         // b104 (R16): More asks `pending` once: a line manager told of a new phone sees Access requests only while it lists one.
-        budget("open More", mapOf("pending" to 1), step { bar(Place.MORE) })
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
     }
 
     /** CB3: My attendance from More: the start answer and the person's days. */
     @Test
     fun cb3_myAttendance() {
-        step { showFrame(); waitFor("Tasks Today") }
-        step { bar(Place.MORE) }
-        budget("open My attendance", mapOf("bootstrap" to 1, "my_attendance" to 1), step { row("My attendance"); waitFor("Pretend Site") })
+        openFrame()
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+        budget("open My attendance", mapOf("bootstrap" to 1, "my_attendance" to 1)) { row("My attendance"); waitFor("Pretend Site") }
     }
 
     /** CB4: Chat and Mail are stand-ins in test builds and absent in a real one; Drive has no screen: no server call. */
     @Test
     fun cb4_chatAndMailCallNothing() {
-        step { showFrame(testBuild = true); waitFor("Tasks Today") }
-        budget("open Chat (stand-in)", emptyMap(), step { bar(Place.CHAT) })
-        step { bar(Place.MORE) }
-        budget("open Mail (stand-in)", emptyMap(), step { row("Mail") })
+        openFrame(testBuild = true)
+        budget("open Chat (stand-in)", emptyMap()) { bar(Place.CHAT) }
+        budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+        budget("open Mail (stand-in)", emptyMap()) { row("Mail") }
     }
 
     // ---- One check-in (signed, with a selfie: a stand-in string here; no camera is started).
@@ -333,6 +419,7 @@ class CallBudgetTest {
             key = CheckInKey(cue = { done -> kotlin.concurrent.thread { val cue = attendance.cue(); main.post { done(cue) } } }, sign = { _, done -> done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) }, held = { true }),
         )
         val fingerprint = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+        shown = true
         compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-A", listOf(site), emptyList(), user = ME), actions, onLeave = {}, draft = AttendanceDraft(), settings = fingerprint) } }
         val calls = step {
             row("Take a selfie and check in, with your fingerprint")
@@ -343,7 +430,7 @@ class CallBudgetTest {
                     .flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { t -> t.text } }
                 throw AssertionError("b57 check-in did not finish; calls ${meter.calls}; screen: $texts", e)
             }
-            compose.waitUntil(WAIT_MS) { refreshed.get() == 1 }
+            until { refreshed.get() == 1 }
         }
         budget("one check-in", mapOf("check_in_cue" to 1, "self_check_in" to 1, "bootstrap" to 1, "my_attendance" to 1), calls)
         // Sizes only: the body as HttpTransport sends it (JSON), without the photo; the photo's own size is measured below
@@ -375,6 +462,7 @@ class CallBudgetTest {
     /** CB7: three waiting check-ins: three sends, one at a time, nothing asked first (never tried); tried ones ask first. */
     @Test
     fun cb7_backOnlineWithThreeWaitingMarks() {
+        meter.gated = true // a send moved off this thread is held, so sends that overlap are seen together
         OutboxStoreTest.newStore()
         val box = OutboxStore.of(app).apply { user = { ME }; phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) }; forget() }
         try {
@@ -402,12 +490,18 @@ class CallBudgetTest {
      */
     @Test
     fun cb8_theStartAnswerInOneSession() {
-        step { showFrame(); waitFor("Tasks Today") }
+        openFrame()
         var reads = meter.calls.count { it == "bootstrap" }
         val each = mutableMapOf<String, Int>()
-        for (screen in listOf("My attendance", "My team", "HR")) {
-            step { bar(Place.MORE) }
-            step { row(screen) }
+        // Every call of each screen is waited for, so none of them comes only in the next step's exact budget.
+        val screens = mapOf(
+            "My attendance" to listOf("bootstrap", "my_attendance"),
+            "My team" to listOf("bootstrap", "team", "my_records"),
+            "HR" to listOf("bootstrap", "my_attendance", "get_leave_balance_map", "get_leave_applications", "get_holidays_for_employee"),
+        )
+        for ((screen, calls) in screens) {
+            budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
+            step(calls.associateWith { 1 }) { row(screen) }
             val now = meter.calls.count { it == "bootstrap" }
             each[screen] = now - reads
             reads = now
@@ -426,49 +520,72 @@ class CallBudgetTest {
         }
     }
 
-    /** CB9: Verify my number asks its status every 20 s +-20 % only while the screen is shown; nothing once it is left. */
+    /**
+     * CB9: Verify my number asks its status every 20 s +-20 % only while the screen is shown; nothing once it is left.
+     *
+     * The screen's loop reads the steady clock on each of its seconds and stands still while a question is out. The question
+     * itself goes to a worker, so right after a second nobody can see here whether one is starting. A second therefore counts
+     * only once the loop went round again; else a slow worker eats seconds, and the screen seems to ask too seldom.
+     */
     @Test
     fun cb9_theNumberCheckAsksOnlyWhileShownAndSpread() {
         NumberCheckIds.clear()
-        // b62: each status answer says another number of tries (2, 3, 4, 2, ...), so the test sees when the screen has the
-        // latest answer, not only that the call came back (the answer is still read on the worker after that).
+        // Each status answer says another number of tries (2, 3, 4, 2, ...), so the last one is told from the one before it.
         val statusAnswers = AtomicInteger()
         fun tries(n: Int) = 2 + (n - 1) % 3
-        val counted = Meter({ method, args, id ->
+        val numberMeter = Meter({ method, args, id ->
             val reply = numberServer.call(method, args, id)
             if (method == com.example.erp.core.NumberCheck.START || method == com.example.erp.core.NumberCheck.PENDING) reply
             else (reply as Reply.Answer).copy(fields = reply.fields + ("tries_left" to "${tries(statusAnswers.incrementAndGet())}"))
-        }, answerMs = 0)
-        fun answered() = statusAnswers.get().let { n -> n > 0 && compose.onAllNodesWithText("${tries(n)} tries left today").fetchSemanticsNodes().isNotEmpty() }
-        val server = ServerNumberCheck(counted, counted, Tracer()) { _, _ -> true }
+        })
+        var clockReads = 0
+        fun asked() = numberMeter.calls.count { it == "number_check_status" }
+        /** One more second of the screen's loop: the question of the second before, if any, was made and answered. */
+        fun second() {
+            val seen = clockReads
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(1_000); clockReads > seen }
+        }
+        /** Until one more question was made and answered: the next is at least 14 s away, so none is starting. */
+        fun untilAsked() {
+            val before = asked()
+            repeat(60) { if (asked() == before) second() }
+            second()
+        }
+        val server = ServerNumberCheck(numberMeter, numberMeter, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
-            compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
+            shown = true
+            compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { clockReads++; 1_000_000L }) } } }
             row("Verify my number")
-            waitFor("left")
-            compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
-            val before = counted.calls.count { it == "number_check_status" }
-            // A second at a time: each status question goes off the main thread and the countdown waits for it.
-            repeat(120) {
-                compose.mainClock.advanceTimeBy(1_000)
-                compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
-                compose.waitForIdle()
+            // The code is on the phone, and the start's own status answer and the waiting list are in.
+            compose.waitUntil(WAIT_MS) {
+                NumberCheckIds.live != null && compose.onAllNodesWithText("Getting a code.").fetchSemanticsNodes().isEmpty() &&
+                    numberMeter.calls.contains("number_checks_pending") && numberMeter.onWay.get() == 0
             }
-            val asked = counted.calls.count { it == "number_check_status" } - before
+            untilAsked()
+            val before = asked()
+            repeat(120) { second() }
+            val asked = asked() - before
             println("b57 number check: $asked status questions in 120 s")
-            assertTrue("Call budget for the number check: $asked status questions in 120 s, at most 7 (every 16 to 24 s)", asked in 4..7)
-            // In the background (CREATED): nothing is asked.
+            assertTrue("Call budget for the number check: $asked status questions in 120 s, 5 to 7 expected (every 16 to 24 s)", asked in 5..7)
+            // In the background (CREATED): nothing is asked, and the loop that asks stands still (seen here at once, without a worker).
+            untilAsked()
+            // And the last answer is what the screen shows.
+            assertEquals("the last status answer is on screen", 1, compose.onAllNodesWithText("${tries(statusAnswers.get())} tries left today").fetchSemanticsNodes().size)
             compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
             compose.waitForIdle()
-            val hidden = counted.calls.size
+            val hidden = numberMeter.calls.size to clockReads
             repeat(60) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
-            assertEquals("Call budget for the number check: nothing asked while the app is not in front", hidden, counted.calls.size)
+            assertEquals("Call budget for the number check: nothing asked while the app is not in front (calls, loop)", hidden, numberMeter.calls.size to clockReads)
+            // In front again the loop goes on, so that it ends below is because the screen was left.
+            compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+            second()
             compose.runOnIdle { onScreen = false }
             compose.waitForIdle()
-            val left = counted.calls.size
+            val left = numberMeter.calls.size to clockReads
             compose.mainClock.advanceTimeBy(120_000)
             compose.waitForIdle()
-            assertEquals("Call budget for the number check: nothing asked once the screen is left", left, counted.calls.size)
+            assertEquals("Call budget for the number check: nothing asked once the screen is left (calls, loop)", left, numberMeter.calls.size to clockReads)
         } finally {
             NumberCheckIds.clear()
         }
@@ -496,6 +613,11 @@ class CallBudgetTest {
         compose.mainClock.advanceTimeBy(120_000)
         compose.waitForIdle()
         assertEquals("Call budget for the sign-up: nothing asked while the app is not in front", hidden, checks.get())
+        // In front again it asks again, so that it ends below is because the screen was left.
+        compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.mainClock.advanceTimeBy(25_000)
+        compose.waitForIdle()
+        assertTrue("asked again in front", checks.get() > hidden)
         compose.runOnIdle { onScreen = false }
         compose.waitForIdle()
         val left = checks.get()
@@ -611,8 +733,8 @@ class CallBudgetTest {
         val gate = java.util.concurrent.CountDownLatch(1)
         meter.hold = "waiting" to gate
         val reads = List(3) { kotlin.concurrent.thread { background(reader, Approvals.WAITING) } }
-        compose.waitUntil(WAIT_MS) { meter.onWay.get() == 2 }
-        Thread.sleep(3 * ANSWER_MS)
+        // Until nothing of the app's runs: the third read has had every chance to go out.
+        until { meter.onWay.get() == 2 && calm() }
         assertEquals("the third background read waits for a place", 2, meter.onWay.get())
         val tap = kotlin.concurrent.thread { reader.call(Tasks.MINE, emptyMap(), id()) }
         tap.join(WAIT_MS)

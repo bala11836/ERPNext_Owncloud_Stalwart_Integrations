@@ -183,17 +183,32 @@ def after_employee_insert(doc,method=None):
 HR_LEAVE_STATUSES={'On Leave','Half Day'}
 
 
+def leave_day(doc):
+    """Whether this Attendance is a leave day of Frappe HR's own, which these guards leave alone. A Half Day is worked
+    for the other half, and Frappe HR only shows a message when no leave covers it (HRMS v16.60.2, attendance.py
+    `check_leave_record`), so its leave type counts only with an approved leave application for that day."""
+    if doc.status not in HR_LEAVE_STATUSES or not doc.get('leave_type'):
+        return False
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    return doc.status!='Half Day' or bool(work_from_home.on_leave(doc.employee,doc.attendance_date)[0])
+
+
 def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
-    if doc.is_new() and not doc.get('custom_field_entry') and doc.status in HR_LEAVE_STATUSES and doc.get('leave_type'):return
-    managed=doc.is_new() and (frappe.db.exists('Field Worker Assignment',{'employee':doc.employee})
-                              or frappe.db.get_value('Employee',doc.employee,'custom_field_attendance_required'))
+    if not doc.get('custom_field_entry') and leave_day(doc):return
+    # Asked of whoever creates it, submits a draft (Frappe runs validate at the submit too), or changes whose day,
+    # which day or what a draft says (owner's agent, 22 December 2026, #484).
+    asked=doc.is_new() or doc.docstatus==1 or any(doc.has_value_changed(f) for f in ('employee','attendance_date','status'))
+    managed=asked and (frappe.db.exists('Field Worker Assignment',{'employee':doc.employee})
+                       or frappe.db.get_value('Employee',doc.employee,'custom_field_attendance_required'))
     if (doc.get('custom_field_entry') or managed) and not doc.flags.field_service:
         # P156 (owner, 1 December 2026): HR records the day itself when its investigation of a rejection found that
         # the worker did work: a reviewer, for the employee and date of an open rejection exception.
         from erpnext_drive_integrations.custom_hr import attendance_exception
-        if doc.is_new() and not doc.get('custom_field_entry'):
-            refusal = attendance_exception.hr_attendance_refusal(doc.employee, doc.attendance_date, frappe.session.user)
+        if not doc.get('custom_field_entry'):
+            # A draft's payroll is asked at its submit, with its own code (before_submit_attendance).
+            refusal = attendance_exception.hr_attendance_refusal(doc.employee, doc.attendance_date, frappe.session.user,
+                                                                 paid=None if doc.is_new() else False)
             if refusal is None:
                 return
             if refusal == 'own_record':  # they captured or verified the worker that day, at any site
@@ -207,7 +222,7 @@ def before_submit_attendance(doc, method=None):
     saved before payroll and submitted after a salary slip covers the day is refused (`payroll_done`, the owner's Q9
     and Q14 on #383). Leave days made by HRMS and approved field entries keep their own paths. Hooked on before_submit
     and on_submit, as presence_hooks does: a save with ignore_validate skips before_submit."""
-    if doc.get('custom_field_entry') or (doc.status in HR_LEAVE_STATUSES and doc.get('leave_type')):
+    if doc.get('custom_field_entry') or leave_day(doc):
         return
     if (frappe.db.exists('Field Worker Assignment', {'employee': doc.employee})
             or frappe.db.get_value('Employee', doc.employee, 'custom_field_attendance_required')):

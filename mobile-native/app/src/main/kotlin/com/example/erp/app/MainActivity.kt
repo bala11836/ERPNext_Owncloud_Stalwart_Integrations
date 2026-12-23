@@ -725,6 +725,7 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
+        DecisionReminder.back(this) // b137: the waiting-to-send entry goes; the app sends at its unlock
         if (!asking) readLock()
         // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
         // the app comes back to the front, off the main thread; [Account] says how it went.
@@ -763,6 +764,7 @@ class MainActivity : FragmentActivity() {
         Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
+        DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
     }
 
@@ -916,6 +918,7 @@ class MainActivity : FragmentActivity() {
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         // b113: People, Settings and Site setup only where the start answer's contract has their calls.
                         adminPhone = com.example.erp.core.AdminPhone.server((now as? Door.In)?.contract),
+                        settingsVersion = (now as? Door.In)?.person?.settingsVersion,
                         // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
                         zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
                         walk = if (now is Door.In) serverWalk else null,

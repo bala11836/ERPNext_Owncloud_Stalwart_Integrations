@@ -233,10 +233,13 @@ class SignupCheckTest {
         assertEquals(Tone.GOOD to "Identity checked, waiting for you", SignupChecks.status(waiting))
         assertEquals(Tone.CARE to "Another admin approves", SignupChecks.status(waiting.copy(actions = setOf("refuse"))))
         assertEquals(Tone.WAITING to "Waiting", SignupChecks.status(item))
+        // The admin's start page counts only what this admin must approve now.
+        assertTrue(SignupChecks.toApproveNow(waiting))
+        for (not in listOf(waiting.copy(actions = setOf("refuse")), waiting.copy(state = "Approved"), item, item.copy(state = "Enrolled", kind = "Re-key", actions = setOf("undo")))) assertFalse(SignupChecks.toApproveNow(not))
         assertEquals(Tone.CARE to "New phone check", SignupChecks.status(item.copy(kind = "Re-key")))
         assertEquals("the server's kind, as the person reads it", "New phone", SignupChecks.kindWords("Re-key"))
         assertEquals("First phone", SignupChecks.kindWords("First phone"))
-        assertEquals(false to "Runs out 5 Dec, 10:00", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 4, 9, 0)))
+        assertEquals(false to "Runs out 05-Dec, 10:00", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 4, 9, 0)))
         assertEquals(true to "Has run out", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 5, 10, 0)))
         assertNull(SignupChecks.timeLeft(item.copy(expiresAt = null), now))
         assertEquals(listOf("None", "1 waiting", "3 waiting"), listOf(0, 1, 3).map(SignupChecks::waitingWords))
@@ -262,7 +265,7 @@ class SignupCheckTest {
         val rekey = SignupChecks.item(row("kind" to "Re-key", "state" to "Face matched", "rekey_reason" to "new_phone", "face_passed_at" to "2026-12-06 09:00:00",
             "rekey_confirmer_role" to "project_manager", "rekey_confirmed_at" to "2026-12-06 10:00:00", "employee" to "EMP-1"))!!
         assertEquals(listOf("Reason: A new phone.", "Face check passed (today, 09:00).", "Confirmed by the project manager (today, 10:00)."), SignupChecks.checklist(rekey, "x", now).map { it.words })
-        assertEquals(listOf("Requested at" to "2 Dec, 10:00", "Identity checked at" to "Today, 11:20"), SignupChecks.history(one, now))
+        assertEquals(listOf("Requested at" to "02-Dec, 10:00", "Identity checked at" to "Today, 11:20"), SignupChecks.history(one, now))
         assertEquals("Yes", SignupChecks.history(one.copy(state = "Approved", linkHanded = true), now).toMap()["Link handed"])
     }
 
@@ -312,8 +315,8 @@ class SignupCheckTest {
         assertTrue(words.toString(), "Ravi Kumar moved to a new phone. Their passkey sign-in and face check passed, so it was accepted at once." in words)
         assertTrue(words.toString(), words.any { it.startsWith("Accepted at once (") })
         assertFalse("never \"by the checker\"", words.any { "checker" in it })
-        assertEquals(false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now))
-        assertEquals("never judged by this phone's clock", false to "Undo possible until 09:00, 9 Dec 2026", SignupChecks.timeLeft(one, now.plusDays(4)))
+        assertEquals(false to "Undo possible until 09:00, 09-Dec-26", SignupChecks.timeLeft(one, now))
+        assertEquals("never judged by this phone's clock", false to "Undo possible until 09:00, 09-Dec-26", SignupChecks.timeLeft(one, now.plusDays(4)))
     }
 
     @Test

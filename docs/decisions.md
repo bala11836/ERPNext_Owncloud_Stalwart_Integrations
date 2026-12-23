@@ -99,9 +99,13 @@ discussion that led to a decision is not repeated here.
   clock, "Allow a tablet again" and joining the company network included. Only with the code `signature_expired`: the same
   reason beside another code never hides that refusal.
 - **While a page sends,** it stays until its own answer is read, also when the waiting list finishes the same change meanwhile.
-- **Known limits:** when the waiting list finishes a change while its page still waits after "busy", and the page's own next try gets no answer,
-  the change is kept once more without its name; the lines then say "a change made on this phone". When the server refuses such a change for a
-  reason that may pass, it stays kept and the reason is not shown; it ends as not made, made or could not be checked.
+- **A new site waits longer:** the server gives a site no unique name, so it would take a second one of the same name. While its first
+  send may still run (15 minutes after the last possible one), a new site is therefore not said to be "could not be checked": the line stays
+  "No answer yet." and the app asks again by itself. For every other change on the list, doing it twice ends the same or the server refuses the second.
+- **A site that waits holds only its own page** in Site setup, a new site only "Set up a new site", the shifts only theirs.
+- **Known limits:** when the server refuses such a change for a reason that may pass, it stays kept and the reason is not shown; it ends as not
+  made, made or could not be checked. A whole sheet that waits holds the sheet page of every site (the call names entries, not the site), and an
+  "Allow a tablet again" that waits holds that form for every person. Only a change kept by an older app has no name ("a change made on this phone").
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
 - **With P319 (`busy` and the reminder outside the app):** a page's try after a wait goes with the signature it was first sent

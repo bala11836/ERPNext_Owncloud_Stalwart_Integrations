@@ -263,7 +263,7 @@ reads, only inside the open, unlocked app (never in a notification, a log or on 
 | It was made, only the answer was lost | The company system has your change: *the change*. Open it to see how it is now. | Open, and look. |
 | Only a part was made (a block with a failed step) | Only a part of this was done: *the change*. Do it again: blocking twice does no harm. | Do it again. |
 | A whole attendance sheet arrived | Sent. 1 worker was not changed. Read the sheet again. ("Approval sent." when every entry was approved; when the results cannot be read, that the app cannot tell) | Open, and do the rest. |
-| It cannot be known | It could not be checked whether this was done: *the change*. Open it and look. If it is not done, do it again. | Open, look, and do it again if needed. |
+| It cannot be known | It could not be checked whether this was done: *the change*. Open it and look. If it is not done, do it again. | Open, look, and do it again if needed. For a new site this comes only after about 15 minutes, since the server would take a second site of the same name; until then "No answer yet." stays. |
 | Refused because it changed meanwhile | The site has changed meanwhile, so this was stopped: *the change*. Open it and look at it again. (or "The setting", "The account") | Open, and look. |
 | A block (no page shows whether a person is blocked) | "This was done: ...", or the lines above ending in "do it again: blocking twice does no harm." | Do it again when not sure: the server repeats the steps, and one already done stays done. The button is "OK": a worker without a desk account is in no list of people. |
 

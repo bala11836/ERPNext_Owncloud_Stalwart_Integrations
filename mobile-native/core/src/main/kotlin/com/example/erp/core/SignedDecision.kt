@@ -322,28 +322,33 @@ object SignedDecision {
      * phone whole, or [usedLost]'s time has passed since the last send its limit allowed (a slow call answers
      * `not_received` too while it runs) and the server still keeps the ID ([keepDays]).
      */
-    fun surelyNotMade(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?, keepDays: Int): Boolean {
+    fun surelyNotMade(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?, keepDays: Int): Boolean =
+        item.unsent || (lastSendOver(item, now, offsetNowS, offsetAt) && !Outbox.tooOld(item.copy(limitMs = null), now.wallMs, keepDays))
+
+    private fun lastSendOver(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?): Boolean {
         val more = item.limitMs ?: 0
-        val last = item.copy(madeAt = item.madeAt + more, mark = item.mark?.let { it.copy(sinceBootMs = it.sinceBootMs + more) })
-        return item.unsent || (usedLost(last, now, offsetNowS, offsetAt) && !Outbox.tooOld(item.copy(limitMs = null), now.wallMs, keepDays))
+        return usedLost(item.copy(madeAt = item.madeAt + more, mark = item.mark?.let { it.copy(sinceBootMs = it.sinceBootMs + more) }), now, offsetNowS, offsetAt)
     }
+
+    /**
+     * SD22: a new site is not told "Open it and look" while its send may still run: the server takes a second site of the
+     * same name. Every other change of [NO_LATE] done twice ends the same, or the server refuses the second.
+     */
+    fun mayMakeTwo(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?): Boolean =
+        item.method == AdminPhone.SAVE_SITE && site(item.args) == null && !item.unsent && !lastSendOver(item, now, offsetNowS, offsetAt)
 
     /** SD22: what the person is told; the button beside it opens the person or the setting ([Told.method], [Told.about]). */
     private fun told(item: Pending, sentence: String, ok: Boolean) = Told(item.id, sentence, ok, item.method, opens(item))
 
-    /** N2: whether the first [answer] of a change says that only a part was done (`person_block`'s `partly`, an entry `review_many` left out); null: it does not say. */
-    fun partly(answer: Any?): Boolean? = when (answer) {
-        is List<*> -> answer.any { (it as? Map<*, *>)?.get("ok") != true }
-        is Map<*, *> -> (answer["results"] as? List<*>)?.let(::partly) ?: answer["code"]?.let { it == "partly" }
-        else -> null
-    }
+    /** N2: whether the first [answer] says that only a part was done (`person_block`'s `partly`, the only one that does; a sheet is told by its results, core SheetReview S16); null: it does not say. */
+    fun partly(answer: Any?): Boolean? = (answer as? Map<*, *>)?.get("code")?.let { it == "partly" }
 
     /** N1: no screen shows whether a person is blocked, so a block says that doing it again is safe (each step answers `nothing_to_do` or does the same again). */
     private const val BLOCK_AGAIN = "blocking twice does no harm."
 
     fun lateMade(item: Pending, partly: Boolean? = null) = when {
-        partly == true -> told(item, "Only a part of this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again: $BLOCK_AGAIN" else "Open it and do the rest."}", ok = false)
         item.method != AdminLists.BLOCK -> told(item, "The company system has your change: ${named(item)}. Open it to see how it is now.", ok = true)
+        partly == true -> told(item, "Only a part of this was done: ${named(item)}. Do it again: $BLOCK_AGAIN", ok = false)
         partly == false -> told(item, "This was done: ${named(item)}.", ok = true)
         else -> told(item, "The company system has your change: ${named(item)}. If you are not sure that it worked, do it again: $BLOCK_AGAIN", ok = true)
     }
@@ -362,7 +367,7 @@ object SignedDecision {
     fun lateClock(item: Pending, why: String) = told(item, "Your change was not made: ${named(item)}. $why", ok = false)
     fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again to be sure: $BLOCK_AGAIN" else "Open it and look. If it is not done, do it again."}", ok = false)
 
-    /** SD23: true also when the first send was the change that made it "changed". */
+    /** SD23: true also when the first send was the change that made it "changed". The server says so of a role, an account on or off, a setting and a site only. */
     fun lateStale(item: Pending): Told {
         val thing = when (item.method) { AdminPhone.SAVE_SITE -> "site"; AdminPhone.SETTING_SET -> "setting"; else -> "account" }
         return told(item, "The $thing has changed meanwhile, so this was stopped: ${named(item)}. Open it and look at it again.", ok = false)
@@ -376,10 +381,12 @@ object SignedDecision {
         AdminPhone.SETTING_SET -> "${item.args["page"]}\n${item.args["key"]}"
         AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE -> item.args["user"]
         AdminLists.LIFT -> item.args["name"]
-        // The payload's first field is the name of a site that exists (AdminPhone.payload); a new site has none yet.
-        AdminPhone.SAVE_SITE -> Regex("""^\{"name":"([^"\\]+)"""").find(item.args["payload"].orEmpty())?.groupValues?.get(1)
+        AdminPhone.SAVE_SITE -> site(item.args)
         else -> null
     }
+
+    /** The site a `save_site` with [args] changes: the payload's first field (AdminPhone.payload); null: a new site, which has no name yet. */
+    fun site(args: Map<String, String?>): String? = Regex("""^\{"name":"([^"\\]+)"""").find(args["payload"].orEmpty())?.groupValues?.get(1)
 
     /** What a kept decision is called in the outbox's lines. */
     const val WHAT = "Approval"

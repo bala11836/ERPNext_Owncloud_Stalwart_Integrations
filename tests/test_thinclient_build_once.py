@@ -27,6 +27,7 @@ import test_addon  # noqa: E402
 
 sys.path.insert(0, str(MODULE / 'rootfs' / 'usr' / 'local' / 'lib' / 'thinclient'))
 import tcsdboot as sdboot  # noqa: E402
+import tcseal  # noqa: E402
 
 PUBLIC = bytes([0x99, 0x00, 0x33]) + b'\x04' + bytes(50)     # an old-format public-key packet (tag 6), shape only
 SECRET = bytes([0x95, 0x00, 0x10]) + bytes(16)                # tag 5: a secret key
@@ -97,13 +98,53 @@ class BootLinesTest(unittest.TestCase):
         return sdboot.stick_entries({'slot': 'A', 'trial': 'B', 'boot_trial': ''}, {'A': 'quiet', 'B': 'quiet'},
                                     'Thin Client', versions={'A': '1', 'B': '2'})
 
-    def test_systemd_boot_lines_get_the_second_initrd_once(self):
+    def test_systemd_boot_lines_get_the_addon_once_and_first(self):
         for _, (_, text) in self.entries().items():
             once = test_addon.sd_with_addon(text)
             self.assertEqual(once.count(f'initrd /{test_addon.ESP_PATH}'), 1)
-            self.assertLess(once.index('initrd /EFI/thinclient/slots'), once.index(test_addon.ESP_PATH))
+            # 23 December 2026: the add-on is the first initrd line, before the release start-up image
+            initrds = [line for line in once.splitlines() if line.startswith('initrd ')]
+            self.assertEqual(initrds[0], f'initrd /{test_addon.ESP_PATH}')
+            self.assertTrue(initrds[-1].startswith('initrd /EFI/thinclient/slots/'), initrds)
+            self.assertEqual(len(initrds), 2)
             self.assertEqual(test_addon.sd_with_addon(once), once)
             self.assertEqual(test_addon.sd_without_addon(once), text)
+
+    def test_seal_prediction_matches_systemd_boot_with_the_addon_first(self):
+        """systemd-boot joins several initrds padding every one but the last to 4 bytes; the seal's PCR 9 prediction
+        (thinclient-stick seal_starts) joins tcseal.entry's initrd files without padding. With the add-on (a multiple
+        of 512 bytes) first, both are the same bytes, also for a release initrd.img that is not a multiple of 4."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        addon = test_addon.build_addon(PUBLIC)
+        self.assertEqual(len(addon) % 4, 0)
+        (root / test_addon.ESP_DIR).mkdir(parents=True)
+        (root / test_addon.ESP_PATH).write_bytes(addon)
+        slot = root / 'EFI' / 'thinclient' / 'slots' / 'A'
+        slot.mkdir(parents=True)
+        (slot / 'vmlinuz').write_bytes(b'k')
+        (slot / 'initrd.img').write_bytes(b'\x28\xb5\x2f\xfd' + b'i' * 1000 + b'xy')   # 4n + 2 bytes, as b91c841's
+        self.assertEqual((slot / 'initrd.img').stat().st_size % 4, 2)
+        good = self.entries()['tc-z1-good-A'][1]
+
+        def joins(text):
+            conf = root / 'x.conf'
+            conf.write_text(text)
+            _, files, cmdline = tcseal.entry(str(root), str(conf))
+            blobs = [Path(f).read_bytes() for f in files]
+            predicted = b''.join(blobs)
+            sdboot_join = b''.join(b + b'\0' * (-len(b) % 4) for b in blobs[:-1]) + blobs[-1]
+            return predicted, sdboot_join, cmdline
+
+        predicted, joined, cmdline = joins(test_addon.sd_with_addon(good))
+        self.assertEqual(predicted, joined)
+        self.assertTrue(cmdline.startswith('initrd=\\EFI\\thinclient\\test\\tc-test-addon.img initrd=\\EFI\\'), cmdline)
+        # the order used before 23 December (the add-on after initrd.img) is where the two parted
+        lines = good.splitlines(keepends=True)
+        last = max(i for i, line in enumerate(lines) if line.startswith('initrd '))
+        lines.insert(last + 1, f'initrd /{test_addon.ESP_PATH}\n')
+        predicted, joined, _ = joins(''.join(lines))
+        self.assertNotEqual(predicted, joined)
 
     def test_other_lines_untouched(self):
         windows = sdboot.windows_entry()

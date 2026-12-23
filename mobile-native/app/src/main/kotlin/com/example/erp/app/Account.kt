@@ -835,7 +835,8 @@ class Account(
         // Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
-        if (faces) com.example.erp.face.FaceKit.withdraw(app)
+        // P349: the person's own face goes with any ending (withdraw deletes it too); their yes stays for their next sign-in.
+        if (faces) com.example.erp.face.FaceKit.withdraw(app) else com.example.erp.face.OwnFaceKeep.wipe(app)
         // P331 (the owner and the MD, 22 Dec 2026): signed out by any ending, so the unsent phone reports go; there is no
         // session left to send them with.
         PhoneReports.forget(app)
@@ -1001,6 +1002,7 @@ class Account(
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
                     show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
+                    com.example.erp.face.OwnFaceKeep.check(app) // P349: its days are longer than these hours, so it is looked at here too
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
@@ -1009,8 +1011,24 @@ class Account(
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
         // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
-        // A person without face work keeps no face files (they are public models, but take hundreds of MB).
-        (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }
+        // A person without face work keeps no face files (they are public models, but take hundreds of MB), unless they
+        // said yes to the own-face hint (P349: the model reads their selfie; owner, 21 Dec).
+        // P349: the own face for the check-in hint first, only when the server offers it and the person said yes (own thread).
+        // The door is read and both are written under this account's lock, as the wipe: a start answer that ends during or
+        // after a wipe leaves no offer and no role answer behind. [user] too: a sign-out moves the door just after its wipe.
+        synchronized(this) {
+            (door as? Door.In)?.takeIf { user != null }?.let { d ->
+                com.example.erp.face.OwnFaceKeep.started(app, this)
+                d.facts?.also { com.example.erp.face.OwnFaceKeep.faceWork(app, Access.faceWork(it)) }
+            }
+        }?.let {
+            if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this)
+            else when (com.example.erp.face.OwnFaceKeep.filesWanted(app)) {
+                true -> com.example.erp.face.FaceFiles.start(app, com.example.erp.face.FaceLine.of(this))
+                false -> com.example.erp.face.FaceFiles.deleteAll(app)
+                null -> Unit // locked: the person's answer cannot be read now; the files stay until the next start
+            }
+        }
     }
 
     /**
@@ -1345,6 +1363,8 @@ class Account(
  *     once to send the reports first ([signOut]); another person's sign-in never sends them.
  * 16. the site maps (P298): the kept sealed copies and their open plain ones (`noBackupFilesDir/site-maps`,
  *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
+ * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
+ *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
      * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.

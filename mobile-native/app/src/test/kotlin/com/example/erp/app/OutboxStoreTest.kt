@@ -566,7 +566,7 @@ class OutboxStoreTest {
         assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), answer)
         val kept = store().waiting.single()
         assertEquals(MyHr.APPLY, kept.method)
-        assertEquals("Leave request: Casual Leave, 2 Dec 2026", kept.what)
+        assertEquals("Leave request: Casual Leave, 02-Dec-26", kept.what)
         assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
         val payload = org.json.JSONObject(kept.args["payload"]!!)
         assertEquals("req-0000000000000010", payload.getString("request_id"))

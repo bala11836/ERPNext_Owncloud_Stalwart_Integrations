@@ -229,7 +229,7 @@ object MyHr {
         return null
     }
 
-    /** "2 Dec 2026", or "2 Dec 2026 to 4 Dec 2026". */
+    /** "02-Dec-26", or "02-Dec-26 to 04-Dec-26". */
     fun span(from: LocalDate, to: LocalDate): String = if (from == to) Format.date(from) else "${Format.date(from)} to ${Format.date(to)}"
 
     /** Only the person's own open request may be cancelled; everything else is the leave approver's or HR's. */

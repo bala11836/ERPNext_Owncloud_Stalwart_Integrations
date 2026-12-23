@@ -9,8 +9,11 @@ Framework-independent: no Frappe here, so the rules are tested without a site. P
 projection around the polygon (equirectangular), which is accurate to well under a metre across a site-sized area;
 nothing new to install.
 """
+import functools
 import json
+import logging
 import math
+from decimal import ROUND_DOWN, Decimal
 
 from erpnext_drive_integrations.custom_hr.domain import RuleError
 
@@ -43,10 +46,21 @@ LIMITS = {
 EARTH_M = 6371000.0
 
 
+MOVED = ('drawn_max_area_m2',)  # P298: in Phone App Settings; left over in the site config it is ignored, never an error
+
+
+@functools.lru_cache(maxsize=None)  # said once per server process, not at every check-in
+def _said_moved(key):
+    logging.getLogger(__name__).warning('custom_hr_boundary: %s is ignored, set it in Phone App Settings', key)
+
+
 def settings(overrides=None):
     """The boundary settings with a site's overrides; a value outside its range is refused, never clamped."""
     values = dict(DEFAULTS)
     for key, value in (overrides or {}).items():
+        if key in MOVED:
+            _said_moved(key)
+            continue
         if key not in DEFAULTS:
             raise RuleError(f'Unknown site boundary setting: {key}.', 'setting_unknown')
         low, high = LIMITS[key]
@@ -211,15 +225,48 @@ def self_intersects(points):
     return False
 
 
+def drawn_point(raw):
+    """P298: (latitude, longitude, None) of one corner drawn on the map: a drawn corner has no GPS accuracy."""
+    try:
+        lat, lon = float(raw['latitude']), float(raw['longitude'])
+    except (KeyError, TypeError, ValueError):
+        raise RuleError('Each corner needs a latitude and a longitude.', 'point_invalid')
+    if not all(math.isfinite(x) for x in (lat, lon)) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise RuleError('A point has an invalid location.', 'point_invalid')
+    return lat, lon, None
+
+
+def check_count(raw_points, values):
+    """P298 (owner's review of a815beaf): a drawn list over the corner cap is refused before any corner is read."""
+    if isinstance(raw_points, list) and len(raw_points) > values['max_points']:
+        raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
+
+
+# P298 (owner, 22 December 2026, #476): a drawing over the largest drawn area; the phone says the same words (core
+# FenceShape.drawnTooLarge), held together by tests/test_site_zones.py.
+DRAWN_TOO_LARGE = ('This drawing is larger than {limit}, the most that may be drawn on the map. Draw a smaller one, or walk '
+                   'the edge instead.')
+
+
+def hectares(area):
+    """An area in m² as whole hectares, else with at most two decimals, rounded down so a drawing of the size said is
+    never refused: 200,000 is "20 hectares", 15,000 "1.5 hectares"."""
+    text = f"{(Decimal(str(area)) / 10_000).quantize(Decimal('0.01'), ROUND_DOWN):,.2f}".rstrip('0').rstrip('.')
+    return f"{text} hectare{'' if text == '1' else 's'}"
+
+
 CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
 
 
-def validate(raw_points, values, corners=False):
+def validate(raw_points, values, corners=False, drawn=False):
     """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code; [corners]: a
-    corner walk (P302), told in its own words when its sides cross."""
+    corner walk (P302), told in its own words when its sides cross; `drawn` (P298): corners drawn on the map, the same
+    shape checks without an accuracy (acc None)."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
-    points = [point(p, values['point_accuracy_m']) for p in raw_points]
+    if drawn:
+        check_count(raw_points, values)
+    points = [drawn_point(p) if drawn else point(p, values['point_accuracy_m']) for p in raw_points]
     # A point taken twice in the same place (a tap repeated) adds nothing; drop consecutive repeats.
     kept = []
     for p in points:
@@ -238,11 +285,16 @@ def validate(raw_points, values, corners=False):
     if area < values['min_area_m2']:
         raise RuleError('The boundary is too small: the points look taken in one place.', 'area_too_small')
     if area > values['max_area_m2']:
-        raise RuleError('The boundary is larger than one site may be.', 'area_too_large')
+        error = RuleError(DRAWN_TOO_LARGE.format(limit=hectares(values['max_area_m2'])) if drawn else
+                          'The boundary is larger than one site may be.', 'area_too_large')
+        if drawn:
+            error.more = {'max_area_m2': values['max_area_m2']}  # the phone says the limit in its own words
+        raise error
     return kept, area
 
 
 SIGNATURE_CONTEXT = b'unformat-boundary-v1'
+DRAWN_CONTEXT = b'unformat-drawn-zone-v1'  # P298: a zone drawn on the map; a walk's signature never passes for it
 
 
 def _b64url(text):
@@ -251,7 +303,7 @@ def _b64url(text):
     return base64.urlsafe_b64decode(value + '=' * (-len(value) % 4))
 
 
-def verify_recording(spki_b64, signed, signature):
+def verify_recording(spki_b64, signed, signature, context=SIGNATURE_CONTEXT):
     """N16: ONE signature per recording, made at close by the key phone's key (a fingerprint at every point would be
     unusable). `signed` is base64url of UTF-8 JSON {user, site, session, points: [[seq, latitude, longitude,
     accuracy_m, device_captured_at], ...], closed_at}; `signature` is ECDSA P-256/SHA-256, DER or r||s, base64url,
@@ -272,9 +324,9 @@ def verify_recording(spki_b64, signed, signature):
         # (Testing the first byte too refused one raw signature in 256: those whose r starts with 0x30.)
         if len(raw_sig) == 64:  # r||s
             raw_sig = encode_dss_signature(int.from_bytes(raw_sig[:32], 'big'), int.from_bytes(raw_sig[32:], 'big'))
-        key.verify(raw_sig, SIGNATURE_CONTEXT + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
+        key.verify(raw_sig, context + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
         payload = json.loads(raw_signed.decode('utf-8'))
-    except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError):
+    except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError, RecursionError):  # the last: nested too deep
         raise RuleError('The recording’s signature does not verify with your phone key.', 'signature_invalid')
     if not isinstance(payload, dict) or not isinstance(payload.get('points'), list):
         raise RuleError('The signed recording is not in the expected form.', 'signature_invalid')
@@ -305,6 +357,26 @@ def matches_signed(payload, user, site, session, stored):
             ok = False
     if not ok:
         raise RuleError('The signed recording does not match the points the server received.', 'signature_mismatch')
+
+
+def matches_drawn(payload, user, site, label, request_id, sent):
+    """P298: the signed drawing is exactly what was sent: this person, site, zone name and request ID, and the corners
+    in order (seq 1..n). `sent`: [{latitude, longitude}, ...] as received."""
+    ok = (payload.get('user') == user and payload.get('site') == site and payload.get('request_id') == request_id
+          and ' '.join(str(payload.get('label') or '').split()) == ' '.join(str(label or '').split()))
+    rows = payload.get('points') or []
+    ok = ok and isinstance(sent, list) and len(rows) == len(sent)
+    for i, (row, mine) in enumerate(zip(rows, sent or []), start=1):
+        if not ok:
+            break
+        try:
+            seq, lat, lon = row
+            ok = int(seq) == i and abs(float(lat) - float(mine['latitude'])) < 1e-7 and \
+                abs(float(lon) - float(mine['longitude'])) < 1e-7
+        except (TypeError, ValueError, KeyError):
+            ok = False
+    if not ok:
+        raise RuleError('The signed drawing does not match the corners the server received.', 'signature_mismatch')
 
 
 def _distance_to_segment(p, a, b):

@@ -58,6 +58,15 @@ class Geometry(unittest.TestCase):
                 site_boundary.validate(raw, self.values)
             self.assertEqual(caught.exception.code, code)
 
+    def test_a_drawing_over_the_corner_cap_is_refused_before_any_corner_is_read(self):
+        # P298 (the review of 2ac542d9a): the cap comes first for a drawing; no corner is read.
+        from unittest import mock
+        over = [dict(latitude=17.4, longitude=78.4)] * (self.values['max_points'] + 1)
+        with mock.patch.object(site_boundary, 'drawn_point') as read, self.assertRaises(RuleError) as caught:
+            site_boundary.validate(over, self.values, drawn=True)
+        self.assertEqual(caught.exception.code, 'too_many_points')
+        read.assert_not_called()
+
     def test_settings_have_defaults_and_refuse_out_of_range(self):
         self.assertEqual(site_boundary.settings()['token_hours'], 24)
         self.assertEqual(site_boundary.settings({'margin_m': 40})['margin_m'], 40)
@@ -287,6 +296,15 @@ class Signature(unittest.TestCase):
         plain = site_boundary.verify_recording(self.spki, *self.sign(self.payload))
         with self.assertRaises(RuleError):
             site_boundary.matches_signed(plain, 'eng@test', 'S1', 'abc', stored)
+
+    def test_a_signed_list_nested_too_deep_is_refused_not_an_error(self):
+        from unittest import mock
+        signed, sig = self.sign(self.payload)  # really signed, so the reading is reached
+        with mock.patch.object(site_boundary.json, 'loads', side_effect=RecursionError), \
+                self.assertRaises(RuleError) as caught:
+            site_boundary.verify_recording(self.spki, signed, sig)
+        self.assertEqual(caught.exception.code, 'signature_invalid')
+
 
 class DocTypes(unittest.TestCase):
     def test_the_four_doctypes_are_custom_hr_and_controlled(self):

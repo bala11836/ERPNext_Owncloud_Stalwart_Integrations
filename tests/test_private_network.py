@@ -343,8 +343,14 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.events = []    # inserts, commits and the key service's acknowledgements, in order
 
     def get_all(doctype, filters=None, fields=None, limit_page_length=20, **_):
+        if doctype == 'Employee' and 'status' in filters:   # the daily look: whom an Active record names
+            return filters['user_id'][1] if 'Active' in frappe.employee else []
         if doctype == 'Employee':
             return list(frappe.employee)
+        if doctype == 'User':
+            return filters['name'][1]
+        if doctype == 'Phone Network Key' and not filters:
+            return sorted({r['user'] for r in frappe.keys})
         if doctype == 'Phone Network Key':
             if 'removal' in filters:
                 return [dict(r) for r in frappe.keys if r.get('removal')][:limit_page_length or None]
@@ -593,8 +599,12 @@ class Join(unittest.TestCase):
         frappe.roles, frappe._ = roles, str
         frappe.get_request_header = lambda name, default=None: self.headers.get(name, default)
         frappe.enqueued, counters = [], {}
+        frappe.after, frappe.kept, frappe.cleared = [], {}, []   # after the commit; kept in the cache
+        frappe.clear_cache = lambda user: frappe.cleared.append(user)
         frappe.cache = types.SimpleNamespace(
             make_key=lambda key: 'site|' + key, ttl=lambda key: 100, expire=lambda key, seconds: None,
+            get_value=lambda key: frappe.kept.get(key),
+            set_value=lambda key, value, expires_in_sec=None: frappe.kept.__setitem__(key, value),
             incr=lambda key: counters.__setitem__(key, counters.get(key, 0) + 1) or counters[key])
         self.counters = counters
         frappe.enqueue = lambda method, **kwargs: frappe.enqueued.append((method, kwargs))
@@ -620,7 +630,8 @@ class Join(unittest.TestCase):
             frappe.events.append('commit')
             self.state.update(self.state['after_record'])   # what another request changed meanwhile
             frappe.employee = self.state['after_record'].get('employee', frappe.employee)
-        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=commit)
+        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=commit,
+                                          after_commit=types.SimpleNamespace(add=frappe.after.append))
         self.record_fails = self.key_record_fails = False
 
         class Doc(dict):
@@ -901,24 +912,87 @@ class Join(unittest.TestCase):
         self.frappe.employee = []
         self.refused(phone, 'private_network_not_allowed')   # the named roles still decide too
 
+    def committed(self):
+        """What a commit does: the looks queued by the saves run now, then their jobs."""
+        looks, self.frappe.after[:] = list(self.frappe.after), []
+        for look in looks:
+            look()
+        jobs, self.frappe.enqueued[:] = list(self.frappe.enqueued), []
+        return [self.phone.remove_nodes_job(**{k: v for k, v in kwargs.items() if k in ('user', 'why', 'at')})
+                for _, kwargs in jobs]
+
     def test_a_joined_person_who_may_not_stay_without_a_record_loses_their_phone_nodes(self):
-        phone = self.load()
+        phone = self.phone = self.load()
         self.record('17', 'worker@example.com')
         for states, roles in ((['Active'], ('Employee',)), ([], ('Employee', 'HR User')), ([], ('System Manager',))):
             self.frappe.employee, self.frappe.roles = states, roles
             phone.record_changed('worker@example.com')
-            self.assertEqual(self.frappe.enqueued, [], (states, roles))
+            self.assertEqual((self.committed(), self.maker.removals), ([0], []), (states, roles))
         self.frappe.employee, self.frappe.roles = [], ('Employee', 'Field Attendance Approver')
         phone.record_changed('worker@example.com')
+        phone.record_changed('nobody@example.com')   # no join key: no job
         phone.record_changed(None)
-        [(job, kwargs)] = self.frappe.enqueued
-        self.assertEqual((job, kwargs['why']), (phone.JOB, 'no_employee_record'))
-        kwargs = {k: v for k, v in kwargs.items() if k in ('user', 'why', 'at')}
-        self.assertEqual((phone.remove_nodes_job(**kwargs), self.marks()), (1, [None]))
+        self.assertEqual((self.frappe.enqueued, self.maker.asks), ([], 0), 'nothing before the commit')
+        self.assertEqual((self.committed(), self.marks()), ([1], [None]))
         self.assertEqual(self.maker.removals, [[('17', '2026-12-13T09:59:00Z')]])
+        self.assertIn('(employee_record_check)', self.frappe.activity[-1]['subject'])
+        self.assertEqual(self.frappe.cleared, ['worker@example.com'] * 4, 'the roles are read again by every job')
+
+    def test_only_the_committed_end_of_a_save_counts(self):
+        # Review of 5438d1448, 1: nothing is decided inside the open transaction.
+        phone = self.phone = self.load()
+        self.record('17', 'worker@example.com')
+        self.frappe.employee = []            # taken off the record, then the save fails
+        phone.record_changed('worker@example.com')
+        self.frappe.employee, self.frappe.after[:] = ['Active'], []   # a rollback drops what waits for the commit
+        self.assertEqual((self.frappe.enqueued, self.committed(), self.frappe.cleared), ([], [], []))
+        self.frappe.employee = []            # moved from one record to another: two saves in one transaction
+        phone.record_changed('worker@example.com')
+        self.frappe.employee = ['Active']
+        phone.record_changed('worker@example.com')
+        self.assertEqual((self.committed(), self.maker.asks, self.marks()), ([0, 0], 0, [None]))
+        self.frappe.employee = []
+        self.frappe.keys.clear()             # a first `pn_join` at the same moment: its key is seen after the commit
+        phone.record_changed('worker@example.com')
+        self.record('18', 'worker@example.com')
+        self.assertEqual(self.committed(), [1])
+
+    def test_a_check_that_cannot_be_queued_never_fails_the_save(self):
+        phone = self.phone = self.load()
+        phone.record_changed('worker@example.com')
         self.frappe.get_all = mock.Mock(side_effect=RuntimeError('database down'))
-        phone.record_changed('worker@example.com')   # never fails the save it was called from
-        self.assertIn(('private-network: phone nodes not queued for removal', None), self.frappe.logged)
+        self.assertEqual(self.committed(), [])
+        self.frappe.db.after_commit = None
+        phone.record_changed('worker@example.com')
+        self.assertEqual(self.frappe.logged, [('private-network: Employee record check not queued', None)] * 2)
+
+    def test_everyone_with_a_join_key_is_looked_at_once_a_day(self):
+        # Review of 5438d1448, 2: a change no event told (db.set_value, a lost job).
+        phone = self.phone = self.load()
+        for n, user in enumerate(('gone@x', 'gone@x', 'active@x', 'disabled@x')):
+            self.record(str(17 + n), user)
+        real, asked = self.frappe.get_all, []
+
+        def get_all(doctype, filters=None, **kw):
+            asked.append(doctype)
+            if doctype == 'Employee' and 'status' in filters:
+                return [u for u in filters['user_id'][1] if u == 'active@x']
+            if doctype == 'User':
+                return [u for u in filters['name'][1] if u != 'disabled@x']
+            return real(doctype, filters, **kw)
+        self.frappe.get_all = get_all
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual(len(self.frappe.after), 1, 'only the enabled user without an Active record')
+        self.frappe.employee = []
+        self.assertEqual(self.committed(), [2])
+        self.assertEqual(sorted(self.maker.removals[0]), [('17', '2026-12-13T09:59:00Z'), ('18', '2026-12-13T09:59:00Z')])
+        asked.clear()
+        phone.retry_removals()
+        self.assertEqual((self.frappe.after, asked), ([], ['Phone Network Key']), 'once a day; the retries go on')
+        self.frappe.kept.clear()
+        self.frappe.get_all = lambda doctype, filters=None, **kw: real(doctype, filters, **kw) if filters else 1 / 0
+        self.assertEqual(phone.retry_removals(), 0)
+        self.assertEqual(self.frappe.logged, [('private-network: daily Employee record check failed', None)])
 
     def test_a_key_already_gone_is_no_error(self):
         phone = self.load()

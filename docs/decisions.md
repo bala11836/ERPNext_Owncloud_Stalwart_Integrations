@@ -53,14 +53,15 @@ discussion that led to a decision is not repeated here.
     `private_network_fallback` stays yes until this is tested on the test site (guide, switch-on item 9).
   - **Owner, 23 December 2026 (7978439811):** "P241: yes. With no Employee record, only a manager or HR may join.
     This replaces the written line 'people without a record stay allowed'. A site approver without an Employee record is
-    refused until HR makes one, so HR makes the missing records first." Built as `bootstrap` already counts these words
-    (P158, `access.is_hr_or_admin`): HR Manager, HR User, System Manager (and the user Administrator); a project
-    manager is a site approver, not one of them. It closes this way in: a leaver whose user was taken off the Employee
+    refused until HR makes one, so HR makes the missing records first." The roles are the same as
+    `bootstrap` lets in without a record (P158): HR Manager, HR User, System Manager (and the user Administrator); a project manager is a site approver, not
+    one of them. It closes this way in: a leaver whose user was taken off the Employee
     record counted as "no record" while the user stayed enabled. Who has a record needs an Active one, HR too. Someone
     already joined who falls under it (the user taken off the record, the record deleted, or the HR or admin role taken
-    from a person without a record) loses their phone nodes as at a deactivation (`phone.record_changed`). A leaver who
-    held an HR or admin role and is taken off the record still counts as HR or the admin until the role is taken or the
-    user is disabled.
+    from a person without a record) loses their phone nodes as at a deactivation (`phone.record_changed`): a job
+    decides after the save is committed, and everyone with a join key is looked at once a day for a change no event told.
+    A leaver who held an HR or admin role and is taken off the record still counts as HR or the admin until the role is
+    taken or the user is disabled; so the User ID stays on the Left record (SOP `leaver-offboarding.md`).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;

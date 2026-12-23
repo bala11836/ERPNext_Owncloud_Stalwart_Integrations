@@ -30,7 +30,7 @@ never the key.
 
 **Removal (3d):** when the person's sessions are all ended (a key suspension, an away-today incident, the admin's
 `person_block`), the user disabled or the Employee no longer Active, no Employee record left and neither HR nor the admin
-(`record_changed`), or a new phone key, a job on the `short` queue
+(`record_changed`, and a look at everyone once a day), or a new phone key, a job on the `short` queue
 asks the key service to expire the person's join keys that may still be used and then to delete every `tag:phone` node
 whose join key (id and `createdAt`) was made for that person (`remove_nodes_later`, from `send_token.end`). It runs at
 once and again after the commit. A `pn_join` at the same moment: it records its key, commits, and only then checks once
@@ -60,7 +60,8 @@ MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (
 REMOVAL_ALERT = 'phone-nodes-not-removed'  # the alert's key
 REMOVAL_TITLE = 'Phones that should be off the private network are still on it'
 REMOVAL_ALERT_HOURS = 1  # a removal not finished for this long is told in the admin alert inbox
-NO_RECORD = 'no_employee_record'  # why nodes go: no Employee record names the person and they are neither HR nor the admin
+RECORD_CHECK = 'employee_record_check'  # why nodes go: `_on_record` says no; the job asks it, not the save
+LOOKED = 'p241:record_check'  # set for a day once everyone with a join key was looked at (`_look_at_everyone`)
 REMOVE_MAX = 200  # key ids sent to the key service in one call (its limit)
 # 3c (#225), decided by the owner on 14 December 2026: only a narrow key service on the Headscale host mints the key,
 # never the ERP with the admin key (integrations/headscale/thinclient_approval.py, its phone paths and its own phone
@@ -322,6 +323,10 @@ def _removals_off():
     return isinstance(raw, dict) and bool(raw.get('token')) and raw.get('phone_token') is None
 
 
+def _has_keys(user):
+    return bool(frappe.get_all(KEYS, filters={'user': user}, fields=['name'], limit_page_length=1))
+
+
 def remove_nodes_later(user, why):
     """3d: queue the removal of the person's phone nodes: now, whatever the caller's request does, and once more after
     its commit, when a `pn_join` running meanwhile can see the change (a user switched off is not visible before).
@@ -329,8 +334,7 @@ def remove_nodes_later(user, why):
     gets the time of the event, so a key the person gets afterwards is left alone."""
     def queue():
         try:
-            if user and not _removals_off() and \
-                    frappe.get_all(KEYS, filters={'user': user}, fields=['name'], limit_page_length=1):
+            if user and not _removals_off() and _has_keys(user):
                 frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=why,
                                at=str(frappe.utils.now_datetime()))
         except Exception:  # noqa: BLE001
@@ -343,13 +347,41 @@ def remove_nodes_later(user, why):
 
 def record_changed(user):
     """The person's Employee record or roles were saved (`send_token.user_changed`, `employee_changed`,
-    `employee_deleted`): one who may no longer be on the network by `_on_record` loses their phone nodes, as at a
-    deactivation. Never fails the caller's own save."""
+    `employee_deleted`). Decides nothing here: after the commit, never for a save that is rolled back, a job looks at the
+    person as they are then (`remove_nodes_job`), so two saves in one request count as their end. The join keys are looked
+    for after the commit too: a `pn_join` that did not see this change has recorded its key by then. Never fails the
+    caller's own save; a look that is lost comes again within a day (`_look_at_everyone`)."""
+    def look():
+        try:
+            if not _removals_off() and _has_keys(user):
+                frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=RECORD_CHECK)
+        except Exception:  # noqa: BLE001
+            frappe.log_error(title='private-network: Employee record check not queued')
     try:
-        if user and not _on_record(user):
-            remove_nodes_later(user, NO_RECORD)
+        if user:
+            frappe.db.after_commit.add(look)
     except Exception:  # noqa: BLE001
-        frappe.log_error(title='private-network: phone nodes not queued for removal')
+        frappe.log_error(title='private-network: Employee record check not queued')
+
+
+def _look_at_everyone():
+    """Once a day, from `retry_removals`: `record_changed` for each enabled user with a join key and no Active Employee
+    record, for a change no event told (a lost job, a value written straight to the database). A disabled user is left
+    out: their phone nodes went when they were disabled."""
+    try:
+        if frappe.cache.get_value(LOOKED):
+            return
+        frappe.cache.set_value(LOOKED, 1, expires_in_sec=24 * 3600)
+        people = set(frappe.get_all(KEYS, pluck='user', distinct=True, order_by='user asc', limit_page_length=0))
+        if people:
+            people -= set(frappe.get_all('Employee', filters={'status': 'Active', 'user_id': ['in', sorted(people)]},
+                                         pluck='user_id', limit_page_length=0))
+        if people:
+            for user in frappe.get_all('User', filters={'enabled': 1, 'name': ['in', sorted(people)]}, pluck='name',
+                                       limit_page_length=0):
+                record_changed(user)
+    except Exception:  # noqa: BLE001 - the removals that wait go on
+        frappe.log_error(title='private-network: daily Employee record check failed')
 
 
 def _mark(rows, now, before):
@@ -415,10 +447,15 @@ def remove_nodes_job(user, why, at=None):
     """Background job: the key service expires the person's join keys still open, then deletes every `tag:phone` node
     whose join key (id and createdAt) was made for the person until `at`. Also where phones were switched off since:
     their nodes still go. The keys are marked first and committed, and lose the mark when their part is done, so whatever
-    stops this job, `retry_removals` goes on. Answers how many nodes."""
+    stops this job, `retry_removals` goes on. For RECORD_CHECK it first asks `_on_record`, now, and does nothing to a
+    person who may stay. Answers how many nodes."""
     rows = [] if _removals_off() else _rows_of(user, at)
     if not rows:
         return 0
+    if why == RECORD_CHECK:
+        frappe.clear_cache(user=user)   # roles another request may have kept from before the commit
+        if _on_record(user):
+            return 0
     from erpnext_drive_integrations.custom_hr import send_token
     _mark(rows, {'removal': why, 'removal_since': frappe.utils.now_datetime()}, ('is', 'not set'))
     if why != send_token.REKEYED:   # all the person's keys go now: a waiting "new phone" no longer spares any
@@ -435,9 +472,11 @@ def remove_nodes_job(user, why, at=None):
 def retry_removals():
     """Scheduler, every 5 minutes: the removals that are not finished, person by person, the oldest first, until they are
     done; one that cannot be done holds back no other. After REMOVAL_ALERT_HOURS the admin alert inbox says so; the entry
-    closes only when nothing waits any more. Answers how many keys still wait."""
+    closes only when nothing waits any more. Once a day it also looks at everyone (`_look_at_everyone`). Answers how many
+    keys still wait."""
     if _removals_off():
         return 0
+    _look_at_everyone()
     from erpnext_drive_integrations.custom_hr import app_settings
     waiting = {}
     for row in _waiting():

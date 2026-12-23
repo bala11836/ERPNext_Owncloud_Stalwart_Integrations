@@ -755,7 +755,7 @@
    "fieldname": "private_network_roles",
    "label": "Roles whose key phones may join the private network",
    "fieldtype": "Small Text",
-   "description": "Default empty; allowed roles that exist, one per line. Empty: every person with the app on their key phone."
+   "description": "Default empty; allowed roles that exist, one per line. Empty: every person with the app on their key phone and an Active Employee record. HR and the admin need no record."
   },
   {
    "fieldname": "private_network_key_minutes",

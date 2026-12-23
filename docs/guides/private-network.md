@@ -213,8 +213,8 @@ the admin key: without the service configured phones never join, whatever else i
    worker), when all their sessions end (a key suspension, an away-today incident, the admin's block), when the user
    is disabled or the Employee is no longer Active, when a person who is neither HR nor the admin is left without an
    Employee record (the user taken off it, the record deleted, or the HR or admin role taken from a person who has none;
-   `no_employee_record`), and when a new phone key is enrolled. The job asks the key
-   service to expire the person's join keys that may still be used (one stays valid for up to 60 minutes) and then to
+   `employee_record_check`: the job looks after the save is committed and does nothing to a person who may stay), and
+   when a new phone key is enrolled. The job asks the key service to expire the person's join keys that may still be used (one stays valid for up to 60 minutes) and then to
    delete the nodes; the Devices page's admin key is not used. It runs at once and again after the commit. A `pn_join` at
    the same moment checks once more, after its key's record is committed, that the person may still join and is still
    signed in with the same key; if not, it expires the key and answers `sign_in_ending`. An Activity Log row records
@@ -229,6 +229,11 @@ the admin key: without the service configured phones never join, whatever else i
    (`phone-nodes-not-removed`), and the entry closes by itself when nothing waits any more. Only the marked keys are
    asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
    on the record).
+   **Once a day** the same regular job looks at every enabled user who has a join key and no Active Employee record, so a
+   change that no event told (a lost job, a value written straight to the database) is found within a day.
+   **At a leaver, leave the User ID on the Left record; never clear it.** With the record there the person is refused
+   whatever their roles. Without it, a leaver who held an HR or admin role counts as HR or the admin and may join again
+   until that role is taken or their user is disabled.
    **What does not remove a node:** taking a role out of `private_network_roles`, or one of those roles from a person
    (except the HR or admin role of a person without an Employee record, above). They cannot
    join again, and the app stops using the network at its next start answer, because the server then says no. Its device
@@ -308,8 +313,9 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    Devices list and the removal read only this record, so a planted Activity Log row names nobody.
 3. **Removal must not fail open (retry and alert built; the daily sweep not).** A removal that fails is tried again
    until it succeeds, by the key service and by the ERP, with an alert after an hour (workflow step 5). On the test
-   site: stop the control server, end a person's access, start it again, and see the node go by itself. Still to build:
-   a daily sweep of `tag:phone` nodes without a live phone sign-in, for an end of access that never asked for a removal.
+   site: stop the control server, end a person's access, start it again, and see the node go by itself. The daily look at
+   Employee records is built (workflow step 5). Still to build: a daily sweep of `tag:phone` nodes without a live phone
+   sign-in, for any other end of access that never asked for a removal.
 4. **The key in a log line (code built):** `headscale._call` errors carry only the HTTP status, the key service's
    errors only its code, and any error between making the key and returning it expires the key and drops it from the
    frame. On the test site, check that the service's error text never holds a key.

@@ -584,6 +584,44 @@ class WhatEndsIt(SendToken):
         from erpnext_drive_integrations.custom_hr import presence_hooks
         self.assertEqual(presence_hooks.doc_events['Employee']['after_delete'], send_token.__name__ + '.employee_deleted')
 
+    def test_the_look_at_the_record_is_done_by_a_job_after_the_commit(self):
+        # Review of 5438d1448, 1: `employee_changed` through the real `record_changed`, its job and the real roles.
+        from erpnext_drive_integrations.custom_hr import access
+        from erpnext_drive_integrations.private_network import phone
+        looks, cleared, roles = [], [], ['Employee']
+        row = {'name': '17 x', 'key_id': '17', 'made_at': 'x', 'phone_key': 'f'}
+        service = mock.Mock(return_value=(['5'], None, False))
+        for patch in (mock.patch.object(phone, 'frappe', fake), mock.patch.object(access, 'frappe', fake),
+                      mock.patch.object(phone, '_has_keys', side_effect=lambda user: user == 'pm@x'),
+                      mock.patch.object(phone, '_rows_of', return_value=[row]), mock.patch.object(phone, '_mark'),
+                      mock.patch.object(phone, '_remover'), mock.patch.object(phone, '_remove', service),
+                      mock.patch.object(fake, 'conf', {}, create=True),
+                      mock.patch.object(fake, 'clear_cache', lambda user: cleared.append(user), create=True),
+                      mock.patch.object(fake, 'get_roles', lambda user=None: list(roles), create=True),
+                      mock.patch.object(fake.db, 'after_commit', Bag(add=looks.append), create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def saved():
+            send_token.employee_changed(Bag(user_id=None, status='Active',
+                                            get_doc_before_save=lambda: Bag(user_id='pm@x', status='Active')))
+        self.store.employees = ()
+        saved()
+        self.assertEqual((len(looks), service.called), (1, False), 'nothing decided inside the save')
+        self.store.employees = ('Active',)   # named by another record before the commit
+        looks.pop()()
+        self.assertEqual((cleared, service.called), (['pm@x'], False))
+        self.store.employees = ()
+        roles.append('HR User')
+        saved()
+        looks.pop()()
+        self.assertFalse(service.called)
+        roles.pop()
+        saved()
+        looks.pop()()
+        self.assertEqual(service.call_args.args[1:3], ('pm@x', 'employee_record_check'))
+        self.assertEqual(self.row()['status'], 'Live', 'the send-only token stays')
+
     def test_a_suspended_key(self):
         with mock.patch.object(presence, 'suspended', return_value=True):
             self.ended('key_suspended')

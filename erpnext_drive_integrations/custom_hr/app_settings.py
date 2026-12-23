@@ -325,7 +325,8 @@ SETTINGS = (
             'before', owner_only=True),
     # OWNER-AGENT: 3c - who may use the private network. Default: every person with the key phone's app.
     Setting('private_network_roles', [], 'roles', 'Roles whose key phones may join the private network',
-            'empty: every person with the app on their key phone', phone=False),
+            'empty: every person with the app on their key phone and an Active Employee record. HR and the admin need no '
+            'record.', phone=False),
     # OWNER-AGENT: 3c - the join key's lifetime (our proposal: 10 minutes, single use; the app accepts up to 60).
     Setting('private_network_key_minutes', 10, 'number', 'Minutes a phone\'s join key stays valid',
             'single use; the phone joins at once', 1, 60, owner_only=True, phone=False),

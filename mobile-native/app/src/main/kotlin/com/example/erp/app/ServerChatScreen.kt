@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.erp.core.AppSettings
 import com.example.erp.core.ChatGate
 import java.time.LocalDateTime
@@ -38,6 +40,24 @@ private const val RECHECK_MS = 60_000L
 
 /** Never sooner than this: the limit's own moment is checked, then the next one. */
 private const val MIN_WAKE_MS = 250L
+
+/**
+ * The app is in front again after it was behind (never on opening the page): [back] runs at once, before the page is drawn
+ * again. The wait of an open page stands still while the phone sleeps, but the offline limit runs on (the owner, 24 Dec
+ * 2026). ON_START, not ON_RESUME: the screen going off stops the page before the phone sleeps, and this is the first event
+ * on the way back.
+ */
+@Composable
+internal fun OnReturn(back: () -> Unit) {
+    var behind by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { behind = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (behind) {
+            behind = false
+            back()
+        }
+    }
+}
 
 /** The chat sign-in button. */
 const val SIGN_IN_TO_CHAT = "Sign in to chat"
@@ -66,6 +86,11 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
             // In a minute, or when the offline limit ends if that comes first.
             delay(minOf(RECHECK_MS, before, withContext(Dispatchers.IO) { here.hiddenIn() }).coerceAtLeast(MIN_WAKE_MS))
         }
+    }
+    // The start looks at the limit now; the loop above then does what it does every minute and measures its wait anew.
+    OnReturn {
+        here.start()
+        tick++
     }
     DisposableEffect(link) { onDispose { link.front(false) } }
     Column(Modifier.fillMaxSize()) {

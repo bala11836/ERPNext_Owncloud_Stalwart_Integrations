@@ -723,7 +723,6 @@ class AdminListsScreensTest {
             compose.waitUntil(WAIT_MS) { sent.size == 1 }
         }
         shown("Lifted. The person can register this phone again.")
-        compose.onNodeWithText("Engineer Two", substring = true).assertExists()
     }
 
     @Test

@@ -6,7 +6,7 @@
 ## When a person joins
 
 Tell them once, in the joining notice, that the app sends its own log and, until the screen part ends, a picture of
-the screen in front after a crash or when asked, and once a day how fast the app worked (times and sizes only), and that
+the screen in front after a crash or when asked, and once a day how fast the app worked (which parts were used, when, how long they took; no names of people, no amounts), and that
 the line "Reporting on" in the app shows it. The app's notice says the same since
 23 December 2026: a person's speed is recorded, and the line names it, only after their OK on that notice. Who tapped OK
 on the older text sees the notice once more after the update: tell them to read it and tap OK.

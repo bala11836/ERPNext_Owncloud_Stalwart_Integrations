@@ -216,8 +216,8 @@ For the first 3 months the release app sends the app team a report of its own st
 - **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
 - **The notice:** each person reads once, right after the sign-in and before the app's screens, what is sent, what is
   blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). Since 23
-  December 2026 it also says "Once a day it also sends how fast the app worked: times, sizes and counts only." (P336; the
-  owner and the MD), so who tapped OK on the text before sees it once more; until that new OK their phone reports go on as
+  December 2026 it also says "Once a day it also sends how fast the app worked: which parts of the app you used, when, and
+  how long they took. No names of people and no amounts are in it." (P336), so who tapped OK on the text before sees it once more; until that new OK their phone reports go on as
   they read, and no speed is recorded. It is shown
   wherever reports are switched on, test build or not; only the title differs. After a sign-out it is shown again at the
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server

@@ -29,6 +29,7 @@ import com.example.erp.core.Slot
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1159,6 +1160,32 @@ class ServerInboxTest {
         waitFor("If the worker worked on 01-Dec, record it before payroll.")
         absent("Disk full")
         tap(com.example.erp.core.Notices.OPEN)
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
+        compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
+    }
+
+    /** P325: the tap that opens the problem takes Inbox off the screen; the notice is marked read also when no IO thread was free until then. */
+    @Test
+    fun p325_aNoticeIsMarkedReadAlsoWhenInboxIsGoneBeforeTheCallBegins() {
+        noticesReply = Reply.Answer(200, fields = mapOf("inform" to """[{"key": "log/N1", "kind": "notice", "subject": "A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it before payroll.",
+            "doctype": "Field Attendance Exception", "name": "FAX-7", "reason": "supervisor_mistake", "at": "2026-12-02T09:00:00", "unread": true}]"""))
+        show(exceptions = true)
+        goTo = Place.INBOX
+        waitFor("If the worker worked on 01-Dec, record it before payroll.")
+        val threads = maxOf(64, Runtime.getRuntime().availableProcessors()) // all that Dispatchers.IO has
+        val busy = java.util.concurrent.CountDownLatch(threads)
+        val free = java.util.concurrent.CountDownLatch(1)
+        try {
+            repeat(threads) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { busy.countDown(); free.await(60, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+            assertTrue("every IO thread is busy", busy.await(30, java.util.concurrent.TimeUnit.SECONDS))
+            tap(com.example.erp.core.Notices.OPEN)
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.Notices.HEADING).fetchSemanticsNodes().isEmpty() }
+            assertTrue("not sent yet", sent.none { it.method == com.example.erp.core.Notices.READ })
+        } finally {
+            free.countDown()
+        }
         waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
     }

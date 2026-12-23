@@ -159,6 +159,16 @@ class KeptCopiesTest {
         assertNull(read().asOf)
     }
 
+    /** P323 (Opus review of cfa697fe8, 5): the wipe deletes the copies' file, so a full phone gets its room back. */
+    @Test
+    fun p323_theWipeDeletesTheCopiesFile() {
+        val file = java.io.File(app.dataDir, "shared_prefs/${Safe.COPIES}.xml")
+        read()
+        assertTrue(file.exists())
+        assertTrue(KeptCopies.wipe(app))
+        assertFalse(file.exists())
+    }
+
     @Test
     fun oc7_aReadOfAnEarlierSignInIsNeverWritten() {
         val late = Transport { method, args, id -> server.call(method, args, id).also { signIn++ } }

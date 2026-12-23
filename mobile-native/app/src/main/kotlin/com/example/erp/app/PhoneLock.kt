@@ -12,6 +12,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.util.Base64
+import android.util.Log
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.getValue
@@ -114,25 +115,40 @@ class PhoneLock(context: Context) {
 
     /**
      * Sign-out, and a different person signing in: the key goes with everything it protected, and no "your key is
-     * gone" page follows. If the chip does not answer, its key stays behind unusable: the locked data key it opened
-     * is erased here, and the next key made replaces it.
+     * gone" page follows. P323 (the owner's agent's review, 22 December 2026): false while the chip has not let go of
+     * one of this phone's keys, or does not answer; the wipe is then unfinished and runs again at the next start. The
+     * locked data key goes here all the same, so a key left behind opens nothing.
      */
-    fun forget() {
-        runCatching { store().deleteEntry(ALIAS) }
-        Safe.wipe(app)
-        SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
-        Session.lock()
-        com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
-        ChatStore.forget(app) // and the chat store (chat plan, C19)
-        PhoneReports.forget(app) // P331: what is left of the phone reports (the owner and the MD, 22 Dec 2026)
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun forget(): Boolean {
+        // P323 (Opus review of cfa697fe8, 4): a part that throws never keeps the later ones from going (the app's keys, the
+        // lock's file, the alerts); the error goes on to the wipe at the end, which then counts as unfinished.
+        var error: Throwable? = null
+        fun part(run: () -> Boolean): Boolean = try {
+            run()
+        } catch (e: Throwable) {
+            if (error == null || e is VirtualMachineError) error = e
+            false
+        }
+        val key = part { ChipKey.gone(ALIAS) }
+        val safe = part { Safe.wipe(app) }
+        val send = part { SendSafe.wipe(app) } // BG-1: the second safe and its key, and the job
+        part { Session.lock(); true }
+        part { com.example.erp.face.FaceKit.forget(app) } // the face files go with the key (plan of 1 Dec)
+        part { ChatStore.forget(app) } // and the chat store (chat plan, C19)
+        val reports = part { PhoneReports.forget(app) } // P331: what is left of the phone reports (the owner and the MD, 22 Dec 2026)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
         // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
         // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
-        SignupStore(app).forgetKey()
-        AppKey.forget(app) // and the app's own sign-in key (P82)
-        ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
-        prefs.edit(commit = true) { clear() }
-        AlertCenter.clear(app)
+        part { SignupStore(app).forgetKey(); true }
+        val signInKey = part { AppKey.forget(app) } // and the app's own sign-in key (P82)
+        val receiverKey = part { ReceiverChip.forget(app) } // and the number-check receiver's key (S6, b88)
+        val lock = part { prefs.edit().clear().commit() }
+        val alerts = part { AlertCenter.clear(app) }
+        error?.let { throw it }
+        // P323 (Opus re-review of a508a5c75, 3): false when a file could not be emptied or a key is still in the chip; the
+        // wipe then counts as unfinished.
+        return key && safe && send && reports && signInKey && receiverKey && lock && alerts
     }
 
     private fun generate(strongBox: Boolean) {
@@ -426,6 +442,19 @@ internal object ChipKey {
         } catch (e: StrongBoxUnavailableException) {
             generate(false)
         }
+
+    /**
+     * P323: the key under [alias] leaves the chip. True only when the chip took the deletion (a key that is not there is
+     * taken too) and lists the key no more; false when it fails or does not answer, so a wipe never calls it done.
+     */
+    fun gone(alias: String): Boolean = try {
+        val store = KeyStore.getInstance(PhoneLock.STORE).apply { load(null) }
+        store.deleteEntry(alias)
+        alias !in store.aliases().toList()
+    } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
+        Log.e("ChipKey", "a key could not be deleted", e)
+        false
+    }
 
     /** What the phone really did: in the chip, strong biometrics only, every use, destroyed by a new fingerprint, enforced by the chip. */
     fun asAsked(info: KeyInfo): Boolean {

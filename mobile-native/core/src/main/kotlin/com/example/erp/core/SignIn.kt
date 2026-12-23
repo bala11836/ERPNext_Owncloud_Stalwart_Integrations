@@ -500,6 +500,12 @@ object SignIn {
         "dd07727b38fe",
         // 23 Dec 2026 (additive): 329b15b3ff9e, P349 (dd07727b38fe) merged with P298 (#476, d9f69f66ef7c); both sides kept.
         "329b15b3ff9e",
+        // 22 Dec 2026 (additive): 89153dbb3a2b, P364's server part (admin work on a computer) on the owner's main a240569d (e3f44921a022).
+        "89153dbb3a2b",
+        // 22 Dec 2026 (additive): 6b84afbca833, P364's server part (89153dbb3a2b) merged with the owner's main 1385ee8a (P352/P353, 38d2e50222a1); both sides kept.
+        "6b84afbca833",
+        // 23 Dec 2026 (additive): 015040a7ec2c, P364 (6b84afbca833) merged with P349 on P298 (#482 on #476, 329b15b3ff9e); both sides kept.
+        "015040a7ec2c",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

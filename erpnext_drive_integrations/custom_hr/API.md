@@ -3788,6 +3788,37 @@ the owner alone also changes who reviews and when: `exceptions` `no_location_rev
 `approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
 stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
 `setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
+On `app` and `face`, `setting_invalid` also (for the owner too) while another security setting of that page holds
+something else than the newest settings version, so it was written around the page: the save would make it official
+unseen. The sentence names it; the owner confirms or restores it on the page in the ERP. When the database undid the
+change at its Activity Log row, this call and the other admin changes (`admin_role_set`, `admin_user_enable`, `save_site`, `create_shifts`)
+answer `in_progress`, never `done`: send it again.
+
+`computer_request` (optional, P364): the ID scanned from the admin's computer. Then only exactly that waiting change is
+saved, once: `page`, `key`, `value`, `reason` and `before` must be what `computer_change` answered. Only from the app
+itself, with the phone key's signature, also while signatures are switched off for other calls. Refusals also:
+`change_gone`, `change_not_yours`, `change_mismatch`, `computer_signed_out`, `signature_needed`, `in_progress`, `not_saved`
+(what the page stored is not what was shown: nothing is changed).
+
+#### Admin work on a computer (P364)
+
+None of these calls saves a setting. The computer's calls answer only the admin's own browser session on a computer
+(`computer_only`, `sign_in_again` after `second_device_max_hours`, `not_allowed`); the phone's calls only the admin in the
+app on the key phone (`phone_only`, `not_allowed`). The same person must be signed in on both.
+
+| Call | For | Takes | Answers |
+|---|---|---|---|
+| `computer_list` (GET) | computer | `list_name`: `settings` (`page` optional) or `people` (`search` optional) | as `admin_settings` (`pages`; `may_change` false for every `owner_only` setting, for the owner too) or `admin_users`. Also `list_unknown`, `page_unknown`. |
+| `computer_change_start` (POST) | computer | `page`, `key`, `value`, `reason` | `change` (the one-time ID), `qr` (SVG), `state` `waiting`, `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`, `reason` (as stored: Frappe may take markup out; show this one). The person's older waiting change is cancelled (`replaced`). Also `reason_needed`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `nothing_to_change`, `text_not_allowed` (hidden characters, or a line break in the reason; the joiners of Indian scripts are allowed in the reason, right after a virama), `signature_needed` (phone-key signatures are switched off: this way is closed), `qr_unavailable`, `in_progress`; `limit_reached` over 60 an hour. |
+| `computer_change_status` (GET) | the computer sign-in that started it | `change` | `state` (`waiting`, `done`, `cancelled`, `expired`), `because` (`saved`, `cancelled`, `replaced`, `not_me` or null), `expires_in_s`, `page`, `key`, `value`, `before`. Also `change_unknown`. |
+| `computer_change_cancel` (POST) | the same | `change` | as `computer_change_status`; one already closed stays as it was. Also `in_progress`. |
+| `computer_change` (GET) | phone | `change` | `change`, `page`, `key`, `label`, `default`, `range`, `before`, `value`, `reason`, `started_at`, `computer_signed_in_at` (both the site's time), `expires_in_s`. Also `change_gone` (used, cancelled, too old or unknown: one answer), `change_not_yours` (no values), `computer_signed_out`, `stale_decision`; `limit_reached` over 120 an hour. |
+| `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
+
+The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
+owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
+A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
+and change.
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 

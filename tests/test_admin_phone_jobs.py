@@ -431,6 +431,37 @@ class Jobs(gates.Site):
         self.assertEqual(self.code(admin_phone.change_setting, 'app', 'remind_hours', 3, REASON, '2'), 'setting_invalid')
         self.assertEqual((self.page.saved, self.records), (0, []))
 
+    def test_a_lock_error_at_the_log_row_is_never_answered_done(self):
+        # P364, the second security review: a deadlock at the Activity Log row has undone the change before it.
+        self.as_admin()
+        calls = {
+            'setting': lambda: admin_phone.change_setting('app', 'remind_hours', self.page['remind_hours'] + 1, REASON),
+            'role': lambda: admin_phone.set_role(PERSON, 'Field Supervisor', 'add' if 'Field Supervisor' not in self.roles(PERSON)
+                                                 else 'remove', REASON),
+            'account': lambda: admin_phone.set_enabled(PERSON, 0 if self.users[PERSON].enabled else 1, REASON),
+            'site': lambda: admin_phone.site_change('save_site', REASON, lambda: {'name': 'SITE-1'}),
+        }
+        self.owner = True  # an account is switched on again too
+        real = self.get_doc
+
+        def failing(error):
+            def get_doc(*args, **more):
+                if isinstance(args[0], dict) and args[0]['doctype'] == 'Activity Log':
+                    return types.SimpleNamespace(insert=mock.Mock(side_effect=error))
+                return real(*args, **more)
+            return mock.patch.object(fake, 'get_doc', side_effect=get_doc)
+        for name in ('QueryDeadlockError', 'QueryTimeoutError'):
+            error = type(name, (Exception,), {})
+            for call, work in calls.items():
+                with self.subTest(call=call, error=name), mock.patch.object(fake, name, error, create=True), \
+                        failing(error('try again')):
+                    self.assertEqual(self.code(work), 'in_progress')
+        for call, work in calls.items():  # any other failure of the row alone stops nothing, as before
+            with self.subTest(call=call), failing(ValueError('no such field')), \
+                    mock.patch.object(fake, 'log_error', create=True) as logged:
+                self.assertIn(work().get('code', 'done'), ('done',))
+                logged.assert_called_once()
+
     def test_save_site_keeps_what_it_is_not_sent_and_refuses_an_old_read(self):
 
         class SiteDoc(Bag):

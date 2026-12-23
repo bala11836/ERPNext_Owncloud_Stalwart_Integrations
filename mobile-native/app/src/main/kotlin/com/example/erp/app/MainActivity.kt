@@ -725,6 +725,7 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
+        DecisionReminder.back(this) // b137: the waiting-to-send entry goes; the app sends at its unlock
         if (!asking) readLock()
         // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
         // the app comes back to the front, off the main thread; [Account] says how it went.
@@ -763,6 +764,7 @@ class MainActivity : FragmentActivity() {
         Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
+        DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
     }
 

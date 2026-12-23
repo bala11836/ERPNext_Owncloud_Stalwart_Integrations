@@ -1640,7 +1640,7 @@ class FirstStartList(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         return out
 
-    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    @unittest.skipUnless(POWERSHELL and sys.platform == 'win32', 'Windows only: the installer writes paths with a backslash')
     def test_windows_a_new_setup_writes_the_whole_list(self):
         out = self.run_ps(f"Write-Text \"$out\\tc-z1-good-A.conf\" (Sd-Entry 'A' '{UUID}' '20261221-new' "
                           "(Sd-Title (Join-Path $here 'live')))\n"
@@ -1651,7 +1651,7 @@ class FirstStartList(unittest.TestCase):
             self.assertEqual((out / f'{entry_id}.conf').read_bytes().decode('ascii'), wanted[entry_id][1], entry_id)
         self.assertEqual(tcsdboot.plan(str(out), wanted), [])
 
-    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    @unittest.skipUnless(POWERSHELL and sys.platform == 'win32', 'Windows only: the installer writes paths with a backslash')
     def test_windows_an_upgrade_points_the_tools_at_the_good_slot_b(self):
         old = self.tmp / 'live-b'
         old.mkdir()

@@ -291,8 +291,8 @@ private fun PhonePage(
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
     // SD13, SD22: while the outbox keeps a step on this person or phone there is no button; once it is closed, the list is read again.
-    val held = heldWhere(setOf(AdminLists.BLOCK, AdminLists.LIFT)) { (phone.user != null && it["user"] == phone.user) || it["name"] == phone.name }
-    WhenHeldEnds(held, onFresh)
+    val held = heldWords(setOf(AdminLists.BLOCK, AdminLists.LIFT)) { (phone.user != null && it["user"] == phone.user) || it["name"] == phone.name }
+    WhenHeldEnds(held != null, onFresh)
 
     fun send(what: KeptStep) {
         if (busy()) return
@@ -378,7 +378,7 @@ private fun PhonePage(
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
-            held -> Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
+            held != null -> Notice(StatusKind.WAIT, held)
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })

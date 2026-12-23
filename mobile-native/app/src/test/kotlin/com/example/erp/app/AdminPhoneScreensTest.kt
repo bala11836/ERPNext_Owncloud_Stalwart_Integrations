@@ -309,6 +309,46 @@ class AdminPhoneScreensTest {
         shown("Back to the list")
     }
 
+    /** SD24 (P368): a setting and a block say that they are kept, right after sending and on the page opened again. */
+    @Test
+    fun aKeptSettingAndAKeptBlock_sayThatTheySendByThemselves() {
+        var settings by mutableStateOf(true)
+        var version by mutableStateOf(0)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.key(version) {
+                    if (settings) AdminSettingsScreen(server, sign, onLeave = {}, open = "app\ngrace_minutes") else PeopleScreen(server, sign, onLeave = {}, open = "eng@example.com")
+                }
+            }
+        }
+        val setting = "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
+        val block = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        type("New value", "20")
+        type("Reason", "Slow site")
+        tap("Save with your fingerprint")
+        shown(setting)
+        absent("Try again")
+        whileHeld(AdminPhone.SETTING_SET, mapOf("page" to "app", "key" to "grace_minutes")) {
+            version++
+            shown(setting)
+            absent("Save with your fingerprint")
+        }
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        settings = false
+        version++
+        tap("Block this person now")
+        type("Reason", "Left with the keys")
+        tap("Block this person now with your fingerprint")
+        shown(block)
+        for ((method, words) in listOf(com.example.erp.core.AdminLists.BLOCK to block, AdminPhone.ROLE_SET to com.example.erp.core.SignedDecision.noAnswer())) whileHeld(method, mapOf("user" to "eng@example.com")) {
+            version++
+            tap("Give the role HR User")
+            shown(words)
+            absent("with your fingerprint")
+        }
+    }
+
     /** P311: the phone's clock is ahead: the page gives the company system's own sentence, never "could not be sent in time". */
     @Test
     fun aClockThatIsAhead_isSaidOnThePage() {

@@ -233,8 +233,12 @@ def _send_token_left(user):
 
 def block_person(user, reason):
     """Block one person now (see the module text). Answers `code` (`done` when every step is done or had nothing to
-    do, else `partly`), `user` and `steps` (`face_phones`, `phone_key`, `sessions`, each with `outcome`)."""
+    do, else `partly`), `user` and `steps` (`face_phones`, `phone_key`, `sessions`, each with `outcome`).
+
+    P368 (owner, 22 and 23 December 2026): a block may arrive late, up to 24 hours after the fingerprint, as it only
+    takes access away: also when the person was lifted in between. Every check below is made on arrival."""
     from erpnext_drive_integrations.custom_hr import access
+    presence.decides('User', user, protective=True)
     presence.guard(rules.APPROVE)
     admin = require_admin()
     # The stored name (the database matches names in any case, so `HR@X` is `hr@x`): the own-account and last-admin
@@ -332,13 +336,14 @@ def _tell_owners_blocked():
 
 def record(admin, user, steps, reason, failed, owners_told=True):
     """The Activity Log entry and the admin's alert (no names in the alert). Neither stops the block. `owners_told`
-    False (an owner's account, and no owner could be told): the row says "owners not told"."""
+    False (an owner's account, and no owner could be told): the row says "owners not told". A block that arrived late
+    (P368) says both times."""
     summary = ', '.join(f'{name}: {step["outcome"]}' for name, step in steps.items())
     if not owners_told:
         summary += ', owners not told'
     try:
         frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {user} blocked'[:140],
-                        'content': f'{summary}. {reason}'[:2000], 'operation': '', 'status': 'Success',
+                        'content': f'{presence.late_note()}{summary}. {reason}'[:2000], 'operation': '', 'status': 'Success',
                         'user': admin}).insert(ignore_permissions=True)
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} not recorded')

@@ -193,6 +193,11 @@ internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "n
 internal fun heldWhere(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Boolean =
     OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.any { it.decision != null && it.method in methods && matches(it.args) }
 
+/** SD21, SD24: what a page says of the change that [heldWhere] finds, by the held one's own method; null: none held. */
+@androidx.compose.runtime.Composable
+internal fun heldWords(methods: Set<String>, matches: (Map<String, String?>) -> Boolean): String? =
+    OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.firstOrNull { it.decision != null && it.method in methods && matches(it.args) }?.let { SignedDecision.keptWords(it.method) }
+
 /** When the held decision of [heldWhere] was made (its `madeAt`), or null: none held (core HrWrites HW17). */
 @androidx.compose.runtime.Composable
 internal fun heldMadeAt(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Long? =

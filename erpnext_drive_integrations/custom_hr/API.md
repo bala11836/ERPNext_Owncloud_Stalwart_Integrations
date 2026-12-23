@@ -281,7 +281,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`), and since P159 the sites where they do HR's work: every enabled site for the HR Head, their project's for an HR Exec |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
 | `settings` | P141: one flat object of the app's operational settings, then the face numbers of Field Face Settings under their own names (`match_line`, `days_without_sync_stop`, ...). A key the server has no value for is left out, so the app uses its own default. Keys, defaults and ranges: README, "Phone app settings". `modules` is already resolved for the person (their roles' rows, else the company-wide list); `chat_announcement_posters` holds only roles that exist on the site |
-| `decision_windows` | P311 (owner and MD, 20 December 2026): how late each kind of signed decision may arrive, so the app keeps a decision no longer than its kind allows and says "Needs signal" before the fingerprint: `hours` (each kind of `attendance`, `team_marks`, `leave`, `tasks`, `machinery_hours`, `petty_cash`, `purchases`, `expenses`, `store_issues`, `payments`, and `other` for a call of no kind: whole numbers, the settings `decision_resend_hours_<kind>` and `decision_resend_hours`; 0: only with signal; and `signal_only`, always 0, no setting: a call that always needs signal, `hr_employee_relink`), `signal_seconds` (`decision_signature_seconds`), `methods` (every signed call, by its full path, to its kind, or to `by_document`: the kind of the document it decides), `documents` (document type to kind), `pay_kind` (`payments`: every pay), the words `other`, `by_document` and `unknown`, and `may_pay` (document types whose approval may pay at once, a Purchase Invoice paid at once: the app takes the fewest hours for them and says "Needs signal", since it cannot tell before). A call of a fixed kind that names a document type of a known kind takes the fewer hours of the two. A call or document type in neither table is `unknown`: the fewest hours of any kind (fail closed); the app does the same, and with no `decision_windows` at all keeps nothing. The server decides again at arrival |
+| `decision_windows` | P311 (owner and MD, 20 December 2026): how late each kind of signed decision may arrive, so the app keeps a decision no longer than its kind allows and says "Needs signal" before the fingerprint: `hours` (each kind of `attendance`, `team_marks`, `leave`, `tasks`, `machinery_hours`, `petty_cash`, `purchases`, `expenses`, `store_issues`, `payments`, and `other` for a call of no kind: whole numbers, the settings `decision_resend_hours_<kind>` and `decision_resend_hours`; 0: only with signal; and `signal_only`, always 0, no setting: a call that always needs signal, `hr_employee_relink`; and `admin_late` (P368), `admin_setting_set` and `person_block`: `decision_resend_hours`, at most 24), `signal_seconds` (`decision_signature_seconds`), `methods` (every signed call, by its full path, to its kind, or to `by_document`: the kind of the document it decides), `documents` (document type to kind), `pay_kind` (`payments`: every pay), the words `other`, `by_document` and `unknown`, and `may_pay` (document types whose approval may pay at once, a Purchase Invoice paid at once: the app takes the fewest hours for them and says "Needs signal", since it cannot tell before). A call of a fixed kind that names a document type of a known kind takes the fewer hours of the two. A call or document type in neither table is `unknown`: the fewest hours of any kind (fail closed); the app does the same, and with no `decision_windows` at all keeps nothing. The server decides again at arrival |
 | `settings_version` | P141: the number of the settings in force (0 until the first one is recorded). `phone_state` answers it too; a different number tells the app to read `bootstrap` again. A capture is judged by the settings in force when it was taken, never by an older number the phone sends |
 | `employee_name` | P142: the Employee's name; without an Employee record the user's full name, and without that the user ID |
 | `roles` | P142: the person's roles, as `frappe.get_roles`, sorted. A hint for the app's screens; every call checks the roles itself |
@@ -3291,11 +3291,12 @@ names another document or field than the table says.
 | `custom_hr.hr_writes.allocation_decide` | Leave Allocation | `modified` | `modified` (as the allocation list gives it) |
 | `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
 | `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |
+| `custom_hr.admin_phone.change_setting` | Settings page | the call itself | `before` (the value as `admin_settings` gave it, as text); without it `decision_too_old` |
+| `custom_hr.admin_tools.block_person` | User | never stale | nothing: a block only takes access away |
 
 No late resend (`decision_too_old`; these name no document; a test finds them in the code and compares this list, and
-the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
-`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
-`custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
+the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_user_enable`,
+`custom_hr.api.create_shifts`, `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
 `custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.pay_privacy.review_document`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
@@ -3303,7 +3304,15 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
 `private_network.api.remove`, `private_network.waiting.approve`, `private_network.waiting.refuse`; and bulk pay.
 
-For these the app promises nothing after a lost answer. It sends the change again only within
+**A setting and a block (P368; owner, 22 and 23 December 2026).** `admin_setting_set` and `person_block` may arrive
+late: up to `decision_resend_hours` after the fingerprint and never more than 24 hours, whatever that setting says (the
+kind `admin_late` of `bootstrap`'s `decision_windows`). A late setting is saved only while the stored value is still
+`before` (`stale_decision` otherwise, nothing saved; a security setting too). A computer's change (`computer_request`)
+is never taken late: `decision_too_old`, so the app must not keep one. A late block is carried out also when the person
+was lifted in between. Every other check is made on arrival (`no_check_in`, `last_admin` and the rest), and the
+Activity Log row of a late one says when it was made on the phone and when it arrived.
+
+For the calls of the list above the app promises nothing after a lost answer. It sends the change again only within
 `decision_signature_seconds` of the fingerprint (`bootstrap`'s `decision_windows.signal_seconds`); after that it asks
 `request_status` only, and says "not made" only when it is certain.
 
@@ -3534,8 +3543,8 @@ and `failed` names when some phone was not revoked), `phone_key` and `sessions` 
 `ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
 When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
 ended sign-ins stay so, but the send-only token is live again (its end was undone too). The same request sent again
-within `decision_signature_seconds` of the first fingerprint does the whole block. Later it is refused (`decision_too_old`, a block names no document) and the admin blocks the person again,
-with a new request ID. One critical admin alert without a name
+does the whole block, up to `decision_resend_hours` (at most 24 hours) after the first fingerprint (P368: see "A setting and
+a block"); later it is refused (`signature_expired`) and the admin blocks the person again, with a new request ID. One critical admin alert without a name
 ("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
@@ -3686,7 +3695,8 @@ Exception Settings), `crash` (App Crash Settings), `notifications` (Notification
 Takes `page`, `key`, `value` (a number, text, or a list for a list setting; empty means the default), `reason`,
 `request_id`, and `before` (the value as `admin_settings` gave it, as text: empty for none, a list one item per line;
 optional for older apps): when sent and the stored value differs, refused `stale_decision`, so a change kept on the
-phone and sent again later never overwrites a newer one. The stored value is read under a row lock with the save; a
+phone and sent again later (P368: up to 24 hours) never overwrites a newer one; a late one without `before` is
+`decision_too_old`. The stored value is read under a row lock with the save; a
 save that meets another one at the same moment (Frappe's timestamp check, a deadlock, a lock wait that ran out) is
 `stale_decision` too, never `setting_invalid`. The page's own checks decide, as on the Desk (ranges, the rules between settings); a security setting
 (`owner_only`) is refused `owner_only` for anyone but the owner, by its name before the page is saved. On the phone

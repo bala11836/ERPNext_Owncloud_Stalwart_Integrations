@@ -52,12 +52,19 @@ class LateChangesTest {
     private companion object {
         const val T0 = 1_800_000_000_000L
         const val USER = "worker@example.com"
-        const val QUESTION = "Block this person now: Worker One. Reason: lost the phone"
-        const val NAMED = "Block this person now: Worker One"
+        const val QUESTION = "Turn off company system access: Worker One. Reason: lost the phone"
+        const val NAMED = "Turn off company system access: Worker One"
         const val NOT_MADE = "Your change was not made: $NAMED. It must reach the company system within 2 minutes. Do it again when there is a connection."
-        const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm."
-        const val MADE = "This was done: $NAMED."
+        const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Open it and look. If it is not done, do it again."
+        const val MADE = "The company system has your change: $NAMED. Open it to see how it is now."
+        const val NOT_MADE_LATE = "Your change was not made: $NAMED. It must reach the company system within 24 hours. Do it again when there is a connection."
         const val MINUTE = 60_000L
+        const val HOUR = 60 * MINUTE
+
+        /** SD24, with what a test sends for each. */
+        val SETTING = mapOf("page" to "app", "key" to "grace_minutes", "value" to "20", "before" to "15", "reason" to "lost the phone")
+        val BLOCKED = mapOf("user" to USER, "reason" to "lost the phone")
+        val LATE_TOO = listOf(AdminPhone.SETTING_SET to SETTING, AdminLists.BLOCK to BLOCKED)
 
         /** `request_status`'s answer; [first]: the call's own first answer in it, as JSON. */
         fun status(state: String, first: String? = null) = Reply.Answer(200, fields = mapOf(
@@ -100,7 +107,7 @@ class LateChangesTest {
     private fun flush(server: Server) = box().flush(server, server, Tracer(), now = { clock.wallMs }, pause = {})
 
     /** The person's fingerprint for [QUESTION], the header made, and the first send's answer ([left]: it may have gone out whole). */
-    private fun signed(left: Boolean, method: String = AdminLists.BLOCK, fields: Map<String, String?> = mapOf("user" to USER, "reason" to "lost the phone"), request: String = java.util.UUID.randomUUID().toString()) {
+    private fun signed(left: Boolean, method: String = AdminPhone.USER_ENABLE, fields: Map<String, String?> = mapOf("user" to USER, "reason" to "lost the phone"), request: String = java.util.UUID.randomUUID().toString()) {
         id = request
         val args = fields + ("request_id" to id)
         val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
@@ -133,8 +140,8 @@ class LateChangesTest {
         later(MINUTE)
         val server = Server(status("not_received"))
         flush(server)
-        assertEquals("asked first, then sent", listOf(Requests.STATUS, AdminLists.BLOCK), server.calls)
-        assertEquals(Told(id, MADE, ok = true, AdminLists.BLOCK), box().told.single())
+        assertEquals("asked first, then sent", listOf(Requests.STATUS, AdminPhone.USER_ENABLE), server.calls)
+        assertEquals(Told(id, MADE, ok = true, AdminPhone.USER_ENABLE, USER), box().told.single())
         assertTrue(box().waiting.isEmpty())
     }
 
@@ -145,7 +152,7 @@ class LateChangesTest {
         val server = Server(Reply.NoConnection("no signal"))
         flush(server)
         assertEquals("nothing sent, nothing to ask", emptyList<String>(), server.calls)
-        assertEquals(Told(id, NOT_MADE, ok = false, AdminLists.BLOCK), box().told.single())
+        assertEquals(Told(id, NOT_MADE, ok = false, AdminPhone.USER_ENABLE, USER), box().told.single())
         assertTrue(box().waiting.isEmpty())
         assertNull("done again under the same ID it is signed again", DECISIONS.made(id))
     }
@@ -445,6 +452,126 @@ class LateChangesTest {
         assertFalse(made.neverLeft(id))
     }
 
+    /** SD24 (P368): a setting and a block still go after hours and after a restart, once, unchanged; no other change does. */
+    @Test
+    fun aSettingAndABlock_goLate_alsoAfterARestart_theOthersDoNot() {
+        assertEquals(LATE_TOO.map { it.first }.toSet(), SignedDecision.ADMIN_LATE)
+        for ((method, fields) in LATE_TOO) for (left in listOf(false, true)) {
+            signed(left, method, fields)
+            assertEquals(24 * HOUR, box().waiting.single().limitMs)
+            newProcess()
+            later(5 * HOUR, boot = clock.boot + 1)
+            flush(Server(Reply.NoConnection("no signal")))
+            assertEquals("still kept, nothing told", 1 to 0, box().waiting.size to box().told.size)
+            val server = Server(status("not_received"))
+            flush(server)
+            assertEquals(method, listOf(Requests.STATUS, method), server.calls)
+            val told = box().told.single()
+            assertTrue(told.sentence, NAMED in told.sentence && told.ok)
+            assertEquals("Open leads to the setting; a blocked worker may be in no list", if (method == AdminLists.BLOCK) null else "app\ngrace_minutes", told.about)
+            assertTrue(box().waiting.isEmpty())
+            box().dismiss(id)
+        }
+        for (method in SignedDecision.NO_LATE) {
+            signed(left = false, method = method)
+            later(3 * MINUTE)
+            val server = Server(status("not_received"))
+            flush(server)
+            assertEquals(method, 0, server.sent)
+            box().dismiss(id)
+        }
+    }
+
+    /** SD24: the open app sends it by itself, more and more rarely, also when nothing else (a network, a return) starts a run. */
+    @Test
+    fun aSettingAndABlock_areTriedByThemselvesWhileTheAppIsOpen() {
+        for ((method, fields) in LATE_TOO) {
+            asked.clear()
+            signed(left = true, method = method, fields = fields)
+            assertEquals("soon after it was kept", listOf(5_000L), asked)
+            for ((more, wait) in listOf(5_000L to 5_000L, MINUTE to 65_000L, HOUR to 300_000L)) {
+                later(more)
+                asked.clear()
+                flush(Server(Reply.Answer(503)))
+                assertTrue("$method $wait: $asked", asked.single() in wait * 7 / 10..wait * 13 / 10)
+            }
+            box().forget()
+        }
+    }
+
+    /** SD24: past the hours it is never sent, and "not made" is said only when that is certain; the hours are named. */
+    @Test
+    fun aSettingAndABlock_pastTheHours_endAsHonestlyAsTheOthers() {
+        for ((method, fields) in LATE_TOO) {
+            signed(left = false, method = method, fields = fields)
+            later(24 * HOUR)
+            flush(Server(Reply.NoConnection("no signal")))
+            assertEquals("never left the phone: told without a connection too", NOT_MADE_LATE, box().told.single().sentence)
+            box().dismiss(id)
+
+            signed(left = true, method = method, fields = fields)
+            later(24 * HOUR)
+            flush(Server(Reply.NoConnection("no signal")))
+            assertTrue("nothing is known yet", box().told.isEmpty())
+            val server = Server(status("not_received"))
+            flush(server)
+            assertEquals(0, server.sent)
+            assertTrue(box().told.single().sentence, box().told.single().sentence.startsWith("It could not be checked whether this was done: $NAMED."))
+            box().dismiss(id)
+
+            // A busy server, then a lost answer, then its time over: it may have been made.
+            signed(left = false, method = method, fields = fields)
+            later(HOUR)
+            flush(Server(status("not_received"), change = Reply.Answer(503)))
+            flush(Server(status("not_received"), change = Reply.NoConnection("timeout", sent = true)))
+            later(23 * HOUR)
+            flush(Server(status("not_received")))
+            assertTrue(box().told.single().sentence, box().told.single().sentence.startsWith("It could not be checked whether this was done: $NAMED."))
+            box().dismiss(id)
+
+            // Refused by the server as too late or as spent: never "Please approve again".
+            for ((code, words) in listOf("signature_expired" to NOT_MADE_LATE, "decision_too_old" to NOT_MADE_LATE, SignedDecision.USED_LOST_CODE to "Your change was not made: $NAMED. Do it again.")) {
+                signed(left = false, method = method, fields = fields)
+                flush(Server(status("not_received"), change = Reply.Answer(417, fields = mapOf("code" to code))))
+                assertEquals(code, words, box().told.single().sentence)
+                box().dismiss(id)
+            }
+        }
+    }
+
+    /** SD23, SD24: someone else changed the setting first: it is named, and Open leads to it. */
+    @Test
+    fun aLateSettingChangedMeanwhile_namesTheSetting() {
+        signed(left = false, method = AdminPhone.SETTING_SET, fields = SETTING)
+        later(5 * HOUR)
+        val server = Server(status("not_received"), change = Reply.Answer(409, fields = mapOf("code" to "stale_decision")))
+        flush(server)
+        assertEquals(
+            Told(id, "The setting has changed meanwhile, so this was stopped: $NAMED. Open it and look at it again.", ok = false, AdminPhone.SETTING_SET, "app\ngrace_minutes"),
+            box().told.single(),
+        )
+        assertTrue("not sent again", box().waiting.isEmpty())
+    }
+
+    /** What the app does today when a late one arrives before the admin checked in: it is told and ends, as every late approval. */
+    @Test
+    fun aLateBlockBeforeTheAdminsCheckIn_isToldAndEnds() {
+        signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+        later(20 * HOUR)
+        flush(Server(status("not_received"), change = Reply.Answer(417, "Check in for today first.", mapOf("code" to "no_check_in"), frappe = true)))
+        assertEquals("Not accepted: $NAMED. Check in for today first.", box().told.single().sentence)
+        assertTrue(box().waiting.isEmpty())
+    }
+
+    /** SD19: the reminder outside the app counts these two, never one of the 2 minutes. */
+    @Test
+    fun theReminderCountsOnlyThoseThatStillGo() {
+        signed(left = false)
+        assertEquals(0, SignedDecision.waiting(box().waiting, null, clock.wallMs).count)
+        for ((method, fields) in LATE_TOO) signed(left = false, method = method, fields = fields)
+        assertEquals(2, SignedDecision.waiting(box().waiting, null, clock.wallMs).count)
+    }
+
     @Test
     fun aDecisionThatMayArriveLate_isKeptAsBefore() {
         signed(left = true, method = OtherApprovals.DECIDE, fields = mapOf("doctype" to "Purchase Order", "name" to "PO-1"))
@@ -474,7 +601,7 @@ class LateChangesTest {
         assertEquals(listOf<Pair<Tool?, String?>>(Tool.PEOPLE to USER), opened)
         compose.onNodeWithText(NOT_MADE).assertDoesNotExist()
         assertTrue(box().told.isEmpty())
-        for (method in SignedDecision.NO_LATE - com.example.erp.core.SheetReview.METHOD - AdminLists.BLOCK) assertTrue(method, changeTool(method, Tool.entries) != null)
+        for (method in SignedDecision.NO_LATE - com.example.erp.core.SheetReview.METHOD + AdminPhone.SETTING_SET) assertTrue(method, changeTool(method, Tool.entries) != null)
         assertNull("a blocked worker may be in no list: only OK", changeTool(AdminLists.BLOCK, Tool.entries))
         assertNull(changeTool(AdminPhone.SETTING_SET, listOf(Tool.PHONES)))
     }

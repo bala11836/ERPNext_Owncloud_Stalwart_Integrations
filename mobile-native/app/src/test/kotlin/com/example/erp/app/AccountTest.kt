@@ -1070,7 +1070,7 @@ class AccountTest {
     @Test
     fun sd22_anAdminChangeKnowsWhetherItLeftThePhone() {
         val method = com.example.erp.core.AdminLists.BLOCK
-        val words = "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again."
+        val words = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
         fun block(account: Account, id: String) = Saver(Tracer(), account.transport).save(id, "Block this person now", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id))
         OutboxStoreTest.newStore()
         val server = Pretend()
@@ -1111,7 +1111,11 @@ class AccountTest {
     fun sd22_aPagesSendStoppedHalfway_isNeverCalledNotMade() = pageSendCountsAsLeft("stopped")
 
     private fun pageSendCountsAsLeft(how: String) {
-        val method = com.example.erp.core.AdminLists.BLOCK
+        pageSendCountsAsLeft(how, com.example.erp.core.AdminPhone.USER_ENABLE, 120_000)
+        pageSendCountsAsLeft(how, com.example.erp.core.AdminLists.BLOCK, com.example.erp.core.SignedDecision.RESEND_MS) // SD24
+    }
+
+    private fun pageSendCountsAsLeft(how: String, method: String, over: Long) {
         Pretend().use { server ->
             OutboxStoreTest.newStore()
             val account = signedInAndOpen(server)
@@ -1129,7 +1133,7 @@ class AccountTest {
                 OutboxStoreTest.newStore() // the process ends here: only what the safe holds is left
             } else send.join()
             assertEquals("$how: the server had it", "kept.signature", signedHeader(server.requests.first { it.path.endsWith(method) }))
-            clock = clock.copy(wallMs = clock.wallMs + 120_000, sinceBootMs = clock.sinceBootMs + 120_000)
+            clock = clock.copy(wallMs = clock.wallMs + over, sinceBootMs = clock.sinceBootMs + over)
             val offline = com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("no signal") }
             box().flush(offline, offline, Tracer(), now = { clock.wallMs }, pause = {})
             assertEquals(how, emptyList<String>(), box().told.map { it.sentence })

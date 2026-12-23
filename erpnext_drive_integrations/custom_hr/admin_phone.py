@@ -403,8 +403,14 @@ def change_setting(page, key, value, reason, before=None, note=''):
     """Change one key of one page, through the page's own checks. `before`: the value the phone read (as text); when
     sent and the stored value differs, `stale_decision` (Opus review of #362, 3: a kept change resent later never
     overwrites a newer one). `note`: for the Activity Log (P364). Answers `code` `done`, `page`, `key`, `value` (as now
-    stored)."""
+    stored).
+
+    P368 (owner, 22 and 23 December 2026): with `before` it may arrive late, up to 24 hours after the fingerprint: the
+    comparison below decides, for a security setting too. Without it a late one is refused `decision_too_old`, and so
+    is a computer's change, whose own guard ran before this one (`computer_changes.confirm`)."""
     from erpnext_drive_integrations.custom_hr import access
+    if before is not None:
+        presence.decides('Settings page', page, protective=True)
     presence.guard('approve')
     actor = require_admin()
     reason = _reason(reason)
@@ -437,7 +443,7 @@ def change_setting(page, key, value, reason, before=None, note=''):
     except frappe.ValidationError as error:
         _refuse(str(error), 'setting_invalid')
     after = _plain(doc.get(key))
-    record(actor, f'setting {page}.{key}: {before} -> {after}', reason, note)
+    record(actor, f'setting {page}.{key}: {before} -> {after}', reason, presence.late_note() + note)
     return {'code': 'done', 'page': page, 'key': key, 'value': after}
 
 

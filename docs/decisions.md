@@ -4,6 +4,31 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A setting change and a block of a person may arrive late (P368; owner, 22 and 23 December 2026)
+
+- **Decision (owner):** an admin's setting change is taken up to 24 hours after the fingerprint, but saved only while the
+  setting still has the value the phone read; otherwise nothing is saved and the admin is told. A late block of a person is
+  taken too, also when another admin lifted that person in between. For these two it is never more than 24 hours,
+  whatever `decision_resend_hours` (1 to 72) says; a lower value counts. Owner-only settings count as settings.
+- **Everything else keeps the 2 minutes:** roles, accounts, sites and shifts, a lift, receivers, tablets, a number checked in
+  person, a whole attendance sheet. So does a computer's change, whose own guard runs first, and a setting change sent
+  without the old value.
+- **How:** both calls name what they change before the guard (`presence.decides`, `protective`): the block because it only takes
+  access away, the setting because the call itself compares the old value under a row lock right after the guard. Every
+  other check is made on arrival. The one-use mark, the request log and the signature are unchanged. A kind of their own
+  (`admin_late`) carries the 24 hours to the phone with the start answer.
+- **In the log:** the Activity Log row of a late one starts with both times, made on the phone and arrived.
+- **In the app:** the two leave `NO_LATE`; they are still named, noted before every send and ended honestly ("not made" only
+  when that is certain), and are sent by themselves while the app is open, also after a restart. "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
+  "Your change is kept on this phone and will send by itself. It is not confirmed yet." The reminder outside the app counts them.
+- **Why:** a block made without signal must still work when the signal is back; a late setting must never overwrite a newer one.
+- **Order:** the server first. A new app on an old server would promise hours and be refused `decision_too_old`.
+- **Where:** `custom_hr/presence_rules.py` (`ADMIN_LATE`, `window_hours`), `custom_hr/presence.py` (`late_note`),
+  `custom_hr/admin_phone.py` (`change_setting`), `custom_hr/admin_tools.py` (`block_person`), `custom_hr/API.md`; app
+  `SignedDecision.kt` (SD24), `Outbox.kt`, `OutboxStore.kt`, `Account.kt`, `Decisions.kt`, `AdminPhoneScreens.kt`, `PhonesScreen.kt`;
+  guide [device and presence](guides/device-and-presence.md), SOP [block a person now](sop/block-a-person-now.md); tests
+  `tests/test_late_admin_changes.py`, `tests/test_decision_windows.py`, `SignedDecisionTest.kt`, `LateChangesTest.kt`. AI-assisted by Claude Code.
+
 ### A call the database undid is no longer answered as done (22 December 2026)
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
@@ -31,7 +56,8 @@ discussion that led to a decision is not repeated here.
   service was asked, and a look that fails counts as one left and stops nothing.
 - **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
   it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
-  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
+  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`; since P368 a block up to 24 hours, and the
+  open app sends it by itself). "Try again"
   asks for the fingerprint once more, but the same request ID goes with the signature already made for it
   (`Decisions.header`), so the same limit holds. The undo also makes the send-only token live again. The sign-in service accepts a suspend of a key that is suspended
   already (tried on a test sign-in service), so a second block answers `done`.
@@ -62,10 +88,8 @@ discussion that led to a decision is not repeated here.
   clock, "Allow a tablet again" and joining the company network included.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
-- **Still to be built (owner, 22 December 2026, decided after this work began):** a late setting change (up to 24 hours) is
-  saved only if the setting still has the old value, and otherwise the admin is told that nothing was saved; a late block
-  of a person is allowed too. Roles, accounts and sites keep the limit. Until the server does this, it refuses all of them
-  late and the app says so for all of them; then the setting change and the block leave the list.
+- **Since P368:** a setting change and a block may arrive late (the entry "A setting change and a block of a person may arrive
+  late"). Roles, accounts, sites and the rest of the list keep the limit.
 - **Why:** an admin who blocks a lost phone's owner without signal must know at once that it may not have happened.
 - **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `Sessions.kt`, `PrivateNetwork.kt`, `AppFrame.kt` and
   the admin screens; `custom_hr/API.md` ("Late resends of signed decisions"); guide

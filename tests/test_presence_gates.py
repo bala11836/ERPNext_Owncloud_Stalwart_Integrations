@@ -1682,6 +1682,11 @@ class SignedDecisions(Site):
             if compared == 'never stale':
                 self.assertIn('protective=True', args, path)
                 continue
+            if compared == 'the call itself':  # P368: only when the phone sent the value it read
+                self.assertIn('protective=True', args, path)
+                self.assertRegex(body.group(0), r'if before is not None:\n {8}presence\.decides\(')
+                self.assertRegex(body.group(0), r"if as_text\(stored\) != str\(before\)\.strip\(\):\n {12}refuse_changed\(\)")
+                continue
             self.assertNotIn('protective=True', args, path)
             fields = [a.split('=', 1)[1].strip('\'"') for a in args if a.startswith('field=')]
             if args[0] == 'doctype':  # the document the call is given

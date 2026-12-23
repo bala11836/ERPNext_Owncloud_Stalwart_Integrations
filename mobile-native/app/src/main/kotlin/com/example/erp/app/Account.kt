@@ -451,11 +451,11 @@ class Account(
     }
 
     /**
-     * SD22: one send, whoever asks for it (a screen's own retry, a try after `busy`): a kept change of `SignedDecision.NO_LATE`
+     * SD22: one send, whoever asks for it (a screen's own retry, a try after `busy`): a kept change (`SignedDecision.change`)
      * is noted as "may have left" first; otherwise it is not sent, so "not made" is never said of a change that was made.
      */
     private fun noted(method: String, args: Map<String, String?>, trackingId: String, expect: Int?): Reply {
-        if (method in SignedDecision.NO_LATE) (args["request_id"] ?: trackingId).let { id ->
+        if (SignedDecision.change(method)) (args["request_id"] ?: trackingId).let { id ->
             if (!outbox.leaving(id)) return Reply.NoConnection("the send could not be noted on the phone", kept = outbox.keptDecision(id) != null)
         }
         return signedOnce(method, args, trackingId, read = false, expect = expect)

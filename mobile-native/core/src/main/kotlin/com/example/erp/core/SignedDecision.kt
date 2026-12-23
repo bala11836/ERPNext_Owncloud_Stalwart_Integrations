@@ -61,6 +61,9 @@ package com.example.erp.core
  * |      |                                              | the phone's clock ahead: [lateClock]; anything else: [lateUnknown]. |
  * |      |                                              | Each names the change, on the screen only, as [lateLine] does      |
  * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
+ * | SD24 | P368: a setting and a block, which the server| [ADMIN_LATE]: kept and sent again for its kind's hours (at most 24,|
+ * |      | takes late (it compares the setting's old    | the server's table), also after a restart; [keptWords] says so;    |
+ * |      | value; a block only takes access away)       | named and ended as SD22 and SD23 ([change]), its time as SD7       |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -95,16 +98,24 @@ object SignedDecision {
     /**
      * SD20: the calls the server refuses (`decision_too_old`) once `signal_seconds` passed since the signature, since they
      * name no document whose revision it could compare. The same list as API.md "No late resend" (test_decision_windows
-     * compares them). A call the server takes late one day: take it out here, nothing else.
+     * compares them).
      */
     val NO_LATE: Set<String> = setOf(
-        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminPhone.SETTING_SET, AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS,
-        AdminLists.BLOCK, AdminLists.LIFT, AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE,
+        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS,
+        AdminLists.LIFT, AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE,
         Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON, SheetReview.METHOD,
     )
 
     /** SD20: [item] is a kept change the server takes only within its first minutes. */
     fun late(item: Pending): Boolean = item.decision != null && item.method in NO_LATE
+
+    /** SD24 (P368; owner, 22 December 2026): an admin's changes the server takes late: never add one here before the server and API.md do. */
+    val ADMIN_LATE: Set<String> = setOf(AdminPhone.SETTING_SET, AdminLists.BLOCK)
+
+    /** SD22 to SD24: a change by [method] is named on the screen, and its end is told as it is ("not made" only when that is certain). */
+    fun change(method: String): Boolean = method in NO_LATE || method in ADMIN_LATE
+
+    fun change(item: Pending): Boolean = item.decision != null && change(item.method)
 
     fun signs(method: String): Boolean = method in METHODS
 
@@ -297,22 +308,44 @@ object SignedDecision {
         signalSeconds = windows.signalSeconds
     }
 
-    /** SD21: whole minutes as minutes, anything else as seconds. */
-    private fun within(s: Int = signalSeconds): String = if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes"
+    /** SD21, SD24: whole hours as hours, whole minutes as minutes, anything else as seconds. */
+    private fun within(s: Int = signalSeconds): String = when {
+        s % 60 != 0 -> "$s seconds"
+        s % 3600 == 0 -> if (s == 3600) "1 hour" else "${s / 3600} hours"
+        else -> if (s == 60) "1 minute" else "${s / 60} minutes"
+    }
 
     /** SD21: true whether the send left the phone or not, so it says nothing about what was changed (the owner's words, 22 December 2026). */
     fun noAnswer(): String = "No answer yet. This must reach the company system within ${within()}. When there is a connection, open this again and look before you do it again."
 
-    /** SD6, SD21: what is said of a change by [method] kept without an answer. */
-    fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
+    /** SD24: the owner's words (22 December 2026). */
+    const val SETTING_KEPT = "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
+    const val BLOCK_KEPT = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+
+    /** SD6, SD21, SD24: what is said of a change by [method] kept without an answer. */
+    fun keptWords(method: String): String = when (method) {
+        AdminPhone.SETTING_SET -> SETTING_KEPT
+        AdminLists.BLOCK -> BLOCK_KEPT
+        in NO_LATE -> noAnswer()
+        else -> KEPT
+    }
 
     /** SD22: the change as the fingerprint question named it, without its reason; kept for the screen only, never for a log or an alert. */
     fun about(question: String): String = Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
 
     private fun named(item: Pending) = item.about ?: "a change made on this phone"
 
-    /** SD22: the time of [item] is over at [now] on the time since boot (a restart: over): it is never sent again. */
-    fun lateOver(item: Pending, now: ClockMark): Boolean = late(item) && Outbox.onlinePast(item, now)
+    /**
+     * SD22: how long the change [item] may still be sent at [now]; 0 or less: its time is over and it is never sent again.
+     * One of [NO_LATE]: on the time since boot (a restart: over). SD24: a setting or a block as every approval (SD7, [Outbox.deadline]).
+     */
+    fun leftMs(item: Pending, now: ClockMark, offsetNowS: Long?): Long = when {
+        !late(item) -> Outbox.deadline(item, offsetNowS)?.let { it - now.wallMs } ?: 0
+        Outbox.onlinePast(item, now) -> 0
+        else -> item.limitMs!! - (now.sinceBootMs - item.mark!!.sinceBootMs)
+    }
+
+    fun lateOver(item: Pending, now: ClockMark, offsetNowS: Long?): Boolean = change(item) && leftMs(item, now, offsetNowS) <= 0
 
     /**
      * SD22: `request_status` says [item] never arrived, and it cannot still be on its way: no send of it ever left the
@@ -352,6 +385,10 @@ object SignedDecision {
      * Surely not made, whatever left before: an earlier send was further ahead, and a request done is answered before this check.
      */
     fun lateClock(item: Pending, why: String) = told(item, "Your change was not made: ${named(item)}. $why", ok = false)
+
+    /** SD12, SD24: its signature was spent and the request never arrived ([USED_LOST_CODE]): it can never pass. */
+    fun lateLost(item: Pending) = told(item, "Your change was not made: ${named(item)}. Do it again.", ok = false)
+
     fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again to be sure: $BLOCK_AGAIN" else "Open it and look. If it is not done, do it again."}", ok = false)
 
     /** SD23: true also when the first send was the change that made it "changed". */

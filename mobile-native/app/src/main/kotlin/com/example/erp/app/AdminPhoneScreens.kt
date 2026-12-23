@@ -226,10 +226,10 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** 
 @Composable
 private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser, step: PeopleStep, assignable: List<String>, onBack: () -> Unit, onFresh: () -> Unit) {
     var reason by remember { mutableStateOf("") }
-    val held = heldDecision(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, com.example.erp.core.AdminLists.BLOCK), person.user, "user")
+    val held = heldWords(setOf(AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, com.example.erp.core.AdminLists.BLOCK)) { it["user"] == person.user }
     val block = step.kind == PeopleStep.Kind.BLOCK
     ChangePage(
-        server, sign, "${step.button}: ${person.person}", held, onBack, onFresh,
+        server, sign, "${step.button}: ${person.person}", held != null, onBack, onFresh,
         // The block's answer step by step, as on Phones (core AdminLists.blockResult).
         result = { fields ->
             if (!block) AdminPhone.peopleResult(step, fields)
@@ -238,7 +238,7 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
             }
         },
         refusal = { code, sentence -> (if (block) com.example.erp.core.AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
-        keptWords = SignedDecision::noAnswer,
+        keptWords = held?.let { words -> { words } },
     ) { submit ->
         when (step.kind) {
             PeopleStep.Kind.BLOCK -> Notice(StatusKind.WARN, com.example.erp.core.AdminLists.BLOCK_WARNING)
@@ -299,7 +299,7 @@ private fun SettingChange(server: ServerAdminLists, sign: Sign, item: AdminSetti
     val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     ChangePage(
         server, sign, item.label, held, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
-        keptWords = SignedDecision::noAnswer,
+        keptWords = { SignedDecision.SETTING_KEPT },
     ) { submit ->
         Text("Now: ${AdminPhone.valueWords(item)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         item.range?.let { Text("Allowed: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }

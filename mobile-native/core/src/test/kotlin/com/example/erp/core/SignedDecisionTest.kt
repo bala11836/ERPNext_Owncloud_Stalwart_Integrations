@@ -218,7 +218,8 @@ class SignedDecisionTest {
 
     @Test
     fun sd20_onlyTheseCallsAreRefusedLateAndTheyAreKeptNoLongerThanTheSignature() {
-        assertTrue("signed and sent again: a call never sent again promises nothing", SignedDecision.NO_LATE.all(SignedDecision::resends))
+        assertTrue("signed and sent again: a call never sent again promises nothing", (SignedDecision.NO_LATE + SignedDecision.ADMIN_LATE).all(SignedDecision::resends))
+        assertEquals("SD24: in one list only", emptySet<String>(), SignedDecision.NO_LATE intersect SignedDecision.ADMIN_LATE)
         for (method in SignedDecision.METHODS) {
             val late = method in SignedDecision.NO_LATE
             assertEquals(method, if (late) 90_000L else SignedDecision.RESEND_MS, SignedDecision.resendMs(windows("signal_seconds" to 90), method, emptyMap()))
@@ -234,9 +235,15 @@ class SignedDecisionTest {
         fun said(method: String) = Saver(Tracer()) { _, _, _ -> Reply.NoConnection("timeout", sent = true, kept = true) }.save(id, "a", method, emptyMap())
         for (method in SignedDecision.METHODS) {
             assertTrue(method, said(method).kept)
-            assertEquals(method, if (method in SignedDecision.NO_LATE) SignedDecision.noAnswer() else SignedDecision.KEPT, said(method).sentence)
+            val words = when (method) {
+                AdminPhone.SETTING_SET -> "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
+                AdminLists.BLOCK -> "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+                in SignedDecision.NO_LATE -> SignedDecision.noAnswer()
+                else -> SignedDecision.KEPT
+            }
+            assertEquals(method, words, said(method).sentence)
         }
-        assertEquals("No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again.", said(AdminLists.BLOCK).sentence)
+        assertEquals("No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again.", said(AdminPhone.ROLE_SET).sentence)
         try {
             for ((seconds, words) in listOf(60 to "1 minute", 90 to "90 seconds", 600 to "10 minutes")) {
                 SignedDecision.use(windows("signal_seconds" to seconds))
@@ -250,13 +257,21 @@ class SignedDecisionTest {
 
     @Test
     fun sd22_itsTimeRunsOnTheTimeSinceBootAndNotMadeIsSaidOnlyWhenCertain() {
-        val item = block()
+        val item = block().copy(method = AdminPhone.ROLE_SET)
         fun now(ms: Long, boot: Int = 3, wall: Long = t0 + ms) = ClockMark(wall, 1_000 + ms, boot)
-        assertFalse(SignedDecision.lateOver(item, now(119_999, wall = t0 + 999_999_999)))
-        assertTrue(SignedDecision.lateOver(item, now(120_000, wall = t0 - 999_999_999)))
-        assertTrue("a restart", SignedDecision.lateOver(item, now(1, boot = 4)))
-        assertTrue("no boot count", SignedDecision.lateOver(item, now(1, boot = -1)))
-        assertFalse("a kind that may arrive late", SignedDecision.lateOver(kept(), now(999_999_999)))
+        assertFalse(SignedDecision.lateOver(item, now(119_999, wall = t0 + 999_999_999), 0))
+        assertTrue(SignedDecision.lateOver(item, now(120_000, wall = t0 - 999_999_999), 0))
+        assertTrue("a restart", SignedDecision.lateOver(item, now(1, boot = 4), 0))
+        assertTrue("no boot count", SignedDecision.lateOver(item, now(1, boot = -1), 0))
+        assertFalse("an approval is not one of these", SignedDecision.lateOver(kept(), now(999_999_999), 0))
+        // SD24: a setting or a block runs on the clock the server judges, so a restart ends nothing.
+        val late = block().copy(limitMs = SignedDecision.RESEND_MS)
+        assertFalse("a restart", SignedDecision.lateOver(late, now(SignedDecision.RESEND_MS - 1, boot = 4), 0))
+        assertTrue(SignedDecision.lateOver(late, now(SignedDecision.RESEND_MS, boot = 4), 0))
+        assertFalse("the phone's clock moved: the server's offset moves the end with it", SignedDecision.lateOver(late, now(1, wall = t0 + SignedDecision.RESEND_MS), -86_000))
+        assertTrue("no limit kept: never sent", SignedDecision.lateOver(late.copy(limitMs = null), now(1), 0))
+        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 24 hours. Do it again when there is a connection.", SignedDecision.lateNotMade(late).sentence)
+        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 1 hour. Do it again when there is a connection.", SignedDecision.lateNotMade(late.copy(limitMs = 3_600_000)).sentence)
 
         fun sure(ms: Long, item: Pending = block(), boot: Int = 3, days: Int = 90, at: ClockMark? = now(ms, boot)) = SignedDecision.surelyNotMade(item, now(ms, boot), 0, at, days)
         val over = SignedDecision.USED_LOST_AFTER_MS + 120_000
@@ -305,7 +320,7 @@ class SignedDecisionTest {
         assertEquals("the page says it too", said, ahead.sentence)
         for (item in listOf(block(), block().copy(unsent = true)))
             assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, code) as Settled.Done).told.sentence)
-        assertEquals("an ordinary approval sent later", Told(id, "Not accepted: Approval. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
+        assertEquals("an ordinary approval sent later, by its document (SD18)", Told(id, "Not accepted: PE-1. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)

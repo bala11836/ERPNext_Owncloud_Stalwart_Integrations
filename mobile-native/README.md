@@ -444,13 +444,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
   sends them only while open (SD10).
 - **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
-  resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
+  resend"): roles, account access, sites and shifts, lift, receivers, tablets, a number checked in
   person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
   boot; the page says "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again." and has no
   button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.signedCall`). Past them only `request_status` is asked (`OutboxStore.once`; a busy server again and again by itself, at most 5 minutes apart, or after the wait it names in `Retry-After`): made (or partly), not made, or could not be checked, naming
   the change (`Pending.about`: screen only) with one button "Open" (`changeTool`; only "OK" after a block, as a worker without a desk account is in no list of people). A phone's clock that is ahead (`clock_ahead`) is never "too late": `RefusalCodes` hands on no code, so the server's own sentence is shown (`Sessions.tabletSaid` and `PrivateNetwork.refusal`, with fixed sentences of their own, look at the reason first). "Not made" needs `Pending.unsent` (no
-  send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out
-  of `NO_LATE`.
+  send left the phone whole) or 15 minutes after the last possible send. 
+- **A setting and a block go late** (P368, `SignedDecision.ADMIN_LATE`, SD24): kept for their kind's hours (`admin_late` in
+  `decision_windows`, at most 24) and sent by themselves while the app is open, also after a restart. The page says
+  "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first." or "Your change is kept on this phone and will send by itself. It is not confirmed yet."
+  Named, noted before each send and ended as the changes above (`SignedDecision.change`), but by the clock the server judges
+  (`Outbox.deadline`); the reminder outside the app counts them. A setting that changed meanwhile: `lateStale`, with "Open".
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn

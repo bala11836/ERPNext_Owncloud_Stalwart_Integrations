@@ -598,6 +598,13 @@ def made_offline_at():
     return moment.strftime('%Y-%m-%d %H:%M') if moment else None
 
 
+def late_note():
+    """P368 (owner, 23 December 2026): both times of an admin change that arrived late, for the start of its Activity
+    Log row; nothing for one that arrived at once."""
+    made = made_offline_at()
+    return f'Made on the phone at {made}, arrived late at {frappe.utils.now_datetime():%Y-%m-%d %H:%M}. ' if made else ''
+
+
 NO_RELEASE_LOCAL = 'p217_no_release'
 
 
@@ -609,8 +616,9 @@ def decides(doctype, name, field=None, protective=False):
     Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
     document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
     `modified`. `protective`: a call that only takes access away (an Undo), or a create that overwrites nothing (HR's
-    leave request and marked day, custom_hr/hr_writes.py), is never stale, so a late automatic resend of it always goes
-    through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    leave request and marked day, custom_hr/hr_writes.py), or a call that itself compares what the phone read right
+    after its guard (P368: `admin_phone.change_setting` with `before`), is never stale here, so a late automatic resend
+    of it always passes this check (fifth review, Q; the signature, its one use and the resend window still apply)."""
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 

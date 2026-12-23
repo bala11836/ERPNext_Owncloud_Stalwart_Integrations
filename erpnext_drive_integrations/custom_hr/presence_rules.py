@@ -452,19 +452,25 @@ UNKNOWN = 'unknown'
 # A call that must always arrive with signal, with no setting at all (0 hours, fixed in code): linking a staff
 # record to its account decides who the person is for HR's requests (P311 after #391).
 SIGNAL_ONLY = 'signal_only'
+# P368 (owner, 23 December 2026): the change of a setting and the block of a person may arrive late too, for
+# `decision_resend_hours` but never longer than this, whatever that setting says.
+ADMIN_LATE = 'admin_late'
+ADMIN_LATE_MOST_HOURS = 24
 BY_DOCUMENT = 'by_document'  # a call that decides any document: the kind of that document (DOCUMENT_KINDS)
 
 
 def window_setting(kind):
-    """The setting that holds a kind's hours (not for UNKNOWN or SIGNAL_ONLY: `window_hours`)."""
+    """The setting that holds a kind's hours (not for UNKNOWN, SIGNAL_ONLY or ADMIN_LATE: `window_hours`)."""
     return 'decision_resend_hours' if kind == OTHER else 'decision_resend_hours_' + kind
 
 
 def window_hours(kind, read):
     """The hours a decision of `kind` may arrive late; `read(key)` gives a setting's value. UNKNOWN: the fewest of any
-    kind (payments' 0 by default: only with signal); SIGNAL_ONLY: always 0."""
+    kind (payments' 0 by default: only with signal); SIGNAL_ONLY: always 0; ADMIN_LATE: OTHER's, at most 24."""
     if kind == SIGNAL_ONLY:
         return 0
+    if kind == ADMIN_LATE:
+        return min(int(read(window_setting(OTHER))), ADMIN_LATE_MOST_HOURS)
     if kind == UNKNOWN:
         return min(int(read(window_setting(k))) for k in DECISION_KINDS)
     return int(read(window_setting(kind)))
@@ -535,14 +541,14 @@ METHOD_KINDS = {
     'notifications.entry_points.run_doc_method': BY_DOCUMENT,
     # other (decision_resend_hours): people, keys, devices, sites, settings, pay privacy, vendors, the private network
     'custom_hr.api.admin_role_set': OTHER,
-    'custom_hr.api.admin_setting_set': OTHER,
+    'custom_hr.api.admin_setting_set': ADMIN_LATE,  # P368: compared with the value the phone read (`before`)
     'custom_hr.api.admin_user_enable': OTHER,
     'custom_hr.api.create_shifts': OTHER,
     'custom_hr.api.save_site': OTHER,
     'custom_hr.api.face_registration_decide': OTHER,
     'custom_hr.api.hr_employee_contact_save': OTHER,
     'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
-    'custom_hr.api.person_block': OTHER,
+    'custom_hr.api.person_block': ADMIN_LATE,  # P368: it only takes access away
     'custom_hr.api.pn_join': OTHER,
     'custom_hr.api.presence_incident_decide': OTHER,
     'custom_hr.api.tablet_allow': OTHER,
@@ -618,6 +624,7 @@ def decision_windows(values):
     in neither table takes the fewest hours (UNKNOWN). The server decides again at arrival."""
     kinds = {kind: int(values[window_setting(kind)]) for kind in DECISION_KINDS + (OTHER,)}
     kinds[SIGNAL_ONLY] = 0
+    kinds[ADMIN_LATE] = window_hours(ADMIN_LATE, values.__getitem__)
     return {'hours': kinds, 'signal_seconds': int(values['decision_signature_seconds']), 'pay_kind': PAYMENTS,
             'methods': {PACKAGE + m: k for m, k in sorted(METHOD_KINDS.items())},
             'documents': dict(sorted(DOCUMENT_KINDS.items())), 'other': OTHER, 'by_document': BY_DOCUMENT,

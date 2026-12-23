@@ -1,6 +1,6 @@
 # Block a person now, from the admin's phone
 
-**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 22 December 2026
+**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 23 December 2026
 
 The rules are in the guide [device and presence](../guides/device-and-presence.md), section "Block a person now".
 
@@ -44,7 +44,8 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
 
 ## What is recorded
 
-The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason) and an alert in the admin
+The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason; for a block that arrived late
+also when it was made on the phone and when it arrived) and an alert in the admin
 inbox without names; for an owner's account also a notice to every owner (no names). When no owner could be told
 (none enabled, or the notice failed), a critical alert says so and the Activity Log entry reads "owners not told":
 tell the owner yourself.
@@ -68,18 +69,19 @@ the Desk (System Alert).
 
 - **A step failed because the sign-in service could not be reached:** retry later; sessions in this system already
   ended, those in other applications may live until they expire.
-- **The phone says the block is still being carried out, or "Approval saved on the phone. It will send by itself.":**
+- **The phone says the block is still being carried out, or "Your change is kept on this phone and will send by itself. It is not confirmed yet.":**
   the block is not finished yet. When the database undid it, the phone key is usually suspended already, but the face
-  phones are not removed and the phone may still send its waiting work (its send-only token is live again). Do not wait
-  for the phone:
-  - The server takes the same block again only within two minutes of your first fingerprint (the
-    setting `decision_signature_seconds`, 120 by default). "Try again" asks for the fingerprint once more, but it is the
-    same request and goes with the first signature, so it does not give you more time.
-  - A block the phone saved is sent only when the phone is unlocked, the app comes to the front or the network changes,
-    which is often too late.
-  - The phone says "This approval could not be sent in time. Open it again and decide again.": the block was not done.
-    Block the person again.
-  - The phone says "Approval sent.": the block was carried out. Read the three steps in the Activity Log entry.
-  - The alert "A block of a person was not finished" is open, or there is no Activity Log entry: block the person again,
-    from another admin's phone if yours still keeps the first one and shows no block button.
+  phones are not removed and the phone may still send its waiting work (its send-only token is live again).
+  - Keep the app open where there is a connection. The phone sends the same block by itself, up to 24 hours after your
+    fingerprint (less when the setting `decision_resend_hours` is lower), but only while the app is open. "Try again" is
+    the same request with the first signature, so it does not give you more time.
+  - It cannot wait, or you cannot keep the app open: do not wait for the phone. Another admin blocks the person from
+    their phone. When yours arrives later it does the same again; blocking twice does no harm.
+  - The phone says "This was done: ...": the block was carried out. Read the three steps in the Activity Log entry.
+  - The phone says "Your change was not made: ...", "Not accepted: ..." or "Only a part of this was done: ...", or that it
+    could not be checked: block the person again.
+  - The alert "A block of a person was not finished" is open, or there is no Activity Log entry, and your phone keeps no
+    block any more: block the person again.
+- **The person was lifted, and is blocked again hours later:** a block kept on an admin's phone arrived after the lift. It
+  still applies (owner, 23 December 2026). The Activity Log entry shows both times; lift the person again if that is right.
 - **Blocked the wrong person:** lift as above and tell the person; the record stays.

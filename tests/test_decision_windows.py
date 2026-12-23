@@ -143,10 +143,13 @@ class RefusedLate(unittest.TestCase):
         """The phone promises "it will send by itself" only for a call the server takes late (core SignedDecision SD20)."""
         server = {r.PACKAGE + method for method in listed_late()}
         no_late = phone_calls('val NO_LATE: Set<String> = ')
-        self.assertGreater(len(no_late), 10)
+        self.assertGreaterEqual(len(no_late), 10)
         # Every name must resolve to a call (`phone_calls`), so none can drop out of this comparison unseen.
         self.assertEqual(sorted(no_late | (phone_calls('private val NOT_RESENT = ') & server)),
                          sorted(server & phone_calls('val METHODS: Set<String> = ')))
+        # P368: the two it keeps for hours are the server's (SD24).
+        self.assertEqual(phone_calls('val ADMIN_LATE: Set<String> = '),
+                         {r.PACKAGE + method for method, kind in r.METHOD_KINDS.items() if kind == r.ADMIN_LATE})
 
 
 class EveryCallHasAKind(unittest.TestCase):
@@ -157,7 +160,7 @@ class EveryCallHasAKind(unittest.TestCase):
         self.assertEqual(sorted(set(r.METHOD_KINDS) - found), [], 'METHOD_KINDS names a call that no longer signs')
 
     def test_every_kind_in_the_tables_is_a_kind(self):
-        allowed = set(r.DECISION_KINDS) | {r.OTHER, r.BY_DOCUMENT, r.SIGNAL_ONLY}
+        allowed = set(r.DECISION_KINDS) | {r.OTHER, r.BY_DOCUMENT, r.SIGNAL_ONLY, r.ADMIN_LATE}
         self.assertNotIn(r.UNKNOWN, set(r.METHOD_KINDS.values()) | set(r.DOCUMENT_KINDS.values()))
         self.assertLessEqual(set(r.METHOD_KINDS.values()), allowed)
         self.assertLessEqual(set(r.DOCUMENT_KINDS.values()), set(r.DECISION_KINDS))
@@ -173,7 +176,8 @@ class WhichKind(unittest.TestCase):
     def test_a_call_of_the_table_has_its_kind(self):
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.review', r.APPROVE), 'attendance')
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.hr_leave_apply', r.APPROVE, 'Employee'), 'leave')
-        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_block', r.APPROVE), r.OTHER)
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_block', r.APPROVE), r.ADMIN_LATE)
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.admin_role_set', r.APPROVE), r.OTHER)
 
     def test_the_calls_of_hr_requests_and_the_relink_P311_after_391(self):
         most = a.resolve({**{'decision_resend_hours_' + k: m for k, _, m, _ in a.DECISION_WINDOWS},
@@ -445,7 +449,7 @@ class TheStartAnswer(unittest.TestCase):
         self.assertEqual(out['hours']['payments'], 2)
         self.assertEqual(out['hours']['purchases'], 4)
         self.assertEqual(out['hours'][r.OTHER], 24)
-        self.assertEqual(set(out['hours']), set(r.DECISION_KINDS) | {r.OTHER, r.SIGNAL_ONLY})
+        self.assertEqual(set(out['hours']), set(r.DECISION_KINDS) | {r.OTHER, r.SIGNAL_ONLY, r.ADMIN_LATE})
         self.assertEqual(out['hours'][r.SIGNAL_ONLY], 0)
         self.assertEqual(out['signal_seconds'], 120)
         self.assertEqual(out['pay_kind'], 'payments')

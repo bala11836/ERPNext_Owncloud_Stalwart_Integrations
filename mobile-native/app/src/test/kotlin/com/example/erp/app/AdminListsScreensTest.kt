@@ -658,17 +658,22 @@ class AdminListsScreensTest {
         var phone by mutableStateOf("FFP-1")
         whileHeld(AdminLists.BLOCK, mapOf("user" to "sup@example.com", "reason" to "lost")) { end ->
             compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.runtime.key(phone) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}, open = phone) } } }
-            waitFor(com.example.erp.core.SignedDecision.noAnswer())
+            waitFor(com.example.erp.core.SignedDecision.BLOCK_KEPT)
             absent("Block this person now")
             absent("with your fingerprint")
             phone = "FFP-2"
             shown("Block this person now")
             phone = "FFP-1"
-            waitFor(com.example.erp.core.SignedDecision.noAnswer())
+            waitFor(com.example.erp.core.SignedDecision.BLOCK_KEPT)
             end()
             shown("Phones that hold workers' faces")
             tap("Supervisor One")
             shown("Block this person now")
+        }
+        // A lift keeps the 2 minutes and says so.
+        whileHeld(AdminLists.LIFT, mapOf("name" to "FFP-2", "reason" to "found again")) {
+            phone = "FFP-2"
+            waitFor(com.example.erp.core.SignedDecision.noAnswer())
         }
         assertTrue(signed.isEmpty())
     }

@@ -124,7 +124,7 @@ data class Pending(
     val refused: String? = null,
     /** S10 (core `SignedDecision`, SD6): a signed decision's `X-Signed-Decision`, sent again unchanged; null: not a decision. */
     val decision: String? = null,
-    /** SD22: what a change of `SignedDecision.NO_LATE` does, for the screen inside the open app only (it names a person). */
+    /** SD22: what an admin's change (`SignedDecision.change`) does, for the screen inside the open app only (it names a person). */
     val about: String? = null,
     /** SD22: true while surely no send of it ever left the phone whole; false before any send of the outbox. */
     val unsent: Boolean = false,
@@ -443,17 +443,18 @@ object Outbox {
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /**
-     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken (N2: [partly]), or refused as too late,
+     * SD22, SD24: one send's result for a change (`SignedDecision.change`): taken (N2: [partly]), or refused as too late,
      * where only one that had never left the phone before this send ([Pending.unsent]) is surely not made; SD23: refused
      * as changed meanwhile; null: as any other item.
      */
     private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
-        !SignedDecision.late(item) -> null
+        !SignedDecision.change(item) -> null
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
         result.outcome == Outcome.REFUSED && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> SignedDecision.lateClock(item, result.sentence)
         result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
             if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
         result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
+        result.outcome == Outcome.REFUSED && code == SignedDecision.USED_LOST_CODE -> SignedDecision.lateLost(item)
         else -> null
     }
 
@@ -492,7 +493,7 @@ object Outbox {
     private fun named(item: Pending): String = item.about ?: item.decision?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
-    fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
+    fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.about ?: item.what}. $NOT_TAKEN_YET", ok = false)
 
     /**
      * OB13 (b75): the "No answer yet" page while the outbox holds a lost own check-in or check-out and sends it by itself;

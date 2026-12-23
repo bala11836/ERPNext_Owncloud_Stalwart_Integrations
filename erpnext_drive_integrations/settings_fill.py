@@ -11,6 +11,10 @@ apply); once it is filled, the page's saved values apply again.
 Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
 never made (its Desk form shows all the defaults by itself, and one written row would end that).
 
+A page is locked only when a box of it must be filled. A save made after the page is locked waits. One made shortly
+before may stop the migrate, as a deadlock does (the database refuses the lock, `custom_hr/request_log.py`); run it
+again.
+
 Every settings page (Single) of the app is in `PAGES` or named here; tests/test_settings_fill.py fails for a new one
 that is neither:
 * Field Face Settings and Thin Client Profile Settings have their own step (`custom_hr.face_settings.materialise`,
@@ -114,15 +118,18 @@ def _text(value):
     return value if isinstance(value, int) else str(value)
 
 
+def _empty(doctype, lock=False):
+    """The fields with a default whose box is empty, {name: field}; none on a page that was never made."""
+    stored = frappe.db.get_singles_dict(doctype, for_update=lock)
+    return {field.fieldname: field for field in frappe.get_meta(doctype).fields
+            if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')} if stored else {}
+
+
 def _fill_page(doctype, in_force):
-    if not frappe.db.exists('DocType', doctype):
+    # Without a lock first: a lock can stop the migrate (module text), and nearly always nothing is empty.
+    if not frappe.db.exists('DocType', doctype) or not _empty(doctype):
         return
-    # Locked until the migrate commits: a save made meanwhile waits, and is never overwritten.
-    stored = frappe.db.get_singles_dict(doctype, for_update=True)
-    if not stored:
-        return
-    empty = {field.fieldname: field for field in frappe.get_meta(doctype).fields
-             if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')}
+    empty = _empty(doctype, lock=True)
     if not empty:
         return
     values = in_force()

@@ -242,11 +242,36 @@ class Fill(unittest.TestCase):
             self.fill.fill()
         self.assertEqual(self.logged, [])
 
-    def test_the_page_is_read_under_a_lock(self):
-        """A save made during the migrate waits, or is seen here: its value is never overwritten."""
-        self.singles = {PHONE: {'remind_hours': '4'}}
+    def test_a_lock_is_asked_for_only_to_fill_a_box(self):
+        """MariaDB refuses a locking read of a row changed since the transaction's first read, and the migrate stops
+        (custom_hr.request_log says why). So the usual migrate, with no empty box, takes no lock at all."""
+        self.singles = {PHONE: {'remind_hours': '4'}, 'Mail Check Settings': {'bell_repeat_hours': '3',
+                                                                              'stuck_after_minutes': '60'}}
         self.fill.fill()
-        self.assertEqual(self.locked, list(self.fill.PAGES))
+        self.assertEqual(self.locked, [PHONE], 'not the full page, and not the pages never made')
+        self.fill.fill()
+        self.assertEqual(self.locked, [PHONE], 'the next update: nothing is empty')
+
+    def test_what_is_empty_is_decided_under_the_lock(self):
+        """Somebody saves the page between the plain read and the lock: what they set stays."""
+        self.singles = {'Mail Check Settings': {'modified': '2026-12-01 09:00:00'}}
+        read = self.singles_dict
+
+        def saved_meanwhile(doctype, *a, for_update=False, **k):
+            if for_update:
+                self.singles[doctype].update(self.meanwhile)
+            return read(doctype, *a, for_update=for_update, **k)
+        self.frappe.db.get_singles_dict = saved_meanwhile
+        self.meanwhile = {'stuck_after_minutes': '90'}
+        self.fill.fill()
+        self.assertEqual(self.singles['Mail Check Settings'],
+                         {'modified': '2026-12-01 09:00:00', 'stuck_after_minutes': '90', 'bell_repeat_hours': '6'})
+        self.assertEqual(self.trace('Mail Check Settings')['changed'], [['bell_repeat_hours', '', '6']])
+        # All of it filled meanwhile: nothing is written, and no row says so.
+        self.singles, self.rows, self.writes = {'Mail Check Settings': {'modified': 'x'}}, [], []
+        self.meanwhile = {'stuck_after_minutes': '90', 'bell_repeat_hours': '3'}
+        self.fill.fill()
+        self.assertEqual((self.writes, self.rows, self.logged), ([], [], []))
 
     def test_the_pages_version_history_says_what_was_filled(self):
         """In Frappe's own form (get_diff in its Version): the Desk shows the labels and "by an update" by itself."""

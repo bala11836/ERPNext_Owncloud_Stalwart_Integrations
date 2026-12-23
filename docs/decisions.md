@@ -11,7 +11,8 @@ discussion that led to a decision is not repeated here.
   reader, so nothing that applies changes, but for one rare case (below). A box that holds anything stays as it is, 0 and
   values out of range included. A setting without a default stays empty.
 - **Wider than the one page that was reported:** eleven further pages of ours can have the same fault, so the step covers
-  twelve.
+  twelve: Phone App, Field Approval, Field Attendance Exception, Phone Sign-up, App Crash, File Link, Outside Chat,
+  Notification Service, Native Sign-in, Mail Check, Desk Web and Desk File Tab Settings.
 - **The rare case:** a number of Notification Service Settings stored as empty text is read as 0, which is out of range,
   and then the page's defaults apply instead of everything saved there. Once it is filled, the saved values apply again.
 - **Why:** Frappe writes a page's defaults only when the page is first made. A setting that comes with an update is stored
@@ -38,9 +39,12 @@ discussion that led to a decision is not repeated here.
   around the page, do not read Frappe's version rows.
 - **Who can read it:** whoever may open the page, as every earlier change of it. Its history already held the values of its
   security settings, and a filled box holds only what the page shows.
-- **Safe beside other work:** the page is read under a lock, so a save made during the update waits and is not
-  overwritten. A page that fails is undone and logged, and the migrate goes on; after a deadlock it stops, because the
-  database has then undone the other steps' work too.
+- **Safe beside other work:** a page is locked only when a box of it must be filled, and what is empty is read again under
+  the lock, so no save is overwritten. A save made after the page is locked waits. One made shortly before may stop the
+  migrate, as a deadlock does; run it again. This can happen only in a migrate that really fills a box. (MariaDB 11.6 and
+  later refuse to lock a row that changed after the transaction's first read.)
+- **A page that fails** is undone and logged, and the migrate goes on. After a deadlock it stops, because the database has
+  then undone the other steps' work too.
 - **Alternative (not taken):** letting a page take 0 from an empty box as "empty". The server cannot tell it from a 0 that
   a person typed, and that mistake would be saved as the default without a word.
 - **Known effects:** the page's "last modified" moves when a box is filled, so a page left open during the update must be

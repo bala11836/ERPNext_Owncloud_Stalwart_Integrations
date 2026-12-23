@@ -1285,7 +1285,7 @@ class ServerApprovalsTest {
             compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
             passNow()
             compose.waitForIdle()
-            // The checks run on the IO threads, which take their work in order: a second one started by the pass came before this.
+            // The checks run on the IO threads, which take their work in order: a second one started by the pass is almost certainly counted by now.
             kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {}
             assertEquals("the pass asks nothing while the first check is on its way", 1, read.count { it.method == Requests.STATUS })
         } finally {

@@ -342,7 +342,16 @@ class AccountTest {
         return account.opened()
     }
 
-    private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); open(it) }
+    private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); reportThreadDone(); open(it) }
+
+    /**
+     * P331: the sign-in's own report thread has ended. It asks for the app's one account, which these tests keep apart from
+     * theirs: a late one made a second account, and with a sign-out's mark there that one wiped the phone in the middle of the test.
+     */
+    private fun reportThreadDone() = Thread.getAllStackTraces().keys.filter { it.name == "phone-report-start" }.forEach {
+        it.join(10_000)
+        assertFalse("the sign-in's report thread has ended", it.isAlive)
+    }
 
     /** The server ends the sign-in: it accepts no token and renews none. The next call finds out. */
     private fun serverEndsIt(server: Pretend, account: Account) {
@@ -4511,12 +4520,8 @@ class AccountTest {
         return account
     }
 
-    /**
-     * P331: the mark of a sign-out the app was closed in. First the sign-in's own report thread is done: it asks for the
-     * app's one account, which these tests keep apart from theirs; a late one made it after the mark and wiped here and now.
-     */
+    /** P331: the mark of a sign-out the app was closed in. */
     private fun closedAtTheMark() {
-        Thread.getAllStackTraces().keys.filter { it.name == "phone-report-start" }.forEach { it.join(10_000) }
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
     }
 
@@ -4954,8 +4959,11 @@ class AccountTest {
     /** The [i]th report's ID, in the form [HttpTransport] takes for a tracking number (16 to 80; a real one is a UUID). */
     private fun reportId(i: Int) = "report-000000000$i"
 
-    /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
-    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
+    /**
+     * P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. The
+     * last sending has time enough for a slow computer; a test about the app's limit (5 s) sets its own [limitMs].
+     */
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { 60_000L }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
         if (read) noticeRead()
         val lockBefore = PhoneReports.lock
         val limitBefore = PhoneReports.lastSendMs
@@ -4998,13 +5006,12 @@ class AccountTest {
      * P331, a sign-out (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports, then deletes
      * whatever is left, along with their mark file and name key"; the MD the same day: "ok"). With signal: each is sent
      * once under the session that ends, before the server is told of the sign-out, also within the pause after a failure.
-     * With time enough for a slow computer: the app's own 5 seconds are not what this test is about.
      */
     @Test
     fun p331_aSignOutSendsTheUnsentReportsThenDeletesThem() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
-        withReports(limitMs = { 60_000L }) { lock ->
+        withReports { lock ->
             java.io.File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
             val tellServer = account.signOut(null)
             val sent = sentReports(server)

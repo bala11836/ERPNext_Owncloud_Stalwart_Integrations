@@ -268,6 +268,7 @@ class SessionsScreenTest {
         assertEquals(Sessions.END, sent.single().method)
         // Not allowed, not the key phone, signed out: no button.
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+        listIn() // read again after the done answer: a pass during that reading starts none
         passNow()
         shown("Not available for your account.")
         absent("End other sessions with your fingerprint")

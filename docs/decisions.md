@@ -4,6 +4,22 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
+
+- **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
+  copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
+- **Why it can come back:** every pull request saved its own copy of Gradle's downloads, 1.6 GB each. GitHub keeps
+  10 GB per repository and removes the copies used least recently; a pull request's copy cannot be read by another one. So
+  copies nobody else could use took the room of main's, which every pull request can read.
+- **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
+  the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
+  itself is retried as the jars' is.
+- **Not changed:** every checksum check, the keys, what is built and when.
+- **Cost:** a pull request that changes the build files downloads the difference in each of its runs until it is
+  merged.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
 ### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
 
 - **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the

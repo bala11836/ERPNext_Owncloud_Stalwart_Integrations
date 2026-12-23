@@ -41,7 +41,8 @@ discussion that led to a decision is not repeated here.
   loaded again. A change of such a box that a phone kept from before the update is answered `stale_decision` once.
 - **A default changed later in the code no longer reaches a filled box**, as after any save of the page. That needs a
   patch, also when the default of a security setting is made stricter.
-- **Where:** `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py`. A new settings
+- **Where:** SOP `docs/sop/phone-app-settings.md` ("After an update of the server");
+  `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py`. A new settings
   page, or a new setting on one of the twelve, that is left out fails there. Field Face Settings and Thin Client Profile
   Settings keep their own step, which goes through their own list of settings; a new one there is not looked at by these
   tests. AI-assisted by Claude Code.

@@ -47,6 +47,17 @@ around a refusal for one person.
 - The automatic check-out and the location's age apply to new check-ins and captures only: an open entry keeps the
   check-out time it got at its check-in.
 
+## After an update of the server
+
+An update may bring a new setting. Its box on a settings page that was saved before gets a value by itself, the one that
+applies already, so nobody fills it by hand and nothing works differently. This holds for this page and eleven more of ours
+(which: `docs/decisions.md`, "An update leaves no settings box empty").
+
+1. A settings page left open in the browser during the update: load it again before you save.
+2. The **Error Log** has one entry for each page that was filled, "...: empty boxes filled after an update (no fault)". It
+   names the settings. If it lists some as **not their default**, look at those: nobody may ever have chosen that 0.
+3. An entry "...: empty boxes not filled" is a fault: that page was left as it was. Tell whoever maintains the server.
+
 ## Record
 
 Frappe's version history (who, what, when) and the numbered settings versions, which are never changed or deleted.

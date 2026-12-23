@@ -311,13 +311,14 @@ object SignedDecision {
 
     /**
      * SD22: the change by [method] as the fingerprint question named it, without its reason; kept for the screen only, never
-     * for a log or an alert. A whole sheet (P315): the site and both counts, never the rejected workers' names.
+     * for a log or an alert. A whole sheet (P315): the site and both counts, never the rejected workers' names; not
+     * shortened again, which could cut a count to a wrong number ([SheetReview.question] has shortened the site already).
      */
     fun about(method: String, question: String): String =
-        Inbox.short(question.substringBefore(". Reason: ").let { if (method == SheetReview.METHOD) it.replace(REJECTED_NAMES, "$1") else it }).trimEnd('.')
+        if (method == SheetReview.METHOD) question.replace(REJECTED_NAMES, "$1") else Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
 
-    /** The names after the count in [SheetReview.question]; from the first such count to the end, so a name with brackets goes too. */
-    private val REJECTED_NAMES = Regex("""(reject \d+) \([\s\S]*""")
+    /** The names after the counts in [SheetReview.question]; from the first such count to the end, so a name with brackets goes too. */
+    private val REJECTED_NAMES = Regex("""(: (?:approve \d+, )?reject \d+) \([\s\S]*""")
 
     private fun named(item: Pending) = item.about ?: "a change made on this phone"
 

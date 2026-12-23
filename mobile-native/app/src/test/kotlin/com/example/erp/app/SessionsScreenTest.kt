@@ -122,7 +122,10 @@ class SessionsScreenTest {
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+
+    /** Never while the list is being read: after a done answer it is read again, and its rows push the button away between the scroll and the click. */
     private fun tap(label: String) {
+        listIn()
         waitFor(label)
         reach(compose.onNode(hasText(label, substring = true) and hasClickAction())).performClick()
     }
@@ -265,6 +268,7 @@ class SessionsScreenTest {
         assertEquals(Sessions.END, sent.single().method)
         // Not allowed, not the key phone, signed out: no button.
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+        listIn() // read again after the done answer: a pass during that reading starts none
         passNow()
         shown("Not available for your account.")
         absent("End other sessions with your fingerprint")

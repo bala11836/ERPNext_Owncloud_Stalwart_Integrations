@@ -845,6 +845,51 @@ def cancel_day(name, what=None, cause=None, reason=None, revision=None):
                                'attendance_record': record, 'exception': exception})
 
 
+# What the list of approved days and the worker's cancelled day answer (owner, 23 December 2026, #225): worker, site, date
+# and state, with the entry's name and revision, which `cancel_day` needs. Never the photo, the place or anything else.
+DAY_FIELDS = ['name', 'revision', 'employee', 'employee_name', 'site', 'attendance_date', 'state']
+
+
+def _day_row(row, labels):
+    site = row.get('site')
+    if site not in labels:
+        labels[site] = frappe.db.get_value('Field Site', site, 'site_name') or site
+    return {**{f: row.get(f) for f in DAY_FIELDS}, 'site_label': labels[site]}
+
+
+def approved_days(day=None, site=None, start=0, limit=20):
+    """The approved days of one date that HR may open to cancel one (`cancel_day`): for the HR Head every site's, for an
+    HR Exec their sites' only, `site` narrows it to one; never for a project manager or the admin, as the cancel itself. Only
+    days `cancel_day` can take back: approved as Present, not work from home. Paged by site and worker (`start`,
+    `limit` 1 to 50; `more`)."""
+    from erpnext_drive_integrations.custom_hr import face_service, hr_writes, teams
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
+    user = require_user()
+    sites = None if is_hr_head(user) else teams.hr_exec_sites(user)
+    if project_manager_anywhere(user) or (sites is not None and (not sites or (site and site not in sites))):
+        service.stop(rules.CANCEL_HR_ONLY, 'not_allowed', frappe.PermissionError)
+    day = hr_writes.checked(hr_writes.day, day, frappe.utils.nowdate())
+    start, limit = face_service.list_page(start, limit)
+    filters = {'attendance_date': day, 'state': 'Approved', 'attendance_status': 'Present', 'work_from_home': 0}
+    if site or sites is not None:
+        filters['site'] = str(site) if site else ['in', list(sites)]
+    rows = frappe.get_all(ENTRY, filters=filters, fields=DAY_FIELDS, order_by='site asc, employee_name asc, name asc',
+                          limit_start=start, limit_page_length=limit + 1)
+    labels = {}
+    return {'days': [_day_row(row, labels) for row in rows[:limit]], 'more': len(rows) > limit}
+
+
+def cancelled_day(name=None):
+    """The one day HR cancelled, for the worker its notice went to: their own (the Employee's user), only while it is
+    Cancelled; anything else, an unknown name too, is refused alike. No photo, no place, no reason, not who cancelled it."""
+    user = require_user()
+    row = frappe.db.get_value(ENTRY, name, DAY_FIELDS, as_dict=True) if name and isinstance(name, str) else None
+    if (not row or row.get('state') != 'Cancelled' or not row.get('employee')
+            or frappe.db.get_value('Employee', row.get('employee'), 'user_id') != user):
+        service.stop('You cannot view this record.', 'not_allowed', frappe.PermissionError)
+    return _day_row(row, {})
+
+
 # ---------- the Desk form and Frappe's permission hooks ----------
 
 def _clear_choice(doc):

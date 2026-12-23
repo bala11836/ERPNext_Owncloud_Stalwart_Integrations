@@ -357,7 +357,8 @@ the online face checks went, by day and site or one failed check at a time:
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch
   S-D), `attendance_exception_record_day` (HR records the worked day from the key phone, only while the owner's setting
-  `exception_record_day_on_phone` is yes), `attendance_day_cancel` (HR cancels a wrong approved day, P24); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
+  `exception_record_day_on_phone` is yes), `attendance_day_cancel` (HR cancels a wrong approved day, P24), `attendance_days_approved` (the approved days of one date HR
+  may open for that: worker, site, date and state only), `attendance_day_cancelled` (the worker opens that one day from the notice); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
   `face_queue_reject`, `face_queue_photo`; phones in [the phone app guide](phone-app.md).
 - **Face check report (P355):** `custom_hr/report/face_check_results/` (Script Report on Field Face Attempt;

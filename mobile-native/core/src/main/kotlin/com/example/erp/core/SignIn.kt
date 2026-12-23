@@ -468,8 +468,8 @@ object SignIn {
         "e3f44921a022",
         // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
         "38d2e50222a1",
-        // 22 Dec 2026 (additive): 03e5303e88b3, P24 adds attendance_day_cancel, the entry state Cancelled and an exception kind this app does not read yet.
-        "03e5303e88b3",
+        // 23 Dec 2026 (additive): acd40b7a3d9f, P24 adds attendance_day_cancel, attendance_days_approved and attendance_day_cancelled, the entry state Cancelled and an exception kind this app does not read yet.
+        "acd40b7a3d9f",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

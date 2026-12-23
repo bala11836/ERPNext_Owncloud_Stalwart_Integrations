@@ -205,6 +205,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   worked half a day, sets the entry to `Cancelled` and opens a closed exception with the cause and the reason. `Cancelled`
   is never counted and still blocks the shift: `service.capture`, `submit_entry`, `self_checkout`, the automatic
   check-out and `presence.checked_in` treat it so. Any new code that reads an entry's state must know it.
+  HR finds the day with `attendance_days_approved` (one date, their own sites, paged) and its worker opens it from the notice
+  with `attendance_day_cancelled` (owner, 23 December 2026): both answer `DAY_FIELDS` and the site's name only, never the photo
+  or the place. `entry_access` is unchanged: HR opens an approved entry itself only after the cancel, through its exception.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

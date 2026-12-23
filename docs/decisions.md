@@ -14480,6 +14480,13 @@ check themselves in keep their existing workflows.
 - **What does not change:** Frappe HR's own Cancel, bulk cancel and Cancel All stay refused for such a day (new sentence). The
   worker still cannot be marked again from the site for that shift, also by a phone that was offline, and a late check-out changes
   nothing.
+- **Who opens what (owner, 23 December 2026, #225 comment 7978439811):** the site's HR Exec and the HR Head may open the approved days
+  of their sites from a list by date, to reach the cancel. The list shows worker, site, date and state only; photo and place
+  open only after the cancel, as after a rejection. The worker's notice opens that one cancelled day, without photo and place.
+  Built as two reads: `attendance_days_approved` (paged; never a project manager or the admin, as the cancel) and
+  `attendance_day_cancelled` (the worker's own day, only while Cancelled; every other request gets the same refusal).
+  `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
+  Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from home).
 - **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
   row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
   meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);

@@ -385,6 +385,21 @@ def attendance_exception_record_day(name, status=None, reason=None, revision=Non
                                          attendance_record=attendance_record))
 
 
+@frappe.whitelist(methods=['GET'])
+def attendance_days_approved(day=None, site=None, start=0, limit=20):
+    """P24 (owner, 23 December 2026): the approved days of one `day` that HR may open to cancel one: `days[]` (`name`,
+    `revision`, `employee`, `employee_name`, `site`, `site_label`, `attendance_date`, `state`) and `more`. The HR Head every
+    site's, an HR Exec their sites'. No photo, no place. Refusals: not_allowed, day_invalid, paging_invalid."""
+    return attendance_exception.approved_days(day, site, start, limit)
+
+
+@frappe.whitelist(methods=['GET'])
+def attendance_day_cancelled(name=None):
+    """P24 (owner, 23 December 2026): the one day HR cancelled, for its own worker, from the notice: a row as in
+    `attendance_days_approved`. No photo, no place. Refusals: not_allowed."""
+    return attendance_exception.cancelled_day(name)
+
+
 @frappe.whitelist(methods=['POST'])
 def attendance_day_cancel(name, what=None, cause=None, reason=None, revision=None, request_id=None):
     """P24: HR cancels a wrong approved day (`what`: `not_there`, or `half_day`, which records a Half Day in the same

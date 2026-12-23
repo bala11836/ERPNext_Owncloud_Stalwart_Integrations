@@ -3067,5 +3067,119 @@ class CancelDay(Base):
         self.assertIn('Cancelled', asked[0]['state'][1], 'not a check-in of today')
 
 
+
+class OpenDays(Base):
+    """P24 (owner, 23 December 2026, #225): the approved days HR opens to cancel one, and the cancelled day its worker
+    opens from the notice. Worker, site, date and state only: never the photo or the place."""
+    DAY, ROW = date(2026, 11, 30), {'name', 'revision', 'employee', 'employee_name', 'site', 'site_label', 'attendance_date', 'state'}
+
+    def setUp(self):
+        super().setUp()
+        test, f, base = self, self.frappe, self.frappe.get_all
+        self.asked = []
+
+        def get_all(doctype, filters=None, fields=None, **kw):
+            if doctype != 'Field Attendance Entry':
+                return base(doctype, filters=filters, fields=fields, **kw)
+            test.asked.append((filters, fields, kw))
+            rows = [d for d in test.entries.values()
+                    if matches(dict(d, attendance_date=str(d['attendance_date'])), filters)]
+            rows.sort(key=lambda d: (d['site'], d['employee_name'], d['name']))
+            start = kw['limit_start']
+            return [Row({k: d.get(k) for k in fields}) for d in rows[start:start + kw['limit_page_length']]]
+        self.patch(f, 'get_all', get_all)
+        self.employees['EMP-1'] = 'worker@x'
+        self.day('FAE-1')
+        self.day('FAE-2', site='SITE-2')
+        f.roles['nosite@x'] = {'HR User'}
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'hr_exec_sites', lambda user: ['SITE-1'] if user == 'hrx@x' else [])
+        f.session.user = 'hrx@x'
+
+    def day(self, name, site='SITE-1', **more):
+        doc = self.entry(name, state='Approved', attendance_status='Present', work_from_home=0)
+        doc.update({'site': site, 'photo': '/private/files/a.jpg', 'latitude': 17.1, 'longitude': 78.1, 'accuracy_m': 5,
+                    'check_in_time': NOW, 'remarks': 'r', 'review_remarks': 'seen', 'reviewed_by': 'pm@x'}, **more)
+        return doc
+
+    def listed(self, user='hrx@x', **asked):
+        self.frappe.session.user = user
+        return self.m.exc.approved_days(**{'day': '2026-11-30', **asked})
+
+    def names(self, *a, **k):
+        return [r['name'] for r in self.listed(*a, **k)['days']]
+
+    def test_hr_sees_the_approved_days_of_their_sites_only(self):
+        self.assertEqual(self.names(), ['FAE-1'])
+        self.assertEqual(self.names(site='SITE-1'), ['FAE-1'])
+        self.assertEqual(self.names('hr@x'), ['FAE-1', 'FAE-2'], 'the HR Head')
+        self.assertEqual(self.names('hr@x', site='SITE-2'), ['FAE-2'])
+
+    def test_nobody_else_opens_the_list(self):
+        only = 'Only the HR Exec of this site or the HR Head can cancel an approved day.'
+        # pmhr@x: a project manager who is HR Head too; nosite@x: HR without a site.
+        for user, asked in (*((u, {}) for u in ('pm@x', 'pmhr@x', 'admin@x', 'sup@x', 'clerk@x', 'worker@x', 'nosite@x')),
+                            ('hrx@x', {'site': 'SITE-2'})):
+            with self.subTest(user, **asked):
+                self.assertEqual(self.code(lambda: self.listed(user, **asked)), 'not_allowed')
+                with self.assertRaisesRegex(PermissionError, only):
+                    self.listed(user, **asked)
+        self.assertEqual(self.asked, [], 'refused before any day is read')
+
+    def test_the_answer_holds_the_four_things_and_nothing_else(self):
+        answer = self.listed()
+        self.assertEqual(set(answer), {'days', 'more'})
+        self.assertEqual(answer['days'], [dict(name='FAE-1', revision=2, employee='EMP-1', employee_name='Asha Worker',
+                                               site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, state='Approved')])
+        self.assertEqual(set(self.asked[0][1]) | {'site_label'}, self.ROW, 'nothing else is read')
+
+    def test_only_days_the_cancel_can_take_back(self):
+        for more in ({'state': 'Submitted'}, {'state': 'Cancelled'}, {'state': 'Rejected'}, {'attendance_status': 'Absent'},
+                     {'work_from_home': 1}, {'attendance_date': date(2026, 11, 29)}):
+            with self.subTest(more):
+                self.day('FAE-1', **more)
+                self.assertEqual(self.names(), [])
+
+    def test_one_day_is_asked_for_never_a_later_one(self):
+        for day in (None, '', '2026-12-02'):
+            self.assertEqual(self.code(lambda: self.listed(day=day)), 'day_invalid', day)
+        self.assertTrue(self.refused(lambda: self.listed(day='yesterday')))
+
+    def test_it_is_paged(self):
+        for n in range(3, 6):
+            self.day(f'FAE-{n}')
+        pages = [self.listed(start=start, limit=2) for start in (0, 2, 4)]
+        self.assertEqual([([r['name'] for r in p['days']], p['more']) for p in pages],
+                         [(['FAE-1', 'FAE-3'], True), (['FAE-4', 'FAE-5'], False), ([], False)])
+        for asked in ({'start': -1}, {'limit': 0}, {'limit': 51}, {'limit': 'all'}):
+            self.assertEqual(self.code(lambda: self.listed(**asked)), 'paging_invalid', asked)
+
+    def test_the_worker_opens_their_own_cancelled_day_only(self):
+        self.day('FAE-1', state='Cancelled')
+        opened = lambda user, name='FAE-1': (setattr(self.frappe.session, 'user', user), self.m.exc.cancelled_day(name))[1]
+        self.assertEqual(opened('worker@x'), dict(name='FAE-1', revision=2, employee='EMP-1', employee_name='Asha Worker',
+                                                  site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, state='Cancelled'))
+        for user in ('other@x', 'sup@x', 'pm@x', 'hr@x', 'hrx@x', 'admin@x'):  # HR reads it on its exception
+            self.assertEqual(self.code(lambda: opened(user)), 'not_allowed', user)
+        for state in ('Draft', 'Submitted', 'Verified', 'Approved', 'Rejected', 'Returned'):
+            self.day('FAE-1', state=state)
+            self.assertEqual(self.code(lambda: opened('worker@x')), 'not_allowed', state)
+        for name in ('FAE-9', None, '', ['name', 'like', '%']):  # an unknown name says the same: nothing to learn from it
+            self.assertEqual(self.code(lambda: opened('worker@x', name)), 'not_allowed', name)
+        self.day('FAE-1', state='Cancelled')
+        self.employees['EMP-1'] = None
+        self.assertEqual(self.code(lambda: opened('worker@x')), 'not_allowed', 'a worker without an account')
+
+    def test_the_photo_and_the_place_open_to_hr_only_after_the_cancel(self):
+        # `entry` and `entry_photo` ask may_see_entry for HR: no exception yet, so an approved day in the list stays shut.
+        for user in ('hrx@x', 'hr@x'):
+            self.assertFalse(self.m.exc.may_see_entry('FAE-1', user))
+
+    def test_the_calls_are_reads(self):
+        source = (HR / 'api.py').read_text(encoding='utf-8')
+        for name in ('attendance_days_approved', 'attendance_day_cancelled'):
+            self.assertRegex(source, r"@frappe\.whitelist\(methods=\['GET'\]\)\ndef " + name)
+
+
 if __name__ == '__main__':
     unittest.main()

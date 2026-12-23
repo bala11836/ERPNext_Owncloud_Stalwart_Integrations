@@ -1354,6 +1354,32 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 Frappe HR's own refusals of the new Attendance (for example a day already recorded, or no permission to create or
 submit an Attendance) come back as Frappe's errors, and nothing is kept.
 
+### `attendance_days_approved` (GET)
+
+(P24; owner, 23 December 2026.) The approved days of one date that HR may open to reach the cancel below. Takes `day`
+(`YYYY-MM-DD`, not after today), optionally `site` (one site), `start` (default 0) and `limit` (1 to 50, default 20). Who:
+the HR Head (every site's) and an HR Exec (their sites' only); never a project manager of any site, and not the admin, as
+for the cancel itself. Only days `attendance_day_cancel` can take back: approved as Present, not work from home.
+
+Answers `days[]`, by site and worker: `name` (the Field Attendance Entry), `revision` (both are what the cancel needs),
+`employee`, `employee_name`, `site`, `site_label` (the site's name), `attendance_date` and `state` (`Approved`); and
+`more` (true when rows follow this page). **Nothing else**: no photo, no place, no times, not who marked or approved it.
+`entry` and `entry_photo` stay refused to HR for such a day; they open after the cancel, through its exception, as after a
+rejection.
+
+| Code | Why |
+|---|---|
+| `not_allowed` (403) | not an HR Exec of any site nor the HR Head; a project manager of any site; `site` is not one of the HR Exec's |
+| `day_invalid` | no `day`, or one after today |
+| `paging_invalid` | `start` or `limit` out of range |
+
+### `attendance_day_cancelled` (GET)
+
+(P24; owner, 23 December 2026.) The one day the worker's notice names. Takes `name` (the notice's document). Answers one
+row as in `attendance_days_approved`, with `state` `Cancelled`. Only to the worker whose day it is (the Employee's user), also
+when a supervisor marked it, and only while the entry is `Cancelled`. No photo, no place, no reason, not who cancelled it. For anybody
+else, any other state and an unknown name the answer is the same: `not_allowed` (403).
+
 ### `attendance_day_cancel` (POST)
 
 (P24; owner, 22 December 2026.) HR cancels a wrong approved day. Takes `name` (the Field Attendance Entry), `what`

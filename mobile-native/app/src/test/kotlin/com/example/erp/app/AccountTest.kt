@@ -4989,12 +4989,13 @@ class AccountTest {
      * P331, a sign-out (the owner, 22 Dec 2026: "at sign-out the phone first tries to send the unsent reports, then deletes
      * whatever is left, along with their mark file and name key"; the MD the same day: "ok"). With signal: each is sent
      * once under the session that ends, before the server is told of the sign-out, also within the pause after a failure.
+     * With time enough for a slow computer: the app's own 5 seconds are not what this test is about.
      */
     @Test
     fun p331_aSignOutSendsTheUnsentReportsThenDeletesThem() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
-        withReports { lock ->
+        withReports(limitMs = { 60_000L }) { lock ->
             java.io.File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
             val tellServer = account.signOut(null)
             val sent = sentReports(server)

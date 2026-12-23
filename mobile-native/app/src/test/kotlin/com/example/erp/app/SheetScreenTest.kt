@@ -278,6 +278,21 @@ class SheetScreenTest {
         shown("Read the sheet again")
     }
 
+    /** SD21: right after sending without an answer: the sentence, and "Back to the list" as on the other pages. */
+    @Test
+    fun aSheetJustSentWithoutAnAnswer_hasTheWayBack() = whileHeld(com.example.erp.core.AdminLists.LIFT, mapOf("name" to "another change")) { _ ->
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        show()
+        approveAll()
+        compose.waitUntil(30_000) { sent.size == 1 }
+        val kept = sent.single()
+        assertTrue(OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).keepDecision(SheetReview.METHOD, kept.args, kept.args["request_id"]!!, "a.b"))
+        waitFor("Back to the list")
+        assertEquals(1, compose.onAllNodesWithText(com.example.erp.core.SignedDecision.noAnswer()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Read the sheet again").fetchSemanticsNodes().size)
+        tap("Back to the list")
+    }
+
     /** P319 (Opus): a server that sets attendance to 0 hours: a busy sheet is not kept and never sent again by itself; it is read again. */
     @Test
     fun aBusySheetOfAKindWithNoHoursIsNeverSentAgainByItself() {
@@ -525,6 +540,7 @@ class SheetScreenTest {
         show(until = com.example.erp.core.SignedDecision.noAnswer())
         assertEquals(0, compose.onAllNodesWithText("I have looked at every entry above").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Read the sheet again").fetchSemanticsNodes().size)
+        assertEquals("only right after sending", 0, compose.onAllNodesWithText("Back to the list").fetchSemanticsNodes().size)
         end()
         waitFor("I have looked at every entry above")
         assertTrue(sent.isEmpty())

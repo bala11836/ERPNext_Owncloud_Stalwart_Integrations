@@ -631,7 +631,9 @@ class OutboxStore private constructor(private val app: Context) {
                 // SD22: its time is over: never sent again (the server refuses it), and "not made" only when that is certain.
                 // Asked again here: the question above may have taken the last seconds.
                 if (SignedDecision.lateOver(live, phoneClock())) {
-                    closeLate(live.id) { at -> kept().let { SignedDecision.surelyNotMade(at, phoneClock(), it.clock, it.clockAt, keepDays) } }
+                    // Asked again by itself ([lateOnes]) until a second new site is not possible any more.
+                    if (kept().let { SignedDecision.mayMakeTwo(live, phoneClock(), it.clock, it.clockAt) }) held += item.doc
+                    else closeLate(live.id) { at -> kept().let { SignedDecision.surelyNotMade(at, phoneClock(), it.clock, it.clockAt, keepDays) } }
                     continue
                 }
                 if (!leaving(live.id)) return again
@@ -664,7 +666,7 @@ class OutboxStore private constructor(private val app: Context) {
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
                 val results = ServerAttendance.nested(result.fields["results"])
-                val done = Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to results)) else null)
+                val done = Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(result.fields) else null)
                 // SD22: a sheet partly done is told by its results too.
                 if (done is Settled.Done && (done.told.ok || (late && result.outcome == com.example.erp.core.Outcome.SAVED))) Settled.Done(toldBy(item, results, done.told)) else done
             }

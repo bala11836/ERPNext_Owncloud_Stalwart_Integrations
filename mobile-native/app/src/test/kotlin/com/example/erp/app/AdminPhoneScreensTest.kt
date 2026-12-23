@@ -589,6 +589,26 @@ class AdminPhoneScreensTest {
         tap("Give the role HR User")
     }
 
+    /** SD13: a site's change waits: its own page has no button; another site's page, a new site's and the shifts' have theirs. */
+    @Test
+    fun aSiteWhoseChangeWaits_holdsOnlyItsOwnPage() {
+        for ((waits, pages) in mapOf("abc123" to listOf(true, false), "other1" to listOf(false, false), null to listOf(false, true))) {
+            val payload = AdminPhone.payload(com.example.erp.core.SiteForm(name = waits, siteName = "Site X"))
+            whileHeld(AdminPhone.SAVE_SITE, mapOf("payload" to payload)) { _ ->
+                shownSites++
+                if (shownSites == 1) compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.runtime.key(shownSites) { SiteSetupScreen(server, sign, onLeave = {}) } } }
+                for ((open, held) in listOf("Site A", "Set up a new site", "Make the two standard shifts").zip(pages + false)) {
+                    tap(open)
+                    if (held) shown(com.example.erp.core.SignedDecision.noAnswer()) else shown("with your fingerprint")
+                    if (held) absent("with your fingerprint") else absent("No answer yet")
+                    reach(compose.onNodeWithContentDescription("Back")).performClick()
+                    shown("Set up a new site")
+                }
+            }
+        }
+    }
+    private var shownSites by mutableStateOf(0)
+
     /** P311: the phone's clock is ahead: the page gives the company system's own sentence, never "could not be sent in time". */
     @Test
     fun aClockThatIsAhead_isSaidOnThePage() {

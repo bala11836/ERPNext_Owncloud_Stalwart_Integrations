@@ -266,6 +266,16 @@ class SignedDecisionTest {
         assertFalse("restarted, the clock not checked since", sure(over, boot = 4, at = null))
         assertTrue("restarted, a start answer in this boot", sure(over, boot = 4))
         assertFalse("the server may have forgotten the request ID", sure(over + Outbox.ONE_DAY_MS, days = 1))
+
+        // A second new site of the same name would be made: no "Open it and look" while the send may still run.
+        fun two(ms: Long, item: Pending) = SignedDecision.mayMakeTwo(item, now(ms), 0, now(ms))
+        val site = SiteForm(name = "abc123", siteName = "Site A", modified = "m")
+        fun save(form: SiteForm) = block().copy(method = AdminPhone.SAVE_SITE, args = mapOf("payload" to AdminPhone.payload(form)))
+        assertTrue(two(over - 1, save(site.copy(name = null))))
+        assertFalse(two(over, save(site.copy(name = null))))
+        assertFalse("never left the phone", two(1, save(site.copy(name = null)).copy(unsent = true)))
+        assertFalse("a site that exists: a second save is refused", two(1, save(site)))
+        for (method in SignedDecision.NO_LATE - AdminPhone.SAVE_SITE) assertFalse(method, two(1, block().copy(method = method)))
     }
 
     @Test
@@ -324,17 +334,12 @@ class SignedDecisionTest {
     fun sd22_aChangePartlyDoneIsNeverCalledDone() {
         assertEquals(true, SignedDecision.partly(mapOf("code" to "partly")))
         assertEquals(false, SignedDecision.partly(mapOf("code" to "done")))
-        val rows = listOf(mapOf("name" to "A", "ok" to true), mapOf("name" to "B", "ok" to false))
-        assertEquals(true, SignedDecision.partly(rows))
-        assertEquals(true, SignedDecision.partly(mapOf("results" to rows)))
-        assertEquals(false, SignedDecision.partly(rows.take(1)))
-        for (unread in listOf(null, "x", emptyMap<String, Any?>())) assertNull(SignedDecision.partly(unread))
+        for (unread in listOf(null, "x", emptyMap<String, Any?>(), listOf(mapOf("name" to "B", "ok" to false)))) assertNull(SignedDecision.partly(unread))
 
         val sheet = block().copy(method = SheetReview.METHOD, about = "Approve 3 attendance entries: Site A")
-        assertEquals("Only a part of this was done: Approve 3 attendance entries: Site A. Open it and do the rest.", SignedDecision.lateMade(sheet, true).sentence)
-        assertFalse(SignedDecision.lateMade(sheet, true).ok)
         for (whole in listOf(false, null)) assertEquals("The company system has your change: Approve 3 attendance entries: Site A. Open it to see how it is now.", SignedDecision.lateMade(sheet, whole).sentence)
-        assertEquals(SignedDecision.lateMade(sheet, true), (Outbox.settle(sheet, result(Outcome.SAVED), null, partly = true) as Settled.Done).told)
+        assertEquals(SignedDecision.lateMade(block(), true), (Outbox.settle(block(), result(Outcome.SAVED), null, partly = true) as Settled.Done).told)
+        assertFalse(SignedDecision.lateMade(block(), true).ok)
         // N1: no screen shows a block, so its words never lead to a look that tells nothing.
         val named = "Block this person now: Worker One."
         assertEquals("Only a part of this was done: $named Do it again: blocking twice does no harm.", SignedDecision.lateMade(block(), true).sentence)

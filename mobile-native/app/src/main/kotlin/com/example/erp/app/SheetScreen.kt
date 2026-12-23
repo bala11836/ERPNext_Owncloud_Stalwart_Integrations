@@ -164,7 +164,7 @@ internal fun SheetPage(
             when {
                 held && !busy -> {
                     Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
-                    OutlineButton("Back to the list", back)
+                    if (got != null) OutlineButton("Back to the list", back) // right after sending, as the other pages
                 }
                 got != null -> {
                     val said = got.said

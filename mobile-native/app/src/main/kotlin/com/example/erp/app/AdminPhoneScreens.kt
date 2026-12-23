@@ -571,7 +571,8 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /
     var open by remember { mutableStateOf<SiteOpen?>(first?.let { SiteOpen.Site(it) }) }
     val again: () -> Unit = { version++ }
     val setup = read?.value
-    val held = heldWhere(setOf(AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS))
+    // Only the page of the site that waits (a new one: "Set up a new site"), or of the shifts.
+    val held = heldWhere(setOf(if (open == SiteOpen.Shifts) AdminPhone.CREATE_SHIFTS else AdminPhone.SAVE_SITE)) { args -> (open as? SiteOpen.Site)?.let { SignedDecision.site(args) == it.name } ?: true }
     when (val now = open) {
         SiteOpen.Shifts -> {
             var reason by remember { mutableStateOf("") }

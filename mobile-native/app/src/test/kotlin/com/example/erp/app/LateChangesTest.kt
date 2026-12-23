@@ -262,6 +262,50 @@ class LateChangesTest {
         assertEquals(0, server.sent)
     }
 
+    /** The server takes a second site of the same name, so a new one is not "open it and look" while the first send may still run. */
+    @Test
+    fun aNewSite_waitsUntilNothingCanStillRun_andIsAskedAgainByItself() {
+        val site = com.example.erp.core.SiteForm(siteName = "Site B")
+        fun save(form: com.example.erp.core.SiteForm) = signed(left = true, method = AdminPhone.SAVE_SITE, fields = mapOf("payload" to AdminPhone.payload(form), "reason" to "x"))
+        save(site)
+        val server = Server(status("not_received"))
+        for (minutes in listOf(2L, 14L)) {
+            later(minutes * MINUTE)
+            asked.clear()
+            flush(server)
+            assertTrue(box().told.isEmpty())
+            assertEquals(id, box().waiting.single().id)
+            assertTrue("asked again by itself", asked.isNotEmpty())
+        }
+        later(MINUTE)
+        flush(server)
+        assertEquals("the server's longest run is over", NOT_MADE, box().told.single().sentence)
+        assertEquals("never sent again", 0, server.sent)
+        box().dismiss(id)
+
+        save(site.copy(name = "abc123", modified = "m"))
+        later(2 * MINUTE)
+        flush(server)
+        assertEquals("a second save of a site that exists is refused", "It could not be checked whether this was done: $NAMED. Open it and look. If it is not done, do it again.", box().told.single().sentence)
+    }
+
+    /** The outbox finished the change while its page still tried after a "busy", and that last try got no answer: kept again with its name. */
+    @Test
+    fun keptOnceMore_itStillHasItsName() {
+        signed(left = true)
+        val first = box().waiting.single()
+        flush(Server(status("done", """{"code": "done"}""")))
+        assertTrue(box().waiting.isEmpty())
+        assertNull("the old signature is used up", DECISIONS.made(id))
+        assertTrue(box().keepDecision(first.method, first.args, id, "a.b"))
+        val again = box().waiting.single()
+        assertEquals(first.about, again.about)
+        assertEquals("$NAMED. No answer yet.", com.example.erp.core.SignedDecision.lateLine(again))
+        assertFalse("it may have left", again.unsent)
+        DECISIONS.forget()
+        assertNull("the lock and the sign-out forget it", DECISIONS.what(id))
+    }
+
     @Test
     fun afterTheMinutes_withoutAnAnswerToTheQuestion_itWaitsAndSaysSo_andPromisesNothing() {
         signed(left = true)
@@ -445,6 +489,8 @@ class LateChangesTest {
         assertFalse("an answer came: it had left", made.neverLeft(id))
         // Told and done again under the same ID without a connection: the first send still counts.
         made.done(id)
+        assertNull(made.made(id))
+        assertEquals("the first fingerprint's time stays", 45_000L, made.ageMs(id))
         made.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), QUESTION)
         made.header(AdminLists.BLOCK, id, "{}", "a@example.com", 0, null)
         assertFalse(made.neverLeft(id))

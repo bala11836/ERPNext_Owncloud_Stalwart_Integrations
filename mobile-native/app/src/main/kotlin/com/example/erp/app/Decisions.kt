@@ -22,8 +22,8 @@ internal class Decisions(
     /** The question the person confirmed for the armed signature (its words, as shown). */
     private var armedWhat: String? = null
 
-    /** One signed header: the call and body digest it was signed for ([mark]), the question's words, and when ([since]). */
-    private class Made(val mark: String, val header: String, val what: String?, val at: Long)
+    /** One signed header (null: used up, [done]): the call and body digest it was signed for ([mark]), the question's words, and when ([since]). */
+    private class Made(val mark: String, val header: String?, val what: String?, val at: Long)
 
     /** By request ID. */
     private val made = LinkedHashMap<String, Made>()
@@ -67,7 +67,7 @@ internal class Decisions(
     fun header(method: String, requestId: String, body: String, user: String?, clockOffsetS: Long?, kept: String?): String? {
         if (kept != null) return kept
         val mark = method + "\n" + SignedDecision.digest(body)
-        made[requestId]?.let { return if (it.mark == mark) it.header else NOT_SIGNED }
+        made[requestId]?.let { if (it.header != null) return if (it.mark == mark) it.header else NOT_SIGNED }
         val key = fresh()
         val what = armedWhat
         drop()
@@ -104,12 +104,15 @@ internal class Decisions(
 
     /** SD22: signed in this run, and surely no send of it left the phone whole. */
     @Synchronized
-    fun neverLeft(requestId: String): Boolean = requestId in made && requestId !in left
+    fun neverLeft(requestId: String): Boolean = made(requestId) != null && requestId !in left
 
-    /** The outbox is done with [requestId]: done again under the same ID, it is signed again, never with the old signature. */
+    /**
+     * The outbox is done with [requestId]: done again under the same ID, it is signed again, never with the old signature.
+     * SD22: its words and time stay, for a page whose own last try gets no answer after that ([OutboxStore.keepDecision]).
+     */
     @Synchronized
     fun done(requestId: String) {
-        made.remove(requestId)
+        made[requestId]?.let { made[requestId] = Made(it.mark, null, it.what, it.at) }
     }
 
     /** At the lock, the sign-out and another person: nothing of it stays in memory. */

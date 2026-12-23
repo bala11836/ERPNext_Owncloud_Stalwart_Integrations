@@ -14595,7 +14595,7 @@ check themselves in keep their existing workflows.
 - **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
   request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
   decision.
-- **Texts:** every new sentence goes to the owner as a table and is not agreed until then.
+- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
 - **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in

@@ -15116,8 +15116,7 @@ check themselves in keep their existing workflows.
 - **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
   request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
   many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
-  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
-  not named (P331's entry).
+  marks were refused for good. Past the offline hours it says only how many, never what.
 - **Fences drawn on the map** (P298; added 23 December 2026) are named the same way: each signed fence not sent yet by its
   name, fences that cannot be read, and, in a sentence of its own, how many the company system refused and the person has
   not seen yet; past the offline hours only how many, never what. The question reads them from the phone's encrypted
@@ -15132,12 +15131,33 @@ check themselves in keep their existing workflows.
 - **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
   checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
   meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
-- **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
-  request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
-  decision.
-- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
+- **Four more points** (owner, 23 December 2026, on #225: "yes to the four points you left as they are today: a leave
+  draft that cannot be read is asked about first, as for the walk; only the bad site entry or exit time is skipped; after
+  'account disabled' a kept site walk and a leave draft are erased too; unsent chat messages are named at the sign-out"):
+  - **Leave request:** one that cannot be read is never replaced by the next one. The page "Ask for leave" says so and
+    removes it only after a question; until then no new request is sent.
+  - **Site entry and exit times:** the others are sent and new ones are kept; one that cannot be read stays until the
+    sign-out, is named there, and the line for unreadable kept work shows meanwhile.
+  - **After "account disabled" or "no access"** the kept site walk and the leave request kept as a draft go too: after the
+    team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing
+    goes until the next unlock. Stopped half way, it goes on: the server refuses again, or the note of the erase still
+    stands. A page still open puts nothing back. Every other ending keeps both for the next sign-in, as before.
+  - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
+    word of them. While chat is closed (past the offline hours) the last count of this run of the app is used. The app
+    was started then: chat's store is not opened only to count, and the question says it could not count them.
+- **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
+  it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
+  write.
+- **Known limits:** a site time that cannot be read cannot be removed without a sign-out. That the chat library hands over
+  what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
+  stays after "account disabled": it was not among the four points.
+- **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
+  second part (drawn fences and the four points) go to him with the pull request.
 - **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
-  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
-  `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
+  `FenceWatch.kt`, `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`), `MatrixChat.kt` (`queued`),
+  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row
+  numbers are those of the agreed table of sentences, `c3` the four points) in `OutboxStoreTest`, `AccountTest`,
+  `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,
+  `MatrixChatTest`.
   AI-assisted by Claude Code.

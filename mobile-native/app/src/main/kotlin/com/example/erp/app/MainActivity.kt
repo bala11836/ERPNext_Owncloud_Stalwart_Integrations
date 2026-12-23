@@ -129,8 +129,8 @@ class MainActivity : FragmentActivity() {
     private val serverHr by lazy {
         ServerHr(
             keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays },
-            loadDraft = { Safe(this).get(ServerHr.DRAFT) },
-            saveDraft = { text -> if (text == null) true.also { Safe(this).remove(ServerHr.DRAFT) } else Safe(this).put(ServerHr.DRAFT, text) },
+            loadDraft = { Safe(this).read(ServerHr.DRAFT) },
+            saveDraft = { text -> if (text == null) true.also { Safe(this).remove(ServerHr.DRAFT) } else account.whileIn { Safe(this).put(ServerHr.DRAFT, text) } },
         )
     }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
@@ -153,7 +153,7 @@ class MainActivity : FragmentActivity() {
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
             load = { Safe(this).read(ServerWalk.KEPT) },
             save = { text ->
-                if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
+                if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else account.whileIn { Safe(this).put(ServerWalk.KEPT, text) }
             },
             sign = { activity, signed, done ->
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))

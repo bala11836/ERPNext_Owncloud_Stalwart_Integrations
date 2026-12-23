@@ -2909,9 +2909,9 @@ class AccountTest {
         }
     }
 
-    /** P370 row 6 (the owner, 23 Dec 2026): switched off, and the outbox cannot be read: it goes all the same, the team's waiting marks with it, and the person is told. */
+    /** P370 row 7 (the owner, 23 Dec 2026): switched off, and the outbox cannot be read: it goes all the same, the team's waiting marks with it, and the person is told. */
     @Test
-    fun p300_switchedOffErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+    fun p370_row7_switchedOffErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         com.example.erp.face.TeamMarks.wipe(app)
         val account = signedInAndOpen(server)
@@ -2927,9 +2927,9 @@ class AccountTest {
         assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED)), account.door)
     }
 
-    /** P370 row 6: `no_access` at a start while the app is open. */
+    /** P370 row 7: `no_access` at a start while the app is open. */
     @Test
-    fun p300_noAccessAtAStartErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+    fun p370_row7_noAccessAtAStartErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         com.example.erp.face.TeamMarks.wipe(app)
         val account = signedInAndOpen(server)
@@ -2945,9 +2945,9 @@ class AccountTest {
         assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
     }
 
-    /** P370 row 6: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
+    /** P370 row 7: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
     @Test
-    fun p300_anEraseDueWhileLockedTakesWorkThatCannotBeReadAtTheNextOpening() = Pretend().use { server ->
+    fun p370_row7_anEraseDueWhileLockedTakesWorkThatCannotBeReadAtTheNextOpening() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         com.example.erp.face.TeamMarks.wipe(app)
         val account = signedInAndOpen(server)
@@ -2964,6 +2964,110 @@ class AccountTest {
         assertNull(Safe(app).sealed(OutboxStore.NAME))
         assertFalse(com.example.erp.face.TeamMarks.anyWaiting(app))
         assertFalse(prefs.getBoolean("outbox-erase-due", false))
+    }
+
+    private val keptWalk = """{"label":"Site B","points":[[1,2,3,"t"]],"signed":null}"""
+    private val keptLeave = """{"request_id":"req-leave-0000000001","leave_type":"Casual Leave","from_date":"2026-12-28","to_date":"2026-12-29"}"""
+
+    /** As MainActivity gives the walk's and the leave request's pages their writes. */
+    private fun kept(account: Account, name: String, text: String) = account.whileIn { Safe(app).put(name, text) }
+
+    /** A site walk and a leave request kept outside the outbox, as their pages keep them. */
+    private fun keepWalkAndLeave(account: Account) {
+        assertTrue(kept(account, ServerWalk.KEPT, keptWalk))
+        assertTrue(kept(account, ServerHr.DRAFT, keptLeave))
+    }
+
+    private fun walkAndLeave() = listOf(ServerWalk.KEPT, ServerHr.DRAFT).map { Safe(app).sealed(it) != null }
+
+    private fun eraseDue() = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false)
+
+    private fun erased(count: Int) = SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(count)
+
+    /** P370, the owner's C3 of 23 Dec 2026, point 3: switched off: the kept site walk and the leave draft go too, after the team's marks and the outbox, counted; a page still open puts nothing back. */
+    @Test
+    fun p370_c3_switchedOffTakesTheKeptWalkAndTheLeaveDraftToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        keepWalkAndLeave(account)
+        val before = OutboxStore.of(app).senders
+        var first: List<Boolean>? = null
+        OutboxStore.of(app).senders = mapOf("team" to object : OutboxStore.Sender {
+            override fun send(item: com.example.erp.core.Pending, writer: Transport) = com.example.erp.core.Settled.Keep(stop = true)
+            override fun forget() { first = walkAndLeave() }
+        })
+        try {
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        } finally {
+            OutboxStore.of(app).senders = before
+        }
+        assertEquals("the team's marks go first", listOf(true, true), first)
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertFalse(eraseDue())
+        assertEquals(Door.Out(erased(3)), account.door)
+        assertFalse("a page still open", kept(account, ServerWalk.KEPT, keptWalk))
+        assertEquals(listOf(false, false), walkAndLeave())
+    }
+
+    /** The same after `no_access` at a start; one that cannot be read goes and counts as one. */
+    @Test
+    fun p370_c3_noAccessTakesTheKeptWalkAndTheLeaveDraftToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(kept(account, ServerWalk.KEPT, "not a walk"))
+        assertTrue(kept(account, ServerHr.DRAFT, keptLeave))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertEquals(Door.Stuck(erased(2), retry = false), account.door)
+        assertFalse(kept(account, ServerHr.DRAFT, keptLeave))
+    }
+
+    /** The same found while locked with an empty outbox: nothing goes until the next opening; stopped half way, the next opening goes on. */
+    @Test
+    fun p370_c3_whileLockedTheKeptWalkAndTheLeaveDraftWaitForTheNextOpening() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        server.gate = ping to java.util.concurrent.CountDownLatch(1)
+        val call = thread { account.reader.call(ping, emptyMap(), callId) }
+        until("the call is held") { server.gateWaits.get() == 1 }
+        Session.lock()
+        server.gate!!.second.countDown()
+        call.join(5_000)
+        assertTrue("the erase is due", eraseDue())
+        assertEquals("locked: nothing goes", listOf(true, true), walkAndLeave())
+        // Stopped half way at the opening: the walk is gone already, the mark still stands.
+        Safe(app).remove(ServerWalk.KEPT)
+        Session.open(ByteArray(32) { 7 })
+        account.opened()
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertFalse(eraseDue())
+        assertEquals(Door.Out(erased(1)), account.door)
+    }
+
+    /** Point 3 is about a switched-off account only: every other ending keeps the walk and the draft for the next sign-in. */
+    @Test
+    fun p370_c3_anotherEndingKeepsTheKeptWalkAndTheLeaveDraft() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        server.valid.clear()
+        server.tokenCode = "sign_in_ended"
+        account.reader.call(ping, emptyMap(), callId)
+        assertTrue("signed out", account.door is Door.Out)
+        assertEquals(listOf(true, true), walkAndLeave())
+        assertFalse(eraseDue())
     }
 
     /** Opus S-2: switched off while locked: the unsent work is erased at the next opening, counted and told; sign-out clears the mark. */

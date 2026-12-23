@@ -56,7 +56,9 @@ import org.matrix.rustcomponents.sdk.PushFormat
 import org.matrix.rustcomponents.sdk.PusherIdentifiers
 import org.matrix.rustcomponents.sdk.PusherKind
 import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
+import org.matrix.rustcomponents.sdk.RoomSendQueueUpdate
 import org.matrix.rustcomponents.sdk.RoomType
+import org.matrix.rustcomponents.sdk.SendQueueRoomUpdateListener
 import org.matrix.rustcomponents.sdk.SendTarget
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SlidingSyncVersion
@@ -298,6 +300,31 @@ class MatrixChat internal constructor(
         }
     }
 
+    /** P370: the transactions of the library's send queue that the chat server does not have yet, from every room. */
+    private val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The library handed over its whole queue ([waiting]); before that nothing is known. */
+    @Volatile private var counted = false
+
+    /** The library's word on its send queue: first what waits in the store, then each change; returns nothing to it (uniffi workaround). */
+    private val queueChanges = object : SendQueueRoomUpdateListener {
+        override fun onUpdate(roomId: String, update: RoomSendQueueUpdate) {
+            when (update) {
+                is RoomSendQueueUpdate.NewLocalEvent -> waiting += update.transactionId
+                is RoomSendQueueUpdate.SentEvent -> waiting -= update.transactionId
+                is RoomSendQueueUpdate.CancelledLocalEvent -> waiting -= update.transactionId
+                else -> Unit // given up, tried again, changed: still not sent
+            }
+        }
+    }
+
+    private var queueHandle: TaskHandle? = null
+
+    /** The queue and what the timelines still show as not sent: the same transaction counts once. */
+    override val queued: Int? get() = if (!counted) null else (
+        waiting + (rooms.values + threads.values).flatMap { w -> synchronized(w.items) { w.items.mapNotNull { it?.message?.takeIf { m -> m.mine && !m.sent }?.clientId } } }
+        ).size
+
     private val errors = object : ClientDelegate {
         override fun didReceiveAuthError(isSoftLogout: Boolean) = open.ended()
 
@@ -384,6 +411,11 @@ class MatrixChat internal constructor(
         delegateHandle = held(c, errors) { c.setDelegate(errors) }
         val restore = current
         held(c, restore) { c.restoreSession(restore) }
+        // Before the sync: what an earlier run left in the queue is counted before it can go. Not told: chat goes on, uncounted.
+        tried({}) {
+            queueHandle = held(c, queueChanges) { c.subscribeToSendQueueUpdates(queueChanges) }
+            counted = true
+        }
         pushing = scope.launch { pushers(c) }
         val builder = held(c) { c.syncService() }
         val s = try {
@@ -714,6 +746,11 @@ class MatrixChat internal constructor(
             it.close()
         }
         service?.close()
+        queueHandle?.let {
+            it.cancel()
+            it.close()
+        }
+        queueHandle = null
         spacesHandle = null
         service = null
         delegateHandle?.let {

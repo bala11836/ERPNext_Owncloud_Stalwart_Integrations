@@ -35,8 +35,10 @@ import org.matrix.rustcomponents.sdk.RoomPowerLevelsValues
 import org.matrix.rustcomponents.sdk.PusherIdentifiers
 import org.matrix.rustcomponents.sdk.PusherKind
 import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
+import org.matrix.rustcomponents.sdk.RoomSendQueueUpdate
 import org.matrix.rustcomponents.sdk.RoomType
 import org.matrix.rustcomponents.sdk.SendHandle
+import org.matrix.rustcomponents.sdk.SendQueueRoomUpdateListener
 import org.matrix.rustcomponents.sdk.SendTarget
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SpaceRoom
@@ -169,6 +171,11 @@ class MatrixChatTest {
         val pushers = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var pusherGate: suspend () -> Unit = {}
 
+        /** P370: what the library's send queue holds when it is asked, then its listener; [queueFails]: it cannot be read. */
+        val queue = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var queueFails = false
+        @Volatile var queueTold: SendQueueRoomUpdateListener? = null
+
         /** The library's listeners for the spaces and for each space's rooms. */
         val told = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -182,6 +189,13 @@ class MatrixChatTest {
         override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
 
         override suspend fun restoreSession(session: Session) = Unit
+
+        override suspend fun subscribeToSendQueueUpdates(listener: SendQueueRoomUpdateListener): TaskHandle {
+            if (server.queueFails) throw ClientException.Generic("no store", null)
+            for (id in server.queue) listener.onUpdate("a-eng", RoomSendQueueUpdate.NewLocalEvent(id))
+            server.queueTold = listener
+            return Handle()
+        }
 
         override suspend fun setPusher(identifiers: PusherIdentifiers, kind: PusherKind, appDisplayName: String, deviceDisplayName: String, profileTag: String?, lang: String, append: Boolean) {
             val http = (kind as PusherKind.Http).data
@@ -296,6 +310,36 @@ class MatrixChatTest {
         runBlocking { chat.close().join() }
         assertFalse("chat closed: the next start tells it", chat.pusher("address-3"))
         assertEquals(4, server.pushers.size)
+    }
+
+    /** P370, the owner's C3 of 23 Dec 2026, point 4: the library's own queue is counted: what an earlier run left, what comes and what goes; the same message in a room counts once. */
+    @Test
+    fun p370_c3_theUnsentMessagesInTheLibrarysQueueAreCounted() {
+        val server = Server()
+        server.queue += listOf("txn-1", "txn-2")
+        val chat = chat(server)
+        waitFor("the rooms") { rooms(chat).size == 2 && server.rooms["a-eng"]?.timelines?.isNotEmpty() == true }
+        assertEquals("left by an earlier run", 2, chat.queued)
+        val told = server.queueTold!!
+        told.onUpdate("b-eng", RoomSendQueueUpdate.NewLocalEvent("txn-3"))
+        assertEquals(3, chat.queued)
+        told.onUpdate("a-eng", RoomSendQueueUpdate.SentEvent("txn-1", "event-1"))
+        told.onUpdate("b-eng", RoomSendQueueUpdate.CancelledLocalEvent("txn-3"))
+        assertEquals(1, chat.queued)
+        fun shown(id: String, waiting: Boolean) = Message(id, "A", true, "text", java.time.LocalDateTime.now(), waiting, null, id)
+        chat.shownForTest("a-eng", shown("txn-2", waiting = true))
+        assertEquals("the same one", 1, chat.queued)
+        chat.shownForTest("a-eng", shown("txn-4", waiting = true))
+        chat.shownForTest("a-eng", shown("txn-5", waiting = false))
+        assertEquals("only what is not sent", 2, chat.queued)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertEquals("the queue's handle is closed too", emptyList<String>(), unclosed())
+        // The library cannot say: not known, never 0; chat itself goes on.
+        val deaf = Server().also { it.queueFails = true }
+        val second = chat(deaf)
+        waitFor("the rooms") { rooms(second).size == 2 }
+        assertNull(second.queued)
+        runBlocking { withTimeout(5_000) { second.close().join() } }
     }
 
     /** C21: no signal, or a call that never ends, holds up neither the rooms nor the closing. */
@@ -628,6 +672,7 @@ class MatrixChatTest {
                 val real = FakeClient(server)
                 override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
                 override suspend fun restoreSession(session: Session) = Unit
+                override suspend fun subscribeToSendQueueUpdates(listener: SendQueueRoomUpdateListener): TaskHandle = Handle()
                 override fun syncService(): SyncServiceBuilder = real.syncService()
                 override suspend fun spaceService(): SpaceService = if (refuse) throw ClientException.Generic("x", "InvalidCertificate(UnknownIssuer)") else real.spaceService()
                 override fun getRoom(roomId: String): LibraryRoom = real.getRoom(roomId)
@@ -701,6 +746,7 @@ class MatrixChatTest {
             object : Client(NoHandle) {
                 override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
                 override suspend fun restoreSession(session: Session) = Unit
+                override suspend fun subscribeToSendQueueUpdates(listener: SendQueueRoomUpdateListener): TaskHandle = Handle()
                 override fun syncService(): SyncServiceBuilder = FakeClient(server).syncService()
                 override suspend fun spaceService(): SpaceService = throw refused("UnknownIssuer")
                 override fun close() = Unit

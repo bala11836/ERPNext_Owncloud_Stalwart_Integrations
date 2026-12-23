@@ -768,7 +768,31 @@ class Account(
     }
 
     /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). */
-    private fun eraseOutbox(): Int = outbox.forget() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
+    private fun eraseOutbox(): Int = forgetUnsent() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
+
+    /**
+     * P370 (the owner's C3 of 23 Dec 2026): the outbox, the team's waiting marks before it ([OutboxStore.forget]), then
+     * the kept site walk and the leave request sealed as a draft. How many went, as [OutboxStore.forget]; null while
+     * locked: nothing goes. Stopped half way: whoever asked asks again (the server refuses again, or [ERASE_DUE] still
+     * stands), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
+     * outbox behind this erase.
+     */
+    private fun forgetUnsent(): Int? = synchronized(ServerHr.InFlight) {
+        // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
+        val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return null }
+        val waiting = outbox.waiting
+        val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
+        val erased = outbox.forget() ?: return null
+        own.keys.forEach(safe::remove)
+        if (erased == Outbox.UNCOUNTED) erased else erased + words.size
+    }
+
+    /**
+     * P370: a page's write of its unsent work (the site walk, the leave request): only for a person who is in, and under
+     * the lock [forgetUnsent] runs in: a page still open when the account was switched off puts nothing back.
+     */
+    @Synchronized
+    fun whileIn(write: () -> Boolean): Boolean = door is Door.In && write()
 
     /**
      * b93 (MD, 11 Dec 2026): a 401 after a renewal, by its code: a server's ending code ([SignIn.ENDING_CODES],
@@ -1185,7 +1209,7 @@ class Account(
         if (signOutDue(app)) return false
         settle()
         // S-b: an erase decided while locked runs now, and the person is told how much went.
-        if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
+        if (prefs.getBoolean(ERASE_DUE, false)) forgetUnsent()?.let { erased ->
             prefs.edit(commit = true) { remove(ERASE_DUE) }
             if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
         }

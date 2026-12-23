@@ -207,11 +207,34 @@ class CockpitFrameTest {
         DrawnWaiting.count = 1
         try {
             show()
-            val line = compose.onNodeWithText(com.example.erp.core.DrawnFence.WAITING).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-            val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
-            assertTrue("$screens end above $line", screens.isNotEmpty() && screens.all { it <= line })
+            endsAbove(com.example.erp.core.DrawnFence.WAITING)
         } finally {
             DrawnWaiting.count = 0
+        }
+    }
+
+    private fun endsAbove(words: String) {
+        val line = compose.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
+        assertTrue("$screens end above $line", screens.isNotEmpty() && screens.all { it <= line })
+    }
+
+    /** P370: the same for a site entry or exit time that cannot be read, which nothing else shows. */
+    @Test
+    fun p370_theScreenEndsAboveTheLineOfASiteTimeThatCannotBeRead() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val before = SendSafe.chip
+        SendSafe.chip = PlayedChip()
+        try {
+            assertTrue(SendSafe.ready(app))
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
+            show()
+            waitFor(com.example.erp.core.Outbox.CANNOT_READ)
+            compose.waitForIdle()
+            endsAbove(com.example.erp.core.Outbox.CANNOT_READ)
+        } finally {
+            SendSafe.wipe(app)
+            SendSafe.chip = before
         }
     }
 

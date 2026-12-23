@@ -719,7 +719,7 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    val unreadable = outbox.unreadable
+    val unreadable = keptUnreadable(outbox)
     if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && !unreadable) return
     Column(modifier) {
         // P370: said for as long as it is so; the store itself is left as it is.
@@ -737,6 +737,19 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
             Notice(StatusKind.WAIT, words, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         }
     }
+}
+
+/**
+ * P370: kept work cannot be read: the outbox, or a site entry or exit time (its store needs no fingerprint; read off the
+ * main thread). For [OutboxLines], and for the space the frame leaves for them.
+ */
+@Composable
+internal fun keptUnreadable(outbox: OutboxStore): Boolean {
+    val context = LocalContext.current
+    val times by androidx.compose.runtime.produceState(false, outbox.changes) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.erp.app.fence.FenceWatch.unreadable(context) }
+    }
+    return outbox.unreadable || times
 }
 
 /** Whether the phone has a network now, drawn again when the phone's default network comes or goes. */
@@ -760,9 +773,9 @@ private fun rememberOnline(context: Context, online: (Context) -> Boolean): andr
  * [others] (P370): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
  * [unreadable]: the outbox cannot be read, so what it holds cannot be named. [refused]: team marks refused for good
  * (X32), never sent again, so never counted as "not sent yet"; [refusedFences] (P298): drawn fences the same, without
- * [list] only how many things, never what.
+ * [list] only how many things, never what. [chatUnknown]: the chat messages that wait could not be counted ([ChatStore.unsentCount]).
  */
-internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false, refused: Int = 0, refusedFences: Int = 0): String? {
+internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false, refused: Int = 0, refusedFences: Int = 0, chatUnknown: Boolean = false): String? {
     val named = waiting.map { it.what } + others
     return listOfNotNull(
         when {
@@ -770,6 +783,7 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
             !list -> (if (others.isEmpty()) "" else "At least ") + "${named.size} saved on this phone not sent yet. Signing out erases them."
             else -> "Not sent yet, and erased by signing out: " + named.joinToString("; ") + "."
         },
+        (if (list) "Chat messages not sent yet could not be counted. Signing out erases them." else "This phone may hold more that is not sent yet. Signing out erases it.").takeIf { chatUnknown },
         Outbox.CANNOT_READ_ERASED.takeIf { unreadable },
         "Also erased: $refused team ${if (refused == 1) "mark" else "marks"} the company system refused.".takeIf { refused > 0 },
         refusedFences.takeIf { it > 0 }?.let { n ->
@@ -782,11 +796,11 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
 /**
  * P370: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
  * site walk, the signed fences drawn on the map (P298), a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
- * the receiver's messages. Only read here: nothing is changed or removed.
+ * the receiver's messages, the chat messages ([ChatStore.unsentCount], a count only). Only read here: nothing is changed or removed.
  */
 internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
     ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
     *ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).first.toTypedArray(),
     ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
-    "Site entry and exit times".takeIf { com.example.erp.app.fence.FenceWatch.waiting(context) },
-) + ReceiverInbox.unsentWords(context)
+) + com.example.erp.app.fence.FenceWatch.unsentWords(context) + ReceiverInbox.unsentWords(context) +
+    listOfNotNull(ChatStore.unsentCount(context)?.takeIf { it > 0 }?.let { "Chat messages: $it" })

@@ -54,6 +54,9 @@ interface ChatClient {
     /** Counts up whenever [spaces] changed, so the screen draws again; null: the screen reads [spaces] when it is drawn. */
     val changes: StateFlow<Long>? get() = null
 
+    /** P370: how many of the person's own messages the library still keeps unsent, in every room; null: not known (yet). */
+    val queued: Int? get() = null
+
     /** The Chat screen came in front (true) or left: a read that failed is tried again only while it is in front. */
     fun front(shown: Boolean) = Unit
 }
@@ -127,6 +130,19 @@ object ChatStore {
     /** SF3: typed text the library has not queued yet, by its composer ID; memory only, gone with the lock and every wipe. */
     internal val unsent = java.util.concurrent.ConcurrentHashMap<String, ChatUnsent>()
 
+    /** P370: [ChatClient.queued] of the last client when it closed: a number only, for the question while the store is closed (past the offline hours). */
+    private var queued: Int? = null
+
+    /**
+     * P370 (the owner's C3 of 23 Dec 2026): how many chat messages a sign-out would erase unsent: typed ones the library has
+     * not queued, and its own queue. Null: chat is signed in here, but its store was not open since the app started, and
+     * nothing opens it only to count. The safe is asked before this store's lock is taken (as [goodbye]).
+     */
+    fun unsentCount(context: Context): Int? {
+        val signedIn = Safe(context).sealed(SESSION) != null
+        return synchronized(this) { if (signedIn) (client?.queued ?: queued)?.plus(unsent.size) else unsent.size }
+    }
+
     @Synchronized
     internal fun client(): ChatClient? = client
 
@@ -192,6 +208,7 @@ object ChatStore {
     /** The app locked (C6) or chat paused: the client closed; the store and what waits in it stay. */
     @Synchronized
     fun close() {
+        queued = client?.queued ?: queued
         client?.close()?.let { shutting = it }
         client = null
     }
@@ -219,6 +236,7 @@ object ChatStore {
         wipes++
         unsent.clear()
         close()
+        queued = null
         signingIn?.close()
         signingIn = null
         ChatAttempt.forget()

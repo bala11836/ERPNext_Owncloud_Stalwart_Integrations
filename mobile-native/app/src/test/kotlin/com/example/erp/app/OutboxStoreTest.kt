@@ -3,6 +3,7 @@ package com.example.erp.app
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Approvals
@@ -672,6 +673,26 @@ class OutboxStoreTest {
 
     private fun hrWith(sealed: () -> String?, save: (String?) -> Unit, writer: Transport = Server()) =
         ServerHr(Server(), writer, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = sealed, saveDraft = { save(it); true })
+
+    /** P370, the owner's C3 of 23 Dec 2026, point 1: a kept leave request that cannot be read is never saved over: nothing is sent until the person removed it. */
+    @Test
+    fun p370_c3_aNewLeaveRequestNeverReplacesOneThatCannotBeRead() {
+        store().keepClock(0)
+        for (kept in listOf("", "not a leave request", """{"request_id":"req-0000000000000001"}""")) {
+            var sealed: String? = kept
+            val writer = Server(MyHr.APPLY to Reply.Answer(200, fields = mapOf("name" to "LA-9", "status" to "Open")))
+            val hr = hrWith({ sealed }, { sealed = it }, writer)
+            assertTrue(hr.draftUnreadable())
+            assertFalse(hr.adoptUnsent())
+            assertEquals(LeaveAnswer(false, ServerHr.DRAFT_UNREADABLE), hr.ask(dec2, "req-0000000000000021", "EMP-A"))
+            assertEquals("left as it is", kept, sealed)
+            assertTrue("nothing was sent", writer.calls.isEmpty())
+            hr.dropUnreadableDraft()
+            assertNull(sealed)
+            assertTrue(hr.ask(dec2, "req-0000000000000022", "EMP-A").done)
+        }
+        assertFalse("nothing kept, or locked", hrWith({ null }, {}).draftUnreadable())
+    }
 
     /** Second recheck: a send on its way is never adopted by the outbox's thread; once it ends, it may be. */
     @Test
@@ -1849,7 +1870,7 @@ class OutboxStoreTest {
         assertNull(unsentWords(emptyList(), list = true))
     }
 
-    /** P370 rows 1 and 2: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
+    /** P370 rows 1 to 5: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
     private fun keptElsewhere(run: () -> Unit) {
         val times = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE)
         val (canSend, now, word) = Triple(ReceiverInbox.canSend, ReceiverInbox.now, ReceiverInbox.word)
@@ -1877,8 +1898,9 @@ class OutboxStoreTest {
 
     private val leaveWords = "Leave request: ${com.example.erp.core.Inbox.short("Casual Leave")}, ${MyHr.span(java.time.LocalDate.of(2026, 12, 28), java.time.LocalDate.of(2026, 12, 29))}"
 
+    /** P370 rows 1 and 5. */
     @Test
-    fun p300_row1_theSignOutQuestionNamesWhatWaitsOutsideTheOutbox() = keptElsewhere {
+    fun p370_row1_theSignOutQuestionNamesWhatWaitsOutsideTheOutbox() = keptElsewhere {
         store().keep(checkIn())
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
         compose.onNodeWithText(
@@ -1897,8 +1919,61 @@ class OutboxStoreTest {
         assertTrue(otherUnsent(app, emptyList()).none { "alk" in it })
     }
 
+    /** P370 row 2: points recorded, not signed yet. */
     @Test
-    fun p300_row2_theSignOutQuestionNamesWorkItCannotRead_neverWhileLocked() = keptElsewhere {
+    fun p370_row2_aWalkNotFinishedIsNamedSo() {
+        Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[[1,2,3,"t"]],"signed":null}""")
+        try {
+            compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+            compose.onNodeWithText("Not sent yet, and erased by signing out: Site walk of Site B, not finished.").assertIsDisplayed()
+        } finally {
+            Safe(app).remove(ServerWalk.KEPT)
+        }
+    }
+
+    /** A chat client whose library still keeps [count] messages. */
+    private fun chatWith(count: Int?) = object : ChatClient {
+        override fun spaces() = emptyList<com.example.erp.core.Space>()
+        override fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit): ChatActions = error("not used")
+        override fun pusher(address: String?) = true
+        override fun close(): kotlinx.coroutines.Job? = null
+        override val queued: Int? = count
+    }
+
+    /** P370, the owner's C3 of 23 Dec 2026, point 4: unsent chat messages are named by their count, never their words; also when the store is closed; not known is said as not known. */
+    @Test
+    fun p370_c3_theSignOutQuestionNamesUnsentChatMessages() {
+        ChatStore.forget(app)
+        try {
+            assertEquals("no chat on this phone", 0, ChatStore.unsentCount(app))
+            Safe(app).put(ChatStore.SESSION, "a chat session")
+            ChatStore.hold(chatWith(2))
+            ChatStore.unsent["typed"] = ChatUnsent("room", null, "Concrete at 11", java.time.LocalDateTime.of(2026, 12, 23, 9, 0))
+            val list = androidx.compose.runtime.mutableStateOf(true)
+            compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}, list.value) } }
+            compose.onNodeWithText("Not sent yet, and erased by signing out: Chat messages: 3.").assertIsDisplayed()
+            compose.onNodeWithText("Concrete", substring = true).assertDoesNotExist()
+            // Past the offline hours the store is closed: the count it closed with, and only how many things.
+            ChatStore.close()
+            assertEquals(3, ChatStore.unsentCount(app))
+            list.value = false
+            compose.onNodeWithText("At least 1 saved on this phone not sent yet. Signing out erases them.").assertIsDisplayed()
+            compose.onNodeWithText("hat", substring = true).assertDoesNotExist()
+            // The app was started past the offline hours: chat is signed in, its store was never opened.
+            ChatStore.forget(app)
+            assertEquals("a wipe leaves no count", 0, ChatStore.unsentCount(app))
+            Safe(app).put(ChatStore.SESSION, "a chat session")
+            assertNull(ChatStore.unsentCount(app))
+            assertEquals("Chat messages not sent yet could not be counted. Signing out erases them.", unsentWords(emptyList(), list = true, chatUnknown = true))
+            assertEquals("This phone may hold more that is not sent yet. Signing out erases it.", unsentWords(emptyList(), list = false, chatUnknown = true))
+        } finally {
+            ChatStore.forget(app)
+        }
+    }
+
+    /** P370 rows 3 and 4. */
+    @Test
+    fun p370_row3_theSignOutQuestionNamesWorkItCannotRead_neverWhileLocked() = keptElsewhere {
         ReceiverInbox.forget(app)
         Safe(app).put(OutboxStore.NAME, "not an outbox")
         Safe(app).put(ServerWalk.KEPT, "not a walk")
@@ -1921,7 +1996,7 @@ class OutboxStoreTest {
     /** P370: all five kinds at the largest text: the list scrolls, so the question is reached and both answers stay on screen. */
     @Test
     @Config(sdk = [35], fontScale = 2.0f)
-    fun p300_aLongListNeverPushesTheQuestionOutOfReach() = keptElsewhere {
+    fun p370_aLongListNeverPushesTheQuestionOutOfReach() = keptElsewhere {
         store().keep(checkIn())
         // Counted by its file, never opened here (kept that way by PhoneFacesTest's x32 cases).
         java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
@@ -1992,9 +2067,9 @@ class OutboxStoreTest {
         assertEquals("Also erased: 2 things saved on this phone that the company system refused.", unsentWords(emptyList(), list = false, refusedFences = 2))
     }
 
-    /** P370: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
+    /** P370 row 11: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
     @Test
-    fun p300_refusedTeamMarksHaveTheirOwnSentence() {
+    fun p370_row11_refusedTeamMarksHaveTheirOwnSentence() {
         val two = "Also erased: 2 team marks the company system refused."
         assertEquals(two, unsentWords(emptyList(), list = true, refused = 2))
         assertEquals("1 saved on this phone not sent yet. Signing out erases them. $two", unsentWords(listOf(checkIn()), list = false, refused = 2))
@@ -2003,7 +2078,7 @@ class OutboxStoreTest {
 
     /** P370: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
     @Test
-    fun p300_theSafeTellsLockedFromDamaged() {
+    fun p370_theSafeTellsLockedFromDamaged() {
         val safe = Safe(app)
         assertNull("nothing stored", safe.read("walk"))
         safe.put("walk", "a walk")
@@ -2017,8 +2092,26 @@ class OutboxStoreTest {
         safe.remove("walk")
     }
 
+    /** P370 row 6, for a site entry or exit time that cannot be read (C3, point 2): the same line. */
     @Test
-    fun p300_row3_aLineShowsWhileKeptWorkCannotBeRead() {
+    fun p370_row6_aLineShowsWhileASiteTimeCannotBeRead() {
+        val before = SendSafe.chip
+        SendSafe.chip = PlayedChip()
+        try {
+            assertTrue(SendSafe.ready(app))
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
+            compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(Outbox.CANNOT_READ).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf("Site entry and exit times that cannot be read"), otherUnsent(app, emptyList()))
+        } finally {
+            SendSafe.wipe(app)
+            SendSafe.chip = before
+        }
+    }
+
+    /** P370 row 6. */
+    @Test
+    fun p370_row6_aLineShowsWhileKeptWorkCannotBeRead() {
         Safe(app).put(OutboxStore.NAME, "not an outbox")
         compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
         compose.onNodeWithText(Outbox.CANNOT_READ).assertIsDisplayed()
@@ -2038,9 +2131,9 @@ class OutboxStoreTest {
         compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
     }
 
-    /** P370 row 6: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
+    /** P370 row 7: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
     @Test
-    fun p300_row6_anUnreadableOutboxIsErasedOnceTheAppIsOpen_neverWhileLocked() {
+    fun p370_row7_anUnreadableOutboxIsErasedOnceTheAppIsOpen_neverWhileLocked() {
         Safe(app).put(OutboxStore.NAME, "not an outbox")
         var gone = 0
         store().senders = mapOf("team" to object : OutboxStore.Sender {

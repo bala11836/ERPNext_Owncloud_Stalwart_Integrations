@@ -156,7 +156,7 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
     val outbox = OutboxStore.of(context)
     val unsent = unsentWords(
         outbox.waiting, list, otherUnsent(context, outbox.waiting), outbox.unreadable, com.example.erp.face.TeamMarks.finalCount(context),
-        ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).second,
+        ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).second, chatUnknown = ChatStore.unsentCount(context) == null,
     )
     AppAlertDialog(
         onDismissRequest = onCancel,

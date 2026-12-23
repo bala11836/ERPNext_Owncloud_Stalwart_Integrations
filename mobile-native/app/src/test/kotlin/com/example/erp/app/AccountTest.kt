@@ -4362,7 +4362,7 @@ class AccountTest {
         }
     }
 
-    /** The person signed in has read the reports' notice, in a build that names whom to ask. */
+    /** The person signed in has read the reports' notice (its text before P336), in a build that names whom to ask. */
     private fun noticeRead() {
         Account.reportsContact = CONTACT
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
@@ -4619,7 +4619,7 @@ class AccountTest {
         account.reportsNoticeRead()
         assertFalse(account.reportsNoticeDue(contact))
         Account.reportsContact = contact
-        assertFalse("P336: today's text does not name the speed records, so its OK allows none", Account.speedAllowed(app))
+        assertTrue("P336: the text names the speed records, so its OK allows them", Account.speedAllowed(app))
         Account.reportsContact = ""
         // The next start of the app, and the same person signing in again after the server ended the sign-in.
         val later = account(server)
@@ -4635,6 +4635,24 @@ class AccountTest {
         signIn(later, server)
         assertEquals("b@example.com", person(later.door))
         assertTrue(later.reportsNoticeDue(contact))
+    }
+
+    /**
+     * P336 (the owner and the MD, 23 Dec 2026): who tapped OK on the notice before it named the speed records sees it once
+     * more. Until then no speed is recorded; the reports, which that person read about, go on.
+     */
+    @Test
+    fun p336_anOkOnTheOldNoticeIsAskedOnceMore() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead() // as the app before kept it
+        assertTrue("shown once more", account.reportsNoticeDue())
+        assertFalse("no speed record before the new OK", Account.speedAllowed(app))
+        assertEquals("the reports go on", account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        account.reportsNoticeRead()
+        assertFalse("only once", account.reportsNoticeDue())
+        assertTrue(Account.speedAllowed(app))
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
     }
 
     /**

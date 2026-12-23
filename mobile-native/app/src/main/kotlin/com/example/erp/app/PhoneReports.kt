@@ -346,8 +346,8 @@ object PhoneReports {
     @Composable
     fun ReportingNote() = Text(reportingOn(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
-    /** P336: the line names the speed records only to a person whose speed is recorded ([Account.speedAllowed]). */
-    internal fun reportingOn(context: Context) = if (Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
+    /** P336: the line names the speed records only to a person whose speed is recorded: their OK ([Account.speedAllowed]) and the server's yes. */
+    internal fun reportingOn(context: Context) = if (SettingsInUse.now.speedRecord && Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
 
     const val REPORTING_ON = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
     const val REPORTING_ON_SPEED = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps."

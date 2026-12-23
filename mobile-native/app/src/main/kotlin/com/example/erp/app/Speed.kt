@@ -29,8 +29,8 @@ import java.util.zip.GZIPOutputStream
  *
  * - **Never in the way:** the caller only hands a row to a queue of [QUEUE] ([post]); everything else runs on this
  *   object's own thread; a full queue drops the row (counted); nothing thrown here reaches a caller.
- * - **Only for a person who tapped OK on a notice that names this record** ([Account.speedAllowed]; no text does yet, so
- *   nobody is recorded), while the server's `speed_record` is yes for them ([startNow]). From the tap on "Sign out" on
+ * - **Only for a person who tapped OK on a notice that names this record** ([Account.speedAllowed]; the
+ *   reports' notice since 23 Dec 2026), while the server's `speed_record` is yes for them ([startNow]). From the tap on "Sign out" on
  *   nothing is recorded, written or sent ([ending]). Bound to them as a report is: [PhoneReports.forget] (a sign-out, another person, a wipe) takes the folder with the
  *   reports', and its epoch stops what is still in memory or on its way.
  * - **Kept** as the reports are (their key, in their folder): at most [WAITING_BYTES] of rows waiting and one batch made of

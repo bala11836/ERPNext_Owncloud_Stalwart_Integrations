@@ -239,20 +239,25 @@ class Account(
 
     /**
      * P331 (the owner, 22 Dec 2026): the reports' notice is due: someone is signed in in a build that sends reports (it
-     * has a [contact]) and has not tapped OK yet. Kept with the person's data: the wipe takes it, as everything of theirs.
+     * has a [contact]) and has not tapped OK yet on today's text, which names the daily speed record (P336, the owner and
+     * the MD, 23 Dec 2026): an OK on the text before it does not count, so that person sees the notice once more. Kept
+     * with the person's data: the wipe takes it, as everything of theirs.
      */
     fun reportsNoticeDue(contact: String = reportsContact): Boolean =
-        contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(REPORTS_NOTICE, false)
+        contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(SPEED_NOTICE, false)
 
     /**
      * P331: phone reports may be taken and sent: the build names whom to ask ([reportsContact]) and this person has read
-     * the notice. Not asked of [door]: a sign-in changing meanwhile must never let one report through before the OK.
+     * the notice, also as it was before P336 (its words about the reports are the same). Not asked of [door]: a sign-in changing meanwhile must never let one report through before the OK.
      */
     fun reportsAllowed(): Boolean = reportsContact.isNotEmpty() && prefs.getBoolean(REPORTS_NOTICE, false)
 
     /** The person tapped OK on the reports' notice: only from here on is anything taken or sent; what is kept goes now. */
     fun reportsNoticeRead() {
-        prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
+        prefs.edit(commit = true) {
+            putBoolean(REPORTS_NOTICE, true)
+            putBoolean(SPEED_NOTICE, true)
+        }
         PhoneReports.afterStart(app)
     }
 
@@ -1412,12 +1417,12 @@ class Account(
         /** P331: a sign-out was asked for and the phone is not wiped yet; in [FILE], which the wipe clears. */
         internal const val SIGN_OUT_DUE = "sign-out-due"
 
-        /** P331: the person in [FILE] tapped OK on the reports' notice. */
+        /** P331: the person in [FILE] tapped OK on the reports' notice, with or without the speed record's sentence. */
         internal const val REPORTS_NOTICE = "reports-notice"
 
         /**
-         * P336: the person in [FILE] tapped OK on a notice that names the daily speed record. Nothing sets it yet: today's
-         * text does not name it, so an OK on it allows none (the owner and the MD decide the text and how it is asked).
+         * P336: the person in [FILE] tapped OK on the notice that names the daily speed record (its text since 23 Dec
+         * 2026). An OK on the text before it set only [REPORTS_NOTICE]: it allows no speed record, and the notice is due.
          */
         internal const val SPEED_NOTICE = "speed-notice"
 

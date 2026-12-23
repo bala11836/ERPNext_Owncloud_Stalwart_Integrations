@@ -46,7 +46,7 @@ internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoC
         start()
     }
 
-    /** The person's OK on a notice that names the speed records (nothing in the app sets it yet). */
+    /** The person's OK on a notice that names the speed records ([Account.reportsNoticeRead]). */
     fun noticed(yes: Boolean) { ok.edit().putBoolean(Account.SPEED_NOTICE, yes).commit() }
 
     private fun clean() {
@@ -185,7 +185,7 @@ class SpeedTest {
         assertFalse("a server that does not send the setting takes none", com.example.erp.core.AppSettings.DEFAULTS.speedRecord)
     }
 
-    /** The notice's text of today does not name this record: an OK on it (P331's, all [PhoneReports.signIn] asks) allows none. */
+    /** The notice's text before 23 Dec 2026 did not name this record: an OK on it (P331's, all [PhoneReports.signIn] asks) allows none. */
     @Test
     fun anOkOnTheOldNoticeRecordsNobody() {
         PhoneReports.forget(app)
@@ -389,15 +389,23 @@ class SpeedTest {
     @Test
     fun theVisibleLineNamesItOnlyWhereItIsRecorded() {
         val plain = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
-        assertEquals(
-            "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
-            PhoneReports.reportingOn(app),
-        )
-        speed.noticed(false)
-        assertEquals(plain, PhoneReports.reportingOn(app))
-        speed.noticed(true)
-        Account.reportsContact = ""
-        assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
+        val settings = SettingsInUse.now
+        try {
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS
+            assertEquals("their OK, but the server's setting is not yes", plain, PhoneReports.reportingOn(app))
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
+            assertEquals(
+                "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
+                PhoneReports.reportingOn(app),
+            )
+            speed.noticed(false)
+            assertEquals(plain, PhoneReports.reportingOn(app))
+            speed.noticed(true)
+            Account.reportsContact = ""
+            assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
+        } finally {
+            SettingsInUse.now = settings
+        }
     }
 
     /** A row still being written while a wipe empties the folder: the wipe is still whole, never "not finished" for it. */

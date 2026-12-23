@@ -47,6 +47,29 @@ discussion that led to a decision is not repeated here.
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
 
+### Phone app: the reports' notice names the daily speed record and is shown once more (P336, owner and the MD, 23 December 2026)
+
+- **Decided:** the owner, #225, 23 December 2026 ("go as recommended", to each point; for this one): "yes to the sentence
+  'Once a day it also sends how fast the app worked: times, sizes and counts only.', and to showing the notice once more to
+  people who already tapped OK." The MD, the same day, to the sentence: "ok".
+- **What:** the sentence is the second one of the notice of P331; nothing else in it changed. The phone keeps a second
+  yes beside the one of P331 (`speed-notice` beside `reports-notice`); the notice is due until that second one is there,
+  and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until
+  a sign-out. More's "Reporting on" line names the speed record only while it is on for the person (their OK and
+  `speed_record`); before, it looked at the OK alone, which nothing could give.
+- **Until the new OK:** no speed record is taken or sent. The phone reports of a person who had tapped OK before go on:
+  they read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK sends
+  neither, as before.
+- **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The
+  setting is not changed here; its default is yes. The owner switches it off with no, or for one person with
+  `speed_record_people_off`.
+- **Alternatives:** holding the phone reports back too until the new OK (a crash in between would go unreported, with
+  nothing new to agree to about them); a version number in place of the second yes (a kept value to convert, for the same effect).
+- **Where:** `mobile-native/app/.../Account.kt` (`reportsNoticeDue`, `reportsNoticeRead`, `speedAllowed`),
+  `WelcomeScreen.kt`; guides [the phone app](guides/phone-app.md), [reports from phones](guides/test-phone-reports.md);
+  SOP `docs/sop/test-phone-reports.md`; tests `AccountTest`, `ScreensTest`, `SpeedTest`, `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.
+
 ### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
 
 - **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
@@ -74,9 +97,9 @@ discussion that led to a decision is not repeated here.
   being written while the wipe empties the folder kept that folder from going, and the person would have read that the
   sign-out is not finished. The reports' own files had the same gap. Two tries, no more: what then stays still counts as
   not finished, and the wipe runs again at the next start, as before (P323).
-- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
-  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
-  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **The notice, settled on 23 December 2026** (its own entry above): it was open here, because the notice of 22 December
+  did not name this record and an OK on it allows none (`Account.speedAllowed`). Since that change a person's own OK on
+  the new text, with `speed_record` yes for them (its default), is what switches the recording on.
 - **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
   never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
 - **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch

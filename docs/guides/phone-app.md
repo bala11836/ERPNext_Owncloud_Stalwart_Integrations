@@ -215,12 +215,15 @@ For the first 3 months the release app sends the app team a report of its own st
   order: it keeps the reports.
 - **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
 - **The notice:** each person reads once, right after the sign-in and before the app's screens, what is sent, what is
-  blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). It is shown
+  blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). Since 23
+  December 2026 it also says "Once a day it also sends how fast the app worked: times, sizes and counts only." (P336; the
+  owner and the MD), so who tapped OK on the text before sees it once more; until that new OK their phone reports go on as
+  they read, and no speed is recorded. It is shown
   wherever reports are switched on, test build or not; only the title differs. After a sign-out it is shown again at the
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server
   asks (the older crash report, P150, is separate and still goes); the OK then sends what is kept. So a crash before a person's very first OK may go unreported. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below; nobody yet) it says
+  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below) it says
   "... to the app team, and once a day how fast it worked. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
   on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
@@ -234,8 +237,9 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
   each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
   only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
-- **Whose:** only after the person tapped OK on a notice that names it. Today's reports' notice does not yet, so nobody
-  is recorded (`Account.speedAllowed`); the owner and the MD decide the text and how it is asked. Another person signing
+- **Whose:** only after the person tapped OK on the reports' notice that names it (its text since 23 December 2026; an OK
+  on the one before allows none, `Account.speedAllowed`). From that OK on it is on while `speed_record` is yes for the
+  person, which is its default; nothing else switches it on. Another person signing
   in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
   recorded or sent.
 - **Kept:** the records sealed with the reports' key, at most 1 MB; older than 7 days they are never sent and are deleted

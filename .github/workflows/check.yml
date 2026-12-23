@@ -134,9 +134,11 @@ jobs:
           dir="$HOME/robolectric-jars/$(tr -d '\r' < "$pins" | sha256sum | cut -d' ' -f1)"
           mkdir -p "$dir"
           tr -d '\r' < "$pins" | grep -v '^#' | grep . > "$RUNNER_TEMP/jars.sha256"
-          while read -r _ jar; do
+          while read -r want jar; do
             v="${jar#android-all-instrumented-}"; v="${v%.jar}"
-            [ -f "$dir/$jar" ] || curl -sSfL --retry 5 -o "$dir/$jar" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
+            # A kept jar with another hash is fetched again, or every later run would stop on it.
+            [ -f "$dir/$jar" ] && [ "$(sha256sum < "$dir/$jar" | cut -d' ' -f1)" = "$want" ] ||
+              curl -sSfL --retry 5 --retry-all-errors --retry-max-time 600 -o "$dir/$jar" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$jar"
           done < "$RUNNER_TEMP/jars.sha256"
           (cd "$dir" && sha256sum -c "$RUNNER_TEMP/jars.sha256")
           echo "ORG_GRADLE_PROJECT_erpRobolectricJars=$HOME/robolectric-jars" >> "$GITHUB_ENV"

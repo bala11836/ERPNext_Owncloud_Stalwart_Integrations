@@ -63,7 +63,7 @@ package com.example.erp.core
  * |      |                                              | Each names the change, on the screen only, as [lateLine] does      |
  * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
  * | SD24 | P368: a setting and a block, which the server| [ADMIN_LATE]: kept and sent again for its kind's hours (never more |
- * |      | takes late (it compares the setting's old    | than 24), also after a restart; [keptWords] says so;    |
+ * |      | takes late (it compares the setting's old    | than 24), also after a restart; [keptWords] says so;               |
  * |      | value; a block only takes access away)       | named and ended as SD22 and SD23 ([change]); its time runs on the  |
  * |      |                                              | time since boot, after a restart as SD7 ([leftMs]). A server whose |
  * |      |                                              | table does not name them `admin_late`, or a change that carries    |

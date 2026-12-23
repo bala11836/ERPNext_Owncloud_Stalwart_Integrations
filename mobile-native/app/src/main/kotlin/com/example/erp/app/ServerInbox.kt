@@ -66,6 +66,7 @@ import com.example.erp.core.TeamDecisions
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -335,7 +336,8 @@ fun ServerInboxScreen(
     val noticeScope = rememberCoroutineScope()
     fun readNotices(keys: List<String>) {
         notices = notices.filter { it.key !in keys }
-        noticeScope.launch(Dispatchers.IO) { server.markRead(keys) }
+        // ATOMIC: the same tap may open the problem and take Inbox off the screen before an IO thread is free; it goes all the same.
+        noticeScope.launch(Dispatchers.IO, CoroutineStart.ATOMIC) { server.markRead(keys) }
     }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
     var sending by remember { mutableStateOf(false) }

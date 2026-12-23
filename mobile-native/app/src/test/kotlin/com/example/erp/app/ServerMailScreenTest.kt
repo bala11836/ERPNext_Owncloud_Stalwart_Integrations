@@ -116,7 +116,10 @@ class ServerMailScreenTest {
 
     /** The time until the offline limit, as the account would say it. */
     @Volatile
-    private var hiddenIn = Long.MAX_VALUE
+    private var hiddenIn: () -> Long = { Long.MAX_VALUE }
+
+    /** The clock the page waits on, at the moment the offline hours end; a test sets it. */
+    private val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
     private var view: android.view.View? = null
     private val calls = CopyOnWriteArrayList<String>()
     private val files = CopyOnWriteArrayList<String>()
@@ -213,8 +216,8 @@ class ServerMailScreenTest {
         ErpTheme(palette) {
             view = androidx.compose.ui.platform.LocalView.current
             val here = MailHere(
-                link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
-                hiddenIn = { hiddenIn },
+                link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline || compose.mainClock.currentTime >= ends.get()).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
+                hiddenIn = { hiddenIn() },
             )
             ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024, metered = { onData }, room = { roomLeft })
         }
@@ -604,19 +607,21 @@ class ServerMailScreenTest {
         show()
         shown("Pour checklist")
         compose.waitForIdle()
-        // The account says the limit ends in 5 seconds; then it has.
-        hiddenIn = 5_000
+        // As the account: the limit ends 5 seconds after it is next asked for; once it has, there is nothing more to wait
+        // for. That question comes back from an IO thread, so it counts from its own moment.
+        hiddenIn = {
+            val now = compose.mainClock.currentTime
+            ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
+            if (now >= ends.get()) Long.MAX_VALUE else ends.get() - now
+        }
         compose.runOnIdle { version++ }
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-        compose.waitUntil(WAIT_MS) { calls.size >= 2 }
-        offline = true
-        var moved = 0L
         compose.waitUntil(WAIT_MS) {
-            compose.mainClock.advanceTimeBy(1_000)
-            moved += 1_000
+            compose.mainClock.advanceTimeBy(50)
             compose.onAllNodesWithText(MailGate.OFFLINE_TOO_LONG.sentence!!, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue("hidden after $moved ms", moved <= 10_000)
+        val late = compose.mainClock.currentTime - ends.get()
+        assertTrue("hidden $late ms after the limit", late in 0..5_000)
         absent("Pour checklist")
     }
 

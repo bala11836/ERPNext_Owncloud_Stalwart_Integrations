@@ -338,6 +338,7 @@ class AccountTest {
         val address = account.begin()!!
         server.challenge = param(address, "code_challenge")
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        reportThreadDone()
     }
 
     /** A fingerprint match: the key is there and the app is open. */
@@ -348,6 +349,15 @@ class AccountTest {
     }
 
     private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); open(it) }
+
+    /**
+     * P331: the sign-in's own report thread has ended. It asks for the app's one account, which these tests keep apart from
+     * theirs: a late one made a second account, and with a sign-out's mark there that one wiped the phone in the middle of the test.
+     */
+    private fun reportThreadDone() = Thread.getAllStackTraces().keys.filter { it.name == "phone-report-start" }.forEach {
+        it.join(10_000)
+        assertFalse("the sign-in's report thread has ended", it.isAlive)
+    }
 
     /** The server ends the sign-in: it accepts no token and renews none. The next call finds out. */
     private fun serverEndsIt(server: Pretend, account: Account) {
@@ -4871,6 +4881,11 @@ class AccountTest {
         return account
     }
 
+    /** P331: the mark of a sign-out the app was closed in. */
+    private fun closedAtTheMark() {
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+    }
+
     private fun failedStarts() = plain(Account.WIPING)[Account.FAILED_STARTS]
 
     /** P323, the erase button: not after the sign-out nor 1 or 2 failed starts, after 3 and every one after it; a wipe that finishes ends it and the count. */
@@ -5024,7 +5039,7 @@ class AccountTest {
     fun p323_aSignOutClosedBeforeItsWipeIsCountedAndNotOfferedEarly() = Pretend().use { server ->
         fun closedInTheSignOut() {
             signedInAndOpen(server)
-            app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+            closedAtTheMark()
             Account.wipeStepFault = { if (it == 3) throw Broken() }
         }
         closedInTheSignOut()
@@ -5305,8 +5320,11 @@ class AccountTest {
     /** The [i]th report's ID, in the form [HttpTransport] takes for a tracking number (16 to 80; a real one is a UUID). */
     private fun reportId(i: Int) = "report-000000000$i"
 
-    /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
-    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
+    /**
+     * P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. The
+     * last sending has time enough for a slow computer; a test about the app's limit (5 s) sets its own [limitMs].
+     */
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { 60_000L }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
         if (read) noticeRead()
         val lockBefore = PhoneReports.lock
         val limitBefore = PhoneReports.lastSendMs
@@ -5490,7 +5508,7 @@ class AccountTest {
         signedInAndOpen(server)
         val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
         val before = one.get(null)
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        closedAtTheMark()
         var failed = 0
         val failing = object : android.content.ContextWrapper(app) {
             override fun getApplicationContext(): Context = this
@@ -5526,7 +5544,7 @@ class AccountTest {
         signedInAndOpen(server)
         val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
         val before = one.get(null)
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        closedAtTheMark()
         val failing = object : android.content.ContextWrapper(app) {
             override fun getApplicationContext(): Context = this
             override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {

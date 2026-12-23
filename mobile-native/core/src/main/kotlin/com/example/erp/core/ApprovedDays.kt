@@ -25,6 +25,7 @@ import java.time.LocalDate
  * | CD6 | the answer            | Cancelled: not counted, or now a Half Day              | another state: could not be read, never done   |
  * | CD7 | refusals              | the server's own agreed sentences; payroll and the     | an unknown code: the server's sentence         |
  * |     |                       | signature in the app's existing words                  |                                                |
+ * |     |                       | the phone's clock ahead: the server's own sentence     |                                                |
  * | CD9 | a kept cancel ends    | too late, out of date, its signature lost: the outbox  | never "still approved" (after a lost answer    |
  * |     | without being taken   | names the cancel and when it was made ([told])         | nobody knows), never "approve again"           |
  * | CD8 | the worker's day      | the same four fields, state Cancelled                  | anything else: unreadable                      |
@@ -58,7 +59,7 @@ object ApprovedDays {
     // New texts, for the owner to agree.
     const val TITLE = "Approved days"
     const val MEANS = "Open a day that was approved by mistake to cancel it. The photo opens only after the day is cancelled."
-    const val EMPTY = "No approved days at this site on this date."
+    const val EMPTY = "No approved days to cancel at this site on this date."
     const val NO_SITES = "You cannot cancel approved days at any site. If this is wrong, ask the admin."
     const val WHAT_NEEDED = "Tap what is right first."
     const val UNREADABLE = "The answer could not be read. Read the list again to see if the day is still there."
@@ -133,6 +134,15 @@ object ApprovedDays {
 
     /** CD7: the refusals the server says in the owner's agreed words, or that no screen causes: shown as it sent them. */
     private val SERVER_WORDS = setOf("not_allowed", "own_record", "changed", "what_unknown", "cause_unknown", "reason_needed", "reason_too_long", "not_cancellable", "refused")
+
+    /** The phone's own code for `signature_expired` because the phone's clock is ahead: nothing came too late (never a server code). */
+    const val CLOCK_AHEAD_CODE = "phone_clock_ahead"
+
+    /** CD7: the cancel's [reply] told apart by the server's `reason`, so that its own sentence about the clock is shown; any other unchanged. */
+    fun clockAhead(method: String, reply: Reply): Reply =
+        if (method == CANCEL && reply is Reply.Answer && reply.fields["code"] == SignedDecision.EXPIRED_CODE && reply.fields["reason"] == SignedDecision.CLOCK_AHEAD)
+            reply.copy(fields = reply.fields + ("code" to CLOCK_AHEAD_CODE))
+        else reply
 
     /** CD7: the app's own words for a refusal; null: the server's sentence. */
     fun refusal(code: String?): String? = when (code) {

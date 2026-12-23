@@ -69,9 +69,13 @@ class ApprovedDaysScreenTest {
     @Volatile
     private var refused = false
 
+    @Volatile
+    private var empty = false
+
     private val reader = Transport { method, args, _ ->
         when {
             method != ApprovedDays.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            empty -> Reply.Answer(200, fields = mapOf("more" to "false", "days" to "[]"))
             refused -> Reply.Answer(403, "no", mapOf("code" to "not_allowed"))
             else -> {
                 listed += args
@@ -229,6 +233,34 @@ class ApprovedDaysScreenTest {
         absent(ApprovedDays.CONFIRM)
         tap("Read the list again")
         shown("Worker 01")
+    }
+
+    /** The phone's clock is ahead: nothing came too late and nothing was cancelled, so the server's sentence about the clock. */
+    @Test
+    fun aClockThatIsAheadIsSaidAsThat_andOnlyThen() {
+        val clock = "The phone's clock is ahead. Check the date and time, then do it again."
+        answers += Reply.Answer(417, clock, mapOf("code" to "signature_expired", "reason" to "clock_ahead"))
+        answers += Reply.Answer(417, "server words", mapOf("code" to "signature_expired"))
+        openDay()
+        fill()
+        tap(ApprovedDays.CONFIRM)
+        shown(clock)
+        absent(ApprovedDays.LATE)
+        // The form is still there; a new fingerprint, a new request.
+        tap(ApprovedDays.CONFIRM)
+        shown(ApprovedDays.LATE)
+        assertEquals(2, signed.size)
+        assertEquals(2, sent.map { it.id }.toSet().size)
+    }
+
+    /** HR's own day and days a leave changed are left out of the list, so it does not say that there are none. */
+    @Test
+    fun anEmptyDateSaysNoneToCancel() {
+        empty = true
+        show()
+        tap(ApprovedDays.TITLE)
+        tap("Site A")
+        shown("No approved days to cancel at this site on this date.")
     }
 
     @Test

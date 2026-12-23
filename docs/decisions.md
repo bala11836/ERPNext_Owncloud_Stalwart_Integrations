@@ -15005,6 +15005,9 @@ check themselves in keep their existing workflows.
     a registration), or an updated app that finds a copy of its earlier model, drops the copy and the yes together: the
     card asks once more. A new server model therefore needs an app version with that model for the hint to come back;
     the check-in is not affected.
+- **The two sentences of a removal that is not finished (the owner, 23 December 2026: yes, #225 7982893996, C1):**
+  - the phone's storage is full: "Not removed yet. This phone is full. Free some space; the app then removes it by itself."
+  - any other reason: "Not removed yet. The app tries again when it is next opened."
 - **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
   (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
   `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP

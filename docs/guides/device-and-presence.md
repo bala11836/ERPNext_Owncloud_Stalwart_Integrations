@@ -190,7 +190,10 @@ readable for tablets.
 their phone key is suspended at the sign-in service (as an HR-confirmed incident does, but without an incident
 record), and every session of theirs ends (in this system at once, with their app tokens; at the sign-in service in
 every application, as the kill switch does, but the phone too). One failing step never hides the others; the answer
-says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. Never for
+says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. A block the database
+undid half way is answered `in_progress`. The same request finishes it only within `decision_signature_seconds` of the
+fingerprint (120 by default); later the server refuses it (`decision_too_old`) and the admin blocks the person again.
+Until a block is done, one critical alert without a name asks for that. Never for
 oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
 sign-in service that cannot be read refuses rather than guess. An admin may block one of the owner's accounts; every
 owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);

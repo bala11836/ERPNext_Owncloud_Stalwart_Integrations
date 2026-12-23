@@ -43,7 +43,7 @@ class TodayTest {
         val later = TodayFacts(attendance = OwnAttendance(AttendanceState.NOT_IN), toVerify = Waiting(2, deadline = now.plusDays(4)))
         assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.TO_VERIFY), kinds(later))
         // A deadline on another day never says "today", and no site count is invented.
-        assertEquals("2 entries. Due 28 Nov, 10:00.", Today.cards(TodayFacts(toVerify = Waiting(2, sites = 0, deadline = now.plusDays(1).withHour(10).withMinute(0))), now).single().line)
+        assertEquals("2 entries. Due 28-Nov, 10:00.", Today.cards(TodayFacts(toVerify = Waiting(2, sites = 0, deadline = now.plusDays(1).withHour(10).withMinute(0))), now).single().line)
     }
 
     @Test

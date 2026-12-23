@@ -973,6 +973,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
+- **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
+  More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
+  this admin must approve now (the others stay on their page; owner, 22 December 2026),
+  the site zones waiting in Inbox, the attendance problems not done yet (open or under review) that this admin may answer (`can_review`) and the phones with
+  the face part removed, each from the list its own screen reads (the zones from Inbox's waiting list, not from Site
+  zones); the longest waiting first. A list the server cut
+  (`AdminQueue.most`) says "or more". A list that cannot be read says "Could not be read", never 0, and "Nothing in
+  these lists waits for you." only once every list was read; what is not counted is named under it. The zones row opens the site of
+  the oldest waiting zone. The lists are read again when Inbox is (a new alert, a return to the app). Then eight
+  groups with every admin job. It only leads: each job is its own screen as before, and leaving it comes back here. A
+  job the app does not have yet says "Not in the app yet" and leads nowhere. "Approval rules" and "Face check
+  settings" are the settings pages `approvals` and `face` on their own; the approval rules also list the two rules fixed
+  in the company system. From 840 dp the list and what is open stand side by side (40 / 60), "/" goes to the search and
+  Esc one step back; while a signed change is on its way the list, Back and Esc do
+  not leave its page, and turning the phone keeps it; the app's own bar or an alert can still leave it, and then its answer
+  is not shown. Nothing is kept on the phone.
 - **People, Settings and Site setup** (b113; `core` `AdminPhone`, `app` `AdminPhoneScreens.kt`; plan rows R30, A1, A2,
   A4; MD, 8 and 13 Dec: every admin job on the phone): under More, group Admin, for the admin only (`manager`) and only
   where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server
@@ -985,8 +1001,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`owner_only`); a rule of the system (`account_rule`) is shown in the server's own words.
   Settings (`admin_settings`): each page and setting with its value, default and allowed range; a change
   (`admin_setting_set`, empty: the default; a list one per line; with `before`, the value as read, so a setting
-  changed since is refused `stale_decision`, never overwritten); the owner's security settings (`may_change` false)
-  read only with "Only the owner can change this security setting.". Site setup: the sites (`frappe.client.get_list`
+  changed since is refused `stale_decision`, never overwritten), found by words and by the filters "Changed" and "Owner
+  only"; the value now stands beside the new one, then the reason and the fingerprint on a page of their own, then
+  "Saved." with the old and the new value and the request ID; a value of the approval rules is picked, never typed; the
+  owner's security settings (`may_change` false) open read only with "Only the owner can change this security setting.".
+  A block done only in part lists each step with its own mark and may be tried again with a new fingerprint. Site setup: the sites (`frappe.client.get_list`
   on Field Site), "Make the two standard shifts" (`create_shifts`), a new site or a change (`frappe.client.get`, then
   `save_site` with the whole form and the site's `modified` as read, so a site changed since is refused
   `stale_decision`; a read without its members, assets or `modified` is unreadable, never empty; each member keeps its
@@ -1606,7 +1625,8 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
 job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
-edit, and with Gradle's downloads kept between runs.
+edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
+fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
 **The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
 this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app

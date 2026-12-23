@@ -25,8 +25,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -438,7 +440,7 @@ fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
  * the mark, so it is never told by colour alone. Read out as a tab.
  */
 @Composable
-fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
     Surface(
         selected = selected, onClick = onClick, modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RoundedCornerShape(50),
         color = if (selected) Look.Accent else Look.Surface, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else Look.Ink,
@@ -446,6 +448,7 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            else if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }))
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -513,23 +516,39 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
 /**
  * A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text.
  * [count]: how many wait there, in words (AD0: "3 waiting", never a bare number), before the chevron; from a font size
- * of 1.5 under the line, so the title is never squeezed.
+ * of 1.5 under the line, so the title is never squeezed. [pill]: its state, under the line. [selected]: open beside the
+ * list on a large screen: the soft ground and a bar at the left. [onClick] null: a row that leads nowhere, no chevron.
  */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, count: String? = null, onClick: () -> Unit) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, onClick: (() -> Unit)?) {
     val countBelow = LocalDensity.current.fontScale >= 1.5f
+    val bar = Look.Accent
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (selected) Modifier.background(Look.Soft).drawBehind { drawRect(bar, size = size.copy(width = 3.dp.toPx())) }.semantics { this.selected = true } else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon)
+        IconTile(icon, ground = if (selected) Look.Surface else Look.Soft)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (pill != null) Pill(pill.first, pill.second, Modifier.padding(top = 4.dp))
             if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
         if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
-        Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
+        if (onClick != null) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
+    }
+}
+
+/** A short fact with its own small icon ("Owner only" with the padlock, "Changed" with the tick), in full ink: never a pale grey. */
+@Composable
+fun IconTag(icon: Int, text: String, modifier: Modifier = Modifier, ink: Color = Look.Muted, ground: Color = Look.Track) {
+    Surface(modifier, shape = RoundedCornerShape(Look.Chip), color = ground, contentColor = ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }))
+            Text(text, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -54,8 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection). */
-class Listed<out T>(val value: T?, val problem: String?, val offline: Boolean = false, val at: LocalDateTime = LocalDateTime.now())
+/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection) and [why] the server gave none. */
+class Listed<out T>(val value: T?, val problem: String?, val offline: Boolean = false, val at: LocalDateTime = LocalDateTime.now(), val why: com.example.erp.core.Why? = null)
 
 /**
  * The admin's lists against the server (rules in core `AdminLists`): [reader] for the lists and the receiver's test
@@ -77,7 +78,7 @@ class ServerAdminLists(
 
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Listed<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection) }
+        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)) }
         return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
     }
 
@@ -175,17 +176,20 @@ internal fun adminTone(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build. */
+/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build. [foot] stays under it, never scrolled away. */
 @Composable
-internal fun AdminPage(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     KeepOffScreenshots()
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopBar(onBack = onBack)
-            Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            content()
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TopBar(onBack = onBack)
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                content()
+            }
         }
+        foot?.invoke()
     }
 }
 
@@ -284,6 +288,9 @@ private fun PhonePage(
     DisposableEffect(phone.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
+    // SD13: while the outbox keeps a block of this person there is no form; once it is closed, the list is read again.
+    val held = heldDecision(setOf(AdminLists.BLOCK), phone.user, "user")
+    WhenHeldEnds(held, onFresh)
 
     fun send(what: KeptStep) {
         if (busy()) return
@@ -304,10 +311,11 @@ private fun PhonePage(
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.send(id, what.step, args) }
-                    // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
+                    // SD6 (S10): kept on the phone with its signature, so no Try again; a block in the words of People's.
                     if (result.kept) {
                         kept = null
-                        answer = StatusKind.WAIT to result.sentence
+                        done = true
+                        answer = StatusKind.WAIT to (if (what.step == PhoneStep.BLOCK) AdminPhone.KEPT else result.sentence)
                     } else when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(what.key)
@@ -368,6 +376,7 @@ private fun PhonePage(
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
+            held -> Notice(StatusKind.WAIT, AdminPhone.KEPT)
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })

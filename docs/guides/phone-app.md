@@ -109,6 +109,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
+- **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
+  "22-Dec" where the year is this one. The admin can choose another of the five forms in Phone App Settings
+  (`date_format`). The month names are fixed English ones, whatever the phone's language.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
@@ -166,6 +169,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
   result that cannot be read never takes the others with it. After "account disabled" or "no access" work that cannot
   be read is erased too, at the next unlock if the app is locked. A locked app is never taken for damaged work.
+- **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
+  waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
+  counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
+  may answer, and phones with the face part removed, each with the call its screen already made, so the business
+  system's permissions decide as before. A list that was cut says "or more"; one that could not be read says so, never
+  0. A setting is changed on its own page: the new value beside the one now, a reason, one fingerprint, then what the
+  system stored. The owner's settings open read only for everyone else. Jobs the app does not have yet say "Not in the
+  app yet" (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`).
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.
@@ -258,6 +269,7 @@ For the first 3 months the release app sends the app team a report of its own st
 | Site setting | `mobile_minimum_app_version` | none (`0.0.0`) | `number.number.number` |
 | Native Sign-in Settings (owner) | maximum age of a native sign-in | 30 days | 1 to 90 |
 | Field Face Settings (owner) | `days_without_sync_stop`, `days_without_contact_wipe`, `attestation_list_max_days` | 2, 7, 3 | 1 to 3, 1 to 30, 1 to 14 |
+| Phone App Settings (admin) | `date_format` | `dd-MMM-yy` | `dd-MMM-yy`, `d MMM yyyy`, `dd-MM-yyyy`, `dd/MM/yyyy`, `yyyy-MM-dd` |
 | The app (`core` `AppSettings`), until `bootstrap.settings` (P141) | lock minutes away, misses, hours offline | 3, 5, 12 | 1 to 30, 3 to 10, 1 to 24 |
 
 ## 6. SOPs and related guides

@@ -34,7 +34,7 @@ object OwnFace {
     /** The server's call (GET, as the signed-in person; answered only to this app's phone sign-in). */
     const val CALL = "erpnext_drive_integrations.custom_hr.face_api.own_face"
 
-    // Every text of the hint, in one place (the owner has them for agreement; change them here).
+    // Every text of the hint, in one place (agreed by the owner, 23 December 2026; change them here).
     const val CONSENT_TITLE = "A quick face hint at check-in?"
     const val CONSENT_YES = "Yes, keep my face on this phone"
     const val CONSENT_NO = "No, thanks"

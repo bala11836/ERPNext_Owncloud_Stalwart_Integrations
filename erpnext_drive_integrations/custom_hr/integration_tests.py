@@ -174,6 +174,8 @@ def run():
         frappe.set_user(boss)
         denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
         denied('a link needs its reason',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name))
+        denied('a draft is not linked',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker'))
+        frappe.set_user(hr);hr_day.submit();frappe.set_user(boss)
         linked=api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker')
         check('the project manager links the attendance HR recorded, with the reason',linked['attendance_record']==hr_day.name and linked['state']=='Under review')
         closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=linked['revision'],request_id='rq'+uuid.uuid4().hex)
@@ -188,6 +190,7 @@ def run():
         frappe.set_user(hr)
         frappe.set_user(a)
         denied('a rejected entry cannot be captured again',lambda:service.capture(dict(payload(wr.name),name=rejected['name'],revision=frappe.db.get_value('Field Attendance Entry',rejected['name'],'revision'))))
+        denied('a rejected entry cannot be sent again',lambda:service.submit_entry(rejected['name']))
         frappe.set_user(boss)  # the repeated request below is the approver's own
         again=api.review(doc.name,'Approve',request_id=rid)
         check('the same request ID answers the first answer',again.get('repeated') and again['attendance']==approved['attendance'])

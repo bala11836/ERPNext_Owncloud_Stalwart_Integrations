@@ -199,6 +199,7 @@ class PrivateNetworkTest {
         }
         val ahead = Reply.Answer(417, "The phone's clock is ahead.", mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD))
         assertEquals("P311: the one sentence of the server's own", "The phone's clock is ahead.", PrivateNetwork.refusal(ahead))
+        assertEquals("another refusal beside that reason", PrivateNetwork.REFUSED_KEY_SUSPENDED, PrivateNetwork.refusal(ahead.copy(fields = ahead.fields + ("code" to "key_suspended"))))
         assertEquals("not signed in", PrivateNetwork.REFUSED_SIGNED_OUT, PrivateNetwork.refusal(Reply.Answer(401)))
         assertEquals("a code the app does not know", PrivateNetwork.FAILED, PrivateNetwork.refusal(Reply.Answer(417, fields = mapOf("code" to "newer_code"))))
         assertEquals(PrivateNetwork.FAILED, PrivateNetwork.refusal(Reply.NoConnection("no signal")))

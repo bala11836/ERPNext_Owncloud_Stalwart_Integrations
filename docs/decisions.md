@@ -96,7 +96,12 @@ discussion that led to a decision is not repeated here.
   not before the wait it names is over. A change only partly done is said so. The name is shown only inside the open app,
   never in a notification or a log.
 - **A phone's clock that is ahead** is not "too late": every page that signs shows the server's own sentence about the
-  clock, "Allow a tablet again" and joining the company network included.
+  clock, "Allow a tablet again" and joining the company network included. Only with the code `signature_expired`: the same
+  reason beside another code never hides that refusal.
+- **While a page sends,** it stays until its own answer is read, also when the waiting list finishes the same change meanwhile.
+- **Known limits:** when the waiting list finishes a change while its page still waits after "busy", and the page's own next try gets no answer,
+  the change is kept once more without its name; the lines then say "a change made on this phone". When the server refuses such a change for a
+  reason that may pass, it stays kept and the reason is not shown; it ends as not made, made or could not be checked.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
 - **With P319 (`busy` and the reminder outside the app):** a page's try after a wait goes with the signature it was first sent

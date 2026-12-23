@@ -190,7 +190,7 @@ object Sessions {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> if (result.fields["code"] == "done") Said(TABLET_DONE, done = true) else Said(TABLET_UNREAD, false, keepId = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         // P311: the phone's clock is ahead: the server's own sentence, as on every page that signs.
-        result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> Said(result.sentence, false)
+        SignedDecision.clockAhead(result.fields) -> Said(result.sentence, false)
         code != null && tabletRefusal(code) != null -> Said(tabletRefusal(code)!!, false)
         result.outcome == Outcome.NOT_SIGNED_IN -> Said(SIGNED_OUT, false)
         result.outcome == Outcome.REFUSED || result.outcome == Outcome.NOT_ALLOWED -> Said(REFUSED, false)

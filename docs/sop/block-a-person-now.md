@@ -80,7 +80,11 @@ the Desk (System Alert).
     which is often too late.
   - The phone says "Your change was not made: ..." or "It could not be checked whether this was done: ...": block the
     person again.
+  - The phone says "Only a part of this was done: ... Do it again: blocking twice does no harm.": block the person again.
   - The phone says "This was done: ...": the block was carried out. Read the three steps in the Activity Log entry.
+  - The phone says "The company system has your change: ... If you are not sure that it worked, do it again: blocking
+    twice does no harm.": the block arrived, but its answer could not be read. Read the Activity Log entry; if there is
+    none or a step is missing, block the person again.
   - The alert "A block of a person was not finished" is open, or there is no Activity Log entry: block the person again,
     from another admin's phone if yours still keeps the first one and shows no block button.
 - **Blocked the wrong person:** lift as above and tell the person; the record stays.

@@ -296,7 +296,7 @@ private fun PhonePage(
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
     // SD13, SD22: while the outbox keeps a step on this person or phone there is no button; once it is closed, the list is read again.
     val held = heldWhere(setOf(AdminLists.BLOCK, AdminLists.LIFT)) { (phone.user != null && it["user"] == phone.user) || it["name"] == phone.name }
-    WhenHeldEnds(held, onFresh)
+    WhenHeldEnds(held && !onWay, onFresh) // not while this page sends: the answer is its own
 
     fun send(what: KeptStep) {
         if (busy()) return

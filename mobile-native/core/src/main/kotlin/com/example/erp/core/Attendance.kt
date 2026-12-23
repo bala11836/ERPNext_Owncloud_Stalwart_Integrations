@@ -770,7 +770,7 @@ class RefusalCodes(private val inner: Transport) : Transport {
     override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
         keep(trackingId, null)
         val reply = inner.call(method, args, trackingId)
-        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"].takeUnless { reply.fields["reason"] == SignedDecision.CLOCK_AHEAD })
+        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"].takeUnless { SignedDecision.clockAhead(reply.fields) })
         return reply
     }
 

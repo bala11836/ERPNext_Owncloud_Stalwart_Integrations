@@ -274,6 +274,7 @@ class SignedDecisionTest {
         assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
         assertFalse(SignedDecision.lateNotMade(item).ok)
         assertEquals("Not made of an item kept by an older app", "Your change was not made: a change made on this phone. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
+        assertEquals("nor hours that were never the limit", "Your change was not made: a change made on this phone. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null, limitMs = SignedDecision.RESEND_MS)).sentence)
         assertNull("a blocked worker may be in no list", SignedDecision.lateUnknown(item).about)
         fun opens(method: String, vararg args: Pair<String, String?>) = SignedDecision.lateMade(item.copy(method = method, args = mapOf(*args))).about
         assertEquals("app\ngrace_minutes", opens(AdminPhone.SETTING_SET, "page" to "app", "key" to "grace_minutes"))
@@ -306,6 +307,13 @@ class SignedDecisionTest {
         for (item in listOf(block(), block().copy(unsent = true)))
             assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, code) as Settled.Done).told.sentence)
         assertEquals("an ordinary approval sent later, by its document (SD18)", Told(id, "Not accepted: PE-1. $said", ok = false), (Outbox.settle(kept(), ahead, code) as Settled.Done).told)
+        // The reason beside another code: that refusal is kept, with its own code and words.
+        val other = RefusalCodes { _, _, _ -> Reply.Answer(417, "server words", mapOf("code" to "last_admin", "reason" to SignedDecision.CLOCK_AHEAD), frappe = true) }
+        val refused = Saver(Tracer(), other).save(id, "a", AdminLists.BLOCK, emptyMap())
+        val otherCode = other.take(id)
+        assertEquals("last_admin", otherCode)
+        assertEquals(emptyMap<String, String?>(), refused.fields)
+        for (item in listOf(block(), kept())) assertEquals(Outbox.settle(item, result(Outcome.REFUSED).copy(sentence = refused.sentence), "last_admin"), Outbox.settle(item, refused, otherCode))
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)

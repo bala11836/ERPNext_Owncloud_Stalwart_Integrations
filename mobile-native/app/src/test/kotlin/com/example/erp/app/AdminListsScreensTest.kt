@@ -710,4 +710,33 @@ class AdminListsScreensTest {
         }
         assertTrue(signed.isEmpty())
     }
+
+    /** SD22: the outbox finishes a kept step while its page still sends it: the page stays and reads its own answer. */
+    @Test
+    fun theOutboxFinishesAStepWhileItsPageSends_theAnswerIsStillRead() {
+        val answer = CountDownLatch(1).also { gate = it }
+        showPhones()
+        finishedWhileSending(AdminLists.LIFT, mapOf("name" to "FFP-2"), answer, compose::waitForIdle) {
+            tap("Engineer Two")
+            reason("Found it in the site office")
+            tap("Lift the removal with your fingerprint")
+            compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        }
+        shown("Lifted. The person can register this phone again.")
+        compose.onNodeWithText("Engineer Two", substring = true).assertExists()
+    }
+
+    @Test
+    fun theOutboxFinishesAReceiverStepWhileItsPageSends_theAnswerIsStillRead() {
+        val answer = CountDownLatch(1).also { gate = it }
+        answers += Reply.Answer(200, fields = mapOf("code" to "done"))
+        showReceivers()
+        finishedWhileSending(AdminLists.RECEIVER_REMOVE, mapOf("receiver" to "NCR-1"), answer, compose::waitForIdle) {
+            tap("Switch off Receiver One")
+            reason("Phone given back to office")
+            tap("Switch off the receiver with your fingerprint")
+            compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        }
+        shown("Switched off. It no longer receives number checks.")
+    }
 }

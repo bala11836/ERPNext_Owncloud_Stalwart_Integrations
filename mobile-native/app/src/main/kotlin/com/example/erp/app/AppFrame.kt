@@ -529,6 +529,8 @@ fun AppFrame(
     // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for, or the site of a waiting zone (the admin's start page); forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }
     fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about; fromConsole = false }
+    // SD22: "Open" on a line at the bottom draws its screen anew, also the one that is open already and for the same person as before.
+    var openTaps by remember { mutableIntStateOf(0) }
     // A step made in More or in one of its screens; null: back.
     fun openFromMore(to: Tool?, about: String? = null) {
         val job = tool == Tool.ADMIN_HOME && to != null
@@ -807,7 +809,7 @@ fun AppFrame(
         val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
-            val more = @Composable {
+            val more = @Composable { androidx.compose.runtime.key(openTaps) {
                 MoreScreen(
                     state, tools, tool, { openFromMore(it) }, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
@@ -821,7 +823,7 @@ fun AppFrame(
                     toInbox = if (Place.INBOX in places) ({ open(null); go(Place.INBOX) }) else null,
                     adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it }, onAdminJob = { job, about -> openFromMore(job, about) }, refresh = inboxChanged,
                 )
-            }
+            } }
             val onLead = { lead: Lead ->
                 when (lead) {
                     Lead.INBOX -> { fromCockpit = true; go(Place.INBOX) }
@@ -900,7 +902,7 @@ fun AppFrame(
                 missing?.let { words -> LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
                 OutboxLines(outbox, opens = { told ->
                     if (told.method == com.example.erp.core.SheetReview.METHOD) ({ fromCockpit = false; go(Place.INBOX) }).takeIf { Place.INBOX in places }
-                    else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about) } }
+                    else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about); openTaps++ } }
                 })
             }
             // The thin line along the top of the bottom bar.
@@ -1105,7 +1107,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PHONES) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) } }
+        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.RECEIVERS) {
@@ -1113,15 +1115,15 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PEOPLE) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { PeopleScreen(it, act, onLeave = { onTool(null) }, open = incident) } }
+        state.adminLists?.let { PeopleScreen(it, act, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.ADMIN_SETTINGS) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { AdminSettingsScreen(it, act, onLeave = { onTool(null) }, settingsVersion = state.settingsVersion, open = incident) } }
+        state.adminLists?.let { AdminSettingsScreen(it, act, onLeave = { onTool(null) }, settingsVersion = state.settingsVersion, open = incident) }
         return
     }
     if (tool == Tool.SITES) {
-        state.adminLists?.let { androidx.compose.runtime.key(incident) { SiteSetupScreen(it, act, onLeave = { onTool(null) }, first = incident) } }
+        state.adminLists?.let { SiteSetupScreen(it, act, onLeave = { onTool(null) }, first = incident) }
         return
     }
     if (tool == Tool.ZONES) {

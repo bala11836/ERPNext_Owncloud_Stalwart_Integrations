@@ -111,7 +111,7 @@ internal fun ChangePage(
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
-    WhenHeldEnds(held, onFresh)
+    WhenHeldEnds(held && !onWay, onFresh) // not while this page sends: the answer is its own
 
     fun send(change: AdminChange) {
         if (asking || onWay || AdminListIds.sending) return
@@ -450,7 +450,7 @@ private fun SettingPage(server: ServerAdminLists, sign: Sign, item: AdminSetting
     // Review 7: held by page and key (two pages may share a key).
     val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     // Here, not only on the page below: opened while held, that page goes with the hold, and this one still shows the old value.
-    WhenHeldEnds(held, onFresh)
+    WhenHeldEnds(held && !AdminListIds.sending, onFresh)
     if (item.mayChange && (confirming || held)) {
         SettingConfirm(
             server, sign, item, value, reason, { reason = it }, held, onBack = { if (confirming) confirming = false else onBack() }, onFresh,

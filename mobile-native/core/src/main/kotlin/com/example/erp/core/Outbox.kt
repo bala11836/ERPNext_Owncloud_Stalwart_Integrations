@@ -463,7 +463,7 @@ object Outbox {
     private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
         !SignedDecision.late(item) -> null
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
-        result.outcome == Outcome.REFUSED && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> SignedDecision.lateClock(item, result.sentence)
+        result.outcome == Outcome.REFUSED && SignedDecision.clockAhead(result.fields) -> SignedDecision.lateClock(item, result.sentence)
         result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
             if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
         result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
@@ -479,7 +479,7 @@ object Outbox {
             // SD17 (b137): `busy` is never final (the server kept nothing under the ID): kept and sent again like `in_progress`.
             code == "in_progress" || code == SignedDecision.BUSY -> Settled.Keep(stop = false)
             // P311: the phone's clock is ahead: the server's own sentence, for an approval sent later too.
-            item.decision != null && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. ${result.sentence}", ok = false))
+            item.decision != null && SignedDecision.clockAhead(result.fields) -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. ${result.sentence}", ok = false))
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
             item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))

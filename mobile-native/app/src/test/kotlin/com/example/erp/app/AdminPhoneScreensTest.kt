@@ -112,8 +112,12 @@ class AdminPhoneScreensTest {
             else -> Reply.Answer(404)
         }
     }
+    /** Set: the answer to a change waits until the test lets it go. */
+    @Volatile
+    private var gate: java.util.concurrent.CountDownLatch? = null
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
+        gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done"))
     }
     private val server = ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" })
@@ -687,5 +691,60 @@ class AdminPhoneScreensTest {
         absent(Tool.ADMIN_HOME.title)
         absent(Tool.PEOPLE.title)
         absent(Tool.SITES.title)
+    }
+
+    /** SD22: the outbox finishes a kept change while its page still sends it: the page stays and reads its own answer. */
+    @Test
+    fun theOutboxFinishesASettingWhileItsPageSends_theAnswerIsStillRead() {
+        val answer = java.util.concurrent.CountDownLatch(1).also { gate = it }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        finishedWhileSending(AdminPhone.SETTING_SET, mapOf("page" to "app", "key" to "grace_minutes", "value" to "20"), answer, compose::waitForIdle) {
+            tap("Grace minutes")
+            reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("20")
+            tap("Next")
+            type("Reason", "Traffic in the rains")
+            tap("Change it with your fingerprint")
+            compose.waitUntil(WAIT_MS) { writes().size == 1 }
+        }
+        shown("Saved. Grace minutes: 15 -> 20.")
+    }
+
+    /** SD22: "Open" on the line at the bottom leads to that person's page each time, also from People's own list after the first time. */
+    @Test
+    fun openOnTheLine_leadsToTheSamePersonAgain() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val now = 1_800_000_000_000L
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "me@example.com" }; it.phoneClock = { com.example.erp.core.ClockMark(now, 50_000, 3) } }
+        // Changed meanwhile (SD23): told at once, with "Open".
+        val changed = Transport { method, _, _ ->
+            if (method == com.example.erp.core.Requests.STATUS) Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            else Reply.Answer(417, "changed", mapOf("code" to "stale_decision"), frappe = true)
+        }
+        try {
+            compose.setContent {
+                ErpTheme(Palettes.LIGHT) {
+                    val state = FrameState(
+                        Palettes.LIGHT, testBuild = false, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                        adminLists = server, adminPhone = true,
+                    )
+                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                }
+            }
+            for (id in listOf("req-changed-00000001", "req-changed-00000002")) {
+                absent("Take the role Field Supervisor away")
+                assertTrue(box.keepDecision(AdminPhone.ROLE_SET, mapOf("user" to "eng@example.com", "role" to "HR User", "request_id" to id), id, "eyJ1Ijoi.MEUCIQ"))
+                box.flush(changed, changed, Tracer(), now = { now }, pause = {})
+                waitFor("The account has changed meanwhile")
+                compose.onNode(hasText("Open") and hasClickAction()).performClick()
+                shown("Take the role Field Supervisor away")
+                reach(compose.onNodeWithContentDescription("Back")).performClick()
+                shown("Engineer One")
+            }
+        } finally {
+            box.forget()
+            OutboxStoreTest.newStore()
+            Session.lock()
+        }
     }
 }

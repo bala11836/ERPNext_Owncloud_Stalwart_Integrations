@@ -54,6 +54,8 @@ class SignOutPageTest {
     fun restore() {
         screen?.pause()?.stop()?.destroy()
         Account.wipeStepFault = {}
+        Account.afterWipeStep = {}
+        Account.noteWritten = { _, run -> run() }
         Account.noteStuck = false
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         SignupStore.forget(app)
@@ -119,6 +121,44 @@ class SignOutPageTest {
         open()
         absent(REQUEST)
         drawn(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** The storage refuses the note: only this run knows of the wipe. Freed meanwhile, coming back to the app finishes it. */
+    @Test
+    fun aRefusedNoteIsTriedAgainWhenTheAppComesBackToTheFront() {
+        val runs = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        account.signOut(null)
+        assertTrue(Account.noteStuck)
+        Account.afterWipeStep = { if (it == 0) runs += Thread.currentThread() }
+        open()
+        compose.waitUntil(20_000) { runs.size == 1 }
+        assertTrue("still refused, still held", account.wipeHolds()) // waits for the run above
+        drawn(Account.SIGNOUT_UNFINISHED)
+        screen!!.pause().stop()
+        Account.noteWritten = { _, run -> run() } // the person freed some space
+        runs.clear()
+        screen!!.restart().start().resume()
+        compose.waitUntil(20_000) { !Account.wipeDue(app) && account.door == com.example.erp.core.Door.Out(Account.SIGNED_OUT) }
+        compose.waitForIdle()
+        drawn(Account.SIGNED_OUT)
+        assertEquals(1, runs.size)
+        assertFalse("off the main thread", runs.single() === android.os.Looper.getMainLooper().thread)
+    }
+
+    /** With the note on the storage the next start does it (and is counted): coming back runs nothing. */
+    @Test
+    fun aNotedWipeWaitsForTheNextStart() {
+        Account.wipeStepFault = { if (it == 3) error("still broken") }
+        account.signOut(null)
+        assertFalse(Account.noteStuck)
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        open()
+        screen!!.pause().stop().restart().start().resume()
+        Thread.sleep(300) // a run off the main thread would have begun
+        compose.waitForIdle()
+        assertEquals(0, ran)
     }
 
     private companion object {

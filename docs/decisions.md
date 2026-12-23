@@ -4,6 +4,44 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A call the database undid is no longer answered as done (22 December 2026)
+
+- **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
+  is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is
+  rolled back too, and the call is answered `in_progress`: no result is kept, and the same request sent again carries it
+  out, as long as the server still takes its signature. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
+  comes back after any failure without a code, for the rest of its own time (`request_log.give_back`), so that resend is
+  not refused; after a refusal, which has a code, it stays used up. A resend after that time is refused as any late one
+  is: the person checks in again.
+- **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
+  not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
+  not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and
+  doing it again is harmless.
+- **One check instead of one per step:** many helpers log their own error and go on (a log row, an alert, a notice). One
+  check where every write that goes through the request log ends covers them all. It also lets the other steps of a
+  block run first, so the key is suspended at once, not only at the resend. A lock wait that ran out undoes one
+  statement only, so that step's own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
+  step failed (`send_token_not_ended`); while one is left, `ended_here` is false in every answer. The log file names the
+  undone call and its request ID, since the rollback removes the steps' own Error Log rows.
+- **A half-done block is not forgotten (owner's go, 22 December 2026):** the rollback also takes the block's Activity Log
+  row and alert. So after it one critical admin alert is written and kept, without a name: "A block of a person was not
+  finished. Open the app and block the person again." One per person; a block with every step done closes it. A send-only
+  token that is left cannot be ended at the sign-in service, so the alert of a failed step says for it: "Not done: this
+  person's phone may still send waiting work. Block the person again." Whether one is left is looked at after the sign-in
+  service was asked, and a look that fails counts as one left and stops nothing.
+- **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
+  it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
+  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
+  asks for the fingerprint once more, but the same request ID goes with the signature already made for it
+  (`Decisions.header`), so the same limit holds. The undo also makes the send-only token live again. The sign-in service accepts a suspend of a key that is suspended
+  already (tried on a test sign-in service), so a second block answers `done`.
+- **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
+  call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
+- **Where:** `custom_hr/request_log.py` (`once`, `_tell_undone`), `custom_hr/admin_tools.py` (`_end_sessions`, `tell_unfinished`),
+  `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
+  `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
+  SOP [block a person now](sop/block-a-person-now.md).
+
 ### Phone app: a download deletes its own file when the app is locked (22 December 2026)
 
 - **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download
@@ -13873,14 +13911,45 @@ check themselves in keep their existing workflows.
   and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
   people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
   marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
-  attendance), a face capture that was rejected before it became an entry, and who submits a draft Attendance that
-  someone else saved.
+  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
   `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
   `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
   `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
   AI-assisted by Claude Code.
+
+### Attendance drafts, a Half Day with a leave type, and a rejected entry sent again (P325 follow-up, 22 December 2026)
+
+- **Decided (owner's agent, 22 December 2026, on #484):** "yes, all three, in one follow-up PR. They are gaps against
+  rules already agreed: one person doesn't record their own mark, and a rejection is final."
+- **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
+  or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
+  worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below). Payroll keeps its own refusal at
+  the submit (`payroll_done`).
+- **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
+  the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
+  refuses a draft (`attendance_not_submitted`, the code and sentence `record_day` had) in the app's review, the Desk
+  form and `record_day`. It is asked at every review, so a problem a draft was linked to before this change is not
+  closed until HR submits the draft, or the link is replaced or removed. Drafts already left behind (linked to a
+  closed problem, or of a field worker with no problem HR may still record) are listed by two read-only queries in the
+  guide's release checks, run before the deploy on the old version, which still lets HR submit them.
+- **Half Day with a leave type:** Frappe HR does not stop it. HRMS v16.60.2 (`hrms/hr/doctype/attendance/attendance.py`,
+  `check_leave_record`, lines 197 to 206) only shows "No leave record found" and saves it. A Half Day is therefore a
+  leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
+  asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
+  an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854).
+- **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
+  back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
+- **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
+- **Where:** guide `docs/guides/field-attendance.md`, SOPs `docs/sop/attendance-exception-review.md` and
+  `docs/sop/attendance-approval.md`; `custom_hr/guards.py` (`leave_day`, `validate_attendance`,
+  `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
+  `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
+  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
@@ -14320,8 +14389,8 @@ check themselves in keep their existing workflows.
   still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
   Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
   on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
-  (the erase button agreed on 22 December 2026, its own pull request; until then, the app's storage cleared in the
-  phone's settings, or the app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  (the erase button of the entry of 22 December 2026 below, the app's storage cleared in the phone's settings, or the
+  app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
   finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
   was stored again and the next person could have gone on with it.
 - **Together with P331's sign-out mark (22 December 2026, the owner's agent's four points for this merge):** both stay.
@@ -14332,24 +14401,93 @@ check themselves in keep their existing workflows.
   closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
   files and their key count as the other keys do (`PhoneReports.forget`).
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
-- **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
-  try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
-  person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
-  user ID, lock numbers) can stay. A sign-in key is deleted by its name only by the first run of a wipe, which clears
-  the records; a rerun finds one that stayed only in the chip's list, and Android gives an empty list when its key store
-  cannot list (read in its source for 9, 11, 12 and 16). So a rerun can miss such a key, but only when the list fails
-  while the deletions work; it has no record and signs nothing. A phone being registered for face work at the very moment
-  of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this
-  change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe`
-  the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
-  network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
-  runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
+- **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
+  blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
+  stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
+  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
+  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
+  Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
+  the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
+  it by its name (in the change of the entry of 22 December 2026 below), because Android gives an empty list when its
+  key store cannot list (read in its source for 9, 11, 12 and 16). Only a key that has no record is found in the chip's
+  list alone; it signs nothing. A phone being registered for face work at the very moment of a wipe can make its new
+  face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this change); the next wipe takes
+  it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face files and the team's
+  marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the
+  safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything
+  can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
   `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
   `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
   `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
   `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
+
+### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
+
+- **Decided (owner and MD, 22 December 2026, on #225):** the owner's "go" to item 5: "after 3 failed starts of the
+  sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
+  a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
+  stuck sign-out".
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
+  `EraseActivity` comes in place of the app: one button, one question, then
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed,
+  except the order for the sign-in keys (below). The offer needs a due wipe, and while one is due nobody can be signed
+  in; no link, alert or intent leads to the page. The question is not kept over a restart, so an erase always takes two
+  taps. Texts in one place (`EraseWords`).
+- **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
+  private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
+  and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
+- **What counts, decided while building and in the security review of 22 December 2026:** a start by an alert or a
+  background job counts, as the wipe really ran. The count is written before the wipe runs, so a start whose wipe never
+  came back (a key chip that does not answer has Android end the app) counts too; it goes only with a finished wipe. From
+  the fourth start on the wipe runs beside the app's start, which waits five seconds for it, and then the page comes even
+  while the wipe still hangs. The page therefore is a screen of its own and never asks for the account, which the hanging
+  wipe holds; should the wipe finish after all, the app opens as after any sign-out. If the storage refuses the count
+  twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
+  so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
+  P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
+  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
+  earlier sign-out.
+- **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
+  running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
+  a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
+  reruns (the limit of 21 December).
+- **While the wipe is unfinished nothing is taken for the earlier person (security review of 22 December 2026):** a wipe
+  that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
+  reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
+  nothing; the send job did already. A push that asks for a phone report (P331) finds nobody signed in.
+- **A sign-in key that stays keeps its record for the rerun (the owner's agent's re-review of the wipe, 22 December
+  2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
+  gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
+  came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+- **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
+  server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
+  with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
+  earlier person's alerts, until that person registers another phone, somebody signs in on this phone at the same
+  delivery address, Google reports the address gone, or it was not seen for 90 days. The phone shows none of them, and
+  after the erase its copies and key are gone.
+- **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
+  choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
+  the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
+  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
+  app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
+  take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
+  that screen lives; the next one offers it again.
+- **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`,
+  `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

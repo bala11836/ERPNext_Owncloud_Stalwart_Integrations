@@ -20,6 +20,26 @@ discussion that led to a decision is not repeated here.
 - **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
   (`lock.idle_minutes`). AI-assisted by Claude Code.
 
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is

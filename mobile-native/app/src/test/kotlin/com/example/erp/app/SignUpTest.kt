@@ -364,6 +364,8 @@ class SignUpTest {
 
     @After
     fun stop() {
+        Account.wipeStepFault = {}
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         server.close()
         sso.close()
         assertEquals("the pretend servers' own checks", emptyList<Throwable>(), server.errors + sso.errors)
@@ -1880,5 +1882,168 @@ class SignUpTest {
         handLink = true
         desk.poll(keys)
         assertTrue(desk.hasKey)
+    }
+
+    /** P323: a sign-out's wipe left unfinished, with a step that still fails. */
+    private fun wipeCannotFinish() {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 3) throw IllegalStateException("broken step") }
+    }
+
+    /** P323 (Opus re-review of 8d02ee56a, 1): an invitation while a wipe cannot finish is never opened nor spent. */
+    @Test
+    fun p323_anInvitationIsNotSpentWhileAWipeCannotFinish() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        wipeCannotFinish()
+        desk.poll(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("the invitation was never opened", sso.requests.none { it.path.endsWith("/${Signup.FLOW}/") })
+        assertTrue("no key made", keys.names.isEmpty())
+        assertNull("no key sent", sentKey)
+        assertNull("no key written", SignupStore(app).keyId)
+        assertTrue(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 1): "Make my key" with nobody's data named (the earlier person is not known)
+     * while a wipe cannot finish: no key, nothing sent, nothing written, the sign-out's sentence shown.
+     */
+    @Test
+    fun p323_makeMyKeyMakesNoKeyWhileAWipeCannotFinish() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        keys.cancelMaking = true
+        desk.poll(keys)
+        assertEquals(SignupDesk.NOT_MADE, desk.trouble)
+        keys.cancelMaking = false
+        val before = sso.requests.size
+        val made = keys.names.size
+        wipeCannotFinish()
+        desk.makeAgain(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertEquals("no call to the sign-in service", before, sso.requests.size)
+        assertEquals("no key made", made, keys.names.size)
+        assertNull("no key sent", sentKey)
+        assertNull("no key written", SignupStore(app).keyId)
+        assertTrue(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): a wipe that finishes on its rerun at the invitation took the
+     * open request; it is not stored again and its invitation is not used: the next person asks for their own.
+     */
+    @Test
+    fun p323_aWipeFinishedAtTheInvitationNeverGoesOnWithTheEarlierRequest() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        desk.poll(keys)
+        assertFalse("finished on the rerun", Account.wipeDue(app))
+        assertNull("not stored again", SignupStore(app).record)
+        assertNull("nor in memory", desk.record)
+        assertTrue("the invitation was never opened", sso.requests.none { it.path.endsWith("/${Signup.FLOW}/") })
+        assertTrue("no key made", keys.names.isEmpty())
+        assertFalse(desk.hasKey)
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+    }
+
+    /** P323 (Opus re-review of 798c37461, 2): no request is sent while a wipe cannot finish; once it can, the same tap sends. */
+    @Test
+    fun p323_aRequestIsSentOnlyOnceNoWipeIsLeft() {
+        wipeCannotFinish()
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REQUEST).isEmpty())
+        assertEquals("no fingerprint asked", 0, keys.asked)
+        Account.wipeStepFault = {}
+        desk.send(form, keys, size = 640 to 480)
+        assertFalse("finished on the rerun", Account.wipeDue(app))
+        assertEquals("sent once the wipe finished", 1, sent(Signup.REQUEST).size)
+        assertFalse(desk.trouble == Account.SIGNOUT_UNFINISHED)
+    }
+
+    /**
+     * P323 (Opus re-review of 798c37461, 3): "Make my key" after a lost answer opens the invitation again (not the key
+     * step): while a wipe cannot finish, it is not opened.
+     */
+    @Test
+    fun p323_makeMyKeyDoesNotOpenTheInvitationAgainWhileAWipeCannotFinish() {
+        promptFails = 1
+        approve()
+        assertTrue(desk.enrolling)
+        val step = SignupDesk::class.java.getDeclaredField("step").apply { isAccessible = true }.get(desk)
+        assertFalse("the invitation branch, not the key step: $step", step is KeyFlow.Step.MakeKey)
+        val before = sso.requests.size
+        wipeCannotFinish()
+        desk.makeAgain(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertEquals("no call to the sign-in service", before, sso.requests.size)
+        assertFalse(desk.hasKey)
+    }
+
+    /** P323: an invitation that belongs to no open request (test builds) still goes on once the wipe finished on its rerun. */
+    @Test
+    fun p323_aTestInvitationGoesOnOnceTheWipeIsFinished() {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
+        assertFalse(Account.wipeDue(app))
+        assertTrue(desk.hasKey)
+    }
+
+    /**
+     * P323 (the owner's agent's review, 22 December 2026): the wipe could not delete the earlier person's open request:
+     * neither this desk nor the one after a restart holds it, asks its `status` or gets its invitation, before the wipe
+     * is finished and after.
+     */
+    @Test
+    fun p323_aRequestTheWipeCouldNotDeleteIsNeverTheNextPersons() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 6) throw IllegalStateException("the sign-up's file") }
+        assertTrue(account.wipeHolds())
+        assertNotNull("still on the storage", SignupStore(app).record)
+        assertNull("not in memory", desk.record)
+        val asked = sent(Signup.STATUS).size
+        desk.poll(keys)
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
+        assertNull("nor after a restart", fresh.record)
+        fresh.poll(keys)
+        Account.wipeStepFault = {}
+        assertFalse("finished", account.wipeHolds())
+        fresh.poll(keys)
+        assertEquals("its status is never asked", asked, sent(Signup.STATUS).size)
+        assertNull(SignupStore(app).record)
+        assertTrue("no key made", keys.names.isEmpty())
+        assertNull(fresh.record)
+    }
+
+    /** P323 (Opus review of dadb92dd3, 2): no re-key request and no fingerprint question while a wipe cannot finish. */
+    @Test
+    fun p323_noRekeyWhileAWipeCannotFinish() {
+        wipeCannotFinish()
+        desk.rekey(rekeyForm, keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REKEY_REQUEST).isEmpty())
+        assertEquals("no fingerprint asked", 0, keys.asked)
+    }
+
+    /** P323 (Opus review of dadb92dd3, 3): once the wipe is finished, the earlier sentence goes; only the form's problems stay. */
+    @Test
+    fun p323_theSignOutSentenceGoesOnceTheWipeIsFinished() {
+        wipeCannotFinish()
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        Account.wipeStepFault = {}
+        desk.send(form, keys, size = 10 to 10) // a photo too small: a problem of the form
+        assertFalse(Account.wipeDue(app))
+        assertTrue("the form's problem is said", desk.problems.isNotEmpty())
+        assertNull("no sign-out sentence left beside it", desk.trouble)
+        assertTrue("nothing sent", sent(Signup.REQUEST).isEmpty())
     }
 }

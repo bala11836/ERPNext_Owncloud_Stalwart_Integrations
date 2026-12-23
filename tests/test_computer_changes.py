@@ -1093,6 +1093,44 @@ class EveryPage(RealPages):
                 self.assertEqual(self.request(api.admin_setting_set, **body)['code'], 'done')
                 self.assertEqual(json.loads(self.versions[-1].settings)[page][held], float(good))
 
+    def test_the_settings_that_came_since_are_held_as_the_others(self):
+        """P298, P336 and P349's settings. One the newest version does not know yet stops nobody; after the first save an
+        owner's one written around the page is named and stops every other change; an admin's number never does."""
+        self.owner = True
+        doctype, key = self.found['app'][0], 'remind_hours'
+        owners = {'own_face_hint': 'yes', 'speed_record': 'no', 'speed_record_people_off': f'{ADMIN}\n{ADMIN2}'}
+        self.assertLessEqual(set(owners), set(self.found['app'][2]))
+        self.assertNotIn('drawn_max_area_m2', self.found['app'][2])
+        around = lambda: app_settings.written_around('app', fake.get_single(doctype).get)  # noqa: E731
+        change = lambda value: admin_phone.change_setting('app', key, value, REASON)['value']  # noqa: E731
+        self.phone()
+        with mock.patch.object(presence, 'guard'):
+            fake.get_single(doctype).save()
+            version = json.loads(self.versions[-1].settings)
+            for name in (*owners, 'drawn_max_area_m2'):  # a version from before these settings
+                del version['app'][name]
+            self.versions[-1]['settings'] = json.dumps(version)
+            app_settings.forget_newest()
+            self.singles[doctype].update(owners, drawn_max_area_m2='50000')
+            self.assertEqual(around(), [])
+            self.assertEqual(str(change('5')), '5')  # this save writes them into the newest version, the list too
+            app_settings.forget_newest()
+            self.assertEqual({n: json.loads(self.versions[-1].settings)['app'][n] for n in owners},
+                             {**owners, 'speed_record_people_off': [ADMIN, ADMIN2]})
+            self.assertEqual(around(), [])
+            for name, bad in (('own_face_hint', 'no'), ('speed_record', 'yes'), ('speed_record', 'maybe'),
+                              ('speed_record_people_off', ''), ('speed_record_people_off', ADMIN)):
+                with self.subTest(name=name, bad=bad):
+                    self.singles[doctype][name] = bad
+                    self.assertEqual(around(), [name])
+                    self.keep()  # as written straight into the database
+                    label = app_settings.BY_KEY[name].label
+                    self.assertIn(label, self.turned_away('setting_invalid', admin_phone.change_setting, 'app', key, '6', REASON))
+                    self.singles[doctype][name] = owners[name]
+            self.singles[doctype]['drawn_max_area_m2'] = '60000'
+            self.assertEqual(around(), [])
+            self.assertEqual(str(change('6')), '6')
+
     def test_a_time_with_more_text_is_refused(self):
         for value in ('7:5:', '07:05:00 tonight', '07:05 07:06', '07:05:00:00', '24:00', '7', '07:0x'):
             self.turned_away('setting_invalid', api.computer_change_start, 'notifications', 'day_start', value, REASON)

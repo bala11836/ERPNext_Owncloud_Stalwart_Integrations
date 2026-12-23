@@ -15143,10 +15143,11 @@ check themselves in keep their existing workflows.
   - **After "account disabled" or "no access"** the kept site walk and the leave request kept as a draft go too: after the
     team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing
     goes until the next unlock. Stopped half way, it goes on: the server refuses again, or the note of the erase still
-    stands. When the phone cannot write the removal (storage full), the note stays too, and how many went is said only
-    once the erase is done, with the server's next refusal when the sign-in is still held ("no access"). Somebody let in
-    again: an erase still due is finished before the app opens, so it never takes work kept after that. A page still open
-    puts nothing back. Every other ending keeps both for the next sign-in, as
+    stands. When the phone cannot write the removal (storage full), how many went is said only once the erase is
+    done, with the server's next refusal when the sign-in is still held ("no access"). The note stays until then; while a
+    sign-in is held it goes as soon as the open app holds nothing of the old work, and a server that still refuses erases
+    again. Somebody let in again: an erase still due is finished before the app opens, so it does not take work kept after
+    that (one exception under "Known limits"). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
     before.
   - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
     word of them. Chat's store opens only when the person opens Chat, so for everybody whose chat is signed in and who did not
@@ -15157,7 +15158,9 @@ check themselves in keep their existing workflows.
   write.
 - **Known limits:** a site time that cannot be read cannot be removed by the person without a sign-out, although the
   line says not to sign out (a question for the owner). How many went after an erase the phone could not write
-  is not said to a person who is let in again before it was said. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
+  is not said to a person who is let in again before it was said. The note of a due erase is in another file than the work:
+  when that file cannot be written either as the person is let in again, new work is saved after that, and the app ends
+  before it writes the file once more, the next unlock takes the new work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled": it was not among the four points.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) go to him with the pull request.

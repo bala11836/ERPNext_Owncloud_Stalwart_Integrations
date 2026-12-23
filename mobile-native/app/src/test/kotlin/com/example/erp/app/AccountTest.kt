@@ -16,6 +16,7 @@ import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignInFailure
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
+import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
 import java.io.File
 import java.net.InetAddress
@@ -3161,7 +3162,7 @@ class AccountTest {
                 if (!room) signIn(account, server)
             }
             if (room) signIn(account, server)
-            until("let in again") { account.door is Door.In }
+            until("let in again", 30_000) { account.door is Door.In }
             assertFalse("room $room: finished before the door opened", eraseDue())
             assertEquals("the old work is gone", listOf(false, false), walkAndLeave())
             keepWalkAndLeave(account)

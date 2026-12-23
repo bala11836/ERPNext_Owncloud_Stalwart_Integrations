@@ -600,10 +600,10 @@ class TasksScreensTest {
         tap("1 day later")
         type("Reason (needed)", "The auditor comes later")
         tap("Move the due date with your fingerprint")
-        assertEquals(listOf("Give to Worker A: Check the fire extinguishers", "Move the due date to 2 Dec 2026: File the monthly safety report"), signed)
-        shown("The due date is now 2 Dec 2026.")
+        assertEquals(listOf("Give to Worker A: Check the fire extinguishers", "Move the due date to 02-Dec-26: File the monthly safety report"), signed)
+        shown("The due date is now 02-Dec-26.")
         tap("Back to the task")
-        shown("Due date moved from 25 Nov 2026 to 2 Dec 2026 by Department head D")
+        shown("Due date moved from 25-Nov-26 to 02-Dec-26 by Department head D")
         shown("The auditor comes later")
     }
 
@@ -771,8 +771,8 @@ class TasksScreensTest {
         tap("New task")
         absent("No due date")
         repeat(8) { tap("1 day earlier") }
-        shown("30 Nov 2026")
-        absent("29 Nov 2026")
+        shown("30-Nov-26")
+        absent("29-Nov-26")
     }
 
     /** The buttons are the server's `can` list, even where the app's own rules would offer more (#169 `can`). */
@@ -884,7 +884,7 @@ class TasksScreensTest {
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
         repeat(8) { tap("1 day earlier") }
-        shown("30 Nov 2026")
+        shown("30-Nov-26")
         tap("Add with your fingerprint")
         shown("No answer came back")
         shownNow = now.plusDays(1).withHour(0).withMinute(5)
@@ -1026,7 +1026,7 @@ class TasksScreensTest {
         tap("Finished tasks")
         heading("Finished tasks")
         shown("Finished in the last 30 days, newest first: 2.")
-        shown("Finished 29 Nov 2026")
+        shown("Finished 29-Nov-26")
         tap("Show more")
         shown("Tasks are not open to you. Ask your admin.")
         shown("Fixed the gate")

@@ -191,8 +191,8 @@ class ServerFaceRegisterTest {
             FacePerson("EMP-9", "Worker Nine", WorkerFace.NOT_REGISTERED, false, FaceRegistration.REMOVED, java.time.LocalDate.of(2026, 11, 28)),
         ))
         show(hrOrAdmin = true)
-        shown("Worker Three · face replaced on 30 Nov 2026")
-        shown("Worker Nine · face removed on 28 Nov 2026: the worker left the company")
+        shown("Worker Three · face replaced on 30-Nov-26")
+        shown("Worker Nine · face removed on 28-Nov-26: the worker left the company")
         assertEquals(0, compose.onAllNodesWithText("Remove", substring = true).fetchSemanticsNodes().size)
         assertEquals("a removed face is not registered again here", 0, compose.onAllNodesWithText("Register Worker Nine").fetchSemanticsNodes().size)
         assertEquals(0, saved.size)
@@ -258,7 +258,7 @@ class ServerFaceRegisterTest {
         }
         val server = com.example.erp.app.ServerAttendance(reader, com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, com.example.erp.core.Tracer())
         val got = server.facePeople(listOf("S1"), "EMP-SUP").list!!
-        assertEquals(listOf("face replaced on 30 Nov 2026", "face removed on 28 Nov 2026: the worker left the company"), got.map(FaceRegistration::stateWords))
+        assertEquals(listOf("face replaced on 30-Nov-26", "face removed on 28-Nov-26: the worker left the company"), got.map(FaceRegistration::stateWords))
     }
 
     /**

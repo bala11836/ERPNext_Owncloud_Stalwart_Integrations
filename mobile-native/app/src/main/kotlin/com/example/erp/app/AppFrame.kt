@@ -273,7 +273,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     PHONES("Phones", "Phones that hold workers' faces: remove the face part of a lost phone, or lift it.", R.drawable.ic_phone_lock, Group.ADMIN),
 
     /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
-    RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
+    RECEIVERS("Number-check receivers", "Phones set up for number checks. In this version you can only switch them off.", R.drawable.ic_phone, Group.ADMIN),
 
     /** b113 (A1): people, their roles and their accounts; the admin only, on a server with these calls (core AdminPhone). */
     PEOPLE("People", "Give or take a role, switch an account off or on.", R.drawable.ic_person, Group.ADMIN),

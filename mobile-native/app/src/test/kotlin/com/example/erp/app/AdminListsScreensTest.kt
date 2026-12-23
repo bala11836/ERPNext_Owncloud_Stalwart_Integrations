@@ -545,6 +545,8 @@ class AdminListsScreensTest {
         for (gone in listOf("Add a receiver phone", "Send the test message", "send the test message", "Switch on Receiver", "in use", "In use", "Silent", "Phones that receive")) absent(gone)
         checkLayout("receivers, cannot hear")
         tap("Switch off Receiver One")
+        shown("Its number is no longer given to people.")
+        absent("It stops receiving")
         absent("switch it on again")
         reason("No number checks now")
         tap("Switch off the receiver with your fingerprint")

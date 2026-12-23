@@ -236,7 +236,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
                 MainButton("Try again", { send(keptStep.first, keptStep.second) })
             }
             else -> {
-                if (step == ReceiverStep.REMOVE) Notice(StatusKind.WARN, "It stops receiving the text messages of number checks." + if (hears) " You can switch it on again later." else "")
+                if (step == ReceiverStep.REMOVE) Notice(StatusKind.WARN, if (hears) "It stops receiving the text messages of number checks. You can switch it on again later." else "Its number is no longer given to people.")
                 else Text("The SIM must be in the person's own Android key phone. It waits for its test message after this.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 if (step == ReceiverStep.ADD && row == null) LineField("Their sign-in mail address", user, { user = it.take(AdminLists.USER_MAX) }, KeyboardType.Email)
                 if (step == ReceiverStep.ADD) LineField("Number of the SIM in their phone", number, { number = it.take(AdminLists.NUMBER_MAX) }, KeyboardType.Phone)

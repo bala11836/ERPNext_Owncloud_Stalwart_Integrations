@@ -24,8 +24,10 @@ discussion that led to a decision is not repeated here.
   The admin's page says that this version cannot receive number checks and offers only "Switch off". With every receiver switched off a check does not start ("Number checks are not
   switched on yet."), and then the project manager's list in the app does not show the person either: it shows only who
   used up the day's tries.
-- **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping. A
-  way without the permission is being looked at.
+- **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping.
+- **What comes next (owner, #225, 23 December 2026, comment 7989826150):** after the four-phone test first the in-person
+  check without failed tries before it, then a one-hour test of SMS Retriever and of a missed call. The way of receiving
+  is not chosen yet: the owner chooses on the results.
 - **An updated phone:** messages an earlier version had sealed are still handed over; each hand-over also counts at the
   server as a sign of life for three check-ins' time. Sign-out, a wipe and the end of the receiver role empty them.
   Android drops a permission the new version does not declare; the app no longer names the old listener.

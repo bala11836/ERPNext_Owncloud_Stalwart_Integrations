@@ -354,8 +354,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   save, decision) only when it is the one the sign-up names as this person's enrolled key; any other key record on the
   phone signs nothing, and a key the sign-up gives up (a new key asked for, or refused by the sign-in service) is
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
-  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, a sealed leave draft, site
-  entry and exit times, the receiver's messages, team marks refused for good); a key erase, another person and `no_access` erase them too. An outbox that
+  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, the signed
+  fences drawn on the map (read from the safe when the question opens), a sealed leave draft, site
+  entry and exit times, the receiver's messages, team marks and drawn fences refused for good; past the offline hours only how many); a key erase, another person and `no_access` erase them too. An outbox that
   cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
   the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
@@ -545,7 +546,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     chip does not delete, still lists or does not answer about is a failing step too. While it is not
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
-    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses the note (full), the file of the kept copies, the opened files and the kept site maps (P298) are deleted first to make room; if it still
     refuses, every step runs, nobody signs in on that run, and the note is written after the steps, for the next
     start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
     is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known

@@ -759,9 +759,10 @@ private fun rememberOnline(context: Context, online: (Context) -> Boolean): andr
  * The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits.
  * [others] (P370): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
  * [unreadable]: the outbox cannot be read, so what it holds cannot be named. [refused]: team marks refused for good
- * (X32), never sent again, so never counted as "not sent yet".
+ * (X32), never sent again, so never counted as "not sent yet"; [refusedFences] (P298): drawn fences the same, without
+ * [list] only how many things, never what.
  */
-internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false, refused: Int = 0): String? {
+internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false, refused: Int = 0, refusedFences: Int = 0): String? {
     val named = waiting.map { it.what } + others
     return listOfNotNull(
         when {
@@ -771,16 +772,21 @@ internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<Str
         },
         Outbox.CANNOT_READ_ERASED.takeIf { unreadable },
         "Also erased: $refused team ${if (refused == 1) "mark" else "marks"} the company system refused.".takeIf { refused > 0 },
+        refusedFences.takeIf { it > 0 }?.let { n ->
+            val s = if (n == 1) "" else "s"
+            "Also erased: $n ${if (list) "fence$s drawn on the map" else "thing$s saved on this phone"} that the company system refused."
+        },
     ).joinToString(" ").ifEmpty { null }
 }
 
 /**
  * P370: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
- * site walk, a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
+ * site walk, the signed fences drawn on the map (P298), a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
  * the receiver's messages. Only read here: nothing is changed or removed.
  */
 internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
     ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
+    *ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).first.toTypedArray(),
     ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
     "Site entry and exit times".takeIf { com.example.erp.app.fence.FenceWatch.waiting(context) },
 ) + ReceiverInbox.unsentWords(context)

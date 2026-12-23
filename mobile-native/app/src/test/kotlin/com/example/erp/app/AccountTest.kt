@@ -4412,23 +4412,24 @@ class AccountTest {
 
     /**
      * P323 (Opus review of cfa697fe8, 2 and 5): a refused note is tried again at once, and once more after the kept copies'
-     * file and the opened files are deleted to make room; taken then, the sign-out ends as any other.
+     * file, the opened files and the kept site maps (P298) are deleted to make room; taken then, the sign-out ends as any other.
      */
     @Test
     fun p323_aRefusedNoteIsTriedAgainAndOnceMoreAfterMakingRoom() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         assertTrue(Safe(app, Safe.COPIES).put("copy-1", "{}"))
         val opened = File(DriveOpen.root(app), "one/plan.pdf").apply { parentFile!!.mkdirs(); writeText("x") }
-        val there = mutableListOf<Pair<Boolean, Boolean>>()
+        val maps = keptSiteMap()
+        val there = mutableListOf<List<Boolean>>()
         var mark = true // the sign-out's own mark (P331) is written first
         Account.noteWritten = { writing, run ->
             if (!writing || mark) run().also { mark = false } else {
-                there += prefsFile(Safe.COPIES).exists() to opened.exists()
+                there += listOf(prefsFile(Safe.COPIES).exists(), opened.exists(), maps.exists())
                 there.size == 3 && run()
             }
         }
         account.signOut(null)
-        assertEquals("the copies' file and the opened file at each try", listOf(true to true, true to true, false to false), there)
+        assertEquals("the copies' file, the opened file and the site maps at each try", listOf(true, true, false).map { kept -> List(3) { kept } }, there)
         assertEquals("taken before the steps: an ordinary sign-out", Account.SIGNED_OUT, (account.door as Door.Out).why)
         assertFalse(Account.wipeDue(app))
     }

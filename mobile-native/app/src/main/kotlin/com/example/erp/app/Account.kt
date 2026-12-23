@@ -1339,10 +1339,11 @@ class Account(
         fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }
         var noted = note() || note()
         if (!noted) {
-            // P323 (owner's review of 3086bd617, 1): a full storage: the wipe's own copies and opened files go first, to make
-            // room, then the note once more. Both are steps of the wipe anyway, safe to run early and again.
+            // P323 (owner's review of 3086bd617, 1): a full storage: the wipe's own copies, opened files and kept site maps
+            // (P298) go first, to make room, then the note once more. All are steps of the wipe anyway, safe to run early and again.
             runCatching { KeptCopies.wipe(app) }
             runCatching { forgetServerFiles(app) }
+            runCatching { ServerSiteMaps.wipe(app) }
             noted = note()
         }
         // Still not written: every step runs, the sign-out says it did not finish, and this run lets nobody sign in.
@@ -1384,7 +1385,7 @@ class Account(
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
             {
                 outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
-                DrawnWaiting.count = 0 // P298: nor how many drawn fences wait (the waiting line, the sign-out question)
+                DrawnWaiting.count = 0 // P298: nor how many drawn fences wait (the waiting line)
             },
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
             { tracer.clear() },

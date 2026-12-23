@@ -177,8 +177,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
   P370): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
-  walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
-  good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
+  walk, signed fences drawn on the map, a leave request kept as a draft, site entry and exit times, number-check
+  messages, and team marks and drawn fences refused for good, also what cannot be read (past the offline hours only how
+  many). While the outbox cannot be read, a line says
   so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person
   removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
   result that cannot be read never takes the others with it. After "account disabled" or "no access" work that cannot

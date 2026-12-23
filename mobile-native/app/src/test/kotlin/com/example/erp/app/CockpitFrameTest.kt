@@ -201,6 +201,20 @@ class CockpitFrameTest {
         }
     }
 
+    /** P298: only a drawn fence waits: the screen ends above its line, so the line never covers a bottom button. */
+    @Test
+    fun theScreenEndsAboveTheLineOfAWaitingFence() {
+        DrawnWaiting.count = 1
+        try {
+            show()
+            val line = compose.onNodeWithText(com.example.erp.core.DrawnFence.WAITING).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+            val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
+            assertTrue("$screens end above $line", screens.isNotEmpty() && screens.all { it <= line })
+        } finally {
+            DrawnWaiting.count = 0
+        }
+    }
+
     /** One arrival while the app is open (see ServerInboxTest): the frame must see it before the clock is driven on. */
     private fun arrives() {
         compose.runOnUiThread { changed += 1 }

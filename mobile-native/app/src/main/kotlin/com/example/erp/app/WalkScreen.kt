@@ -242,6 +242,32 @@ class ServerWalk(
         /** b144, P298: the signed drawn fences waiting for their answers, in the safe (wiped with it). */
         const val DRAWN = "drawn-fence"
 
+        /**
+         * P298, P370: the kept drawn fences ([text], as [Safe.read]) as the sign-out question says them: each that was not
+         * sent yet by its name, what cannot be read said once, and apart from them how many the server refused.
+         */
+        internal fun drawnWords(text: String?): Pair<List<String>, Int> {
+            val all = try {
+                text?.let(::JSONObject)?.let { kept -> kept.keys().asSequence().map { kept.optJSONObject(it) }.toList() }.orEmpty()
+            } catch (e: JSONException) {
+                return listOf(DRAWN_UNREADABLE) to 0
+            }
+            // [DrawnFence.SAVED_NOT_KNOWN] is no refusal of the server: [sendDrawn] keeps it with an entry it could not read.
+            val (refused, waiting) = all.partition { it != null && it.optString("refused", DrawnFence.SAVED_NOT_KNOWN) != DrawnFence.SAVED_NOT_KNOWN }
+            val named = waiting.map { entry ->
+                try {
+                    val args = entry?.getJSONObject("args") ?: return@map null
+                    args.keys().forEach { args.getString(it) }
+                    "Fence drawn on the map: ${entry.getString("name")}"
+                } catch (e: JSONException) {
+                    null
+                }
+            }
+            return named.filterNotNull() + listOfNotNull(DRAWN_UNREADABLE.takeIf { null in named }) to refused.size
+        }
+
+        private const val DRAWN_UNREADABLE = "Fences drawn on the map that cannot be read"
+
         /** P370: the kept walk ([text], as [Safe.read]) as the sign-out question names it; null: none, or nothing recorded yet. */
         internal fun keptWords(text: String?): String? = try {
             text?.let(::JSONObject)?.let { walk ->
@@ -1136,7 +1162,7 @@ sealed interface DrawnStore {
     data class Kept(val all: Map<String, JSONObject>) : DrawnStore
 }
 
-/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
+/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line (the sign-out question reads the safe: [ServerWalk.drawnWords]). */
 internal object DrawnWaiting {
     var count by mutableIntStateOf(0)
 }

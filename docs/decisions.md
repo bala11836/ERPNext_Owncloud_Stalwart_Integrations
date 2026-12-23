@@ -15082,6 +15082,11 @@ check themselves in keep their existing workflows.
   many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
   marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
   not named (P331's entry).
+- **Fences drawn on the map** (P298; added 23 December 2026) are named the same way: each signed fence not sent yet by its
+  name, fences that cannot be read, and, in a sentence of its own, how many the company system refused and the person has
+  not seen yet; past the offline hours only how many, never what. The question reads them from the phone's encrypted
+  storage when it opens. Before, it asked a count kept in memory, which is empty after a restart until the first sending:
+  a fence signed without signal could be erased unnamed when the app was opened again past the offline hours.
 - **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
   readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
   locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.

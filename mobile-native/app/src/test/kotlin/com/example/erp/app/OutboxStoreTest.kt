@@ -1932,19 +1932,64 @@ class OutboxStoreTest {
         compose.onNodeWithText("Cancel").assertIsDisplayed()
     }
 
-    /** P298 with P370: a drawn fence that waits keeps its own sentence beside the list, and its own line beside the outbox's. */
+    /** P298 with P370: a drawn fence that waits has its own line beside the outbox's. */
     @Test
-    fun p298_theQuestionAndTheLinesNameADrawnFenceBesideTheRest() {
+    fun p298_theLinesSayADrawnFenceBesideTheRest() {
         Safe(app).put(OutboxStore.NAME, "not an outbox")
         DrawnWaiting.count = 1
         try {
-            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { OutboxLines(store()); SignOutDialog({}, {}) } } }
-            compose.onNodeWithText("${Outbox.CANNOT_READ_ERASED} ${com.example.erp.core.DrawnFence.SIGN_OUT_WAITING}").assertExists()
+            compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
             compose.onNodeWithText(Outbox.CANNOT_READ).assertExists()
             compose.onNodeWithText(com.example.erp.core.DrawnFence.WAITING).assertExists()
         } finally {
             DrawnWaiting.count = 0
         }
+    }
+
+    /** The kept drawn fences ([ServerWalk.DRAWN]) as the draw page keeps them; put on the phone while [run] runs. */
+    private fun drawnKept(text: String, run: () -> Unit) {
+        assertEquals("the app was just started: no sending pass has counted them", 0, DrawnWaiting.count)
+        assertTrue(Safe(app).put(ServerWalk.DRAWN, text))
+        try {
+            run()
+            assertEquals("the question only reads", text, Safe(app).get(ServerWalk.DRAWN) ?: text.takeIf { !Session.isOpen })
+        } finally {
+            Safe(app).remove(ServerWalk.DRAWN)
+        }
+    }
+
+    private fun fence(name: String, more: String = "") = """{"site":"SITE-A","name":"$name","reason":"","args":{"label":"$name"},"corners":[]$more}"""
+
+    /** P298, P370: the fence is named from the safe, also just after a start, when no pass has counted what waits. */
+    @Test
+    fun p298_theQuestionNamesASignedFenceJustAfterAStart() = drawnKept("""{"a":${fence("Yard")},"b":${fence("Gate", ""","refused":"No."""")}}""") {
+        val list = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}, list.value) } }
+        compose.onNodeWithText("Not sent yet, and erased by signing out: Fence drawn on the map: Yard. Also erased: 1 fence drawn on the map that the company system refused.").assertIsDisplayed()
+        // Past the offline hours ("Not finished"): how many, never what.
+        list.value = false
+        compose.onNodeWithText("At least 1 saved on this phone not sent yet. Signing out erases them. Also erased: 1 thing saved on this phone that the company system refused.").assertIsDisplayed()
+        compose.onNodeWithText("ence", substring = true).assertDoesNotExist()
+        Session.lock()
+        assertEquals("locked: nothing is said to be damaged", emptyList<String>(), otherUnsent(app, emptyList()))
+    }
+
+    /** P298, P370: a refused fence is never "not sent yet"; what cannot be read is said, once; nothing kept says nothing. */
+    @Test
+    fun p298_aFenceIsSaidAsItIs() {
+        val unreadable = "Fences drawn on the map that cannot be read"
+        assertEquals(emptyList<String>() to 0, ServerWalk.drawnWords(null))
+        assertEquals("does not open with the open key", listOf(unreadable) to 0, ServerWalk.drawnWords(""))
+        assertEquals(listOf(unreadable) to 0, ServerWalk.drawnWords("not the fences"))
+        val notKnown = com.example.erp.core.DrawnFence.SAVED_NOT_KNOWN
+        assertEquals(
+            "the readable ones by name beside those that are not",
+            listOf("Fence drawn on the map: Yard", unreadable) to 0,
+            ServerWalk.drawnWords("""{"a":7,"b":{"name":"Pit"},"c":${fence("Yard")},"d":{"name":"Pit","args":"x","refused":"$notKnown"}}"""),
+        )
+        assertEquals("refused, also when the rest of it cannot be read", emptyList<String>() to 2, ServerWalk.drawnWords("""{"a":${fence("Yard", ""","refused":"No."""")},"b":{"refused":"No."}}"""))
+        assertEquals("Also erased: 2 fences drawn on the map that the company system refused.", unsentWords(emptyList(), list = true, refusedFences = 2))
+        assertEquals("Also erased: 2 things saved on this phone that the company system refused.", unsentWords(emptyList(), list = false, refusedFences = 2))
     }
 
     /** P370: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */

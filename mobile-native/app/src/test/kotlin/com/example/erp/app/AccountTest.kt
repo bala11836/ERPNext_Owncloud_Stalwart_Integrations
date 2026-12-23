@@ -2909,6 +2909,63 @@ class AccountTest {
         }
     }
 
+    /** P370 row 6 (the owner, 23 Dec 2026): switched off, and the outbox cannot be read: it goes all the same, the team's waiting marks with it, and the person is told. */
+    @Test
+    fun p300_switchedOffErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
+        assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+        assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED)), account.door)
+    }
+
+    /** P370 row 6: `no_access` at a start while the app is open. */
+    @Test
+    fun p300_noAccessAtAStartErasesWorkThatCannotBeReadToo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED), retry = false), account.door)
+        assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
+        assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+    }
+
+    /** P370 row 6: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
+    @Test
+    fun p300_anEraseDueWhileLockedTakesWorkThatCannotBeReadAtTheNextOpening() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(keepTeamMark())
+        assertTrue(Safe(app).put(OutboxStore.NAME, "not an outbox"))
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("outbox-erase-due", true).commit()
+        Session.lock()
+        assertNull("locked: nothing goes", OutboxStore.of(app).forget())
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        Session.open(ByteArray(32) { 7 })
+        account.opened()
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertFalse(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+    }
+
     /** Opus S-2: switched off while locked: the unsent work is erased at the next opening, counted and told; sign-out clears the mark. */
     @Test
     fun sb_switchedOffWhileLockedErasesTheUnsentWorkAtTheNextOpening() = Pretend().use { server ->

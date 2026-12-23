@@ -151,7 +151,7 @@ class MainActivity : FragmentActivity() {
         ServerWalk(
             account.reader, account.transport, account.tracer, user = { (account.door as? Door.In)?.person?.user },
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
-            load = { Safe(this).get(ServerWalk.KEPT) },
+            load = { Safe(this).read(ServerWalk.KEPT) },
             save = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
             },

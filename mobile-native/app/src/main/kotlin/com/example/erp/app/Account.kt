@@ -762,10 +762,10 @@ class Account(
         grantedBy++
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)
-        if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+        if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
-    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now. */
+    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). */
     private fun eraseOutbox(): Int = outbox.forget() ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
 
     /**
@@ -957,7 +957,7 @@ class Account(
                     grantedBy++
                     freshStart = null
                     safe.remove(START)
-                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
+                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased != 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
                 ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
@@ -1184,7 +1184,7 @@ class Account(
         // S-b: an erase decided while locked runs now, and the person is told how much went.
         if (prefs.getBoolean(ERASE_DUE, false)) outbox.forget()?.let { erased ->
             prefs.edit(commit = true) { remove(ERASE_DUE) }
-            if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
+            if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
         }
         if (tokens() == null) {
             if (door !is Door.Out) show(Door.Out())

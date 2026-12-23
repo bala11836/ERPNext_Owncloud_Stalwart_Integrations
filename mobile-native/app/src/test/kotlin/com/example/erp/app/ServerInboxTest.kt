@@ -23,7 +23,6 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
-import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Slot
@@ -93,6 +92,9 @@ class ServerInboxTest {
     private val read = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val sent = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val answers = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+
+    /** b137 (G5): `request_status`' answers in turn; none queued: the request never arrived. */
+    private val statuses = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
     @Volatile
     private var listReply: Reply? = null
 
@@ -179,6 +181,7 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
@@ -256,6 +259,7 @@ class ServerInboxTest {
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
+    private var battery: com.example.erp.core.BatteryStep? = null
 
     /** The marks the phone has alerts for, as Inbox asks before each reading; and what it said no longer waits. */
     @Volatile
@@ -307,7 +311,7 @@ class ServerInboxTest {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, battery = battery,
                         presence = if (presence) ServerPresence(reader, writer, Tracer()) else null,
                         exceptions = if (exceptions) ServerExceptions(reader, writer, Tracer()) else null,
                         numberCheck = if (number) ServerNumberCheck(reader, writer, Tracer()) { _, _ -> true } else null),
@@ -382,6 +386,110 @@ class ServerInboxTest {
         assertEquals("Approve", sent[0].args["decision"])
         assertEquals("3", sent[0].args["version"])
         assertEquals("Approve team change: Worker Twelve, Site A, new team lead New Lead (Supervisor)", signed.last())
+    }
+
+    private val busy get() = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+
+    /** P319 (Opus review): a `busy` decision the phone could not keep goes again by itself from its page: the same request, no "Try again", no new fingerprint. */
+    private fun sentAgainByThePage(done: String) {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        absent("Try again")
+        val asked = signed.size
+        compose.waitForIdle()
+        assertEquals("nothing before the app's pass", 1, sent.size)
+        passNow()
+        waitSent(2)
+        waitFor(done)
+        assertEquals(sent[0].method, sent[1].method)
+        assertEquals("the same request", sent[0].args, sent[1].args)
+        assertEquals("no new fingerprint", asked, signed.size)
+        assertEquals("done: never again", 2, sent.size)
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionIsSentAgainByThePageItself() {
+        answers += busy
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved.")
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestIsSentAgainByThePageItself() {
+        answers += busy
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        sentAgainByThePage("Approved. The worker's team is set now")
+    }
+
+    /** P319: still being carried out: the team request page checks by itself, as its sentence says; done: said so, no tap. */
+    @Test
+    fun p319_aTeamRequestStillBeingCarriedOutIsCheckedByItself() {
+        answers += Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertTrue("its request ID is spent", InboxIds.under("").none { it.second == sent[0].args["request_id"] })
+    }
+
+    private val busyNotKept get() = Reply.Answer(409, com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, mapOf("code" to com.example.erp.core.SignedDecision.BUSY_NOT_KEPT_CODE))
+
+    /** P319 (Opus): a kind with 0 hours still busy: not kept, never sent again by the page; the person looks again and decides anew. */
+    private fun lookedAtAgainNeverResent() {
+        waitSent(1)
+        waitFor(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT)
+        assertEquals("no such button", 0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        tap("Look at it again")
+        compose.waitForIdle()
+        waitFor("Site A")
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        assertTrue("a new request", sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    @Test
+    fun p319_aBusyAttendanceDecisionOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
+    @Test
+    fun p319_aBusyTeamRequestOfAKindWithNoHoursIsDecidedAgainByThePerson() {
+        answers += busyNotKept
+        openTeamRequest()
+        tap("Approve with your fingerprint")
+        lookedAtAgainNeverResent()
+    }
+
+    private fun openTeamRequest() {
+        teamReply = teamRows(canDecide = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor(com.example.erp.core.TeamDecisions.HEADING)
+        tap(com.example.erp.core.TeamDecisions.HEADING)
+        waitFor("Team change to decide")
+        waitFor("Site: Site A")
+        tap("I have looked at everything above")
     }
 
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
@@ -606,6 +714,20 @@ class ServerInboxTest {
         compose.waitForIdle()
     }
 
+    /** P334: Inbox is the first page here (no Cockpit, no Tasks): the battery line never covers the approval an alert opened. */
+    @Test
+    fun theBatteryLineWaitsWhileAnAlertsApprovalIsOpen() {
+        battery = com.example.erp.core.BatteryStep.ASK
+        goTo = Place.INBOX
+        goItem = InboxJump(approve, about = About.ATTENDANCE)
+        show()
+        waitFor("I have looked at everything above")
+        compose.waitForIdle()
+        absent(com.example.erp.core.BATTERY_ASK)
+        compose.onNode(hasText(Place.INBOX.label) and androidx.compose.ui.test.isSelectable()).performClick()
+        waitFor(com.example.erp.core.BATTERY_ASK)
+    }
+
     private fun waitSent(n: Int) = compose.waitUntil(WAIT_MS) { sent.size >= n }
 
     @Test
@@ -624,7 +746,7 @@ class ServerInboxTest {
         tapAlert(approve)
         waitFor("Worker Two")
         shown("Attendance to approve")
-        waitFor("1 Dec 2026, Site A, Day shift")
+        waitFor("01-Dec-26, Site A, Day shift")
         shown("In: 08:52")
         // Nothing is signed or sent by opening it; no decision is offered before the person says they looked.
         assertEquals(emptyList<String>(), signed)
@@ -634,7 +756,7 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         waitFor("Approved.")
-        assertEquals(listOf("Approve attendance: Worker Two, Site A, 1 Dec 2026, Day shift"), signed)
+        assertEquals(listOf("Approve attendance: Worker Two, Site A, 01-Dec-26, Day shift"), signed)
         val call = sent.single()
         assertEquals(Approvals.REVIEW, call.method)
         assertEquals("FAE-2", call.args["name"])
@@ -675,7 +797,7 @@ class ServerInboxTest {
         tap("Reject with your fingerprint")
         compose.waitForIdle()
         shown("Not recognised. 4 tries left.")
-        assertEquals(listOf("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift"), signed)
+        assertEquals(listOf("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift"), signed)
         assertEquals(0, sent.size)
     }
 
@@ -758,17 +880,40 @@ class ServerInboxTest {
         // A rejection of attendance asks no reason (P155).
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor(NO_ANSWER)
+        waitFor(Approvals.NO_ANSWER_CHECKED)
+        absent("Tap Try again")
         absent("Nothing was sent")
+        // b137 (G5): checked by itself; the server says not received, so Try again is offered.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("still being carried out")
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(3)
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf("Reject", "Reject", "Reject"), sent.map { it.args["decision"] })
         assertEquals("one request for one decision", 1, sent.map { it.args["request_id"] }.toSet().size)
         assertTrue(sent.none { "remarks" in it.args })
+    }
+
+    /** b137 (G5): a lost answer to an attendance decision is checked by itself; done: said so and the list read again, no tap. */
+    @Test
+    fun a2_aLostAttendanceAnswerThatArrivedIsCheckedBySelf() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("sent once, never again", 1, sent.size)
+        // Opus P319: its request ID is forgotten, so deciding the same entry again is a new request, never the old answer.
+        val first = sent.single().args["request_id"]!!
+        assertTrue(InboxIds.under("").none { it.second == first })
     }
 
     @Test
@@ -816,7 +961,7 @@ class ServerInboxTest {
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf(Approvals.REVIEW, "Reject", "Not on site today", "3"), listOf(sent[1].method, sent[1].args["decision"], sent[1].args["remarks"], sent[1].args["revision"]))
         assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
-        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Reason: Not on site today", signed.last())
+        assertEquals("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift. Reason: Not on site today", signed.last())
     }
 
     /** F5 (P316): to a server that takes it, Reject first shows the optional Why; the chosen cause goes with the rejection. */
@@ -835,7 +980,7 @@ class ServerInboxTest {
         waitSent(1)
         waitFor("Rejected. The problem is closed.")
         assertEquals(listOf(Approvals.REVIEW, "Reject", "Supervisor"), listOf(sent[0].method, sent[0].args["decision"], sent[0].args["cause"]))
-        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Why: The supervisor's mistake", signed.last())
+        assertEquals("Reject attendance: Worker Two, Site A, 01-Dec-26, Day shift. Why: The supervisor's mistake", signed.last())
     }
 
     /** F5 (P316): an older server never gets a cause; Reject asks the fingerprint at once, as before. */
@@ -979,7 +1124,7 @@ class ServerInboxTest {
         assertEquals("Flag", sent[0].args["decision"])
         assertEquals("Not on site at 09:00", sent[0].args["remarks"])
         assertEquals("5", sent[0].args["revision"])
-        assertEquals(listOf("Flag attendance: Worker Three, Site A, 1 Dec 2026, Day shift. Remark: Not on site at 09:00"), signed)
+        assertEquals(listOf("Flag attendance: Worker Three, Site A, 01-Dec-26, Day shift. Remark: Not on site at 09:00"), signed)
     }
 
     /** S5 (P173): an away-day incident's alert or row opens the Away-day incidents tool on that incident, for who has the tool. */
@@ -1011,10 +1156,10 @@ class ServerInboxTest {
         show(exceptions = true)
         goTo = Place.INBOX
         waitFor(com.example.erp.core.Notices.HEADING)
-        waitFor("If the worker worked on 1 Dec, record it before payroll.")
+        waitFor("If the worker worked on 01-Dec, record it before payroll.")
         absent("Disk full")
         tap(com.example.erp.core.Notices.OPEN)
-        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
     }
 
@@ -1023,7 +1168,7 @@ class ServerInboxTest {
         exceptionWaits = true
         show(exceptions = true)
         tapAlert(exception, null)
-        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         shown(com.example.erp.core.Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Open it on the web")
         // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
@@ -1032,7 +1177,7 @@ class ServerInboxTest {
         goTo = Place.INBOX
         waitFor("Attendance problem to answer")
         tap("Attendance problem to answer")
-        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         phoneBack()
         waitFor(com.example.erp.core.Exceptions.EMPTY)
         assertTrue(opened.isEmpty())
@@ -1123,7 +1268,7 @@ class ServerInboxTest {
         assertEquals(Approvals.HR_CONFIRM, sent.single().method)
         assertEquals(listOf("FAE-8", "Approve", "6"), listOf(sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
         assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
-        assertEquals(listOf("Approve check-out: PM Eight, Site A, 1 Dec 2026, Day shift. Checked out outside the site"), signed)
+        assertEquals(listOf("Approve check-out: PM Eight, Site A, 01-Dec-26, Day shift. Checked out outside the site"), signed)
     }
 
     @Test
@@ -1143,7 +1288,7 @@ class ServerInboxTest {
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf(Approvals.HR_CONFIRM, "FAE-9", "Reject", "2"), listOf(sent[0].method, sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
         assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
-        assertEquals(listOf("Reject attendance: PM Nine, Site A, 1 Dec 2026, Day shift. Checked in outside the site"), signed)
+        assertEquals(listOf("Reject attendance: PM Nine, Site A, 01-Dec-26, Day shift. Checked in outside the site"), signed)
     }
 
     @Test

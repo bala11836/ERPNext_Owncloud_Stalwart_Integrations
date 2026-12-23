@@ -176,6 +176,12 @@ object Outbox {
     /** What is saved on this phone to send later cannot be read (damaged): it is left as it is, and nothing new is added. */
     const val UNREADABLE = "What is saved on this phone to send later cannot be read, so nothing more can be saved now. Do it when you have signal."
 
+    /** P370: over the bottom of the open app while what is saved to send cannot be read (the background job may still send its own copies). */
+    const val CANNOT_READ = "Some saved work cannot be read. Do not sign out. Tell your admin."
+
+    /** P370: the sign-out question's sentence about the same. */
+    const val CANNOT_READ_ERASED = "This phone cannot read what it saved to send later. Some of it may not have been sent. Signing out erases it."
+
     /** OB6. */
     const val NEEDS_CONNECTION = "Needs a connection."
 
@@ -404,7 +410,14 @@ object Outbox {
     private const val CLOCK_SLACK_MS = 120_000L
 
     /** `no_access`: what the Stuck page adds when unsent items were erased with the account's access. */
-    fun erasedWords(count: Int): String = if (count == 1) "1 thing saved on this phone and not sent was erased." else "$count things saved on this phone and not sent were erased."
+    fun erasedWords(count: Int): String = when (count) {
+        UNCOUNTED -> "What this phone had saved to send later could not be read and was erased. Some of it may not have been sent."
+        1 -> "1 thing saved on this phone and not sent was erased."
+        else -> "$count things saved on this phone and not sent were erased."
+    }
+
+    /** P370: [erasedWords] of an outbox that could not be read, so not counted. */
+    const val UNCOUNTED = -1
 
     /**
      * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made
@@ -441,7 +454,8 @@ object Outbox {
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
-            code == "in_progress" -> Settled.Keep(stop = false)
+            // SD17 (b137): `busy` is never final (the server kept nothing under the ID): kept and sent again like `in_progress`.
+            code == "in_progress" || code == SignedDecision.BUSY -> Settled.Keep(stop = false)
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
             item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
@@ -449,17 +463,22 @@ object Outbox {
             // SD12: `signature_used` while the request never arrived: it can never pass, so it is closed once.
             item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
+            // b137 (G14): decided first by another approver: the line names the document it was sent for.
+            item.decision != null && code in SignedDecision.DECIDED_CODES -> Settled.Done(Told(item.id, SignedDecision.decidedFirst(item.args), ok = false))
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
-            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
+            else -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${named(item)}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
+
+    /** b137 (G14): a kept decision is named by its document (the arguments it was sent with), else by its [Pending.what]. */
+    private fun named(item: Pending): String = item.decision?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
@@ -482,7 +501,7 @@ object Outbox {
     const val NOT_TAKEN_YET = "The company system did not take this yet. It is kept and tried again."
 
     /** Codes that pass: sending the same again later may be taken (never a reason to clear an item). */
-    private val PASSING = setOf("in_progress", "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")
+    private val PASSING = setOf("in_progress", SignedDecision.BUSY, "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")
 
     /**
      * OB3, OB10: whether [code], from the server's own answer to [method], is a lasting refusal: one this app knows

@@ -74,7 +74,7 @@ class InboxTest {
         assertNull(Inbox.deadline(item("a"), now))
         assertEquals(Tone.CARE to "Due 10:00", Inbox.deadline(item("a").copy(deadline = now.withHour(10).withMinute(0)), now))
         assertEquals(Tone.WRONG to "Was due Today, 08:15", Inbox.deadline(item("a").copy(deadline = now.minusHours(1)), now))
-        assertEquals(Tone.PLAIN to "Due 4 Dec, 09:15", Inbox.deadline(item("a").copy(deadline = now.plusDays(6)), now))
+        assertEquals(Tone.PLAIN to "Due 04-Dec, 09:15", Inbox.deadline(item("a").copy(deadline = now.plusDays(6)), now))
     }
 
     @Test
@@ -242,16 +242,16 @@ class ApprovalsTest {
     @Test
     fun f1_theFingerprintSaysTheDecisionTheWorkerTheSiteTheDayAndAFlagsRemark() {
         val sites = listOf(TeamSite("SITE-A", "Site A", supervisor = false, approver = true, verifier = false, shifts = listOf(SiteShift("SHIFT-DAY", "Day", "08:00", "20:00", null)), shiftNow = null, assets = emptyList()))
-        assertEquals("Approve attendance: Worker One, Site A, 1 Dec 2026, Day shift", Approvals.question(Verdict.APPROVE, page, sites))
+        assertEquals("Approve attendance: Worker One, Site A, 01-Dec-26, Day shift", Approvals.question(Verdict.APPROVE, page, sites))
         // A site or shift the person's sites do not name is said by its ID, never left out.
-        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.REJECT, page))
-        assertEquals("Flag attendance: Worker One, Site A, 1 Dec 2026. Remark: Not on site", Approvals.question(Verdict.FLAG, page.copy(shift = null), sites, "  Not on\nsite "))
+        assertEquals("Reject attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY", Approvals.question(Verdict.REJECT, page))
+        assertEquals("Flag attendance: Worker One, Site A, 01-Dec-26. Remark: Not on site", Approvals.question(Verdict.FLAG, page.copy(shift = null), sites, "  Not on\nsite "))
         // A long remark is shortened in the question; the whole remark is what is sent.
         val long = "x".repeat(70)
-        assertEquals("Flag attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Remark: " + "x".repeat(60) + "...", Approvals.question(Verdict.FLAG, page, remark = long))
+        assertEquals("Flag attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY. Remark: " + "x".repeat(60) + "...", Approvals.question(Verdict.FLAG, page, remark = long))
         assertEquals(long, Approvals.args(Verdict.FLAG, page, long, "r")["remarks"])
         // A remark says nothing on the other decisions.
-        assertEquals("Verify attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.VERIFY, page, remark = "ignored"))
+        assertEquals("Verify attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY", Approvals.question(Verdict.VERIFY, page, remark = "ignored"))
     }
 
     @Test
@@ -344,7 +344,7 @@ class ApprovalsTest {
             assertNull(Approvals.remarkProblem(v, "", reasonAsked = false))
         }
         assertNull(Approvals.remarkProblem(Verdict.APPROVE, "", reasonAsked = true))
-        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Reason: Not on site", Approvals.question(Verdict.REJECT, page, remark = "Not on site"))
+        assertEquals("Reject attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY. Reason: Not on site", Approvals.question(Verdict.REJECT, page, remark = "Not on site"))
     }
 
     @Test
@@ -358,7 +358,17 @@ class ApprovalsTest {
     @Test
     fun a2_aLostAnswerKeepsTheIdSoTheRetryIsTheSameRequest() {
         for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
-            assertEquals(outcome.name, Said("no", done = false, keepId = true), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+            // b137 (G5): a lost answer or a server failure is checked by itself; signed out is not (the person signs in first).
+            assertEquals(outcome.name, Said("no", done = false, keepId = true, unknown = outcome != Outcome.NOT_SIGNED_IN), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+        }
+    }
+
+    @Test
+    fun a2_aLostAnswerSaysTheAppChecksNeverToTap() {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED)) {
+            val lost = Approvals.said(Verdict.APPROVE, result(outcome, NO_ANSWER), null)
+            assertEquals("No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once.", lost.sentence)
+            assertTrue(lost.unknown && lost.keepId)
         }
     }
 
@@ -366,7 +376,13 @@ class ApprovalsTest {
     fun a3_stillInProgressIsSentAgainWithTheSameId() {
         val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "in_progress")
         assertTrue(said.keepId)
-        assertEquals("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", said.sentence)
+        assertEquals("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", said.sentence)
+        assertTrue(said.unknown)
+        // b137: busy, when the outbox could not keep it, is checked by itself too, with the same ID.
+        val busy = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "busy")
+        assertTrue(busy.keepId && busy.unknown && !busy.done)
+        // P319: a kind set to 0 hours is not kept: look again and decide again.
+        assertEquals(Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), SignedDecision.BUSY_NOT_KEPT_CODE))
     }
 
     @Test
@@ -472,13 +488,13 @@ class ApprovalsTest {
         assertEquals(Approvals.HR_CONFIRM, Verdict.HR_REJECT.method)
         assertEquals(mapOf("name" to "FAE-1", "decision" to "Approve", "request_id" to "r1", "revision" to "3"), Approvals.args(Verdict.HR_APPROVE, page, "", "r1"))
         assertTrue("SD11: the revision shown is in the signed body", "\"revision\":\"3\"" in SignedDecision.body(Approvals.args(Verdict.HR_APPROVE, page, "", "r1")))
-        assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.HR_APPROVE, page, checkoutOnly = true))
+        assertEquals("Approve check-out: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY", Approvals.question(Verdict.HR_APPROVE, page, checkoutOnly = true))
         // L3: HR's question names where the PM was.
-        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site",
+        assertEquals("Reject attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY. Checked in outside the site",
             Approvals.question(Verdict.HR_REJECT, page.copy(outsideFence = true)))
-        assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site. Checked out outside the site",
+        assertEquals("Approve check-out: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY. Checked in outside the site. Checked out outside the site",
             Approvals.question(Verdict.HR_APPROVE, page.copy(outsideFence = true, checkoutOutsideFence = true), checkoutOnly = true))
-        assertEquals("no place in a PM's approval", "Approve attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page.copy(outsideFence = true)))
+        assertEquals("no place in a PM's approval", "Approve attendance: Worker One, SITE-A, 01-Dec-26, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page.copy(outsideFence = true)))
         // A check-in row (not `checkout_only`) the person may confirm.
         val checkIn = Approvals.hrRows(listOf(hrRow("FAE-6", checkoutOnly = false)))!!.single()
         assertEquals("Check-in to confirm", Approvals.heading(checkIn))

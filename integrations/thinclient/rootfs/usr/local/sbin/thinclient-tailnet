@@ -38,6 +38,11 @@ so a trial that falls back starts the old version with its vault and needs no ap
 were found, by label only, never their values; the support report shows the same line. On a PC started from a stick
 that has fewer than two of those IDs, the stick's own USB serial number counts as one (P227 follow-up, owner,
 14 December 2026): such a PC is no longer weak, and a copy on a stick with another serial does not open the vault.
+An office desktop (the thin client next to Windows) keeps its vault in the file vault.img on its own TC_DATA. When that
+file is missing, the start makes it again (P203 follow-up, owner, 22 December 2026: "read and build in this"): only on
+the desktop's own TC_DATA (the partition its start menu names by ID), never over an existing file, never on a weak PC
+without a TPM 2.0, never during a trial, and only with room to spare. A node state the desktop kept on TC_DATA in the
+clear while it had no vault then moves into the new vault, so it keeps its approval.
 """
 import hashlib
 import hmac
@@ -45,6 +50,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -535,12 +541,223 @@ def vault_target():
     return ''
 
 
+# P203 follow-up (owner, 22 December 2026: "read and build in this"): an office desktop whose vault file is missing
+# makes it again. Both installers write it (64 MB of zeros), but nothing made it again once it was gone: a laptop next
+# to Windows whose vault.img was moved off TC_DATA by hand (20 December 2026) then started without a vault at every
+# start, so no Wi-Fi network was kept ("vault not open, 0 saved network(s) put back") and its node state lay on TC_DATA
+# in the clear (state_dir, status none).
+VAULT_FILE_MB = 64        # the size the installers give it (install-thinclient.sh, install-thinclient.ps1)
+VAULT_FILE_ROOM_MB = 64   # free space TC_DATA keeps after the file is made, so an update still has room
+MIB = 1024 * 1024
+
+
+def mount_source(folder):
+    """The device mounted at folder, as /proc/mounts names it ('' when nothing is mounted there)."""
+    source = ''
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) > 1 and parts[1] == folder:
+                    source = parts[0]   # the last one counts (a mount on top of another)
+    except OSError:
+        return ''
+    return source
+
+
+def own_data_partition():
+    """True when DATA is mounted from this office desktop's own TC_DATA: the partition its start menu named by its ID
+    (tc_data=). Never a plugged-in stick's TC_DATA, never another partition of the PC (Windows' among them)."""
+    if not on_desktop() or not DATA_LABEL.startswith('/dev/disk/by-uuid/'):
+        return False
+    source = mount_source(DATA)
+    return bool(source) and os.path.realpath(source) == os.path.realpath(DATA_LABEL)
+
+
+def vault_file_wanted():
+    """Should this start make the missing vault file on the office desktop's TC_DATA? (yes, why not).
+    Only on an office desktop, only on its own TC_DATA, never over a file of that name (whatever its size), never on a
+    weak PC without a TPM 2.0 (P227: such a PC keeps no vault, by design), never during a trial (a vault sealed to a
+    trial that falls back would not open at the good start), and only with room to spare on TC_DATA."""
+    if not on_desktop():
+        return False, 'not an office desktop'
+    if not data_mounted() or not own_data_partition():
+        return False, 'TC_DATA is not mounted from this PC\'s own partition'
+    if os.path.lexists(os.path.join(DATA, VAULT_FILE)):
+        return False, 'a file of that name is already there; it is kept as it is'
+    if not os.path.exists(TPM_DEVICE) and weak_ids():
+        return False, 'a weak PC without a TPM 2.0 keeps no vault (P227)'
+    trial = on_trial()
+    if trial is not False:
+        return False, (('this start is a trial' if trial else 'it cannot be told whether this start is a trial')
+                       + ': it is made at the next start that is not')
+    need = VAULT_FILE_MB + VAULT_FILE_ROOM_MB
+    try:
+        free = shutil.disk_usage(DATA).free // MIB
+    except OSError:
+        return False, 'the free space on TC_DATA could not be read'
+    if free < need:
+        return False, f'TC_DATA has {free} MB free, {need} MB are needed'
+    return True, ''
+
+
+def sync_folder(folder):
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def make_vault_file():
+    """Write the vault file as the installers do (zeros), under a temporary name first, so a stop part-way never
+    leaves a short vault.img; open_vault then makes it the vault. True when it is there."""
+    path = os.path.join(DATA, VAULT_FILE)
+    new = path + '.new'
+    try:
+        fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            zeros = bytes(MIB)
+            for _ in range(VAULT_FILE_MB):
+                view = memoryview(zeros)
+                while view:
+                    view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(new, path)
+    except OSError as exc:
+        log('the missing vault file could not be made on TC_DATA: ' + str(exc)[-200:])
+        try:
+            os.remove(new)
+        except OSError:
+            pass
+        return False
+    sync_folder(DATA)
+    log(f'the vault file was missing on TC_DATA: made it again ({VAULT_FILE_MB} MB); the vault is made in it now')
+    return True
+
+
+def wipe_file(path):
+    """Overwrite a small file with zeros before it is deleted, so the node's keys do not stay readable in TC_DATA's
+    free space."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'r+b') as handle:
+            handle.write(bytes(size))
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        pass
+    os.remove(path)
+
+
+# What a device without a vault keeps on TC_DATA in the clear (state_dir, and thinclient-enrol's state_base with status
+# none): the node's state, the company's enrolment and which server the node belongs to (thinclient-enrol RESET_STATE).
+PLAIN_STATE = ('tailscale', 'enrolment', 'enrolment-node.json')
+MOVING = '.moving-from-tc-data'   # in the vault: the copy is made here first, then put in place
+
+
+def fsync_tree(folder):
+    for top, _, files in os.walk(folder):
+        for name in files:
+            try:
+                fd = os.open(os.path.join(top, name), os.O_RDWR)
+            except OSError:
+                continue
+            try:
+                os.fsync(fd)
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
+    sync_folder(folder)
+
+
+def remove_plain(path):
+    """A file or folder on TC_DATA, its files overwritten with zeros first (wipe_file)."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        for top, dirs, files in os.walk(path, topdown=False):
+            for name in files:
+                wipe_file(os.path.join(top, name))
+            for name in dirs:
+                os.rmdir(os.path.join(top, name))
+        os.rmdir(path)
+    else:
+        wipe_file(path)
+
+
+def move_plain_state():
+    """A desktop that ran without a vault kept its node state and its enrolment on TC_DATA in the clear. Once its
+    vault is open, they move into the vault, so the PC keeps its approval and its company, and no key stays in the
+    clear. Runs before thinclient-enrol reads the enrolment (its own step opens the vault through `prepare`). When the
+    vault already holds any of them, nothing is moved and TC_DATA is left as it is."""
+    if not on_desktop() or vault_status() != 'open' or not mounted(VAULT) or not data_mounted():
+        return
+    if not own_data_partition():   # never another device's state (a plugged-in stick's TC_DATA): it is not this PC's
+        return
+    found = [name for name in PLAIN_STATE if os.path.lexists(os.path.join(DATA, name))]
+    if not found or any(os.path.islink(os.path.join(DATA, name)) for name in found):
+        return
+    if any(os.path.lexists(os.path.join(VAULT, name)) for name in PLAIN_STATE):
+        log('the vault already holds a node state or an enrolment; the older copy on TC_DATA is left as it is')
+        return
+    staging = os.path.join(VAULT, MOVING)
+    placed = []
+    try:
+        if os.path.lexists(staging):
+            shutil.rmtree(staging)
+        os.makedirs(staging, mode=0o700)
+        for name in found:
+            source, copy = os.path.join(DATA, name), os.path.join(staging, name)
+            if os.path.isdir(source):
+                shutil.copytree(source, copy)
+            else:
+                shutil.copy2(source, copy)
+        fsync_tree(staging)
+        for name in found:
+            os.replace(os.path.join(staging, name), os.path.join(VAULT, name))
+            placed.append(name)
+        os.rmdir(staging)
+        sync_folder(VAULT)
+    except OSError as exc:
+        log('the node state on TC_DATA was not moved into the vault (it stays there): ' + str(exc)[-200:])
+        for name in placed:   # all or nothing: a part in the vault would hide the rest on TC_DATA
+            path = os.path.join(VAULT, name)
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+            elif os.path.lexists(path):
+                os.remove(path)
+        shutil.rmtree(staging, ignore_errors=True)
+        return
+    try:
+        for name in found:
+            remove_plain(os.path.join(DATA, name))
+        sync_folder(DATA)
+    except OSError as exc:
+        log('moved into the vault, but the copy on TC_DATA could not be removed: ' + str(exc)[-200:])
+        return
+    log('the node state kept on TC_DATA without a vault was moved into the vault (' + ', '.join(found)
+        + '): no new approval is needed')
+
+
 def open_vault():
     """Open the stick's vault for this PC, making it at the first start; another PC gets a new one and then waits for
     an administrator's approval. Returns the status it sets: open, locked, weak (P227: no vault, approval at every
-    start) or none."""
+    start) or none. An office desktop whose vault file is missing makes it first (vault_file_wanted)."""
     if not target():
-        return 'none'
+        wanted, why = vault_file_wanted()
+        if not wanted:
+            if on_desktop():
+                log('no vault file on TC_DATA, and none is made at this start: ' + why)
+            return 'none'
+        if not make_vault_file() or not target():
+            return 'none'
     mapper = '/dev/mapper/' + VAULT_NAME
     if run([CRYPTSETUP, 'isLuks', target()]).returncode != 0:
         made = make_vault(mapper)
@@ -1077,6 +1294,7 @@ def cmd_prepare():
         if done.returncode:
             log('the stick data partition could not be mounted; the node keeps its state in memory')
     set_vault_status(open_vault())
+    move_plain_state()   # P203 follow-up: a desktop that ran without a vault keeps its approval
     folder = state_dir()
     if folder:
         os.makedirs(folder, mode=0o700, exist_ok=True)

@@ -119,6 +119,43 @@ class Checks(unittest.TestCase):
         self.assertNotIn('settings', s, 'the address and key are not in the file')
 
 
+class RestartOrder(unittest.TestCase):
+    """Desks start faster (owner, 21 December 2026): on a desk's first start its node name waited 1 min 35 s for the
+    kiosk's and the printers' restarts, run one after another before the private network's."""
+
+    def setUp(self):
+        self.svc = load_service({})
+
+    def test_the_private_network_restarts_first_and_nobody_waits_for_slow_units(self):
+        self.assertEqual(self.svc.restart_order({'printers', 'kiosk', 'usb', 'tailnet', 'admin'}),
+                         ['tailnet', 'admin', 'kiosk', 'printers', 'usb'])
+        self.assertEqual(self.svc.restart_order({'kiosk', 'usb'}), ['kiosk', 'usb'])
+        for group, unit in (('kiosk', 'thinclient-kiosk.service'), ('printers', 'thinclient-printers.service'),
+                            ('tailnet', 'thinclient-tailnet.service')):
+            self.assertIn(['systemctl', '--no-block', 'restart', unit], self.svc.RESTART[group], group)
+        self.assertIn(['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service'], self.svc.RESTART['tailnet'])
+        # Nothing after the private network waits for a unit ordered after it (the support screen): a join waiting for
+        # its approval would hold the rest of the round.
+        for group, commands in self.svc.RESTART.items():
+            for command in commands:
+                if command[0] == 'systemctl' and command[-1] in ('thinclient-vnc.service', 'thinclient-tailnet.service'):
+                    self.assertIn('--no-block', command, group)
+
+    def test_the_round_restarts_in_that_order(self):
+        calls = []
+        with mock.patch.object(self.svc, 'fetch', lambda _u: (b'{}', b'sig')), \
+                mock.patch.object(self.svc, 'load', lambda _d, _s: {'serial': 2}), \
+                mock.patch.object(self.svc.tcsettings, 'newer', lambda _a, _b: True), \
+                mock.patch.object(self.svc, 'keep', lambda *_a: None), \
+                mock.patch.object(self.svc, 'install_logo', lambda *_a: False), \
+                mock.patch.object(self.svc.tcsettings, 'apply', lambda *_a, **_k: {'printers', 'kiosk', 'tailnet'}), \
+                mock.patch.object(self.svc, 'run_command', calls.append):
+            self.svc.step({'url': 'x'}, 'folder', None)
+        units = [c[-1] for c in calls if c[0] == 'systemctl' and 'daemon-reload' not in c]
+        self.assertEqual(units[0], 'thinclient-tailnet.service')
+        self.assertLess(units.index('thinclient-tailnet.service'), units.index('thinclient-kiosk.service'))
+
+
 @unittest.skipUnless(HAVE_GPG, 'needs gpg and gpgv')
 class Signed(unittest.TestCase):
     def setUp(self):
@@ -206,7 +243,8 @@ class Signed(unittest.TestCase):
                 self.svc.main(['thinclient-settings', 'run'])
         self.assertEqual(sleeps[0], 120, 'the next fetch comes after settings_interval_minutes')
         self.assertEqual(self.desk(), 'https://desk2.example.org/')
-        self.assertIn(['systemctl', 'restart', 'thinclient-kiosk.service'], [c.args[0] for c in run.call_args_list])
+        self.assertIn(['systemctl', '--no-block', 'restart', 'thinclient-kiosk.service'],
+                      [c.args[0] for c in run.call_args_list])
 
     def test_an_out_of_range_value_is_refused_even_when_signed(self):
         self.publish(10)

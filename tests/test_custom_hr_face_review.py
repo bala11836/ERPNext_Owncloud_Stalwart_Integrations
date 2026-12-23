@@ -3,11 +3,13 @@
 The services run for real here (face_service, face_sync, face_phone, face_attempts); only Frappe and the records are
 faked. The live part runs on the test site.
 """
+import pickle
 import sys
 import types
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,7 +51,11 @@ def fake_frappe():
     frappe.enqueue = lambda method, **kw: frappe.queued.append((method, kw))
     frappe.cache = types.SimpleNamespace(get_value=lambda k: frappe.cached.get(k),
                                          set_value=lambda k, v, **kw: frappe.cached.__setitem__(k, v),
-                                         delete_value=lambda k: frappe.cached.pop(k, None))
+                                         delete_value=lambda k: frappe.cached.pop(k, None),
+                                         make_key=lambda k: k, ttl=lambda k: frappe.ttl if k in frappe.cached else -2,
+                                         set=lambda k, v, ex=None, nx=False: frappe.lives.append((ex, nx))
+                                         or frappe.cached.setdefault(k, pickle.loads(v)))
+    frappe.ttl, frappe.lives = 600, []
     frappe.clear_messages = lambda: None
     frappe.log_error = lambda **kw: None
     frappe._dict = Row
@@ -408,6 +414,44 @@ class Point5RevocationList(Base):
                             ('_attestation_config', lambda: {})):
             self.patch(p, name, value)
         self.assertEqual(self.code(lambda: p.register('d' * 20, ['AAAA'])), 'attestation_list_stale')
+
+    def test_a_registration_the_database_undid_may_be_sent_again_with_its_challenge(self):
+        p, f, undone = self.m.phone, self.frappe, []
+        f.db.after_rollback = types.SimpleNamespace(add=undone.append)
+        self.patch(p, 'require_user', lambda: 'sup@x')
+        self.patch(p, 'needs_face_part', lambda u: True)
+        given = p.challenge('d' * 20)['challenge']
+        taken = p._take_challenge('sup@x', 'd' * 20)
+        self.assertEqual(self.code(lambda: p._take_challenge('sup@x', 'd' * 20)), 'challenge_expired', 'used once')
+        f.local.response.clear()
+        undone.pop(0)()  # the database undid the call
+        self.assertEqual(list(f.cached.values()), [given])
+        self.assertEqual(p._take_challenge('sup@x', 'd' * 20), taken, "the app's resend")
+        f.local.response['code'] = 'phone_not_attested'  # refused: it stays used up
+        undone.pop(0)()
+        self.assertEqual(f.cached, {})
+        f.local.response.clear()
+        p.challenge('d' * 20)
+        p._take_challenge('sup@x', 'd' * 20)
+        newer = p.challenge('d' * 20)['challenge']
+        undone.pop(0)()
+        self.assertEqual(list(f.cached.values()), [newer], 'never over a newer one')
+
+    def test_a_challenge_comes_back_for_the_rest_of_its_time_only(self):
+        p, f, clock = self.m.phone, self.frappe, [1000.0]
+        self.addCleanup(setattr, f, 'ttl', 600)
+        for left, passed, lives in ((600, 0, 600), (100, 0, 100), (100, 30, 70), (100, 99, 1), (100, 100, None),
+                                    (100, 500, None)):
+            with self.subTest(left=left, passed=passed), mock.patch.object(p.time, 'monotonic', side_effect=lambda: clock[0]):
+                undone, f.ttl = [], left
+                f.lives.clear()
+                f.cached.clear()
+                f.db.after_rollback = types.SimpleNamespace(add=undone.append)
+                f.cached[p._challenge_key('sup@x', 'd' * 20)] = 'eA=='
+                p._take_challenge('sup@x', 'd' * 20)
+                clock[0] += passed
+                undone.pop()()
+                self.assertEqual((f.lives, len(f.cached)), ([(lives, True)], 1) if lives else ([], 0))
 
     def test_the_sweep_removes_a_phone_whose_chain_google_revoked(self):
         p, f = self.m.phone, self.frappe

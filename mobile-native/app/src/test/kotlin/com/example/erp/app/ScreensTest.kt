@@ -200,7 +200,7 @@ class ScreensTest {
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
         // with the server's part for a project manager (FaceChecksScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -854,7 +854,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)
@@ -865,6 +865,7 @@ class ScreensTest {
         absent(Tool.SESSIONS.title)
         // b113: People and Site setup only for the admin, with the server's part (state.adminLists, state.adminPhone).
         absent(Tool.PEOPLE.title)
+        absent(Tool.ADMIN_HOME.title)
         absent(Tool.SITES.title)
         // "Settings" (the admin's) is a whole row of its own; the test builds' "Settings preview" is another.
         assertEquals(0, compose.onAllNodes(hasText(Tool.ADMIN_SETTINGS.title) and hasClickAction()).fetchSemanticsNodes().size)
@@ -1698,6 +1699,25 @@ class ScreensTest {
         absent("Waiting for me")
         tap("OK")
         absent(NOT_FOR_YOU)
+    }
+
+    /** P319 (Opus): "Your decision reached the company system" is good news: information, never a refusal's buzz. */
+    @Test
+    fun aDecisionThatArrivedIsInformationAndOnlyARefusalBuzzes() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        var view: android.view.View? = null
+        val words = androidx.compose.runtime.mutableStateOf(com.example.erp.core.Approvals.HAS_ARRIVED)
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { DecisionAnswer(words.value) }
+        }
+        shown(com.example.erp.core.Approvals.ARRIVED)
+        compose.waitForIdle()
+        val reject = android.view.HapticFeedbackConstants.REJECT
+        assertTrue("no buzz", org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed() != reject)
+        words.value = com.example.erp.core.Said("You may not decide this one.", false)
+        compose.waitForIdle()
+        assertEquals("a refusal does", reject, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
     }
 
     @Test

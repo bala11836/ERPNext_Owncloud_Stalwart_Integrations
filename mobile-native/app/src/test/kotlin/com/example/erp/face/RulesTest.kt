@@ -12,15 +12,22 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 
-/** Every row of the path table on the PC, with the real stranger numbers the phone uses (no pictures). */
+/** Every row of the path table on the PC: on made-up strangers in every run, and on the real stranger numbers the phone
+ *  uses (no pictures) where the models folder is set. */
 class RulesTest {
-    // The strangers are not in this repository: they come from a models folder, passed by app/build.gradle.kts
+    /** P312: made-up numbers from a fixed seed, never a face. The cases need only strangers unlike each other, so CI runs all of them. */
+    private fun madeUpStrangers(): Array<FloatArray> {
+        val r = java.util.Random(312)
+        return Array(200) { unit(FloatArray(AURA_SIZE) { r.nextGaussian().toFloat() }) }
+    }
+
+    // The real strangers are not in this repository: they come from a models folder, passed by app/build.gradle.kts
     // (-PerpFaceModelsForTests=<folder>, else a field build's erpFaceModels). Not set: the test is skipped, and says so
-    // (plan of 1 Dec). Set: the file must be there and match the app's own pin (Trial.kt STRANGERS_SHA256), or the test
+    // (plan of 1 Dec; the one skip in allowed-skips.txt). Set: the file must be there and match the app's own pin (Trial.kt STRANGERS_SHA256), or the test
     // fails (P309).
     private fun strangers(): Array<FloatArray> {
         val dir = System.getProperty("erpFaceModelsForTests").orEmpty()
-        assumeTrue("SKIPPED: the face models folder is not set (run with -PerpFaceModelsForTests=<folder>); the 82 rule cases did not run", dir.isNotEmpty())
+        assumeTrue("SKIPPED: the face models folder is not set (run with -PerpFaceModelsForTests=<folder>); the rule cases did not run on the real strangers", dir.isNotEmpty())
         val file = File(dir, "strangers.bin")
         assertTrue("strangers.bin is not in the face models folder $dir; the 82 rule cases cannot run", file.isFile)
         val bytes = file.readBytes()
@@ -89,8 +96,12 @@ class RulesTest {
         }
     }
 
-    @Test fun everyPath() {
-        val cases = RulesCheck.run(strangers())
+    @Test fun everyPathOnMadeUpStrangers() = everyCase(madeUpStrangers())
+
+    @Test fun everyPath() = everyCase(strangers())
+
+    private fun everyCase(strangers: Array<FloatArray>) {
+        val cases = RulesCheck.run(strangers)
         for (c in cases) println((if (c.ok) "ok    " else "FAIL  ") + c.name + (if (c.ok) "" else ": " + c.detail))
         assertTrue(RulesCheck.summary(cases), cases.all { it.ok })
     }

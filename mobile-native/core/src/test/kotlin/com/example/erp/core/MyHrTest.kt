@@ -97,7 +97,7 @@ class MyHrTest {
         fun with(vararg requests: LeaveRequest) = facts.copy(requests = requests.toList())
         val open = MyHr.refusal(form(dec2), with(request(dec2.minusDays(1), dec2.plusDays(1))), today)!!
         assertEquals(LeaveRule.OVERLAP, open.rule)
-        assertEquals("You already asked for leave on some of these days (1 Dec 2026 to 3 Dec 2026, waiting). Change the dates, or cancel that request first.", open.sentence)
+        assertEquals("You already asked for leave on some of these days (01-Dec-26 to 03-Dec-26, waiting). Change the dates, or cancel that request first.", open.sentence)
         assertEquals(LeaveRule.OVERLAP, rule(form(dec2), with(request(dec2, state = LeaveState.APPROVED))))
         assertNull(rule(form(dec2), with(request(dec2, state = LeaveState.REJECTED), request(dec2, state = LeaveState.CANCELLED))))
         // Someone else's leave on the same days is not mine (R2: a different person).

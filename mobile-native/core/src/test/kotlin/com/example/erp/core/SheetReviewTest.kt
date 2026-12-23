@@ -273,4 +273,43 @@ class SheetReviewTest {
         assertFalse(SheetReview.mayHaveMore(SheetReview.rows(List(SheetReview.MOST - 1) { row("E$it") })!!))
         assertFalse(Regex("web|computer").containsMatchIn(SheetReview.MORE_WAIT))
     }
+
+    /** P319 (Opus): the server answers a sheet 200 also when it left entries out: the outbox says how many were not changed (P315, the owner's words). */
+    @Test
+    fun s16_aKeptSheetIsToldByItsResultPerEntry() {
+        val names = listOf("A", "B", "C").map { mapOf("name" to it, "revision" to 2) }
+        fun done(name: String) = mapOf("name" to name, "ok" to true, "code" to "done")
+        val skipped = mapOf("name" to "B", "ok" to false, "code" to "review_one_by_one", "skipped" to true)
+        val refused = mapOf("name" to "C", "ok" to false, "code" to "changed")
+        assertEquals(Told("r", "Approval sent.", ok = true), SheetReview.told("r", names, listOf(done("A"), done("B"), done("C"))))
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names, listOf(done("A"), skipped, refused)),
+        )
+        assertEquals(
+            "Sent. 1 worker was not changed. Read the sheet again.",
+            SheetReview.told("r", names.take(2), listOf(done("A"), skipped)).sentence,
+        )
+        // All refused: never "Approval sent.".
+        assertEquals(
+            Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false),
+            SheetReview.told("r", names.drop(1), listOf(skipped, refused)),
+        )
+        // An entry with no result, no readable answer, or names that cannot be read: never said to be approved.
+        for (answer in listOf(listOf(done("A"), done("B")), listOf(done("A"), skipped), emptyList<Any?>(), "not a list", null)) assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", names, answer))
+        assertEquals(SheetReview.SENT_NOT_KNOWN, SheetReview.told("r", null, listOf(done("A"))).sentence)
+    }
+
+    /** P319 (Opus): `request_status` keeps a sheet's first answer as the bare list. */
+    @Test
+    fun s17_theFirstAnswerOfALostSheetIsRead() {
+        val results = listOf(mapOf("name" to "A", "ok" to true, "code" to "done"))
+        fun found(answer: Any?, method: String = "review_many") = listOf(mapOf("what" to "record", "entry" to "A"), mapOf("what" to "call", "method" to method, "answer" to answer))
+        assertEquals(results, SheetReview.firstAnswer(found(results)))
+        assertEquals("under `results`, as the call answers", results, SheetReview.firstAnswer(found(mapOf("results" to results))))
+        assertNull("another call", SheetReview.firstAnswer(found(results, "review")))
+        assertNull("no answer yet", SheetReview.firstAnswer(found(null)))
+        assertNull(SheetReview.firstAnswer("[]"))
+        assertNull(SheetReview.firstAnswer(null))
+    }
 }

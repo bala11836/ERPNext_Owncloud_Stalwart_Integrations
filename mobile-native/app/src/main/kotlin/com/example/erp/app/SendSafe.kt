@@ -139,13 +139,17 @@ object SendSafe {
     @Synchronized
     fun remove(context: Context, name: String) = prefs(context).edit(commit = true) { remove(name) }
 
-    /** Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works while locked. */
+    /**
+     * Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works
+     * while locked. [outboxStays] (P319): only this safe goes and the outbox keeps its decisions, so their reminder stays.
+     */
     @Synchronized
     @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
-    fun wipe(context: Context): Boolean {
+    fun wipe(context: Context, outboxStays: Boolean = false): Boolean {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
+        if (!outboxStays) DecisionReminder.cancel(context) // b137: the waiting-to-send entry, its jobs and its count
         WaitCheck.cancel(context)
         val gone = chip.forget() // P323: false when the key, the file or the copies could not go
         val emptied = prefs(context).edit().clear().commit()

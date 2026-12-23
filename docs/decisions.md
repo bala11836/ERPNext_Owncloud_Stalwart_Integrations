@@ -15280,3 +15280,24 @@ check themselves in keep their existing workflows.
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
+
+### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
+
+- **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
+  repair in the next phone app build?": "yes". The repair as proposed there; two orders are tested on each page.
+- **Before:** the open Chat or Mail page asked its gate, then how long it is until the offline limit, and waited that
+  long, at most a minute. When the limit ended between the two, the answer was already "nothing to wait for", and the
+  page stayed as it was for up to one more minute.
+- **Now:** the page also asks how long before the gate (in Mail before the gate that follows the reading) and waits the
+  shorter of the two answers. A limit that ends before the gate's look is seen by the gate; one that ends after it was
+  already in the first answer. The page is asked again no later than before in any order, and the limit itself does not
+  change.
+- **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
+  already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
+  stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
+  stands still while the phone sleeps, but the offline limit runs on: when it ends then and the person comes back before
+  the app's own lock is due, the page can stay for the rest of its wait, at most a minute (from reading the code).
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
+  guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
+  `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

@@ -376,6 +376,7 @@ class MainActivity : FragmentActivity() {
     private fun registered(): Boolean? = if (account.door is Door.In) account.alertsRegistered else null
 
     override fun onDestroy() {
+        if (sentOn) return super.onDestroy()
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
         if (account.onSendsWaiting === inAppGone) account.onSendsWaiting = {}
@@ -724,7 +725,11 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         AlertCenter.inAppMail = inAppMail
+        DecisionReminder.back(this) // b137: the waiting-to-send entry goes; the app sends at its unlock
         if (!asking) readLock()
+        // P323: the storage refused the wipe's note (full, say), so only this run knows of the wipe: tried again each time
+        // the app comes back to the front, off the main thread; [Account] says how it went.
+        if (Account.noteStuck) work { if (!account.wipeHolds()) runOnUiThread { if (!asking) readLock() } }
         readAlerts()
     }
 
@@ -759,11 +764,22 @@ class MainActivity : FragmentActivity() {
         Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
+        DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
     }
 
+    /** P323: this screen only sent the person on to [EraseActivity]; nothing of it was set up. */
+    private var sentOn = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // P323: before anything asks for the account, which a wipe that hangs still holds.
+        if (Account.eraseOffered(this)) {
+            sentOn = true
+            startActivity(Intent(this, EraseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         // No screenshots, and a blank card in the app switcher: the app will show personal data.
         // Test builds allow screenshots while the app is being built and tested on made-up data (the developer's
@@ -902,6 +918,7 @@ class MainActivity : FragmentActivity() {
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         // b113: People, Settings and Site setup only where the start answer's contract has their calls.
                         adminPhone = com.example.erp.core.AdminPhone.server((now as? Door.In)?.contract),
+                        settingsVersion = (now as? Door.In)?.person?.settingsVersion,
                         // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
                         zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
                         walk = if (now is Door.In) serverWalk else null,
@@ -986,7 +1003,10 @@ class MainActivity : FragmentActivity() {
                 now = LocalDateTime.now(),
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
-                trouble = view.trouble ?: desk.trouble,
+                // P323: after a sign-out the person lands on "Request access", which draws only this: the sign-out's own
+                // sentence. "Not finished" on whichever page is in front (a key that could not be cleared).
+                trouble = view.trouble ?: desk.trouble
+                    ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED },
                 busy = desk.busy,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
@@ -1063,6 +1083,9 @@ internal const val TEXT_SIZE_KEY = "text-size"
 
 /** P317: the text size picked on Display; Follow the phone when nothing is kept. */
 internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySettings(context).getString(TEXT_SIZE_KEY, null))
+
+/** The person's own Outdoor switch, for a page without the light sensor ([EraseActivity]). */
+internal fun keptOutdoor(context: Context): Boolean = displaySettings(context).getBoolean("outdoor-forced", false)
 
 /** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
 private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

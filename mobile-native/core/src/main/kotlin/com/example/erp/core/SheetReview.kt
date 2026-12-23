@@ -4,8 +4,8 @@ package com.example.erp.core
  * A whole attendance sheet decided in one signed step (`review_many`, API.md "review and review_many"; b72; P315,
  * owner and MD 20 Dec 2026 on #225: each worker approved or rejected in the same step).
  *
- * Read live with `approvals` for one site, never from a kept copy; only online: a decision is never sent later
- * (Outbox C15, SendClass.NEVER). One request ID per sheet as the person saw it, so a resend after a lost answer is
+ * Read live with `approvals` for one site, never from a kept copy. Signed and sent, its answer lost or without signal, it
+ * is kept and sent again like every signed decision (core `SignedDecision` SD6). One request ID per sheet as the person saw it, so a resend after a lost answer is
  * carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
  *
  * Path table (one test each in SheetReviewTest):
@@ -26,15 +26,15 @@ package com.example.erp.core
  * | S12 | the groups (P315, P332)                                 | ready: approved unless rejected; warned: Reject here, approved |
  * |     |                                                         | only on its own page, never sent as an approval; zones,      |
  * |     |                                                         | check-out away, warnings not known: own page                 |
- * | S16 | the look rule (owner, 20 Dec 2026)                      | sent only once the list was seen to its end; the reason in   |
- * |     |                                                         | words while it waits                                         |
- * | S17 | the fingerprint question                                | the site, both counts, each rejected worker (3, then "and N  |
- * |     |                                                         | more")                                                       |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
  * |     |                                                         | never counted as refused or approved; the zone words only     |
  * |     |                                                         | P332: only when `warnings` is outside_zones alone |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
+ * | S16 | P319: a kept sheet the outbox sent, or that had arrived | [told]: "Approval sent." only when every entry was approved; |
+ * |     |                                                         | else how many were not changed (P315), or that the app cannot |
+ * |     |                                                         | tell                                                          |
+ * | S17 | P319: a lost answer the page finds had arrived          | [firstAnswer]: the results per entry, as if it had come       |
  * | S18 | a Reject is kept by entry name and revision             | it stays when the sheet is read again (a worker's own page    |
  * |     |                                                         | opened and left); the entry changed since: never approved in |
  * |     |                                                         | the step, [Approvals.CHANGED] on its row, rejected again or   |
@@ -52,6 +52,10 @@ package com.example.erp.core
  * |     |                                                         | again or rejected again; not in the step at all while the    |
  * |     |                                                         | outbox keeps that decision, nor any worker of the site while |
  * |     |                                                         | it keeps the site's whole step (the sheet)                   |
+ * | S22 | the look rule (owner, 20 Dec 2026)                      | sent only once the list was seen to its end; the reason in   |
+ * |     |                                                         | words while it waits                                         |
+ * | S23 | the fingerprint question                                | the site, both counts, each rejected worker (3, then "and N  |
+ * |     |                                                         | more")                                                       |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -122,7 +126,7 @@ object SheetReview {
      */
     const val MORE_WAIT = "Decide these 200 first. The rest come next."
 
-    /** S16: the button waits until the list was seen to its end (a list that fits on the screen counts as seen). */
+    /** S22: the button waits until the list was seen to its end (a list that fits on the screen counts as seen). */
     const val SCROLL_FIRST = "Scroll to the end to see everyone first."
 
     /** Above the bar while a worker will be rejected. */
@@ -214,7 +218,7 @@ object SheetReview {
             else Result(it.name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
         }
 
-    /** S16: why the button waits, in words; null when it may be used. */
+    /** S22: why the button waits, in words; null when it may be used. */
     fun waits(seenEnd: Boolean): String? = SCROLL_FIRST.takeIf { !seenEnd }
 
     /** The main button's words. */
@@ -224,7 +228,7 @@ object SheetReview {
         else -> "Approve $approve, reject $reject, with your fingerprint"
     }
 
-    /** S17: what the fingerprint signs: the site, both counts and each rejected worker (3, then "and N more"). */
+    /** S23: what the fingerprint signs: the site, both counts and each rejected worker (3, then "and N more"). */
     fun question(site: String, approve: Int, rejected: List<String>): String {
         val names = rejected.take(3).joinToString(", ") { Inbox.short(it) } + if (rejected.size > 3) " and ${rejected.size - 3} more" else ""
         return "${Inbox.short(site)}: " + listOfNotNull(
@@ -320,6 +324,32 @@ object SheetReview {
         is Number -> v.toInt() != 0
         else -> v?.toString()?.trim() in setOf("1", "true")
     }
+
+    /** S17: the results per entry in `request_status`'s `found[]` (plain values), from this call's first answer; null: none that can be read. */
+    fun firstAnswer(found: Any?): List<*>? = (found as? List<*>)?.firstNotNullOfOrNull { row ->
+        // The server keeps `review_many`'s answer as the bare list; the call itself answers it under `results`.
+        (row as? Map<*, *>)?.takeIf { it["what"] == "call" && it["method"] == "review_many" }?.get("answer")
+            ?.let { (it as? Map<*, *>)?.get("results") ?: it } as? List<*>
+    }
+
+    /**
+     * S16: what the outbox says of a kept sheet once the server took it: [names] as the call sent them, [answer] the
+     * results per entry. A sheet's answer is a 200 even when the server left entries out, so it is never only "sent".
+     */
+    fun told(id: String, names: Any?, answer: Any?): Told {
+        // P315: each entry by its own decision; a sheet kept before P315 has none, and only ever approved.
+        val sent = (names as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().mapNotNull { e ->
+            (e["name"] as? String)?.let { it.trim() to if (e["decision"] == Verdict.REJECT.server) Verdict.REJECT else Verdict.APPROVE }
+        }
+        val results = results(answer, sent)
+        if (allDone(results)) return Told(id, SignedDecision.SENT, ok = true)
+        if (results.isEmpty() || results.any { !it.told }) return Told(id, SENT_NOT_KNOWN, ok = false)
+        // P315 (owner, 23 Dec 2026): the count only, never a name; "changed" is true for an approval and a rejection alike.
+        val not = results.count { !it.done }
+        return Told(id, "Sent. ${if (not == 1) "1 worker was" else "$not workers were"} not changed. Read the sheet again.", ok = false)
+    }
+
+    const val SENT_NOT_KNOWN = "Attendance sheet sent, but the app cannot tell whether every entry was approved. Open the sheet again to look at what is left."
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */
     fun whole(result: SaveResult, code: String?, rejectOnly: Boolean = false): Said = when {

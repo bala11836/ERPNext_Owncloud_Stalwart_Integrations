@@ -48,8 +48,12 @@ internal class PlayedReportLock : PhoneReports.Lock {
         if (!made || sealed.firstOrNull() != 7.toByte()) null
         else sealed.drop(1).map { (it.toInt() xor 0x5a).toByte() }.reversed().toByteArray().also { during() }
 
-    override fun forget() {
-        made = false
+    /** The key store does not let the key go. */
+    var keeps = false
+
+    override fun forget(): Boolean {
+        if (!keeps) made = false
+        return !keeps
     }
 }
 
@@ -219,7 +223,7 @@ class PhoneReportsTest {
         PhoneReports.lock = object : PhoneReports.Lock {
             override fun seal(plain: ByteArray): ByteArray? = null
             override fun open(sealed: ByteArray): ByteArray? = null
-            override fun forget() = Unit
+            override fun forget() = true
         }
         keepReport("plain")
         assertTrue(PhoneReports.kept(app).isEmpty())
@@ -653,7 +657,7 @@ class PhoneReportsTest {
     @Test
     fun theKeyStoreLockMakesAKeyOnlyToSeal() {
         val lock = PhoneReports.KeyStoreLock
-        java.security.Security.addProvider(PlayedKeyStore())
+        PlayedKeyStore.install()
         try {
             val sealed = lock.seal("a report".toByteArray())!!
             assertEquals("a report", lock.open(sealed)?.toString(Charsets.UTF_8))
@@ -735,6 +739,12 @@ internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "
     }
 
     companion object {
+        /** In place of the one every test starts with ([PlayedKeys]), which holds no key; a second of the name would not be taken. */
+        fun install() {
+            java.security.Security.removeProvider("AndroidKeyStore")
+            java.security.Security.addProvider(PlayedKeyStore())
+        }
+
         val keys: MutableMap<String, javax.crypto.SecretKey> = java.util.Collections.synchronizedMap(mutableMapOf())
     }
 }

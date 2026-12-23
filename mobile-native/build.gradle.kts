@@ -13,3 +13,10 @@ tasks.register("checkAll") {
     description = "Logic tests, Android lint, app unit tests, a debug build, a release build without test material, and the production guard's cases."
     dependsOn(":core:test", ":app:lintDebug", ":app:testDebugUnitTest", ":app:assembleDebug", ":app:checkReleaseContents", ":app:checkProductionGuard")
 }
+
+// P312: the quick lane for each push (compile and unit tests); checkAll (with lint, the APKs and their checks) before merge.
+tasks.register("quickCheck") {
+    group = "verification"
+    description = "Compiles both modules and runs their unit tests: the quick lane, not a replacement for checkAll."
+    dependsOn(":core:test", ":app:testDebugUnitTest")
+}

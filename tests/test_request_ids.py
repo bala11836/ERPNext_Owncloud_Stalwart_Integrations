@@ -11,6 +11,7 @@ from datetime import datetime
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -51,6 +52,12 @@ RID = 'r' * 20
 OTHER = 's' * 20
 
 
+def block_alert(tell):
+    """`admin_tools.tell_unfinished`, which `once` calls for an undone block, without the rest of that module."""
+    name = 'erpnext_drive_integrations.custom_hr.admin_tools'
+    return mock.patch.dict(sys.modules, {name: types.SimpleNamespace(tell_unfinished=tell)})
+
+
 class Site:
     """Just enough frappe for the log: its table with a unique request ID, attendance entries, and who is signed in.
 
@@ -69,8 +76,10 @@ class Site:
         frappe.clear_messages = self.clear
         frappe.get_doc = self.get_doc
         frappe.db = types.SimpleNamespace(get_value=self.get_value, set_value=self.set_value, count=self.count,
-                                          sql=self.sql, delete=self.delete)
+                                          sql=self.sql, delete=self.delete, rollback=self.rollback)
         frappe.get_request_header = lambda key, default=None: self.headers.get(key, default)
+        self.logged = []
+        frappe.logger = lambda: types.SimpleNamespace(error=self.logged.append)
         self.headers = {}
         self.racing = self.insert_fails = self.locked_read_fails = None
 
@@ -121,12 +130,17 @@ class Site:
         return entry and entry.get(fields)
 
     def set_value(self, doctype, name, values, update_modified=True):
-        self.log[name].update(values)
+        if name in self.log:  # an update of a row that is gone changes nothing, as in the database
+            self.log[name].update(values)
 
     def delete(self, doctype, filters):
         for table in (self.log, self.later):
             for name in [n for n, r in table.items() if all(r.get(k) == v for k, v in filters.items())]:
                 del table[name]
+
+    def rollback(self):
+        self.log.clear()  # nothing was committed in these tests
+        self.rolled_back = True
 
     def count(self, doctype, filters):
         return self.notices.get(filters['document_name'], 0)
@@ -282,6 +296,129 @@ class InProgressAnswers(unittest.TestCase):
         self.assertEqual(request_log.once('review', None, lambda: {'name': 'FAE-1'}), {'name': 'FAE-1'})
         self.assertEqual(site.locked, 0)
         self.assertEqual(frappe.local.response, {})
+
+
+class TheDatabaseUndidTheCall(unittest.TestCase):
+    """A deadlock (or "Record has changed since last read") undoes the whole transaction, the request ID's row with it.
+    A step that logs its own error and goes on hides that from the call, whose answer would then be untrue."""
+
+    def test_an_undone_call_is_never_answered_as_done_and_its_resend_is_carried_out(self):
+        site, tries = Site(), []
+        frappe.db.commit = lambda: None
+
+        def action():
+            tries.append(1)
+            if len(tries) == 1:
+                try:
+                    site.log.clear()  # what the database does before it raises
+                    raise Deadlock()
+                except Exception:  # noqa: BLE001 - as the steps that never stop the call
+                    site.log['LATER'] = Row(name='LATER', request_id=OTHER)  # written in the new transaction
+            return {'code': 'done'}
+        with self.assertRaises(InProgress) as raised:
+            with block_alert(lambda person: None):
+                request_log.once('person_block', RID, action)
+        self.assertEqual(raised.exception.http_status_code, 409)
+        self.assertEqual(frappe.local.response.get('code'), 'in_progress')
+        self.assertTrue(site.rolled_back)
+        self.assertEqual(site.log, {}, 'no answer is kept, and nothing the call wrote after it was undone')
+        self.assertEqual(site.logged, [f'person_block: the database undid request {RID}; answered in_progress'],
+                         'the log file names the call and its ID, and nobody')
+        self.assertEqual(request_log.status(RID)['state'], 'not_received', 'the app sends it again')
+        self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID})
+        self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID, 'repeated': True})
+        self.assertEqual(len(tries), 2)
+
+    def test_a_one_use_value_comes_back_only_when_the_call_was_undone(self):
+        for ended, code, back in (('rolled back', None, ['back']), ('rolled back', 'cue_expired', []), ('committed', None, [])):
+            with self.subTest(ended=ended, code=code):
+                Site()
+                callbacks, given = [], []
+                frappe.db.after_rollback = types.SimpleNamespace(add=callbacks.append)
+                request_log.give_back(lambda: given.append('back'))
+                if code:
+                    frappe.local.response['code'] = code  # a refusal
+                for callback in callbacks if ended == 'rolled back' else []:  # a commit empties them
+                    callback()
+                self.assertEqual(given, back)
+
+    def test_an_undone_call_gives_its_one_use_value_back_before_it_is_answered(self):
+        # The order inside `once`: the rollback, which runs the callbacks, comes before `in_progress` sets its code.
+        site, value, callbacks = Site(), ['cue'], []
+        frappe.db.after_rollback = types.SimpleNamespace(add=callbacks.append)
+
+        def rollback():
+            site.rollback()
+            while callbacks:
+                callbacks.pop(0)()
+        frappe.db.rollback = rollback
+
+        def action():
+            taken = value.pop()
+            request_log.give_back(lambda: value.append(taken))
+            site.log.clear()  # the database undid the call
+            return {'code': 'done'}
+        with self.assertRaises(InProgress):
+            request_log.once('self_check_in', RID, action)
+        self.assertEqual((value, frappe.local.response.get('code')), (['cue'], 'in_progress'))
+
+    def test_the_alert_of_an_undone_block_is_written_after_the_rollback_and_kept(self):
+        for fails in ('', 'alert', 'rollback too'):
+            with self.subTest(fails=fails):
+                site, seen = Site(), []
+                rollback = frappe.db.rollback
+
+                def roll():
+                    seen.append('rollback')
+                    if fails == 'rollback too' and seen.count('rollback') == 2:
+                        raise RuntimeError('the connection is gone')
+                    rollback()
+                frappe.db.rollback = roll
+                frappe.db.commit = lambda: seen.append('commit')
+
+                def alert(person):
+                    seen.append((person, frappe.local.response.get('code')))
+                    if fails:
+                        raise RuntimeError('the alert inbox is off')
+
+                def action():
+                    site.log.clear()  # the database undid the call
+                    return {'code': 'done'}
+                with self.assertRaises(InProgress), block_alert(alert):
+                    request_log.once('person_block', RID, action, 'worker@x')
+                self.assertEqual(seen, ['rollback', ('worker@x', None), 'rollback' if fails else 'commit'])
+                self.assertEqual(frappe.local.response.get('code'), 'in_progress', 'the refusal stands either way')
+
+    def test_no_other_call_leaves_that_alert_or_commits(self):
+        site, told = Site(), []
+        frappe.db.commit = lambda: told.append('commit')
+
+        def refused():
+            raise Refused('no')
+
+        def undone():
+            site.log.clear()
+            return {'code': 'done'}
+        with block_alert(told.append):
+            request_log.once('person_block', RID, lambda: {'code': 'done'})
+            self.assertTrue(request_log.once('person_block', RID, dict)['repeated'])
+            with self.assertRaises(Refused):
+                request_log.once('person_block', RID + 'x', refused)
+            with self.assertRaises(InProgress):
+                request_log.once('check_in', RID + 'y', undone)
+        self.assertEqual(told, [])
+
+    def test_a_resend_that_got_in_between_does_not_vouch_for_the_undone_call(self):
+        # The database undid this call; its resend, which waited for the ID, wrote its own row. Not this call's row.
+        site, resend = Site(), Row(name='R9', request_id=RID, user='pm@x', method='person_block', outcome=None)
+
+        def action():
+            site.log.clear()
+            site.log['R9'] = resend
+            return {'code': 'done'}
+        with self.assertRaises(InProgress):
+            request_log.once('person_block', RID, action)
+        self.assertIsNone(resend.outcome)
 
 
 class Status(unittest.TestCase):
@@ -593,7 +730,9 @@ class Review(unittest.TestCase):
         files = [package / 'drive_store' / 'api.py', package / 'drive_store' / 'drive.py',
                  package / 'mobile_push' / 'api.py', package / 'mobile_push' / 'rules.py']
         files += sorted((package / 'team_tasks').glob('*.py'))
-        files += [f for f in sorted(HR.glob('*.py'))]
+        # The real-database check is run through Bench on a marked test site, never in a request: it commits made-up
+        # rows, so that two connections meet at them, and deletes them.
+        files += [f for f in sorted(HR.glob('*.py')) if f.name != 'real_database_integration_tests.py']
         files += sorted((HR / 'doctype').rglob('*.py'))
         # P158 6(b) (joined on #218): the background re-check job commits per capture by design. It runs outside any
         # request, never inside a call the log keeps; only these three job functions of face_sync may commit.
@@ -607,6 +746,8 @@ class Review(unittest.TestCase):
         # P332 follow-up (agreed by the owner's agent, 22 December 2026): the minute scheduler's automatic check-out
         # commits per entry so it holds one employee's locks at a time; never whitelisted, never a request.
         jobs |= {('checkout.py', 'close_due_entries')}
+        # P319 (agreed by the owner, 22 December 2026): the alert of a call the database undid, right after its rollback.
+        jobs |= {('request_log.py', '_tell_undone')}
         import ast
         for path in files:
             if path.exists():
@@ -619,6 +760,22 @@ class Review(unittest.TestCase):
                 outside = '\n'.join(ast.get_source_segment(text, n) or '' for n in ast.parse(text).body
                                     if not isinstance(n, ast.FunctionDef))
                 self.assertNotIn('db.commit(', outside, str(path))
+
+    def test_every_live_check_refuses_a_site_that_is_not_a_test_copy(self):
+        import ast
+        files = sorted((ROOT / 'erpnext_drive_integrations').rglob('*integration_tests.py'))
+        self.assertGreaterEqual(len(files), 4)
+        for path in files:
+            text = path.read_text(encoding='utf-8')
+            calls = {node.name: [ast.unparse(line) for line in node.body] for node in ast.parse(text).body
+                     if isinstance(node, ast.FunctionDef)}
+            first = [line for line in calls['run'] if not line.startswith(("'", '"'))][0]
+            guard = first.split('(')[0]
+            self.assertIn('app_settings.require_test_tier()', calls.get(guard, [first]), f'{path.name}: {first}')
+            if 'clean' in calls:  # it deletes: it goes through the journal's lock, and that asks first
+                self.assertTrue(calls['clean'][-1].startswith('with only_run()'), path.name)
+                before = [line for line in calls['only_run'] if not line.startswith('with ')]
+                self.assertIn('app_settings.require_test_tier()', before, path.name)
 
     def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
         # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.

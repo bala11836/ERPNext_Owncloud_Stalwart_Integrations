@@ -80,10 +80,6 @@ class SheetScreenTest {
     @Volatile
     private var gateA: java.util.concurrent.CountDownLatch? = null
 
-    /** Holds the step's answer until it opens. */
-    @Volatile
-    private var gateSent: java.util.concurrent.CountDownLatch? = null
-
     private val sheet get() = sheetValue ?: "[" + listOf(
         row("FAE-1", "Worker One", true),
         row("FAE-2", "Worker Two", true, 5),
@@ -104,13 +100,23 @@ class SheetScreenTest {
             }
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            // P319: a lost answer is asked about: the request never arrived.
+            com.example.erp.core.Requests.STATUS -> status ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             else -> Reply.Answer(404)
         }
     }
 
+    /** P319: what `request_status` answers; null: never received. */
+    @Volatile
+    private var status: Reply? = null
+
+    /** P319: set, a send waits here for its answer. */
+    @Volatile
+    private var gate: java.util.concurrent.CountDownLatch? = null
+
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
-        gateSent?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        gate?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("results" to "[]", "request_id" to args["request_id"]))
     }
 
@@ -167,7 +173,7 @@ class SheetScreenTest {
         compose.waitForIdle()
     }
 
-    /** S16: the list scrolled to its end. */
+    /** S22: the list scrolled to its end. */
     private fun toEnd() {
         val lists = compose.onAllNodes(hasScrollAction())
         for (i in lists.fetchSemanticsNodes().indices) lists[i].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
@@ -249,7 +255,7 @@ class SheetScreenTest {
         shown("Already decided by Lead One on")
     }
 
-    /** S12, S16 (owner, 20 Dec 2026): the button waits, saying why, until the end was seen; no warned one is ever sent as approved. */
+    /** S12, S22 (owner, 20 Dec 2026): the button waits, saying why, until the end was seen; no warned one is ever sent as approved. */
     @Test
     fun fortyEntriesTheButtonWaitsWithItsReasonsInWords() {
         sheetValue = "[" + List(40) { i ->
@@ -345,6 +351,96 @@ class SheetScreenTest {
         assertEquals(2, sent.size)
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
         assertEquals(sent[0].args["names"], sent[1].args["names"])
+    }
+
+    /** P319 (Opus review): a busy sheet the phone could not keep goes again by itself from the page: the same request, no new fingerprint. */
+    @Test
+    fun aBusySheetIsSentAgainByThePageItself() {
+        answers += Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        show()
+        approveAll()
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        assertEquals(0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        compose.waitForIdle()
+        assertEquals("nothing before the app's pass", 1, sent.size)
+        passNow()
+        waitFor("2 approved.")
+        assertEquals(2, sent.size)
+        assertEquals("the same request", sent[0].args, sent[1].args)
+        assertEquals("one fingerprint", 1, signed.size)
+    }
+
+    /** P319 (Opus): while the page sends a busy sheet again, its answer comes first: the sheet cannot be read again meanwhile. */
+    @Test
+    fun theSheetIsNotReadAgainWhileItIsBeingSent() {
+        answers += Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        show()
+        approveAll()
+        waitFor(com.example.erp.core.SignedDecision.BUSY_AGAIN)
+        shown("Read the sheet again")
+        val answer = java.util.concurrent.CountDownLatch(1)
+        gate = answer
+        try {
+            passNow()
+            compose.waitUntil(30_000) { sent.size == 2 }
+            compose.waitForIdle()
+            assertEquals(0, compose.onAllNodesWithText("Read the sheet again").fetchSemanticsNodes().size)
+        } finally {
+            answer.countDown()
+        }
+        waitFor("2 approved.")
+        shown("Read the sheet again")
+    }
+
+    private fun lostSheetThatArrived(found: String) {
+        answers += Reply.NoConnection("lost", sent = true)
+        status = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to found))
+        show()
+        approveAll()
+    }
+
+    /** P319 (Opus): a lost sheet answer that had arrived still says, entry by entry, what was approved and what was not. */
+    @Test
+    fun aLostSheetThatArrivedShowsItsResultPerEntry() {
+        lostSheetThatArrived("""[{"what": "call", "method": "review_many", "answer": [{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"},
+            {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "rule": "review_one_by_one", "skipped": true}]}]""")
+        waitFor("Done: 1 approved.")
+        shown("2 to approve on their own: open each below.") // Worker Two, and Worker Four, left alone (S19)
+        shown("Open Worker Two")
+        assertEquals("nothing sent again", 1, sent.size)
+        compose.waitUntil(30_000) { decided == 1 }
+    }
+
+    /** P319 (Opus): without a first answer that can be read it says only that it arrived. */
+    @Test
+    fun aLostSheetThatArrivedWithoutAReadableAnswerSaysSo() {
+        lostSheetThatArrived("[]")
+        waitFor(com.example.erp.core.Approvals.ARRIVED)
+        compose.waitForIdle()
+        assertEquals(1, sent.size)
+        assertEquals(0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        shown("Read the sheet again")
+    }
+
+    /** P319 (Opus): a server that sets attendance to 0 hours: a busy sheet is not kept and never sent again by itself; it is read again. */
+    @Test
+    fun aBusySheetOfAKindWithNoHoursIsNeverSentAgainByItself() {
+        answers += Reply.Answer(409, com.example.erp.core.SignedDecision.BUSY_NOT_KEPT, mapOf("code" to com.example.erp.core.SignedDecision.BUSY_NOT_KEPT_CODE))
+        show()
+        approveAll()
+        waitFor(com.example.erp.core.SignedDecision.BUSY_NOT_KEPT)
+        assertEquals(0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
+        passNow()
+        compose.waitForIdle()
+        assertEquals(1, sent.size)
+        tap("Read the sheet again")
+        waitFor("Ready to approve")
+        approveAll()
+        compose.waitUntil(30_000) { sent.size == 2 }
+        assertEquals("a new fingerprint", 2, signed.size)
+        assertTrue("a new request", sent[0].args["request_id"] != sent[1].args["request_id"])
     }
 
     @Test
@@ -531,7 +627,7 @@ class SheetScreenTest {
     @Test
     fun aRejectWhoseAnswerWasNotSeenIsNotCalledSomeoneElses() {
         val gate = java.util.concurrent.CountDownLatch(1)
-        gateSent = gate
+        this.gate = gate
         show()
         press("Reject", 1)
         toEnd()

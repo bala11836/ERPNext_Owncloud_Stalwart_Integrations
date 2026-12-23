@@ -1862,6 +1862,35 @@ class OutboxStoreTest {
         assertEquals("carried out once: never sent again", 1, server.count(com.example.erp.core.OtherApprovals.DECIDE))
     }
 
+    /** P319 (Opus): a kept whole sheet the server took says how many workers were not changed, never a bare "Approval sent.". */
+    @Test
+    fun s16_aKeptSheetSaysHowManyWereNotChanged() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        val args = mapOf("names" to """[{"name":"FAE-1","revision":2},{"name":"FAE-2","revision":5}]""", "decision" to "Approve", "request_id" to ID)
+        val results = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
+        val words = "Sent. 1 worker was not changed. Read the sheet again."
+        // Sent now by the outbox.
+        val box = store()
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, words, ok = false)), box.told)
+        assertTrue(box.waiting.isEmpty())
+        box.dismiss(ID)
+        // It had arrived: its first answer, from `request_status`; nothing is sent.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val arrived = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "review_many", "answer": $results}]""")))
+        flush(box, arrived)
+        assertEquals(0, arrived.count(sheet))
+        assertEquals(words, box.told.single().sentence)
+        box.dismiss(ID)
+        // Every entry approved: the usual words.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val all = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]"""
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+    }
+
     /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */
     @Test
     fun sd7_pastItsHoursADecisionIsNotSentAndThePersonApprovesAgain() {
@@ -1872,6 +1901,29 @@ class OutboxStoreTest {
         assertEquals(0, server.count(com.example.erp.core.OtherApprovals.DECIDE))
         assertEquals("This approval could not be sent in time. Please approve again.", store().told.single().sentence)
         assertTrue(store().waiting.isEmpty())
+    }
+
+    /**
+     * SD17, SD18 (b137): a kept decision answered `busy` stays (never "Not accepted") and is sent again unchanged under the
+     * same request ID; a final refusal still takes it, its line naming the document.
+     */
+    @Test
+    fun sd17_busyKeepsAKeptDecisionAndAFinalRefusalStillTakesIt() {
+        val box = store()
+        val args = decideArgs + mapOf("doctype" to "Leave Application")
+        assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val busy = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"), frappe = true)
+        val server = Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to busy)
+        flush(box, server)
+        assertTrue("sent again in the run", server.count(com.example.erp.core.OtherApprovals.DECIDE) >= 2)
+        assertEquals("still kept", ID, box.waiting.single().id)
+        assertEquals("with its signature", "eyJ1Ijoi.MEUCIQ", box.decisionHeader(ID))
+        assertTrue("nothing told: ${box.told}", box.told.isEmpty())
+        assertTrue("every send the same request", server.calls.filter { it.first == com.example.erp.core.OtherApprovals.DECIDE }.all { it.second == args })
+        val decided = Reply.Answer(409, "Decided already.", mapOf("code" to "decided"), frappe = true)
+        flush(box, Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to decided))
+        assertTrue(box.waiting.isEmpty())
+        assertEquals("Not accepted: Leave Application PE-1 was already decided by someone else.", box.told.single().sentence)
     }
 
     /** S10: a zone call keeps no request ID on the server, so it is never kept to send again; nor is anything but a decision. */

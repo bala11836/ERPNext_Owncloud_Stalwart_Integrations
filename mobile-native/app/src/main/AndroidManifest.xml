@@ -137,6 +137,14 @@
             android:showWhenLocked="true"
             android:taskAffinity=""
             android:turnScreenOn="true" />
+        <!-- P323: the one page of a phone whose sign-out could not be finished at three starts. Only the app's own screen
+             opens it. Not open to other apps. -->
+        <activity
+            android:name=".EraseActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|colorMode|grammaticalGender"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="" />
         <!-- A scheduled test signal arriving, the buttons of a ringing alert, the 2-hour reminder coming due, and the
              phone having restarted. Not open to other apps: only this app and the phone itself reach it. -->
         <receiver android:name=".AlertReceiver" android:exported="false">
@@ -180,6 +188,13 @@
              pushes away, and rings once with the count when something new has no alert. Only the job scheduler binds it. -->
         <service
             android:name=".WaitCheck"
+            android:directBootAware="false"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- b137: brings back the "decisions waiting to send" entry when a network returns and 2 hours before they
+             expire; it never sends or reads anything. Only the job scheduler binds it. -->
+        <service
+            android:name=".DecisionReminder"
             android:directBootAware="false"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

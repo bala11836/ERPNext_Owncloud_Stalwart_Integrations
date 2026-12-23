@@ -109,7 +109,7 @@ class MobileNativeTests(unittest.TestCase):
                              {'root', 'file', 'database', 'sharedpref', 'external'}, part)
         self.assertNotIn('<include', rules)
         # Screenshots are blocked in every build for people; only a test build, on made-up data, allows them.
-        for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
+        for page in ('MainActivity.kt', 'RingActivity.kt', 'EraseActivity.kt'):  # the app, its full page over a locked phone, the erase page
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
     def test_b68_no_photo_button_the_entry_photo_in_memory_and_held_faces_sealed(self):
@@ -289,9 +289,9 @@ class MobileNativeTests(unittest.TestCase):
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
         # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
         # TEAMS (A3, b112: team requests, who asks for teams) only with `state.teams`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FACE_CHECKS', 'FILES', 'PRESENCE', 'WALK', 'TEAMS', 'EXCEPTIONS', 'HR_PEOPLE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'FACE_TEST', 'FACE_PHONE', 'ACCESS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'INVITE', 'SETTINGS'])
-        # PEOPLE, ADMIN_SETTINGS and SITES (b113, the admin's jobs on the phone) only for the admin, on a server with their calls.
-        self.assertIn('(it !in setOf(Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone))', frame)
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FACE_CHECKS', 'FILES', 'PRESENCE', 'WALK', 'TEAMS', 'EXCEPTIONS', 'HR_PEOPLE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'FACE_TEST', 'FACE_PHONE', 'ADMIN_HOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'INVITE', 'SETTINGS'])
+        # ADMIN_HOME (the admin's start page), PEOPLE, ADMIN_SETTINGS and SITES (b113, the admin's jobs on the phone) only for the admin, on a server with their calls.
+        self.assertIn('(it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone))', frame)
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # ZONES (P215, b86: Site zones, the admin and a project manager) only with `state.zones`, never a stand-in.
         self.assertIn('(it != Tool.ZONES || state.zones != null)', frame)
@@ -323,7 +323,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z_]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ADMIN_HOME': 'ADMIN', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'INVITE': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -355,8 +355,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
+        # The admin's start page: only with the server's part for the admin, never a stand-in.
+        self.assertIn('if (tool == Tool.ADMIN_HOME) {\n        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion,', frame)
         # Site zones (P215, b86): only with the server's part for the admin or a project manager, never a stand-in.
-        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk) }', frame)
+        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk, open = incident) }', frame)
         self.assertIn('if (tool == Tool.WALK) {\n        state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }', frame)
         self.assertIn('zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         zones_screen = (KOTLIN / 'ZonesScreen.kt').read_text(encoding='utf-8')
@@ -388,7 +390,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
         self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS', 'HR_PEOPLE', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'WALK', 'TEAMS', 'FACE_CHECKS', 'FACE_TEST', 'FACE_PHONE'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ADMIN_HOME', 'ACCESS', 'EXCEPTIONS', 'HR_PEOPLE', 'PHONES', 'RECEIVERS', 'PEOPLE', 'ADMIN_SETTINGS', 'SITES', 'ZONES', 'WALK', 'TEAMS', 'FACE_CHECKS', 'FACE_TEST', 'FACE_PHONE'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -448,7 +450,7 @@ class MobileNativeTests(unittest.TestCase):
         # Drawn from our own views only: never a recording, never PixelCopy, and the secure flag is never touched.
         self.assertNotRegex(screens, r'MediaProjection|PixelCopy|FLAG_SECURE|setFlags|addFlags|clearFlags')
         self.assertNotRegex(reports, r'MediaProjection|PixelCopy|FLAG_SECURE')
-        self.assertEqual(sum(text.count('FLAG_SECURE') for text in main.values()), 7)  # as on main 02b4f654: unchanged
+        self.assertEqual(sum(text.count('FLAG_SECURE') for text in main.values()), 9)  # as on main 02b4f654, and the erase page's own line (P323)
         # One fixed, read-only action: the push's kind only.
         self.assertEqual(re.findall(r'data\[("\w+")\]', reports), ['"kind"'])
         alerts = main['AlertCenter.kt']
@@ -489,7 +491,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.post {\n            signingOut = false\n            onChange()\n', main['Account.kt'])
         self.assertLess(out.index('.putBoolean(SIGN_OUT_DUE, true).commit()'), out.index('if (marked) PhoneReports.sendLast(app, this)'))
         self.assertIn('AlertCenter.connect(this)\n', alerts)
-        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishSignOut(this)\n    }\n'))
+        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishWipe(this)\n    }\n'))
         self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)
@@ -522,6 +524,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val LOG_BYTES = 1_572_864', reports)
         self.assertIn('const val PICTURE_BYTES = 524_288', reports)
         self.assertIn('const val KEEP = 5', reports)
+
+    def test_the_face_rules_test_reruns_when_its_strangers_file_changes(self):
+        # P312's build cache: strangers.bin is a test input (path ignored); the big model files are not.
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE)', build)
+        self.assertNotIn('it.inputs.dir("$faceModelsForTests', build)
 
     def test_stand_ins_never_reach_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -916,12 +924,14 @@ class MobileNativeTests(unittest.TestCase):
     def test_offline_copies_are_sealed_in_the_safe_and_never_hold_pay(self):
         kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
         # b34: every copy goes through the safe (sealed with the data key), in its own file, never in plain storage.
-        self.assertIn('Safe(context, Safe.COPIES)', kept)
+        self.assertIn('private val safe get() = Safe(app, Safe.COPIES)', kept)  # P323: never an older view of a deleted file
         self.assertIn('safe.put(mapOf(name to text, INDEX to', kept)
         # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
         # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
         self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
-        self.assertIn('fun wipe(context: Context) {\n            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
+        self.assertIn('fun wipe(context: Context): Boolean {', kept)
+        # P323 (Opus review of cfa697fe8, 5): the file is deleted, under the lock; emptied only where it could not be.
+        self.assertIn('val emptied = synchronized(LOCK) { context.applicationContext.deleteSharedPreferences(Safe.COPIES) || Safe.clear(context, Safe.COPIES) }', kept)
         self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
         # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
@@ -973,7 +983,13 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108)
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137)
+        # b137: the reminder keeps only the waiting decisions' window ends, and those reminded of (times), never content.
+        reminder = kotlin['DecisionReminder.kt']
+        self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['String'])
+        self.assertIn('putString(ENDS, waiting.ends.joinToString(","))', reminder)
+        self.assertIn('putString(REMINDED, reminded.distinct().joinToString(","))', reminder)
+        self.assertEqual(reminder.count('putString('), 2)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.
@@ -1010,10 +1026,60 @@ class MobileNativeTests(unittest.TestCase):
         # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file;
         # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice.
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
+        # And (P323) a yes that a wipe is under way, in a file of its own, so a stop half-way is finished at the next start.
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
+                         ['REPORTS_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'WIPE_STARTED', 'FAILED_STARTS'])
+        # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
+        self.assertIn('fun note() = noteWritten(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
+        # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
+        self.assertIn('fun removed() = noteWritten(false) { wiping(app).edit().remove(WIPE_STARTED).remove(FAILED_STARTS).commit() }', account)
+        self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
+        for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
+            self.assertIn(step, account)
+        # P323 (Opus re-review of a508a5c75): every clearing step checks its write; an unfinished wipe starts no sign-in
+        # and sends nothing.
+        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
+            self.assertIn(step, account)
+        self.assertIn('if (!wipeDue(app)) return true\n        val done = wipe()\n', account)
+        self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
+        self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
+        self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
+        self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # What runs without a screen does nothing while a wipe is due: a hanging one runs beside the app from its fourth start on.
+        alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        self.assertIn('if (Account.wipeDue(context)) return\n', alerts.split('    fun receive(')[1].split('getSharedPreferences')[0])
+        self.assertIn('if (!PhoneLock.hasKey(context) || Account.wipeDue(context) || alert !is AlertAction.Show) return stopReminding(context)', alerts)
+        self.assertIn('if (Account.wipeDue(this)) return', alerts.split('class AlertService')[1].split('Account.of(')[0])
+        # P319: the waiting decisions' entry too, in the one place that shows it, before anything else.
+        self.assertIn('if (Account.signOutDue(app)) return false.also { cancel(app) }\n', kotlin['DecisionReminder.kt'].split('private fun post(')[1].split('SignedDecision.awayWords')[0])
+        self.assertEqual(kotlin['DecisionReminder.kt'].count('.notify('), 1)
+        # P323 (Opus re-reviews of 8d02ee56a and 798c37461): no invitation spent and no request sent while a wipe stays unfinished.
+        signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
+                     '    fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {', '    fun rekey(given: RekeyForm, keys: KeyAsk) {'):
+            self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
+        # P323, the erase button: one place asks Android to clear the app's data, behind one check, and only its page calls it.
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'clearApplicationUserData' in text], ['Account.kt'])
+        self.assertEqual([n for n, text in sorted(kotlin.items()) if 'eraseApp(' in text], ['Account.kt', 'EraseActivity.kt'])
+        self.assertIn('fun eraseOffered(context: Context): Boolean = eraseReady && wipeDue(context)', account)
+        self.assertIn('fun eraseApp(context: Context): Boolean = eraseOffered(context) && try {', account)
+        # The app's screen sends on before it asks for the account; the page never asks for it (a wipe that hangs holds it).
+        self.assertIn('        super.onCreate(savedInstanceState)\n        // P323: before anything asks for the account, which a wipe that hangs still holds.\n        if (Account.eraseOffered(this)) {', kotlin['MainActivity.kt'])
+        self.assertNotIn('Account.of', kotlin['EraseActivity.kt'])
+        self.assertIn('if (Account.wipeDue(context)) null else signedIn(context, Account.of(context), e)', kotlin['PhoneReports.kt'])
+        self.assertIn('if (one != null || !signOutDue(context)) return', account)
+        # Counted on the storage before the wipe runs.
+        self.assertIn('            if (!kept()) kept()\n            if (failed <= ERASE_AFTER_STARTS) of(context) else {', account)
+        # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
+        # carries only the step's number.
+        self.assertIn('if (removed() || removed()) {\n                noteStuck = false', account)
+        self.assertIn('android.util.Log.w("Account", "wipe $what failed")', account)
+        self.assertIn('caught(e, "step $step")', account)
+        # P323 (Opus review of 73c687413): nothing handed out while a wipe is due; a failed wipe is not called done.
+        self.assertIn('private fun tokens(): Tokens? = if (wipeDue(app) || (PhoneLock.hasKey(app) && !Session.isOpen)) null else', account)
+        self.assertIn('const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."', account)
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
@@ -1321,12 +1387,27 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (readFor !== asked || sending) return@LaunchedEffect', screen)
         # While a decision is on its way no button shows, and the line says why Back waits.
         self.assertIn('sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")', screen)
-        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, verdict, args)'))
+        # P319: the one send is reached from the fingerprint's answer, or again (the same ID and arguments, so the header
+        # made at the tap, never a new signature) for a `busy` decision the phone could not keep.
+        self.assertLess(decide.index('if (!signed) {'), decide.index('send(verdict, key, id, args, cause)'))
+        self.assertIn('sent = SentDecision(key, id) { send(verdict, key, id, args, cause) }', decide)
         self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(screen.count('send(verdict, key, id, args, cause)'), 2)
+        # The resend by itself is one shared part, for the attendance, team request and whole sheet pages: busy only.
+        shared = (KOTLIN / 'Decisions.kt').read_text(encoding='utf-8')
+        self.assertIn('words.kept || !words.keepId -> Unit\n        words.busy && sent != null -> AutoRecover(!sending) { sent.again() }', shared)
+        self.assertEqual(shared.count('.again()'), 1)
+        self.assertIn('NotSettled(words, sent, sending, server::status,', screen)
+        team = (KOTLIN / 'TeamDecisionPage.kt').read_text(encoding='utf-8')
+        self.assertIn('NotSettled(words, sent, sending, server::status,', team)
+        self.assertIn('sent = SentDecision(key, id) { send(approve, r.version, key, id, args) }', team.split('if (!signed) {')[1])
+        self.assertEqual((team.count('server.teamDecide('), team.count('sign(')), (1, 1))
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for a retry until the server answered for good, wiped at sign-out.
+        sending = screen.split('fun send(verdict: Verdict, key: String, id: String, args: Map<String, String?>, cause: String?) {')[1].split('\n    }\n')[0]
         self.assertIn('val id = InboxIds.of(key)', decide)
-        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', sending)
+        self.assertIn('server.decide(id, verdict, args)', sending)
         self.assertIn('InboxIds.clear()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1])
         # The same for Tasks: unsent new tasks and the IDs of unanswered actions go at sign-out.
         self.assertIn('forgetServerTasks()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0])
@@ -1355,7 +1436,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
         self.assertLess(approve.index('sign(SheetReview.question(chosen.label, approve, rejected))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
-        self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('send(mine, key, id)'))
+        # P319: one send, reached from the fingerprint's answer, or again (the same ID and entries) for a busy sheet.
+        self.assertIn('sent = SentDecision(key, id) { send(mine, key, id) }', approve)
+        self.assertEqual((page.count('server.reviewMany(id,'), page.count('send(mine, key, id)')), (1, 2))
+        self.assertIn('NotSettled(said, sent, sending, server::status,', page)
         # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
         self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))
         self.assertIn('if (!answered.compareAndSet(false, true)) throw e', approve)
@@ -1397,7 +1482,7 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertEqual(2, lock.count('erasing = true\n            erase(KeyLoss.NEW_FINGERPRINT)\n            erasing = false'))
         self.assertIn('val id = InboxIds.of(key)', approve)
-        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
+        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', page)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         self.assertIn('"decision" to v.server', rules)  # P315: a decision per entry, none at the top
@@ -1469,13 +1554,19 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing goes before the fingerprint matched, and only an action the server gave this person.
         self.assertLess(decide.index('OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)'), decide.index(ask))
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
-        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, decision)'))
+        # P319: the one send is reached from the fingerprint's answer, or again under the same request ID (the header
+        # made at the tap, never a new signature) for a `busy` decision the phone could not keep.
+        self.assertLess(decide.index('if (!signed) {'), decide.index('send(decision, again)'))
         self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(re.findall(r'\bsend\(decision, again(?: = false)?\)', screen), ['send(decision, again)', 'send(decision, again = false)'])
+        self.assertIn('if (words.busy && !words.kept) {\n                    AutoRecover(!sending) { send(decision, again = false) }', screen)
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for Try again; a lost answer asks request_status first.
-        self.assertIn('val id = InboxIds.of(key)', decide)
-        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
-        self.assertIn('server.firstAnswer(id)', decide)
+        sending = screen.split('fun send(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
+        self.assertIn('val id = InboxIds.of(key)', sending)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', sending)
+        self.assertIn('server.firstAnswer(id)', sending)
+        self.assertIn('server.decide(id, decision)', sending)
         # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
         self.assertIn('val back = { if (!sending) onBack() }', screen)
         # Nothing of it is written to the phone; money only through Money.
@@ -1592,7 +1683,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
         self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
@@ -1619,7 +1710,7 @@ class MobileNativeTests(unittest.TestCase):
         # A real build's banner offers only "Open", which leads to the item's detail; the shortcuts are the stand-in's.
         self.assertIn('alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve"', center)
         self.assertIn('BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(', center)
-        self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
+        self.assertIn('if (!Account.wipeDue(this)) Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
         self.assertIn('val tellServer = try {\n                account.signOut()\n', main)
         self.assertIn('            tellServer()\n            tellMail()\n', main)
@@ -1753,9 +1844,15 @@ class MobileNativeTests(unittest.TestCase):
         # A waiting pair goes in only beside its own person's data (owner's review, 30 Nov).
         self.assertIn('freshOwner == recorded && safe.put(TOKENS', settle)
         use = account.split('private fun use(')[1].split('\n    }\n')[0]
-        self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('if (!wiped()) {'))
-        self.assertLess(use.index('if (!wiped()) {'), use.index('putString(USER, who)'))
-        self.assertIn('private fun wiped(): Boolean = try {\n        wipe()\n        true\n', account)
+        self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('if (!wipe()) {'))
+        self.assertLess(use.index('if (!wipe()) {'), use.index('putString(USER, who)'))
+        # P331 beside P323: one question asks both marks; a sign-out the app was closed in is wiped when the account is made,
+        # and not called done when that wipe failed; the account's file, which holds the mark, is cleared last.
+        self.assertIn('internal fun signOutDue(context: Context) = signOutMarked(context) || wipeDue(context)', account)
+        self.assertIn('if (signOutMarked(app)) show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) else wipeCleared()', account)
+        self.assertIn('            { check(prefs.edit().clear().commit()) },\n        ).forEachIndexed', account)
+        self.assertEqual(account.count('var noteWritten'), 1)
+        self.assertIn('|| Account.signOutDue(context)) return false', (KOTLIN / 'WaitCheck.kt').read_text(encoding='utf-8'))
         # P331: the waiting check-in (who, where, when) leaves in no header once a sign-out is asked for.
         self.assertIn('http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }', account)
         # Every call carries the token; a refusal is one renewal away from signed out, and never a loop.
@@ -1764,6 +1861,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
         self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        # P319 (Opus B1): a decision's later tries are bound to the sign-in it began under, and it is kept only for the person
+        # it began under: asked and written in one step under the wipe's lock, and nowhere else in this class.
+        self.assertIn('return decided(method, args, trackingId, reply, begun)', account.split('private fun signedCall(')[1].split('\n    }\n')[0])
+        self.assertIn('        val expect = begun.signIn\n', account.split('private fun decided(')[1])
+        self.assertIn('        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }\n', account)
+        self.assertEqual(account.count('outbox.keepDecision('), 1)
+        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)\n', account)
         transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
@@ -1783,14 +1887,15 @@ class MobileNativeTests(unittest.TestCase):
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
-        wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
-        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',
+        wipe = account.split('private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
+        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'check(lock.forget())', 'check(prefs.edit().clear().commit())',
                      'tracer.clear()', 'TestParts.forgetDrafts()', 'SettingsInUse.now = AppSettings.parse(base).settings'):
             self.assertIn(gone, wipe)
-        forget = kotlin['PhoneLock.kt'].split('fun forget() {')[1].split('\n    }\n')[0]
-        for gone in ('store().deleteEntry(ALIAS)', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit(commit = true) { clear() }', 'AlertCenter.clear(app)'):
+        forget = kotlin['PhoneLock.kt'].split('fun forget(): Boolean {')[1].split('\n    }\n')[0]
+        for gone in ('val key = part { ChipKey.gone(ALIAS) }', 'val signInKey = part { AppKey.forget(app) }', 'val receiverKey = part { ReceiverChip.forget(app) }',
+                     'return key && safe && send && reports && signInKey && receiverKey && lock && alerts', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit().clear().commit()', 'AlertCenter.clear(app)'):
             self.assertIn(gone, forget)
         # The lock numbers only ever get stricter, and the door has them before the fingerprint.
         self.assertIn('LockNumbers(minOf(awayMinutes, other.awayMinutes), minOf(misses, other.misses), minOf(offlineHours, other.offlineHours))', rules)
@@ -2182,7 +2287,12 @@ class MobileNativeTests(unittest.TestCase):
         phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
         receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
-        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        # The admin's start page: no screenshot either, nothing kept, and never a way to the web.
+        console = (app / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n    refresh: Int = 0,\n) {\n    KeepOffScreenshots()', console)
+        for never in ('OutboxStore', 'KeptCopies', 'OfflineReads.read(', 'http', 'openUri', 'Intent('):
+            self.assertNotIn(never, console)
         self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)
         self.assertIn('"Number ending ${digits.takeLast(4)}"', rules)
         self.assertNotIn('row.number}', receivers)
@@ -2243,14 +2353,14 @@ class MobileNativeTests(unittest.TestCase):
         # The chat store goes with every wipe: sign-out and another person, the key erased, forgotten or made anew,
         # the server ending the sign-in (not an ending the phone's clock decided).
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
-        wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
+        wipe = account.split('    private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
         self.assertIn('ChatStore.forget(app)', wipe)
         ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
         # DA-1 (P172): the faces go only with `account_disabled`; the chat still goes with every server ending.
         self.assertIn('if (faces) com.example.erp.face.FaceKit.withdraw(app)', ended)
         self.assertIn('if (serverSaid) ChatStore.forget(app)', ended)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
-        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
+        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget(): Boolean {', '            Safe.wipe(app) // a new key starts with an empty safe'):
             self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
         link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
@@ -2661,7 +2771,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
         self.assertIn('setProcessStateSummary(', crashes)
         self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
-        self.assertIn('file(context).delete()\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
+        self.assertIn('val gone = report.delete() || !report.exists() // P323: false when a kept report could not be deleted\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
         self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
         self.assertIn('context.noBackupFilesDir, SEEN', crashes)
         rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
@@ -2783,9 +2893,15 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertEqual(lock.count('SendSafe.wipe(app)'), 3)
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
-        self.assertIn('SendSafe.wipe(app)', account)
+        self.assertEqual(account.count('SendSafe.wipe(app)'), 2)
         # B4: every ending, a sign-out for safety too, takes the whole second safe.
-        self.assertIn('SendSafe.wipe(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        # P319: `outboxStays` keeps only the reminder of the decisions the outbox keeps; the safe goes just the same.
+        self.assertIn('SendSafe.wipe(app, outboxStays = true)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        main = ''.join(f.read_text(encoding='utf-8') for f in NATIVE.glob('*/src/main/**/*.kt'))
+        self.assertEqual(main.count('outboxStays = true'), 2)
+        safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!outboxStays) DecisionReminder.cancel(context)', safe)
+        self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 2)
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.

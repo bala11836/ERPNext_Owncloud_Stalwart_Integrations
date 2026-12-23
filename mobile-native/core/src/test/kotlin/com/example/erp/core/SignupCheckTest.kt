@@ -233,6 +233,9 @@ class SignupCheckTest {
         assertEquals(Tone.GOOD to "Identity checked, waiting for you", SignupChecks.status(waiting))
         assertEquals(Tone.CARE to "Another admin approves", SignupChecks.status(waiting.copy(actions = setOf("refuse"))))
         assertEquals(Tone.WAITING to "Waiting", SignupChecks.status(item))
+        // The admin's start page counts only what this admin must approve now.
+        assertTrue(SignupChecks.toApproveNow(waiting))
+        for (not in listOf(waiting.copy(actions = setOf("refuse")), waiting.copy(state = "Approved"), item, item.copy(state = "Enrolled", kind = "Re-key", actions = setOf("undo")))) assertFalse(SignupChecks.toApproveNow(not))
         assertEquals(Tone.CARE to "New phone check", SignupChecks.status(item.copy(kind = "Re-key")))
         assertEquals("the server's kind, as the person reads it", "New phone", SignupChecks.kindWords("Re-key"))
         assertEquals("First phone", SignupChecks.kindWords("First phone"))

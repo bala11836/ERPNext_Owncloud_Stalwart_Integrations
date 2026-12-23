@@ -149,9 +149,9 @@ internal val ENTRY_DECISIONS = setOf(Approvals.VERIFY, Approvals.REVIEW, Approva
 private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
 
 /**
- * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, only online, never
- * queued. Workers without a warning are approved unless rejected in their row; a warned one may be rejected in its row
- * and is approved only on its own page (P332), opened through [onOne] like the others the server takes one at a time.
+ * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, never from a kept
+ * copy; the signed decision itself is kept and sent again like every one (SD6). Workers without a warning are approved
+ * unless rejected in their row; a warned one may be rejected in its row and is approved only on its own page (P332), opened through [onOne] like the others the server takes one at a time.
  * The button waits, with its reason in words, until the list was seen to its end (owner, 20 Dec 2026). The fingerprint
  * question names the site, both counts and the rejected workers.
  */
@@ -177,6 +177,8 @@ internal fun SheetPage(
     var fresh by remember { mutableStateOf<Pair<String, SheetReview.Read>?>(null) }
     var freshJob by remember { mutableStateOf<Job?>(null) }
     var lastSent by remember { mutableStateOf<List<Pair<SheetReview.Row, Verdict>>>(emptyList()) }
+    // P319: the step last sent, for its `request_status` and the page's own resend of a `busy` one.
+    var sent by remember { mutableStateOf<SentDecision?>(null) }
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
@@ -210,6 +212,69 @@ internal fun SheetPage(
     val photoScope = rememberCoroutineScope()
     val load: PhotoLoad = { name, done -> photoScope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }
 
+    /** S5 to S7, S18 to S20: a line per entry of the step [decided], read from the server's [answered] results. */
+    fun perEntry(decided: List<Pair<SheetReview.Row, Verdict>>, answered: Any?): SheetAnswer {
+        val before = read?.rows.orEmpty()
+        // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
+        val each = SheetReview.results(answered, decided.map { it.first.name to it.second })
+        // S18: a Reject goes once the server did it; one it did not do stays chosen for the next reading.
+        for (r in each) if (r.done) held.drop(r.name)
+        held.answered(each.filter { it.told }.map { it.name })
+        // S20: who was gone was said above the button; said once.
+        for (name in SheetReview.gone(before, held.waiting).keys) held.drop(name)
+        // S19: the workers left for their own page are said too.
+        return SheetAnswer(each + SheetReview.leftAlone(before.filterNot { it.name in kept }, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
+    }
+
+    fun tell(chosen: TeamSite, got: SheetAnswer) {
+        fresh = null
+        answer = got
+        // QC4: one reading by itself; if it fails, the old list stays and "Read the sheet again" reads.
+        if (got.results != null) freshJob = scope.launch {
+            val again = withContext(Dispatchers.IO) { server.sheet(chosen.name) }
+            if (again.rows != null && held.site?.name == chosen.name) fresh = chosen.name to again
+        }
+    }
+
+    /** The step [decided] sent under [id]: the first send, and the page's own resend of a `busy` one (SD5: the same request). */
+    fun deliver(chosen: TeamSite, decided: List<Pair<SheetReview.Row, Verdict>>, key: String, id: String) {
+        sending = true
+        val names = decided.map { it.first.name }
+        held.sending(names)
+        scope.launch {
+            try {
+                val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id, chosen.name)) }
+                val got = if (result.outcome == Outcome.SAVED) {
+                    perEntry(decided, ServerAttendance.nested(result.fields["results"]))
+                } else {
+                    SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
+                }
+                if (got.said?.keepId != true) InboxIds.forget(key)
+                // S20: only a whole step that clearly decided nothing leaves its Rejects waiting as before.
+                if (got.said != null && !perhapsDone(got.said, result, code)) {
+                    held.answered(names)
+                    held.seen(decided.map { it.first })
+                }
+                tell(chosen, got)
+                // Something may have changed (done, or not told): the list is read again.
+                if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
+            } finally {
+                sending = false
+                tapped.set(false)
+            }
+        }
+    }
+
+    /** S17 (P319): the lost step had arrived: its first answer, a line per entry (nothing is sent); one that cannot be read says only that it arrived. */
+    fun arrived(chosen: TeamSite, decided: List<Pair<SheetReview.Row, Verdict>>, id: String) {
+        scope.launch {
+            val first = withContext(Dispatchers.IO) { server.sheetAnswer(id) }
+            if (!shown.get()) return@launch
+            tell(chosen, first?.let { perEntry(decided, it) } ?: SheetAnswer(null, Approvals.HAS_ARRIVED))
+            onDecided()
+        }
+    }
+
     fun send(chosen: TeamSite, decided: List<Pair<SheetReview.Row, Verdict>>) {
         if (busy || decided.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
@@ -231,47 +296,9 @@ internal fun SheetPage(
                 }
                 val key = SheetReview.idKey(chosen.name, decided)
                 val id = InboxIds.of(key)
-                sending = true
                 lastSent = decided
-                val names = decided.map { it.first.name }
-                held.sending(names)
-                scope.launch {
-                    try {
-                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id, chosen.name)) }
-                        val before = read?.rows.orEmpty()
-                        // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
-                        val got = if (result.outcome == Outcome.SAVED) {
-                            val each = SheetReview.results(ServerAttendance.nested(result.fields["results"]), decided.map { it.first.name to it.second })
-                            // S18: a Reject goes once the server did it; one it did not do stays chosen for the next reading.
-                            for (r in each) if (r.done) held.drop(r.name)
-                            held.answered(each.filter { it.told }.map { it.name })
-                            // S20: who was gone was said above the button; said once.
-                            for (name in SheetReview.gone(before, held.waiting).keys) held.drop(name)
-                            // S19: the workers left for their own page are said too.
-                            SheetAnswer(each + SheetReview.leftAlone(before.filterNot { it.name in kept }, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
-                        } else {
-                            SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
-                        }
-                        if (got.said?.keepId != true) InboxIds.forget(key)
-                        // S20: only a whole step that clearly decided nothing leaves its Rejects waiting as before.
-                        if (got.said != null && !perhapsDone(got.said, result, code)) {
-                            held.answered(names)
-                            held.seen(decided.map { it.first })
-                        }
-                        fresh = null
-                        answer = got
-                        // Something may have changed (done, or not told): the list is read again.
-                        if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
-                        // QC4: one reading by itself; if it fails, the old list stays and "Read the sheet again" reads.
-                        if (got.results != null) freshJob = scope.launch {
-                            val again = withContext(Dispatchers.IO) { server.sheet(chosen.name) }
-                            if (again.rows != null && held.site?.name == chosen.name) fresh = chosen.name to again
-                        }
-                    } finally {
-                        sending = false
-                        tapped.set(false)
-                    }
-                }
+                sent = SentDecision(key, id) { deliver(chosen, decided, key, id) }
+                deliver(chosen, decided, key, id)
             }
         } catch (e: RuntimeException) {
             // Already answered: the trouble came from handling the answer, not from the question.
@@ -304,8 +331,14 @@ internal fun SheetPage(
                 if (short) headline()
                 when {
                     got != null -> Answer(
-                        got, read?.rows.orEmpty(), chosen, list, lastSent.isNotEmpty(), onOne,
-                        again = { answer = null; if (chosen != null) send(chosen, lastSent) },
+                        // The rows as sent too: a step kept meanwhile has read the list again, without those it decided.
+                        got, lastSent.map { it.first } + read?.rows.orEmpty(), chosen, list, sending, onOne,
+                        notSettled = { said ->
+                            NotSettled(said, sent, sending, server::status, arrived = { sent?.let { s -> if (chosen != null) arrived(chosen, lastSent, s.id) } }) {
+                                answer = null
+                                if (chosen != null) send(chosen, lastSent)
+                            }
+                        },
                         readAgain = {
                             answer = null
                             val kept = fresh?.takeIf { it.first == chosen?.name }?.second
@@ -360,13 +393,13 @@ private val SHORT_ROOM = 420.dp
 /** The answer: the summary, each worker in words, then the next site or back to the Inbox. */
 @Composable
 private fun Answer(
-    got: SheetAnswer, rows: List<SheetReview.Row>, chosen: TeamSite?, sites: List<TeamSite>, canResend: Boolean, onOne: (String) -> Unit,
-    again: () -> Unit, readAgain: () -> Unit, next: (TeamSite) -> Unit, back: () -> Unit,
+    got: SheetAnswer, rows: List<SheetReview.Row>, chosen: TeamSite?, sites: List<TeamSite>, sending: Boolean, onOne: (String) -> Unit,
+    notSettled: @Composable (Said) -> Unit, readAgain: () -> Unit, next: (TeamSite) -> Unit, back: () -> Unit,
 ) {
     val said = got.said
     if (said != null) {
-        if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
-        if (said.keepId && !said.kept && chosen != null && canResend) MainButton("Try again", again)
+        DecisionAnswer(said)
+        notSettled(said)
     } else {
         val results = got.results.orEmpty()
         val all = SheetReview.allDone(results)
@@ -391,7 +424,8 @@ private fun Answer(
         val after = chosen?.let { c -> sites.dropWhile { it.name != c.name }.drop(1).firstOrNull() ?: sites.firstOrNull { it.name != c.name } }
         if (after != null) MainButton("Next: ${Inbox.short(after.label)}", { next(after) })
     }
-    OutlineButton("Read the sheet again", readAgain)
+    // P319: not while the page sends a busy step again by itself: its answer comes first.
+    if (!sending) OutlineButton("Read the sheet again", readAgain)
     OutlineButton("Back to the Inbox", back)
 }
 
@@ -414,7 +448,7 @@ private fun ColumnScope.Sheet(
     val decided = SheetReview.decided(open, sites, rejected)
     val choiceOf = { r: SheetReview.Row -> if (r in waits) null else SheetReview.choice(r, sites, rejected) }
     val changed = { r: SheetReview.Row -> r !in waits && SheetReview.changed(r, sites, rejected) }
-    // S16: the list counts as seen once it could not scroll further (also when it fits). Each reading brings its own
+    // S22: the list counts as seen once it could not scroll further (also when it fits). Each reading brings its own
     // scroll state, so the short "Getting the sheet…" page never counts.
     val scroll = remember(rows) { ScrollState(0) }
     var seenEnd by remember(rows) { mutableStateOf(false) }

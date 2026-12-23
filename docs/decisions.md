@@ -14077,7 +14077,9 @@ check themselves in keep their existing workflows.
   (`leave_application.py`, lines 348 to 350).
 - **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
   whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
-  first, so nobody else learns whose payroll is done.
+  first, so nobody else learns whose payroll is done. For an own mark it says the sentence for recording a day
+  (`domain.OWN_MARK`, since "Earlier verifiers are kept" above), then its own ending, because HR records a day there. The approver
+  of a request keeps `domain.OWN_RECORD`: they approve, they do not record.
 - **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
   day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
   and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.

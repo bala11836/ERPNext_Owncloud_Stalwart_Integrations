@@ -2420,7 +2420,7 @@ class OtherHalf(Base):
         for user in ('marker@x', 'sup@x'):  # verified, captured
             code, sentence = self.tool(user)
             self.assertEqual(code, 'own_record')
-            self.assertTrue(sentence.startswith(self.m.domain.OWN_RECORD) and sentence.endswith(': Name EMP-1'), sentence)
+            self.assertTrue(sentence.startswith(self.m.domain.OWN_MARK) and sentence.endswith(': Name EMP-1'), sentence)
         self.assertEqual((self.halves(), self.written), (['Absent', 'Absent'], []), 'nobody, the full days neither')
         self.assertIsNone(self.tool('marker@x', ['EMP-2']), 'the others, marked again without that person')
         self.assertIsNone(self.tool('hr@x'), 'another HR person')

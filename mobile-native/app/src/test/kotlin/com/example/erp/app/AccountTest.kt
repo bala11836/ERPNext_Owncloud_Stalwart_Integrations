@@ -616,7 +616,7 @@ class AccountTest {
             val done = 200 to """{"message": {"code": "done"}}"""
             server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", done, done, done))
             server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
-            val box = OutboxStore.of(app)
+            val box = OutboxStore.of(app).also { it.phoneClock = { com.example.erp.core.ClockMark(START_MS, 50_000, 3) } } // a phone that knows its starts
             onBusyPause = {
                 box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
                 assertTrue("finished by the outbox: ${box.told}", box.waiting.isEmpty())
@@ -641,6 +641,7 @@ class AccountTest {
             assertEquals(next, org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(header.substringBeforeLast('.')))).getString("request_id"))
             box.forget()
             DECISIONS.forget()
+            OutboxStoreTest.newStore()
         }
     }
 

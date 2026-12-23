@@ -15136,24 +15136,31 @@ check themselves in keep their existing workflows.
   'account disabled' a kept site walk and a leave draft are erased too; unsent chat messages are named at the sign-out"):
   - **Leave request:** one that cannot be read is never replaced by the next one. The page "Ask for leave" says so and
     removes it only after a question; until then no new request is sent.
-  - **Site entry and exit times:** the others are sent and new ones are kept; one that cannot be read stays until the
-    sign-out, is named there, and the line for unreadable kept work shows meanwhile.
+  - **Site entry and exit times:** the others are sent and new ones are kept, also when the whole sealed list is damaged
+    (`SendSafe.read` tells that from a key that does not answer now). One that cannot be read stays until the sign-out,
+    is named there, and the line for unreadable kept work shows meanwhile. When the server ends the send-only token, the
+    whole list goes at once, as before (P288).
   - **After "account disabled" or "no access"** the kept site walk and the leave request kept as a draft go too: after the
     team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing
     goes until the next unlock. Stopped half way, it goes on: the server refuses again, or the note of the erase still
-    stands. A page still open puts nothing back. Every other ending keeps both for the next sign-in, as before.
+    stands. When the phone cannot write the removal (storage full), the note stays too, and how many went is said only
+    once the erase is done. A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
+    before.
   - **Chat messages:** named by how many: what was typed and not queued yet, and the chat library's own queue, never a
-    word of them. While chat is closed (past the offline hours) the last count of this run of the app is used. The app
-    was started then: chat's store is not opened only to count, and the question says it could not count them.
+    word of them. Chat's store opens only when the person opens Chat, so for everybody whose chat is signed in and who did not
+    open Chat since the app started, on any day, the question says the messages could not be counted. It is not opened only to count. Once
+    Chat was open, the last count of this run of the app is used while it is closed.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
   it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
   write.
-- **Known limits:** a site time that cannot be read cannot be removed without a sign-out. That the chat library hands over
+- **Known limits:** a site time that cannot be read cannot be removed by the person without a sign-out, although the
+  line says not to sign out (a question for the owner). After an erase the phone could not write, the note stays until
+  the next unlock: the same person signed in again before it loses what they keep meanwhile. That the chat library hands over
   what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled": it was not among the four points.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) go to him with the pull request.
-- **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
+- **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
   `FenceWatch.kt`, `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`), `MatrixChat.kt` (`queued`),
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row

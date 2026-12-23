@@ -3055,6 +3055,91 @@ class AccountTest {
         assertEquals(Door.Out(erased(1)), account.door)
     }
 
+    /** While the erase runs the leave draft cannot move into the outbox ([ServerHr.adoptUnsent] waits for it, then finds nothing). */
+    @Test
+    fun p370_c3_theLeaveDraftNeverMovesIntoTheOutboxDuringTheErase() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val store = OutboxStore.of(app)
+        val movable = """{"request_id":"req-leave-0000000001","employee":"EMP-A","account":"${store.user()}","made":${System.currentTimeMillis()},"offset_s":0,"leave_type":"Casual Leave","from_date":"2026-12-28","to_date":"2026-12-29"}"""
+        assertTrue(kept(account, ServerHr.DRAFT, movable))
+        val hr = ServerHr(account.reader, account.transport, outbox = store, loadDraft = { Safe(app).read(ServerHr.DRAFT) }, saveDraft = { if (it == null) Safe(app).remove(ServerHr.DRAFT); true })
+        val before = store.senders
+        var moved: Boolean? = null
+        var other: Thread? = null
+        store.senders = mapOf("team" to object : OutboxStore.Sender {
+            override fun send(item: com.example.erp.core.Pending, writer: Transport) = com.example.erp.core.Settled.Keep(stop = true)
+            override fun forget() {
+                // In the middle of the erase: another thread asks for the move, as the app's own background work does.
+                other = thread { moved = hr.adoptUnsent() }
+                until("the move waits for the erase") { other!!.state == Thread.State.BLOCKED }
+            }
+        })
+        try {
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        } finally {
+            store.senders = before
+        }
+        other!!.join(5_000)
+        assertEquals("nothing left to move", false, moved)
+        assertNull(Safe(app).sealed(ServerHr.DRAFT))
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertEquals(Door.Out(erased(1)), account.door)
+    }
+
+    @Test
+    fun p370_c3_aLeaveDraftTheOutboxHoldsAlreadyIsCountedOnceByTheErase() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn().copy(id = "req-leave-0000000001")))
+        assertTrue(kept(account, ServerHr.DRAFT, keptLeave))
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        account.reader.call(ping, emptyMap(), callId)
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertEquals(Door.Out(erased(1)), account.door)
+    }
+
+    /** A full phone does not write the removal: the erase is not said to be done and stays due; the next opening does it and says how much went. */
+    @Test
+    fun p370_c3_anEraseThePhoneCouldNotWriteStaysDue() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        val safe = Account::class.java.getDeclaredField("safe").apply { isAccessible = true }.get(account)
+        val field = Safe::class.java.getDeclaredField("prefs").apply { isAccessible = true }
+        val real = field.get(safe) as android.content.SharedPreferences
+        // As Android's own: the open app's copy changes, the file does not, and the write says so.
+        field.set(safe, object : android.content.SharedPreferences by real {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val edit = real.edit()
+                return object : android.content.SharedPreferences.Editor by edit {
+                    override fun commit() = false.also { edit.commit() }
+                }
+            }
+        })
+        try {
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            account.reader.call(ping, emptyMap(), callId)
+            assertTrue("still due", eraseDue())
+            assertEquals("not said to be done", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
+            account.opened()
+            assertTrue("still full: still due", eraseDue())
+        } finally {
+            field.set(safe, real)
+        }
+        account.opened()
+        assertFalse(eraseDue())
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertEquals("said once it is done", Door.Out(erased(2)), account.door)
+    }
+
     /** Point 3 is about a switched-off account only: every other ending keeps the walk and the draft for the next sign-in. */
     @Test
     fun p370_c3_anotherEndingKeepsTheKeptWalkAndTheLeaveDraft() = Pretend().use { server ->

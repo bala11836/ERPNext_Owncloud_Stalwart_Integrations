@@ -895,7 +895,7 @@ fun AppFrame(
             Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { lineHeight = with(density) { it.height.toDp() } }) {
                 if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
                 missing?.let { words -> LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
-                OutboxLines(outbox)
+                OutboxLines(outbox, unreadable = unreadable)
             }
             // The thin line along the top of the bottom bar.
             if (barType != NavigationSuiteType.None && barType != NavigationSuiteType.NavigationRail) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Look.LineWidth).background(Look.Line))

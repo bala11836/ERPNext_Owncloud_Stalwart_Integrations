@@ -715,11 +715,10 @@ internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) =
  * the person has not read yet, with OK. Shown only inside the open app (rule 7: past the offline hours nothing is).
  */
 @Composable
-fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online) {
+fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online, unreadable: Boolean = keptUnreadable(outbox)) {
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    val unreadable = keptUnreadable(outbox)
     if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && !unreadable) return
     Column(modifier) {
         // P370: said for as long as it is so; the store itself is left as it is.
@@ -741,7 +740,7 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
 
 /**
  * P370: kept work cannot be read: the outbox, or a site entry or exit time (its store needs no fingerprint; read off the
- * main thread). For [OutboxLines], and for the space the frame leaves for them.
+ * main thread). The frame reads it once, for [OutboxLines] and for the space it leaves for them, so both change together.
  */
 @Composable
 internal fun keptUnreadable(outbox: OutboxStore): Boolean {

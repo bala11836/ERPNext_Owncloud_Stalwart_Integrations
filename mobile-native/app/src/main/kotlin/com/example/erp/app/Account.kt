@@ -775,17 +775,24 @@ class Account(
      * the kept site walk and the leave request sealed as a draft. How many went, as [OutboxStore.forget]; null while
      * locked: nothing goes. Stopped half way: whoever asked asks again (the server refuses again, or [ERASE_DUE] still
      * stands), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
-     * outbox behind this erase.
+     * outbox behind this erase. Null too when the phone could not write the removal (storage full), so it is not said to
+     * be done and stays due; how many went is said once it is ([unsaid]).
      */
     private fun forgetUnsent(): Int? = synchronized(ServerHr.InFlight) {
         // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
         val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return null }
         val waiting = outbox.waiting
         val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
-        val erased = outbox.forget() ?: return null
-        own.keys.forEach(safe::remove)
-        if (erased == Outbox.UNCOUNTED) erased else erased + words.size
+        val gone = outbox.forget() ?: return null
+        val erased = if (gone == Outbox.UNCOUNTED || unsaid == Outbox.UNCOUNTED) Outbox.UNCOUNTED else gone + words.size + unsaid
+        // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
+        val written = safe.put(emptyMap(), removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
+        unsaid = if (written) 0 else erased
+        erased.takeIf { written }
     }
+
+    /** [forgetUnsent]: how many went from the open app while the phone could not write their removal; of this run only (a restart reads them again). */
+    private var unsaid = 0
 
     /**
      * P370: a page's write of its unsent work (the site walk, the leave request): only for a person who is in, and under

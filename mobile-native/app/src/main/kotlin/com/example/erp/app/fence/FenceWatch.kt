@@ -103,15 +103,22 @@ object FenceWatch {
     }
 
     /** True while events wait to be sent, also when they cannot be opened now; one that cannot be read never goes (P370). */
-    fun waiting(context: Context): Boolean = SendSafe.has(context, SendSafe.FENCE_EVENTS) && kept(context)?.events?.isEmpty() != true
+    fun waiting(context: Context): Boolean = waits(kept(context))
 
-    /** P370: an entry or exit time is kept that cannot be read: it is never sent and stays until the sign-out. */
+    private fun waits(kept: Kept?): Boolean = kept?.events?.isEmpty() != true
+
+    /**
+     * P370: an entry or exit time is kept that cannot be read: it is never sent. It stays until the sign-out, or until the
+     * server ends the send-only token, which takes the whole list ([SendBox.forgetToken], P288).
+     */
     fun unreadable(context: Context): Boolean = kept(context)?.bad?.isNotEmpty() == true
 
     /** P370: what waits here as the sign-out question names it. */
-    internal fun unsentWords(context: Context): List<String> = listOfNotNull(
-        "Site entry and exit times".takeIf { waiting(context) }, "Site entry and exit times that cannot be read".takeIf { unreadable(context) },
-    )
+    internal fun unsentWords(context: Context): List<String> = kept(context).let { kept -> // opened once
+        listOfNotNull(
+            "Site entry and exit times".takeIf { waits(kept) }, "Site entry and exit times that cannot be read".takeIf { kept?.bad?.isNotEmpty() == true },
+        )
+    }
 
     /** F3: one crossing the phone reported; kept when it is one of the plan's sites inside its window. */
     internal fun heard(context: Context, site: String, entered: Boolean, atMs: Long, accuracyM: Float?, nowMs: Long = System.currentTimeMillis(), mock: Boolean = false): Boolean {
@@ -137,7 +144,8 @@ object FenceWatch {
     @Synchronized
     private fun kept(context: Context): Kept? {
         if (!SendSafe.has(context, SendSafe.FENCE_EVENTS)) return Kept(emptyList(), emptyList())
-        return SendSafe.get(context, SendSafe.FENCE_EVENTS)?.let(::parseEvents)
+        // A sealed list damaged as a whole reads as "": one bad row, so new times are kept and sent beside it (P370).
+        return SendSafe.read(context, SendSafe.FENCE_EVENTS)?.let(::parseEvents)
     }
 
     /** The waiting events that can be sent; empty when none; null when they cannot be opened now. */

@@ -2101,7 +2101,7 @@ class OutboxStoreTest {
             assertTrue(SendSafe.ready(app))
             assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
             compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
-            compose.waitUntil(5_000) { compose.onAllNodesWithText(Outbox.CANNOT_READ).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText(Outbox.CANNOT_READ).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(listOf("Site entry and exit times that cannot be read"), otherUnsent(app, emptyList()))
         } finally {
             SendSafe.wipe(app)

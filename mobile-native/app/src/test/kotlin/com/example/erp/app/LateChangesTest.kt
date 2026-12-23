@@ -67,9 +67,9 @@ class LateChangesTest {
         val LATE_TOO = listOf(AdminPhone.SETTING_SET to SETTING, AdminLists.BLOCK to BLOCKED)
 
         /** `request_status`'s answer; [first]: the call's own first answer in it, as JSON. */
-        fun status(state: String, first: String? = null) = Reply.Answer(200, fields = mapOf(
+        fun status(state: String, first: String? = null, method: String = "person_block") = Reply.Answer(200, fields = mapOf(
             "received" to "${state != "not_received"}", "state" to state, "keep_days" to "90",
-            "found" to if (first == null) "[]" else """[{"what": "call", "method": "person_block", "answer": $first}]""",
+            "found" to if (first == null) "[]" else """[{"what": "call", "method": "$method", "answer": $first}]""",
         ))
     }
 
@@ -181,7 +181,7 @@ class LateChangesTest {
         )) {
             signed(left = true, method = method, fields = if (method == sheet) names else BLOCKED)
             later(2 * MINUTE)
-            flush(Server(status("done", first)))
+            flush(Server(status("done", first, method.substringAfterLast('.'))))
             assertEquals(words, box().told.single().sentence)
             box().dismiss(id)
         }

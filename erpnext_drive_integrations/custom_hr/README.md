@@ -142,7 +142,7 @@ value written around the form gives way to it), and nobody approves their own re
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
 - **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
-  `Reject`). A rejected entry makes no HR attendance, cannot be captured or corrected again (an own check-in too),
+  `Reject`). A rejected entry makes no HR attendance, cannot be captured, sent or corrected again (an own check-in too),
   and the person who recorded it is told that the day is not counted. **A rejection needs no reason** (owner,
   1 December 2026, replacing the rule of 30 November); remarks stay optional, at most 2,000 characters. **Every
   rejection opens an attendance exception** for HR and the admin (P156, below).
@@ -182,7 +182,7 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
   in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
   `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
-  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  link must be for the rejected entry's employee and date and submitted (`attendance_not_submitted`). Nothing creates attendance
   automatically. P243 (R18): while the owner-only setting `exception_record_day_on_phone` is yes (no by default), HR
   may do the same from the key phone (`attendance_exception_record_day`, a signed decision): a new Attendance
   (Present or Half Day) inserted and submitted as the signed-in person under Frappe HR's own rules, or one already
@@ -191,7 +191,10 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
-  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
+  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
+  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
+  a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -1139,6 +1142,13 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
   check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
+- `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
+  One run at a time; no notice, mail or push of the run leaves it:
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`
+
+The four live runs refuse any site that is not a marked test copy (`CLOUD_DEPLOYMENT_TIER=test` and `cloud_test_copy`).
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

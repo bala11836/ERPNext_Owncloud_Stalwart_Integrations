@@ -19,8 +19,10 @@
 import hashlib
 import json
 import os
+import pickle
 import re
 import secrets
+import time
 
 from datetime import timedelta
 
@@ -213,10 +215,20 @@ def challenge(device_id):
 
 def _take_challenge(user, device_id):
     key = _challenge_key(user, device_id)
-    value = frappe.cache.get_value(key)
+    value, left = frappe.cache.get_value(key), frappe.cache.ttl(frappe.cache.make_key(key))
     frappe.cache.delete_value(key)  # used once, whatever the outcome
     if not value:
         refuse('The check expired. Start the phone check again.', 'challenge_expired')
+    taken = time.monotonic()
+
+    def restore():
+        """After any failure without a code (`request_log.give_back`): for the rest of its own time, and never over a
+        newer challenge (`nx`: one step; pickled as `set_value` does, which has no `nx`)."""
+        rest = int(left - (time.monotonic() - taken))
+        if rest > 0:
+            frappe.cache.set(frappe.cache.make_key(key), pickle.dumps(value), ex=rest, nx=True)
+    from erpnext_drive_integrations.custom_hr import request_log
+    request_log.give_back(restore)
     return face_crypto.unb64(value)
 
 

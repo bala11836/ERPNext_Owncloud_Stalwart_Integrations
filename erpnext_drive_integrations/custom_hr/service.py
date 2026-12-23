@@ -438,7 +438,7 @@ def capture(data,actor=None,evidence=None):
         effective['machine_required']=bool(doc.machine_required)
         if doc.state in ('Pending Verification','Submitted','Verified','Approved','Rejected'):
             if doc.request_id==request_id:return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
-            if doc.state=='Rejected':stop('Attendance for this worker and shift was rejected. A rejection is final.','rejected_final')
+            if doc.state=='Rejected':stop(domain.REJECTED_FINAL,'rejected_final')
             frappe.throw('Attendance has already been submitted for this worker and shift.')
         if doc.get('other_team_mark') and not other_team and not (can_capture_own_team or can_capture_subteam):
             frappe.throw('This worker is no longer in one of your departments.', frappe.PermissionError)
@@ -601,6 +601,8 @@ def submit_entry(name, actor=None):
         frappe.throw('This is not your submission.', frappe.PermissionError)
     if doc.state in ('Pending Verification', 'Submitted', 'Verified', 'Approved'):
         return {'name': doc.name, 'state': doc.state}
+    if doc.state == 'Rejected':  # as `capture` refuses it: sent again, it would lose its verifier and be decided anew
+        stop(domain.REJECTED_FINAL, 'rejected_final')
     if engineer_capture and not removed and not own_engineer_team:
         _, _, effective = assignment(doc.employee, doc.site, doc.attendance_date, doc.shift, lock=True)
         if (effective['supervisor'] != doc.responsible_supervisor

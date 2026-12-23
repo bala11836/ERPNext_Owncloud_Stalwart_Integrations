@@ -148,6 +148,7 @@ def departments_removed(before, after):
 
 
 OWN_RECORD = 'You cannot approve your own attendance or your own submission.'
+REJECTED_FINAL = 'Attendance for this worker and shift was rejected. A rejection is final.'
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):

@@ -1176,7 +1176,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `custom_hr/attendance_exception.py` (`record_day`, P243): HR's worked day of a rejection's exception, a
   new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
   switch `exception_record_day_on_phone`.
-- **Upgrade:** **re-check** a leave approval on test, and (switch on, test site only) a Present and a Half Day
+- **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
+  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for a Half Day with a leave
+  type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
+- **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.
 - **Tests:** `tests/test_custom_hr.py`, `tests/test_custom_hr_exception.py`, `custom_hr/integration_tests.py`

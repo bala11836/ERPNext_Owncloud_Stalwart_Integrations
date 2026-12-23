@@ -214,7 +214,8 @@ object PhoneReports {
      * plain sign-out kept them (the MD, 21 Dec 2026, 18:22 IST: "i said no for this").
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
-     * meanwhile, so a report, mark, time or key being made while this runs never survives it.
+     * meanwhile, so a report, mark, time or key being made while this runs does not survive it. Except when the app is killed
+     * between that late write and its own clean-up: then a file nobody can open, or a mark or time without a name, is left.
      * P323: false when a file or the key stayed; each is tried all the same, and a sign-out's wipe then runs again.
      * A file is tried twice: one still being written meanwhile (a speed record, a report) keeps its folder from going the first time.
      */

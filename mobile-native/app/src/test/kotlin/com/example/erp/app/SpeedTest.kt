@@ -445,28 +445,39 @@ class SpeedTest {
     /** A row still being written while a wipe empties the folder: the wipe is still whole, never "not finished" for it. */
     @Test
     fun aRowWrittenWhileAWipeEmptiesTheFolderNeverFailsTheWipe() {
-        record(1)
-        Speed.drain()
         val many = 3_000
-        repeat(many) { File(speed.folder, "1-1-$it.bin").createNewFile() }
         val write = PhoneReports.writeFile
-        val writing = CountDownLatch(1)
-        PhoneReports.writeFile = { file, bytes ->
-            writing.countDown()
-            val until = System.currentTimeMillis() + 10_000
-            while ((speed.folder.list()?.size ?: 0) >= many && System.currentTimeMillis() < until) Unit // until the wipe is at the folder's files
-            write(file, bytes)
-            Thread.sleep(1_500) // a slow phone is still writing: the writer's own clean-up comes later
-        }
-        try {
-            Speed.flush()
-            assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
-            assertTrue("the wipe is done", PhoneReports.forget(app))
+        // A round only counts when the row reached the folder before it was gone; on a busy machine it may come too late, and
+        // the round is played again. Never asserted, so a slow machine does not fail the test.
+        for (round in 1..5) {
+            speed.start()
+            record(1)
             Speed.drain()
-        } finally {
-            PhoneReports.writeFile = write
+            repeat(many) { File(speed.folder, "1-1-$it.bin").createNewFile() }
+            val writing = CountDownLatch(1)
+            val wiped = CountDownLatch(1)
+            val written = java.util.concurrent.atomic.AtomicBoolean()
+            PhoneReports.writeFile = { file, bytes ->
+                writing.countDown()
+                val until = System.currentTimeMillis() + 10_000
+                while ((speed.folder.list()?.size ?: 0) >= many && System.currentTimeMillis() < until) Unit // until the wipe is at the folder's files
+                write(file, bytes) // throws when the folder is gone already
+                written.set(true)
+                wiped.await(10, java.util.concurrent.TimeUnit.SECONDS) // a slow phone is still writing: the writer's own clean-up comes later
+            }
+            try {
+                Speed.flush()
+                assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                assertTrue("the wipe is done", PhoneReports.forget(app))
+            } finally {
+                wiped.countDown()
+                Speed.drain()
+                PhoneReports.writeFile = write
+            }
+            assertFalse("and nothing came back", speed.folder.parentFile!!.exists())
+            println("the race, round $round: the row was written: ${written.get()}")
+            if (written.get()) break
         }
-        assertFalse("and nothing came back", speed.folder.parentFile!!.exists())
     }
 
     /** The second try hides nothing: what cannot be deleted still leaves the wipe unfinished, and a later one finishes it. */
@@ -475,7 +486,7 @@ class SpeedTest {
         record(1)
         Speed.flush(waitMs = 5_000)
         assertEquals(1, speed.files().size)
-        assertTrue(speed.folder.setWritable(false))
+        assertTrue(speed.folder.setWritable(false)) // Linux, not as root: the build machines
         try {
             assertFalse(PhoneReports.forget(app))
             assertEquals(1, speed.files().size)

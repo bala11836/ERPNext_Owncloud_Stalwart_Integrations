@@ -580,7 +580,8 @@ class DrawnZoneAfterARejection(Base):
             raise RuntimeError('no savepoint')
         self.patch(self.frappe.db, 'savepoint', no_savepoint)
         self.assertEqual(self.rejected('FAE-2')['state'], 'Rejected')
-        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT] * 2, 'also when there is no savepoint')
+        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT, self.m.exc.HR_NOT_TOLD, self.m.service.ZONE_KEPT],
+                         'also when there is no savepoint; nor does the notice to HR stop it')
 
 
 class DrawnZoneEndToEnd(Base):

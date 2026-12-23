@@ -394,6 +394,9 @@ def hr_to_tell(doc):
     return list(_who_may_record(doc, {*teams.hr_heads(), *_hr_execs(doc.get('site'))}))
 
 
+HR_NOT_TOLD = 'HR not told of a rejected day they may record'
+
+
 def tell_hr(doc):
     """HR's notice of a rejected day they may still record: their bell and Inbox ("For my information", silent, in the
     4-hour mail when unread), once per exception, naming nobody. P325 (owner and MD, 21 December 2026): one closed at
@@ -401,7 +404,11 @@ def tell_hr(doc):
     tells the HR Heads when no HR Exec of the site may record the day; an HR Exec who may is told with the project
     managers (`people_to_tell`). Nothing when payroll for that day is done. A failure here never fails the rejection:
     what it wrote is rolled back and logged."""
-    frappe.db.savepoint('hr_closed_notice')
+    try:
+        frappe.db.savepoint('hr_closed_notice')
+    except Exception:  # noqa: BLE001  no savepoint: nobody told, and said (as service.drawn_zones)
+        frappe.log_error(title=HR_NOT_TOLD)
+        return
     try:
         if _paid(doc.get('employee'), doc.get('attendance_date')):
             return
@@ -421,7 +428,7 @@ def tell_hr(doc):
                            site=doc.get('site'), text=text)
     except Exception:
         frappe.db.rollback(save_point='hr_closed_notice')
-        frappe.log_error(title='HR not told of a rejected day they may record')
+        frappe.log_error(title=HR_NOT_TOLD)
 
 
 def _alert_key(name):

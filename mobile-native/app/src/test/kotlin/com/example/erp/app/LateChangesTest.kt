@@ -289,9 +289,9 @@ class LateChangesTest {
         assertEquals("a second save of a site that exists is refused", "It could not be checked whether this was done: $NAMED. Open it and look. If it is not done, do it again.", box().told.single().sentence)
     }
 
-    /** The outbox finished the change while its page still tried after a "busy", and that last try got no answer: kept again with its name and its first time. */
+    /** The outbox finished the change while its page still tried after a "busy", and that last try got no answer: kept again with its name. */
     @Test
-    fun keptOnceMore_itStillHasItsNameAndItsFirstTime() {
+    fun keptOnceMore_itStillHasItsName() {
         signed(left = true)
         val first = box().waiting.single()
         flush(Server(status("done", """{"code": "done"}""")))

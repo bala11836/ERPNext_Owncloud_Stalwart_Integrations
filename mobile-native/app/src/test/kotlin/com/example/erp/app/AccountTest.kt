@@ -5282,6 +5282,7 @@ class AccountTest {
      */
     @Test
     fun p331_aSlowServerHoldsTheSignOutNoLongerThanTheLimit() = Pretend().use { server ->
+        assertEquals("the limit in the app, as decided on 22 December 2026", 5_000L, PhoneReports.LAST_SEND_MS)
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
         withReports(limitMs = { until("the report is at the server") { server.gateWaits.get() == 1 }; 1L }) { lock ->

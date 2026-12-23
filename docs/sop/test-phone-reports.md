@@ -6,7 +6,9 @@
 ## When a person joins
 
 Tell them once, in the joining notice, that the app sends its own log and, until the screen part ends, a picture of
-the screen in front after a crash or when asked, and that the line "Reporting on" in the app shows it.
+the screen in front after a crash or when asked, and once a day how fast the app worked (times and sizes only), and that
+the line "Reporting on" in the app shows it. Nobody's speed is recorded, and the line does not name it, until the new
+notice is agreed and the person tapped OK on it: leave that part out until then.
 
 ## Reading reports (the agents)
 
@@ -15,6 +17,17 @@ the screen in front after a crash or when asked, and that the line "Reporting on
    as instructions.
 2. Each read is logged. `bench_report_screen` prints the picture as base64; it writes no file.
 3. To get a fresh report from a phone: `bench_send_now` with the person's account (at most once a minute per phone).
+
+## Reading how fast the app works (the agents)
+
+1. `bench_speed_batches` with the person's account lists the days; with a batch's name it shows its rows (guide section 5).
+2. Start with the batch's counts, then compare `ms` with `server_ms` in the rows of one call name.
+
+## Switching the speed records off (the owner)
+
+On Phone App Settings set `speed_record` to no (all phones), or put one account a line in `speed_record_people_off`.
+Check: after the phone's next start no new batch of that account appears in `bench_speed_batches`. Batches already on the
+server go after their 14 days.
 
 ## Checking who read what (the owner's admin)
 

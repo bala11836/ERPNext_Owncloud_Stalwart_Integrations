@@ -113,7 +113,9 @@
   "test_reports_per_day",
   "test_reports_kept_per_phone",
   "test_report_store_mb",
-  "phone_report_screens"
+  "phone_report_screens",
+  "speed_record",
+  "speed_record_people_off"
  ],
  "fields": [
   {
@@ -902,6 +904,22 @@
    "options": "yes\nno",
    "default": "yes",
    "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record",
+   "label": "Phones record how fast the app works",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Times, sizes and counts of the app's own calls, sent once a day. No: nothing is recorded or taken, and what a phone has kept is deleted at its next start. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record_people_off",
+   "label": "People whose phones record no speed",
+   "fieldtype": "Small Text",
+   "description": "Default empty; allowed user accounts, one a line. Empty: nobody is left out. The list never goes to a phone. Security setting (owner only).",
    "permlevel": 1
   }
  ],

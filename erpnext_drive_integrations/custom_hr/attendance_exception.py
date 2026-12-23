@@ -403,7 +403,8 @@ def tell_hr(doc):
     the rejection as the supervisor's mistake tells everyone of `hr_to_tell`. Owner, 22 December 2026: one that opens
     tells the HR Heads when no HR Exec of the site may record the day; an HR Exec who may is told with the project
     managers (`people_to_tell`). Nothing when payroll for that day is done. A failure here never fails the rejection:
-    what it wrote is rolled back and logged."""
+    what it wrote is rolled back and logged. The one exception is a database deadlock, as in `service.drawn_zones`: the
+    database undoes the whole request, which fails and is sent again."""
     try:
         frappe.db.savepoint('hr_closed_notice')
     except Exception:  # noqa: BLE001  no savepoint: nobody told, and said (as service.drawn_zones)

@@ -454,7 +454,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet by its results per entry: how many were not approved, core `SheetReview` S16); past the start answer's
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a

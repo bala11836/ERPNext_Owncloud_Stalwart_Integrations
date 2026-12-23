@@ -94,6 +94,21 @@ discussion that led to a decision is not repeated here.
   `ServerFiles.kt`, `ApprovalDocumentPage.kt`, `MailLink.kt`; tests in `ServerFilesTest`, `ServerApprovalsTest` and
   `MailLinkTest`.
 
+### Phone app: a kept attendance step that is partly refused later says how many workers were not changed (P315, owner, 23 December 2026)
+
+- **Decided (owner, #225, 23 December 2026, "go as recommended", to each point; for this one):** "yes to 'Sent. 1 worker
+  was not changed. Read the sheet again.' (or '2 workers were not changed'), as its own small pull request under P315."
+- **What:** a whole-site attendance step whose answer was lost is kept and sent later by itself. When the server then
+  takes only some of its workers, the phone says the sentence above: the count only, never a name. When it took all of
+  them, "Approval sent." stays. An answer that cannot be read, or that misses a worker, never counts as "all changed":
+  the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
+- **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
+  "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
+  sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
+- **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
+  README; tests `SheetReviewTest`, `OutboxStoreTest`. AI-assisted by Claude Code.
+
 ### Chat alerts on the phone: IDs only, the app's own words, removed after the wipe (P73, phase 4)
 
 - **Decision:**
@@ -14107,7 +14122,8 @@ check themselves in keep their existing workflows.
     in code here; making the 2 hours an admin setting is on the weekly list. **Open question to the owner:** are 07:00 to
     21:00 the right hours for the app, and should they become an admin setting too (our suggestion: yes, together);
   - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
-    P332): "Approval sent." only when every entry was approved, else how many were not; a lost sheet answer that had
+    P332): "Approval sent." only when every entry was approved, else how many were not (in the owner's words of 23 December
+    2026, P315: "Sent. 1 worker was not changed. Read the sheet again."); a lost sheet answer that had
     arrived shows its line per entry on the page, read from `request_status`;
   - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
     team request and sheet pages it is preparation;

@@ -714,7 +714,9 @@ class Review(unittest.TestCase):
         files = [package / 'drive_store' / 'api.py', package / 'drive_store' / 'drive.py',
                  package / 'mobile_push' / 'api.py', package / 'mobile_push' / 'rules.py']
         files += sorted((package / 'team_tasks').glob('*.py'))
-        files += [f for f in sorted(HR.glob('*.py'))]
+        # The real-database check is run through Bench on a marked test site, never in a request: it commits made-up
+        # rows, so that two connections meet at them, and deletes them.
+        files += [f for f in sorted(HR.glob('*.py')) if f.name != 'real_database_integration_tests.py']
         files += sorted((HR / 'doctype').rglob('*.py'))
         # P158 6(b) (joined on #218): the background re-check job commits per capture by design. It runs outside any
         # request, never inside a call the log keeps; only these three job functions of face_sync may commit.
@@ -742,6 +744,22 @@ class Review(unittest.TestCase):
                 outside = '\n'.join(ast.get_source_segment(text, n) or '' for n in ast.parse(text).body
                                     if not isinstance(n, ast.FunctionDef))
                 self.assertNotIn('db.commit(', outside, str(path))
+
+    def test_every_live_check_refuses_a_site_that_is_not_a_test_copy(self):
+        import ast
+        files = sorted((ROOT / 'erpnext_drive_integrations').rglob('*integration_tests.py'))
+        self.assertGreaterEqual(len(files), 4)
+        for path in files:
+            text = path.read_text(encoding='utf-8')
+            calls = {node.name: [ast.unparse(line) for line in node.body] for node in ast.parse(text).body
+                     if isinstance(node, ast.FunctionDef)}
+            first = [line for line in calls['run'] if not line.startswith(("'", '"'))][0]
+            guard = first.split('(')[0]
+            self.assertIn('app_settings.require_test_tier()', calls.get(guard, [first]), f'{path.name}: {first}')
+            if 'clean' in calls:  # it deletes: it goes through the journal's lock, and that asks first
+                self.assertTrue(calls['clean'][-1].startswith('with only_run()'), path.name)
+                before = [line for line in calls['only_run'] if not line.startswith('with ')]
+                self.assertIn('app_settings.require_test_tier()', before, path.name)
 
     def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
         # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.

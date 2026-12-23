@@ -207,7 +207,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   check-out and `presence.checked_in` treat it so. Any new code that reads an entry's state must know it.
   HR finds the day with `attendance_days_approved` (one date, their own sites, paged) and its worker opens it from the notice
   with `attendance_day_cancelled` (owner, 23 December 2026): both answer `DAY_FIELDS` and the site's name only, never the photo
-  or the place. `entry_access` is unchanged: HR opens an approved entry itself only after the cancel, through its exception.
+  or the place. The worker's notice also writes an `inform` record with the reason `exception_rules.DAY_CANCELLED_REASON`, as
+  P325's does: the app opens the notice by that word. `entry_access` is unchanged: HR opens an approved entry itself only after the cancel, through its exception.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

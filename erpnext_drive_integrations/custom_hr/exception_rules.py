@@ -364,6 +364,7 @@ CANCEL_CHANGED = 'This day changed after you opened it. Open it again.'
 WORKER_TOLD = {NOT_THERE: 'HR cancelled one of your attendance days. Open it to see which. If this is wrong, tell HR.',
                HALF_DAY: 'HR changed one of your attendance days to a Half Day. Open it to see which. If this is wrong, '
                          'tell HR.'}
+DAY_CANCELLED_REASON = 'day_cancelled'  # the worker's notice, for the phone app (as HR_CLOSED_REASON)
 MARKER_TOLD = 'HR corrected an approved attendance day. You have nothing to do.'
 UNREADABLE = 'The request cannot be read. Update the app.'  # as hr_writes.parsed: no screen sends such a call
 

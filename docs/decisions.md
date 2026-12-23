@@ -14616,7 +14616,8 @@ check themselves in keep their existing workflows.
   open only after the cancel, as after a rejection. The worker's notice opens that one cancelled day, without photo and place.
   Built as two reads: `attendance_days_approved` (paged; never a project manager or the admin, as the cancel) and
   `attendance_day_cancelled` (the worker's own day, only while Cancelled; every other request gets the same refusal).
-  `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
+  The app knows that notice by the reason `day_cancelled` of its `inform` record (as P325's notice), so an unread one is also in the
+  4-hour notice mail. `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
   Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from home).
 - **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
   row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted

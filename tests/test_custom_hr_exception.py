@@ -2865,7 +2865,8 @@ class CancelDay(Base):
                          dict(kind='Approved day cancelled', state='Closed', entry='FAE-1', site='SITE-1', employee='EMP-1',
                               attendance_date=self.DAY, captured_by='sup@x', cause='Technical', correction_reason=self.WHY,
                               reviewed_by='hrx@x', reviewed_at=NOW, rejected_by=None))
-        self.assertEqual((self.inbox, self.raised, self.m.exc.remind()), ([], [], 0), 'no decision, alert or reminder')
+        self.assertEqual([kind for _, kind, *_ in self.inbox], ['inform'], "the worker's silent notice; no decision")
+        self.assertEqual((self.raised, self.m.exc.remind()), ([], 0), 'no alert or reminder')
         for user in ('pm@x', 'hr@x', 'admin@x'):
             self.frappe.session.user = user
             self.assertEqual([r['name'] for r in self.m.exc.listing(state='Closed', kind='Approved day cancelled')], [doc.name])
@@ -2881,18 +2882,26 @@ class CancelDay(Base):
         self.assertEqual(self.bells, [
             ('worker@x', 'HR cancelled one of your attendance days. Open it to see which. If this is wrong, tell HR.', 'FAE-1'),
             ('pm@x', told, 'FAE-1'), ('sup@x', told, 'FAE-1')])
+        # The word the phone app opens the worker's notice by; only the worker's, not the marker's or the approver's.
+        self.assertEqual([(r['user'], r['kind'], r['reason'], r['reference_name'], r['state'], r['subject'])
+                          for r in self.records.values()],
+                         [('worker@x', 'inform', 'day_cancelled', 'FAE-1', 'Cancelled', self.bells[0][1])])
+        self.records.clear()
         self.bells.clear()
         self.approved(captured_by='worker@x', reviewed_by='hr@x')  # their own check-in, confirmed by this HR person
         self.exceptions.clear()
         self.act('hr@x', what='half_day')
         self.assertEqual(self.bells, [('worker@x', 'HR changed one of your attendance days to a Half Day. Open it to see which. '
                                                    'If this is wrong, tell HR.', 'FAE-1')], 'each person once, never who did it')
+        self.assertEqual([r['subject'] for r in self.records.values()], [self.bells[0][1]])
+        self.records.clear()
         self.bells.clear()
         self.approved()
         self.exceptions.clear()
         self.employees['EMP-1'] = None
         self.act()
         self.assertEqual([b[0] for b in self.bells], ['pm@x', 'sup@x'], 'a worker without the app')
+        self.assertFalse(self.records)
 
     def test_only_hr_of_the_site_who_did_not_mark_or_check(self):
         only = 'Only the HR Exec of this site or the HR Head can cancel an approved day.'

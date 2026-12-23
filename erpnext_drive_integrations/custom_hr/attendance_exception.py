@@ -839,6 +839,12 @@ def cancel_day(name, what=None, cause=None, reason=None, revision=None):
     worker = frappe.db.get_value('Employee', doc.employee, 'user_id')
     if worker:
         service.notify(worker, rules.WORKER_TOLD[what], doc)
+        if _feature('notifications'):
+            # The one word by which the app opens this notice as the one cancelled day (`cancelled_day`), as P325's.
+            from erpnext_drive_integrations.notifications import rules as notice_rules
+            from erpnext_drive_integrations.notifications import service as notices
+            notices.notify([worker], notice_rules.INFORM, ENTRY, doc.name, reason=rules.DAY_CANCELLED_REASON,
+                           state=doc.state, text=rules.WORKER_TOLD[what])
     for person in sorted({doc.captured_by, doc.get('reviewed_by')} - {worker, user, None, '', 'Administrator', 'Guest'}):
         service.notify(person, rules.MARKER_TOLD, doc)
     return hr_writes.answered({'name': doc.name, 'state': doc.state, 'revision': doc.revision, 'attendance': day.name,

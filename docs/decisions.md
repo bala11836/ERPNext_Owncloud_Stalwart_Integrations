@@ -156,9 +156,12 @@ discussion that led to a decision is not repeated here.
     update with this change, whatever `private_network` says. A save that leaves an Employee not Active also ends the token
     of the user it takes off the record; before, that token stayed. Not for a user who has another, Active Employee:
     otherwise taking a person who was hired again off their old record would stop their phone's sending. What the
-    token can do does not change. Still open: the user taken off a record that is still Active, which is set to Left in a later save;
-    neither ends the token. Proposed, not built: refuse it at each use while the person has no Active Employee and is
-    neither HR nor the admin.
+    token can do does not change. Two gaps stay open. (1) The user taken off a record that is still Active, which is set
+    to Left in a later save: neither ends the token. (2) `send_token.issue` does not read the Employee record: until
+    the admin disables the user, a leaver who can still open the app (still in a site's team, or with an HR or admin role)
+    gets a new token at the next opening. Proposed for both, not built: refuse the token at each use by the private
+    network's rule (`phone._on_record`: an Active Employee, HR too; without any record only HR or the admin). A leaver with
+    an HR or admin role whose User ID was cleared would then still pass, until the role is taken or the user is disabled.
   - **Follow-ups found while reading the texts for the owner (23 December 2026):** two of the app's sentences and
     the person on the Devices page (guide, switch-on items 11 and 12).
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the

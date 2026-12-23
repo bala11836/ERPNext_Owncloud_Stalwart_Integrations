@@ -114,8 +114,10 @@ no phone key (its phone paths answer 404) and the unit stays as in C.
    the node is tagged `tag:phone` only. Stop the ERP between key and acknowledgement once: the key shows as expired
    about 2 minutes later (the service checks every 10 seconds after 120 seconds).
 7. **Turning phones off again:** remove the drop-in and `phone_token`, restart. Removals stop too, also those that
-   wait for another try, so first remove the phone nodes in Devices. This is the only way to stop them: a setting that is
-   switched off (`enabled: false`), missing or wrong keeps every removal waiting, with an alert after an hour.
+   wait for another try, so first remove the phone nodes in Devices and wait until the alert "Phones that should be off the
+   private network may still be on it" has closed (the next try, within 5 minutes). Once `phone_token` is out nothing closes
+   an alert that is still open: an admin deletes it in the Desk's **System Alert** list.
+   This is the only way to stop removals: a setting that is switched off (`enabled: false`), missing or wrong keeps every removal waiting, with an alert after an hour.
 
 ### C2. The desks of a multi-desk PC (P295, owner, 18 and 19 December 2026)
 

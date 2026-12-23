@@ -514,7 +514,8 @@ def retry_removals():
 def _cause(problem):
     """What stopped a removal, in the admin's words, from `_remove`'s and `retry_removals`' codes."""
     if problem == 'key_check_unavailable':
-        return 'The sign-in service did not say which phone is the person\'s now. Check that it runs.'
+        return ('The sign-in service did not say which phone is the person\'s now. Check that it runs and that the '
+                'person has one phone key there.')
     if problem == 'employee_record_unknown':
         return 'An Employee record or a person\'s roles could not be read. Tell the operator; the Error Log says more.'
     if problem == 'no key service':

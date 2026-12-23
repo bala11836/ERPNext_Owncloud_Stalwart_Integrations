@@ -66,6 +66,8 @@
       "length": 140,
       "read_only": 1,
       "search_index": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1,
       "description": "Filled in while the server cannot confirm yet that a phone with this key is off the private network. It tries again every 5 minutes; empty when done."
     },
     {
@@ -90,7 +92,7 @@
   "sort_field": "creation",
   "sort_order": "DESC",
   "creation": "2026-12-21 18:00:00.000000",
-  "modified": "2026-12-23 12:00:00.000000",
+  "modified": "2026-12-23 16:00:00.000000",
   "modified_by": "Administrator",
   "owner": "Administrator",
   "states": []

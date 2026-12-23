@@ -1162,7 +1162,8 @@ class Join(unittest.TestCase):
                 ('user_disabled', SERVICE, lambda: setattr(self.maker, 'remove_answer', ([], 1)),
                  'Not everything could be ended on the control server.'),
                 ('user_disabled', None, lambda: None, 'The key service for phones is switched off here'),
-                ('rekeyed', SERVICE, lambda: self.state.update(mark=None), 'The sign-in service did not say'),
+                ('rekeyed', SERVICE, lambda: self.state.update(mark=None), 'The sign-in service did not say which '
+                 'phone is the person\'s now. Check that it runs and that the person has one phone key there.'),
                 ('employee_record_check', SERVICE, lambda: setattr(self.frappe, 'clear_cache', unreadable),
                  'An Employee record or a person\'s roles could not be read.')):
             phone = self.load(service=service)
@@ -1321,6 +1322,9 @@ class PhoneNetworkKeyDoctype(unittest.TestCase):
         self.assertNotIn('<', doc['description'], 'the Desk may read it as HTML and hide it')
         labels = {f['label'] for f in doc['fields']}
         self.assertLessEqual({'Removal waiting (why)', 'Removal waiting since'}, labels, 'named in the alert and the guide')
+        removal = next(f for f in doc['fields'] if f['fieldname'] == 'removal')
+        self.assertEqual((removal.get('in_list_view'), removal.get('in_standard_filter')), (1, 1),
+                         'the alert sends the admin to this list')
         self.assertEqual([p['role'] for p in doc['permissions']], ['System Manager'])
         rights = doc['permissions'][0]
         self.assertEqual((rights.get('read'), rights.get('report')), (1, 1))

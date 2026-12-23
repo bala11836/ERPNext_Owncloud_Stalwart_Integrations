@@ -316,6 +316,8 @@ late save, so a token never outlives the entries it may send.
   takes them off the old record. **Still open:** HR takes the user off a record that is still Active and sets it to Left
   in a later save: neither save ends the token. It then ends when the user is disabled, at the admin's block or with
   its time. So the User ID stays on the Left record (SOP [leaver offboarding](../sop/leaver-offboarding.md)).
+  **Also open:** the issue of a token does not look at the Employee record. Until the admin disables the user, a leaver who
+  can still open the app (still in a site's team, or with an HR or admin role) gets a new token at the next opening.
 - *Why a token of its own:* the full session must stay behind the fingerprint; a token that can only send, cannot
   read, and is tied to the phone's sign-in and key keeps the loss to "entries already made" if the phone is taken.
 

@@ -488,6 +488,17 @@ class MailLinkTest {
         assertTrue(opened.listFiles().orEmpty().isEmpty())
     }
 
+    /** The lock's one sweep can miss an attachment on its way: it is not handed on, and nothing of it stays. */
+    @Test
+    fun aLockWhileAnAttachmentComesKeepsNothingOfIt() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        net.file = { part, _ -> part.writeBytes(PDF); Session.lock(); Fetched.Whole }
+        assertEquals(MailTrouble.SIGNED_OUT, (mail.file(session, "a", pdf, DriveOpen.root(app)) as MailResult.Failed).why)
+        assertTrue(opened.listFiles().orEmpty().isEmpty())
+    }
+
     @Test
     fun aWipeForgetsTheEndingAndTheNote() {
         val mail = link()

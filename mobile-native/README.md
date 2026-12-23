@@ -534,9 +534,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
-    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
+    told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
+    the text size, and whether the battery question and card were answered (P334).
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
@@ -973,6 +974,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+  `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
+  server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
+  site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
+  `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
+  app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
+  gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
+  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
+  the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
+  its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
+  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
+  for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,
+  `counts`); the server confirms it when its drawer or the project manager checks in inside it, or by a corner walk
+  (`start` with `confirm`, not offered by the app yet).
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
   More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests
   this admin must approve now (the others stay on their page; owner, 22 December 2026),
@@ -1295,8 +1312,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
   while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
   (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
-  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
-  battery question is not used). It never promises that alerts will arrive.
+  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings). It never
+  promises that alerts will arrive.
+  **Once by itself after sign-in (P334):** core `batteryStep` decides, `BatteryAsk` keeps what was asked. On every phone
+  Android's own battery question (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), after one line of the app; the settings pages
+  only when it does not open. Then, on Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus and Vivo/iQOO, one card on Cockpit with the
+  maker's steps, also after "Allow", which does not switch on the maker's Autostart. Each once per install (sign-out
+  keeps it), never together, only over the first page.
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -1598,6 +1620,7 @@ when one is added or removed without its line here.
 | `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
 | `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
 | `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
+| `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Android's own question whether the app may run in the background, asked once after sign-in (P334); Google Play may refuse it if the app is ever published there |
 | `android.permission.RECEIVE_BOOT_COMPLETED` | "Remind me in 2 hours" set again after a restart |
 | `android.permission.USE_BIOMETRIC` | The fingerprint lock |
 | `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |

@@ -1177,11 +1177,42 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
   switch `exception_record_day_on_phone`.
 - **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
-  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for a Half Day with a leave
+  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for On Leave or a Half Day with a leave
   type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
+- **The other half of a submitted Half Day (P325, v16.60.2):** `override_whitelisted_methods` puts
+  `guards.mark_employee_attendance` in place of the Employee Attendance Tool's `mark_employee_attendance`; it asks our
+  two rules, then calls HRMS's own with everything it was sent. An approved Attendance Request is caught at `Attendance`
+  `before_change` (the other half, or `status` when the request turns the Half Day into a full day), which Frappe
+  (v16.63.1) runs in `Document.db_set` before the value is stored. Both names a
+  request can use for it are replaced (HRMS's own test module imports it). Relies on the tool's
+  path and argument names (`mark_half_day`, `half_day_employee_list`, `half_day_status`, `date`), on the request
+  writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
+  a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).
+- **Cancelling a day by hand (P325, v16.60.2):** `Attendance` `before_cancel` asks our two rules, except for the cancels
+  HRMS makes itself. Relies on a leave approved over a holiday cancelling with `ignore_permissions`; on
+  `AttendanceRequest.on_cancel` running after the request is stored as cancelled and before Frappe (v16.63.1,
+  `document.py`) takes it out of `frappe.flags.currently_saving` (a discard stores docstatus 2 too, with `db_set`); and on
+  `linked_with.cancel_all_linked_docs` cancelling a submitted root last in the same transaction and skipping any other
+  root. **Loud** if one of these changes: that cancel is then refused.
+  Our Cancel All wrapper is loaded with the notifications feature only: while that is off, Cancel All treats the days of
+  a request or leave as cancelled by hand, so it is stricter (an own mark or a paid day refuses it).
+- **The links of a day (P325):** `Attendance` `before_validate` refuses `attendance_request` and `leave_application` set by
+  hand. Relies on HRMS inserting its own days with `ignore_permissions`, on `check_leave_record` setting the leave in the
+  controller's `validate`, after `before_validate`, and on the Desk's Amend and `frappe.copy_doc` copying both `no_copy` fields.
+  A draft or an amended copy moved to another worker or date loses both for good: put back to the right date, the request link
+  does not return, so a later cancel of that request leaves the day in place and HR cancels it by hand.
+  **Loud**: "Not permitted" where HRMS or an amendment sets one another way.
+- **A cancel as it is stored (P325):** `before_cancel` of Leave Application, Attendance Request and Compensatory Leave
+  Request refuses other values than the stored ones for whose and which days. Needed because Frappe (v16.63.1,
+  `document.py` `_save`) stores what the caller sent before `on_cancel`, and HRMS finds the days by it (`attendance_request.py`
+  `on_cancel`, `leave_application.py` `cancel_attendance`). **Loud** if HRMS changes such a field itself before the cancel.
+  Re-check: approve a request, cancel it and a leave in the Desk
+  (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.
+  **Silent** if HRMS renames the tool's function or its arguments, or writes `half_day_status` another way: search HRMS
+  for `half_day_status` and try both ways as an HR person who marked the worker that day (refused) and as another one (saved).
 - **Tests:** `tests/test_custom_hr.py`, `tests/test_custom_hr_exception.py`, `custom_hr/integration_tests.py`
   (live site).
 

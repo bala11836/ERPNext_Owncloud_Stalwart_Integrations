@@ -259,6 +259,7 @@ class ServerInboxTest {
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
+    private var battery: com.example.erp.core.BatteryStep? = null
 
     /** The marks the phone has alerts for, as Inbox asks before each reading; and what it said no longer waits. */
     @Volatile
@@ -310,7 +311,7 @@ class ServerInboxTest {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, battery = battery,
                         presence = if (presence) ServerPresence(reader, writer, Tracer()) else null,
                         exceptions = if (exceptions) ServerExceptions(reader, writer, Tracer()) else null,
                         numberCheck = if (number) ServerNumberCheck(reader, writer, Tracer()) { _, _ -> true } else null),
@@ -711,6 +712,20 @@ class ServerInboxTest {
         goTo = Place.INBOX
         goItem = InboxJump(mark, about = about)
         compose.waitForIdle()
+    }
+
+    /** P334: Inbox is the first page here (no Cockpit, no Tasks): the battery line never covers the approval an alert opened. */
+    @Test
+    fun theBatteryLineWaitsWhileAnAlertsApprovalIsOpen() {
+        battery = com.example.erp.core.BatteryStep.ASK
+        goTo = Place.INBOX
+        goItem = InboxJump(approve, about = About.ATTENDANCE)
+        show()
+        waitFor("I have looked at everything above")
+        compose.waitForIdle()
+        absent(com.example.erp.core.BATTERY_ASK)
+        compose.onNode(hasText(Place.INBOX.label) and androidx.compose.ui.test.isSelectable()).performClick()
+        waitFor(com.example.erp.core.BATTERY_ASK)
     }
 
     private fun waitSent(n: Int) = compose.waitUntil(WAIT_MS) { sent.size >= n }

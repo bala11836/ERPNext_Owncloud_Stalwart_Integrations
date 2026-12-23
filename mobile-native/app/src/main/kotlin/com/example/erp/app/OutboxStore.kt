@@ -715,10 +715,12 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val waiting = outbox.waiting
     val told = outbox.told
     val unreadable = outbox.unreadable
-    if (waiting.isEmpty() && told.isEmpty() && !unreadable) return
+    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && !unreadable) return
     Column(modifier) {
         // P370: said for as long as it is so; the store itself is left as it is.
         if (unreadable) Notice(StatusKind.WARN, Outbox.CANNOT_READ, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        // P298 (M1): a fence drawn on the map, signed, waiting to be sent (it goes by itself).
+        if (DrawnWaiting.count > 0) Notice(StatusKind.WAIT, com.example.erp.core.DrawnFence.WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))

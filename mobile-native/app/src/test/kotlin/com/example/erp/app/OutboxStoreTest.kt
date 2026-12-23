@@ -1900,6 +1900,21 @@ class OutboxStoreTest {
         compose.onNodeWithText("Cancel").assertIsDisplayed()
     }
 
+    /** P298 with P370: a drawn fence that waits keeps its own sentence beside the list, and its own line beside the outbox's. */
+    @Test
+    fun p298_theQuestionAndTheLinesNameADrawnFenceBesideTheRest() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        DrawnWaiting.count = 1
+        try {
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { OutboxLines(store()); SignOutDialog({}, {}) } } }
+            compose.onNodeWithText("${Outbox.CANNOT_READ_ERASED} ${com.example.erp.core.DrawnFence.SIGN_OUT_WAITING}").assertExists()
+            compose.onNodeWithText(Outbox.CANNOT_READ).assertExists()
+            compose.onNodeWithText(com.example.erp.core.DrawnFence.WAITING).assertExists()
+        } finally {
+            DrawnWaiting.count = 0
+        }
+    }
+
     /** P370: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
     @Test
     fun p300_refusedTeamMarksHaveTheirOwnSentence() {

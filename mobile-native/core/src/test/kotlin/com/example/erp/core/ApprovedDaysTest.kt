@@ -18,7 +18,8 @@ class ApprovedDaysTest {
 
     @Test
     fun cd1TheServerHasThem() {
-        assertTrue(ApprovedDays.server("6b6a70fde74a"))
+        for (c in listOf("6b6a70fde74a", "eb477a05ee6f")) assertTrue(c, ApprovedDays.server(c)) // P24's own, and merged with #457
+        assertFalse("#457 before P24", ApprovedDays.server("f23f9c9640d5"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(ApprovedDays.CONTRACTS))
         assertTrue("newer: tried, the server decides", ApprovedDays.server("ffffffffffff"))
         assertFalse("the server before P24", ApprovedDays.server("38d2e50222a1"))
@@ -144,6 +145,8 @@ class ApprovedDaysTest {
         // Refused later for another reason: this method's words, the server's own where it has none.
         assertEquals(HrWrites.PAYROLL_DONE, Outbox.refusalWords(ApprovedDays.CANCEL, "payroll_done", "server words"))
         assertEquals("server words", Outbox.refusalWords(ApprovedDays.CANCEL, "own_record", "server words"))
+        // After #457 a kept decision is named by its document; the cancel sends only the entry's number, so it keeps its own name.
+        assertEquals("Not accepted: Cancel a day. server words", closed("changed"))
     }
 
     @Test

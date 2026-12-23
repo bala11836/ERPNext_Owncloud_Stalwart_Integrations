@@ -43,7 +43,7 @@ object ApprovedDays {
     const val CANCELLED_DAY = HR + "attendance_day_cancelled"
 
     /** CD1: P24's contract (23 December 2026). */
-    val CONTRACTS = setOf("6b6a70fde74a")
+    val CONTRACTS = setOf("6b6a70fde74a", "eb477a05ee6f")
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

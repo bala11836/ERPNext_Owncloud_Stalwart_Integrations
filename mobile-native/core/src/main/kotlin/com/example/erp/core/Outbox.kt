@@ -481,8 +481,12 @@ object Outbox {
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
 
-    /** b137 (G14): a kept decision is named by its document (the arguments it was sent with), else by its [Pending.what]. */
-    private fun named(item: Pending): String = item.decision?.let { SignedDecision.document(item.args) } ?: item.what
+    /**
+     * b137 (G14): a kept decision is named by its document (the arguments it was sent with), else by its [Pending.what]. A
+     * cancel of an approved day keeps its own name (P24, CD9): it is sent with the entry's number alone.
+     */
+    private fun named(item: Pending): String =
+        item.decision?.takeIf { item.method != ApprovedDays.CANCEL }?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)

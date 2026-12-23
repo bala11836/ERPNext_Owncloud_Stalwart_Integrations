@@ -15212,7 +15212,7 @@ check themselves in keep their existing workflows.
     and are not counted: they are not the person's work. Counting only reads, on a thread of its own and for at most
     1.5 seconds in all, and it holds no lock the erase needs; what is not counted by then is "not known", and the erase goes on. How many went and was not said yet is kept as a number only, also across a restart: said with
     the next refusal, or to the same person let in again as a line inside the app, once, until OK. The wipe clears it, and a
-    refusal before the server named who signs in does not say it, so another person never reads it.
+    refusal before the server named who signs in does not say it, so the kept number is never said to another person (see "Known limits" for the work itself).
   - **The sign-out question** reads what waits off the main thread, each store once. Meanwhile it says "Loading…" and
     "Sign out" cannot be tapped; "Cancel" can. After 5 seconds without an answer it says that what waits could not be counted
     or read, and "Sign out" works, so a phone that does not answer never keeps a person signed in.
@@ -15230,7 +15230,10 @@ check themselves in keep their existing workflows.
   write.
 - **Known limits:** a site time that cannot be read cannot be removed by the person without a sign-out, although the
   line says not to sign out (a question for the owner). Switched off while locked, or on a full phone: an app that ends between the
-  saved number and the erase of chat or the site times counts those once more at the next refusal. The note of a due erase is in another file than the work:
+  saved number and the erase of chat or the site times counts those once more at the next refusal. When the
+  server ended a person's sign-in, their unsent work stays for them; another person who then signs in on that phone and is
+  refused ("no access") before the server named them has that work erased and reads how many things went (as before this
+  change; a question for the owner). The note of a due erase is in another file than the work:
   when that file cannot be written either as the person is let in again, new work is saved after that, and the app ends
   before it writes the file once more, the next unlock takes the new work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled": it was not among the four points.

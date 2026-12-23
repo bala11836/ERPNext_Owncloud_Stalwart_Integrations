@@ -773,7 +773,7 @@ class Account(
 
     /**
      * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
-     * waits for it: read on a thread of its own, both within [COUNT_WAIT_MS]; not known, failed or too late is
+     * waits for it: read on a thread of its own, both within [countWaitMs]; not known, failed or too late is
      * [Outbox.UNCOUNTED]. A late read only reads, its answer is dropped, and it holds no lock the erase needs
      * (`SendSafe.peek`).
      */
@@ -782,7 +782,7 @@ class Account(
             ((if (chat) ChatStore.unsentCount(app) else 0) ?: Outbox.UNCOUNTED) to (com.example.erp.app.fence.FenceWatch.unsentCount(app) ?: Outbox.UNCOUNTED)
         }
         kotlin.concurrent.thread(isDaemon = true) { read.run() }
-        read.get(COUNT_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        read.get(countWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }.onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }.getOrDefault(Outbox.UNCOUNTED to Outbox.UNCOUNTED)
 
     /** One part not known: no number is claimed for the whole. */
@@ -1641,7 +1641,9 @@ class Account(
         private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
         private const val ERASE_UNSAID = "outbox-erase-unsaid"
-        private const val COUNT_WAIT_MS = 1_500L
+
+        /** P370: how long an erase waits for [counted]; a test sets its own. */
+        internal var countWaitMs = 1_500L
 
         /** P323: the file and the note of a wipe under way; its own file, so the wipe's clearing of [FILE] keeps it. */
         internal const val WIPING = "account-wipe"

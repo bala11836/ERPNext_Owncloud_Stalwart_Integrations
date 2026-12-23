@@ -364,8 +364,12 @@ class AccountTest {
     private fun screen(key: KeyState, open: Boolean, account: Account) = SignIn.screen(key, null, open, account.door, account.waiting, standIn = false)
     private val nothing = emptyMap<String, Any?>()
 
+    /** A busy computer never turns an exact number into "not counted"; [neverHeldUp] waits as the app does. */
+    private val countWaitBefore = Account.countWaitMs.also { Account.countWaitMs = 60_000 }
+
     @After
     fun restore() {
+        Account.countWaitMs = countWaitBefore
         DECISIONS.forget()
         Session.lock()
         SettingsInUse.now = settingsBefore
@@ -3255,14 +3259,20 @@ class AccountTest {
         assertEquals(0, unsaid())
     }
 
+    @Test
+    fun p370_c3_aHeldChatStoreNeverHoldsUpTheErase() = neverHeldUp("chat")
+
+    @Test
+    fun p370_c3_aChipThatDoesNotAnswerNeverHoldsUpTheErase() = neverHeldUp("chip")
+
     /**
      * Review of 8ba3a7768: the erase never waits on a number for its sentence. The chat store's lock is held, or the send
-     * key's chip does not answer: the outbox, the walk, the draft, the site times and the tokens or the start answer go all
+     * key's chip does not answer ([stuck]): the outbox, the walk, the draft, the site times and the tokens or the start answer go all
      * the same, and no number is said. The late count changes nothing afterwards.
      */
-    @Test
-    fun p370_c3_aCountThatNeverEndsNeverHoldsUpTheErase() {
-        for (stuck in listOf("chat", "chip")) for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
+    private fun neverHeldUp(stuck: String) {
+        Account.countWaitMs = countWaitBefore
+        for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
             val round = "$stuck $code"
             OutboxStoreTest.newStore()
             val account = signedInAndOpen(server)

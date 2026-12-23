@@ -143,6 +143,13 @@ class ServerApprovalsTest {
             listOfNotNull(bigFile?.let { mapOf("name" to "plan.pdf", "file_name" to "plan.pdf", "file_url" to "/private/files/plan.pdf", "size" to it, "private" to true) })).toString(),
     )
 
+    /** A document is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
+    @org.junit.Before
+    fun unlocked() = Session.open(ByteArray(32) { 7 })
+
+    @org.junit.After
+    fun locked() = Session.lock()
+
     /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
     @Volatile
     private var bigFile: Int? = null
@@ -406,6 +413,28 @@ class ServerApprovalsTest {
         // What the lock (DriveOpen.sweepAtLock) and every sign-out and wipe (forgetServerFiles) run.
         forgetServerFiles(context)
         assertTrue(!file.exists() && file.parentFile?.exists() == false)
+    }
+
+    /** R11, D8: a viewer still reading when the lock's sweep comes never makes the file again ([ReadOnlyOpen]). */
+    @Test
+    fun r11_readingASweptAttachmentNeverMakesItAgain() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val swept = java.io.File(DriveOpen.folder(DriveOpen.root(context)), "bill.png")
+        assertEquals(null, picture(swept, 4096))
+        assertTrue("a read made the file", !swept.exists())
+    }
+
+    /** R11, D8: an attachment that comes after the lock's one sweep does not stay (as DF14 in ServerFilesTest). */
+    @Test
+    fun r11_anAttachmentFetchedAfterTheLocksSweepDoesNotStay() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val doc = com.example.erp.core.DocFile("bill.png", "/private/files/bill.png", png.size.toLong(), com.example.erp.core.DriveView.PICTURE)
+        Session.lock()
+        DriveOpen.sweep(context)
+        val got = ServerApprovals(reader, writer, Tracer(), fetcher).fetch(doc, DriveOpen.root(context))
+        assertEquals("the file came whole, after the sweep", 1, fetched.size)
+        assertTrue(DriveOpen.root(context).walkTopDown().none { it.isFile })
+        assertEquals(com.example.erp.core.DriveFiles.LOST, (got as com.example.erp.core.DriveGot.No).sentence)
     }
 
     /** R11, D8: leaving the page while a file still comes leaves no file behind. */

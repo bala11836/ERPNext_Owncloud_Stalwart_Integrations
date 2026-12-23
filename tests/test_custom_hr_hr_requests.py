@@ -13,6 +13,7 @@ import json
 import sys
 import types
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -842,6 +843,29 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 1)
         self.as_user('hr3@x')
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_a_cancel_that_changes_whose_or_which_days_is_refused_for_everybody(self):
+        """P325, third review: Frappe stores the caller's own values before HRMS's on_cancel looks up the days by them."""
+        rows = {ATT: dict(employee='EMP-1', company='Co', from_date=date(2026, 12, 1), to_date=date(2026, 12, 2), half_day=0),
+                'Leave Application': dict(employee='EMP-1', from_date=date(2026, 12, 1), to_date=date(2026, 12, 2)),
+                COMP: dict(employee='EMP-1', company='Co', work_from_date=date(2026, 12, 1), work_end_date=date(2026, 12, 2))}
+        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        self.assertRegex(hooks, r'"Leave Application": \{.*"before_cancel": "[a-z_.]*hr_requests\.cancelled_as_stored"')
+        for doctype, stored in rows.items():
+            handler = self.r.cancelled_as_stored if doctype == 'Leave Application' else self.r.decider_only_cancels
+            first, last = [f for f in stored if f.endswith('_date')]
+            for user in ('hr@x', 'pm@x', 'Administrator'):
+                self.as_user(user)
+                for change in ({'employee': 'EMP-2'}, {first: '2026-11-01'}, {last: '2026-12-31'}):
+                    doc = self.site.new(dict(stored, doctype=doctype, name='R-1', docstatus=2, **change))
+                    doc['get_doc_before_save'] = lambda: stored
+                    with self.subTest(doctype, user=user, **change):
+                        self.site.frappe.local.response = {}
+                        with self.assertRaisesRegex(Refused, 'Not permitted'):
+                            handler(doc)
+            same = self.site.new(dict(stored, doctype=doctype, name='R-1', docstatus=2, **{first: '2026-12-01'}))
+            same['get_doc_before_save'] = lambda: stored
+            self.r.cancelled_as_stored(same)  # as the form sends it: dates as text
 
     def test_an_approver_on_record_without_an_hr_role_cancels_on_the_phone(self):
         # Opus review of 28da603c, 4: everything in the app; Frappe's own Cancel permission still decides on a site.

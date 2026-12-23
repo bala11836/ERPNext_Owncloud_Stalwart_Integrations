@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
+
+- **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
+  starting / desk2 is starting / these screens took a long time / anyway to decrease the time? ... like instantly",
+  and 22 December 2026: "in this build. do it now". Not wanted: keeping a desk's memory on disk.
+- **Laptop microphones:** the system-on-chip sound drivers (`sound/soc`: Intel's SOF and AMD's ACP, with
+  `sound/hda/ext` and the SoundWire bus, which were never left out) stay in the image, and Debian's
+  `firmware-sof-signed` is in the default `firmware_packages`. **Replaces in part** the entry below of the same day
+  ("Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out"): now only the USB TV
+  tuners are. **Why:** most Intel laptops from about 2020, and some AMD ones, record from their built-in microphones
+  only through that DSP; without the drivers and the firmware such a microphone had no driver. **Size**, from
+  Debian's packages (kernel 6.12.117, `firmware-sof-signed` 2025.01-1), not a built image: the drivers 3.6 MB, the
+  firmware 35 MB as files (290 different), about 9 MB compressed; about 13 MB more in the image, estimated.
+  **Not checked:** on a real laptop, that the built-in microphone is what Chromium and desk 1's QEMU record from: they
+  use ALSA's "default", and such a microphone is often a separate device of the card or a card of its own.
+- **Desks on screen sooner** (measured on a laptop's desk before these changes: 32 s before the desk's own system ran,
+  10 s more to its screen, and at its first start 1 min 35 s from enrolment to node name):
+  - the 32 s was `live-media-timeout=30` on the desk's kernel line, removed on 21 December 2026 (P281's change of that
+    day); nothing else on the desk's own start waits by design (QEMU starts its kernel directly, `quiet`, no serial
+    port);
+  - the desks start as soon as the host screen they open on is up (QEMU's window cannot open earlier); the host now
+    looks every 0.25 s while it starts, not every 2 s;
+  - next to Windows, the desks' system is copied into memory from the host service's start, in the background, not
+    when desk 1 starts;
+  - a new settings file restarts the private network first, and the kiosk, the printers and the private network
+    without waiting for them. Before, the restarts ran one after another by name, so a desk's first node name waited
+    for the kiosk and for 45 s per printer that did not answer, and a join waiting for its approval held the later
+    parts (touchpad, USB block, Web).
+  - **Expected, not measured:** about 30 s less per desk start; up to 1.75 s less waiting for the host screen; the
+    printers' and the kiosk's time less at a first start (which part of the 1 min 35 s each was, was not checked).
+- **Alternative (not taken):** keeping each desk's memory on disk and resuming it (the owner did not want it).
+- **Where:** `integrations/thinclient`: `thinclient.py` (`DEFAULTS['firmware_packages']`,
+  `DEFAULTS['drop_module_dirs']`, `FIRMWARE_ALLOWED`), `thinclient-settings` (`RESTART`, `FIRST`, `restart_order`),
+  `thinclient-host` (`SCREEN_TICK`, `Host.round`, `Host.system_early`), the module README. Guide
+  `docs/guides/thin-clients.md` (sections 14.2 and 23). Tests `tests/test_thinclient_sound.py`,
+  `tests/test_thinclient_settings.py`, `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
 ### A call the database undid is no longer answered as done (22 December 2026)
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
@@ -41,6 +78,21 @@ discussion that led to a decision is not repeated here.
   `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
   `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).
+
+### Phone app: a download deletes its own file when the app is locked (22 December 2026)
+
+- **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download
+  ends; otherwise the download deletes its own folder. A download in parts asks for no further part once the app is
+  locked. Nothing changes while the app is open.
+- **Why:** opened files are deleted at the lock, but that clean-up runs once. A download that made its folder or a part
+  at that same moment could be missed, and its file stayed in the app's private storage until a later clean-up. Mail
+  attachments already had this check.
+- **What remains:** a download or part already on its way that the clean-up missed keeps its bytes, in private storage
+  only, until that transfer ends, reaches its limit (at most 30 minutes of running time, plus waiting), or the app next
+  starts. The same holds for mail attachments.
+- **Where:** no manual step: the app does it by itself. `mobile-native`: `FileOpen.kt` (`DriveOpen.keptOnlyOpen`),
+  `ServerFiles.kt`, `ApprovalDocumentPage.kt`, `MailLink.kt`; tests in `ServerFilesTest`, `ServerApprovalsTest` and
+  `MailLinkTest`.
 
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
@@ -14013,7 +14065,8 @@ check themselves in keep their existing workflows.
 - **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
   or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
   worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
-  Not asked: a draft that is, or is changed to, On Leave with a leave type (below). Payroll keeps its own refusal at
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below; closed the same day: only under an
+  approved leave, see "On Leave without an approved leave"). Payroll keeps its own refusal at
   the submit (`payroll_done`).
 - **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
   the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
@@ -14027,7 +14080,8 @@ check themselves in keep their existing workflows.
   leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
   asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
   an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
-  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854).
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854). Closed the same day: see "On Leave
+  without an approved leave" below.
 - **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
   back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
 - **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
@@ -14036,6 +14090,95 @@ check themselves in keep their existing workflows.
   `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
   `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
   tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
+
+### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go as recommended": the own-mark rule and the payroll rule also guard
+  `half_day_status` on a submitted Half Day, through both HRMS's attendance tool and an approved attendance request.
+- **Why:** the other half decides half a day's pay, and HRMS writes it past the checks of a save. The attendance tool sets
+  it with one UPDATE for everybody chosen (HRMS v16.60.2, `employee_attendance_tool.py`, lines 239 to 249), which runs no
+  document hook at all. An approved attendance request uses `db_set` (`attendance_request.py`, lines 244 to 246), which
+  runs no `validate`, only `before_change`.
+- **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
+  that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
+  leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
+  is not affected. The tool asks nothing where the value stays the same, though HRMS still writes the shift, late entry,
+  early exit and `modify_half_day_status` it was sent.
+- **Made again by hand (review):** a Half Day of approved leave was outside the Desk guard, so it could be cancelled and
+  made again with the other half Present. Who creates or submits it, or changes a draft's day or halves, is now asked the
+  two rules too. Only the day a leave approval makes itself stays free: HRMS saves it with `ignore_validate`
+  (`leave_application.py`, lines 348 to 350).
+- **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
+  whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
+  first, so nobody else learns whose payroll is done.
+- **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
+  day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
+  and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
+- **Later (Sunday list, not built):** the payroll rule for office staff in the tool, HR's own day in the tool, and "Mark
+  Attendance" on a Shift Type.
+- **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
+  already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
+  whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and
+  the same rules for the Administrator, whom those rules leave out.
+- **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
+  that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Every use goes through our call:** in HRMS's whole source only its own test module imports `mark_employee_attendance`
+  besides; a request can name the function there too, so both names are replaced (second review).
+- **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
+  successfully"); a database trigger (not a supported extension point).
+- **Where:** `custom_hr/guards.py` (`_day_refusal`, `validate_attendance`,
+  `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
+  `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
+### On Leave without an approved leave is asked like any other day (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go": an On Leave day is free of the own-mark and payroll checks only
+  when an approved leave application covers that day; otherwise both apply. Also confirmed: the stricter check at the
+  submit of a draft stays, with its one-time read-only check in the guide and the release steps.
+- **Why:** HRMS v16.60.2 only shows a message for On Leave without a leave (`attendance.py`, lines 197 to 206), and a paid
+  leave type then pays the day.
+- **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
+  A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too
+  (confirmed by the owner, 22 December 2026, on #225). Where there is none, HR reads the agreed sentence "No approved
+  leave covers this day. Apply for the leave and have it approved: the day's attendance is then made by itself."
+- **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
+- **Release step:** the guide's second read-only query now lists such On Leave drafts too.
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`DeskDrafts`). No contract change. AI-assisted by Claude Code.
+
+### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
+  and payroll checks apply to cancelling too. The sentence for the own mark, agreed the same day: "You marked or checked
+  this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it."
+- **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
+  the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
+  stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
+  the others are cancelled, and Frappe names the refused ones as failed.
+- **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
+  `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
+  (`attendance_request.py`, `on_cancel`), only while that request is being cancelled; the Desk's Cancel All of the
+  request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
+  `notifications/entry_points.py` names it to the guard), only when it is submitted: Frappe skips any other root; and
+  the cancel of a leave, which HRMS writes with `frappe.db.set_value`. The request or leave must be the same worker's and
+  cover the day.
+- **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
+  above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+  A draft or an amended copy moved to another worker or date loses both, at every save: they were about the other day.
+- **A cancel changes nothing of whose and which days it is about** (`hr_requests.cancelled_as_stored`, for everybody):
+  Attendance Request, Compensatory Leave Request and Leave Application. Frappe stores the values sent with a cancel before
+  `on_cancel`, where HRMS looks up the days by them, so a changed worker or date cancelled another day.
+- **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
+  rule holds there too: the call can now also answer `own_record` for who marked the person at a site that day.
+- **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
+  cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
+- **Where:** `custom_hr/guards.py`, `custom_hr/hr_requests.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
+  arguments or answers changed. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
@@ -14354,6 +14497,37 @@ check themselves in keep their existing workflows.
   `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
   `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
   `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: a desktop whose vault file is missing makes it again, so saved Wi-Fi is kept (P203 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026: "read and build in this"):** PCs with the thin client next to Windows get a vault
+  again when they have none, so a saved Wi-Fi network survives a restart; for the next thin-client update.
+- **Cause found:** a laptop next to Windows had no vault at any start (its `wifi-start.log`: "vault not open, 0 saved
+  network(s) put back"). Both installers write `vault.img` on TC_DATA, but its `vault.img` had been moved off TC_DATA
+  by hand on 20 December 2026, and nothing made it again: `thinclient-tailnet`'s `vault_target` found no file and
+  `open_vault` returned "none" at every start. With "none" the node state and the enrolment were kept on TC_DATA in the
+  clear (the place meant for sticks made before the vault). No installer condition skipped it (free space, TPM, weak
+  PC and installer version all play no part in writing the file).
+- **What:** the start writes the missing file (64 MB of zeros, the installers' size, under a temporary name, renamed
+  when complete) and makes the vault in it as at a first start, only on an office desktop (`tc_route=desktop`), only
+  on its own TC_DATA (the partition the start menu names by ID, checked against what is mounted), never over an
+  existing file of that name, never on a weak PC without a TPM 2.0 (P227, unchanged: such a PC keeps no vault), never
+  on a trial start (a vault sealed to a trial that falls back would not open at the good start), and only with 64 MB
+  left free on TC_DATA afterwards. A node state and an enrolment kept on TC_DATA without a vault then move into the
+  vault, all or nothing, before the enrolment is read, and the copies on TC_DATA are overwritten with zeros and
+  removed: the PC keeps its approval and its company. A vault that already holds either is never overwritten.
+- **No screen text changes.** The PC shows the pages every PC shows; saved Wi-Fi networks start empty in the new vault
+  and are chosen once more.
+- **Not chosen:** making the file only in the installers (they already do; the gap was a file lost afterwards); a
+  vault partition next to Windows (needs unallocated room outside TC_DATA, which the laptop does not have, and a
+  partition change);
+  leaving the node state on TC_DATA and starting the vault empty (one more approval and company enrolment per PC, for
+  nothing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`vault_file_wanted`,
+  `make_vault_file`, `own_data_partition`, `move_plain_state`, `open_vault`, `cmd_prepare`); guide
+  `docs/guides/thin-clients.md` (section on the vault and the Wi-Fi); SOP `docs/sop/thin-client-image.md` ("Office
+  desktop without a stick", risks); tests `tests/test_thinclient_tailnet.py` (`DesktopVaultFile`). AI-assisted by
+  Claude Code.
 
 ## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
 
@@ -14699,6 +14873,63 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Thin clients: Windows jobs, a restart into Windows for what only Windows can do, and back (owner, 21-22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "if you ever have to do install or something in booted os, can you automate
+  the process like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to the
+  proposal (a job note on TC_DATA, one restart into Windows, the existing task `ThinClientBootOrder` does the job and
+  restarts back; not for desks); 22 December 2026, "in this build. do it now".
+- **What:** on a PC with the thin client installed next to Windows (set up with `install.cmd`), the thin client looks
+  every 3 minutes whether the PC needs a job of a kind on a fixed list and whether Windows' task said it can do that
+  kind (`windows-jobs-ready.json` on TC_DATA). At a safe moment (nobody signed in, no input for
+  `update.windows_job_idle_minutes`, default 0 = off, 0 to 240, signed settings; nothing being written; not a
+  version on trial; never a host for desk VMs) it writes `windows-job.json` on TC_DATA, sets BootNext to Windows Boot
+  Manager and restarts. The task does that kind only, writes the result into the note, and, when nobody is signed in to
+  Windows, sets Windows' one-time start to the thin client and restarts. The next start logs the result to
+  `windows-job.log`, which the support report carries. No screen text of ours.
+- **The kinds built** (what our code needs Windows for today): `entry-name` (rename the firmware entry Windows manages
+  to "Thin Client"; the thin client leaves such entries alone, so an old name stayed until `install.cmd` ran again) and
+  `boot-order` (the thin client's entry not first; the task's own P305 step puts it first). No Secure Boot key,
+  firmware or driver job exists in our code, so none was built.
+- **No loop:** one job at a time; at most 2 restarts into Windows per job (no result, "failed", or still needed after
+  "done" each count as a try); then given up, logged and the support report sent at once; no job while it is given up
+  and still needed; a new job only 7 days after the last began; a note that cannot be read stops every job. Windows
+  refuses a kind not on its list and runs nothing from the note (the boot entry comes from its own record).
+- **Shipped off by default** (owner, 22 December 2026: "go, ship windows jobs off by default"): `update.windows_job_idle_minutes`
+  defaults to 0. The administrator switches it on in the signed settings (10 suggested) after one check on a real PC
+  with Windows: the firmware's one-time start (BootNext) into Windows and back, and BitLocker not asking for its
+  recovery key on that restart. While it is off, P258's "The PC never restarts by itself" holds unchanged.
+- **Changes an earlier rule for these jobs only, once switched on:** P258 (15 December 2026) says "the PC never restarts
+  by itself" for updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
+- **Why:** these jobs otherwise waited for someone to start Windows or run `install.cmd`; the restart happens only when
+  nobody uses the PC, and only kinds both sides know.
+- **Alternatives:** the thin client changing Windows-managed firmware entries itself (`efibootmgr`; set aside since
+  15 December 2026, tcfwentry: Windows keeps its own copy of them); a command line in the note (refused: anything that
+  can write TC_DATA could then run code as SYSTEM in Windows); a new Windows task for jobs (the existing one already
+  runs as SYSTEM at every start and reads TC_DATA).
+- **Known limit:** a PC set up before this version keeps its older task until `install.cmd` runs again; such a PC gets
+  no job (no ready note), so it is never left in Windows.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob`,
+  `thinclient-winjob.service` and `.timer`, `windows/boot-guard.ps1`, `thinclient-support-report`, `tcsettings.py`,
+  `customize.sh`; guide `docs/guides/thin-clients.md`, section 26; SOP `docs/sop/thin-client-image.md`; tests
+  `tests/test_thinclient_winjob.py`, `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: the 20261222 update built on the Debian snapshot of 21 December, for Chromium's security fix (owner, 22 December 2026)
+
+- **What:** the image of the next thin-client update and the test harness's virtual-PC tools image are built from the
+  Debian snapshot `20261221T000000Z` (was `20261216T000000Z`). The image's own snapshot is the private build profile's
+  `debian.snapshot` (moved there, SOP `docs/sop/thin-client-image.md` step 1); the harness's is `TC_SNAPSHOT`
+  (`testing/tclib.py`, `testing/thinclient-testing.env.example`, `testing/qemu-image.Dockerfile`).
+- **Why:** Debian's DSA-6723-1 (20 December 2026) ships `chromium` 156.0.8078.159-1~deb13u1 in trixie-security, with
+  26 CVEs fixed, three of them critical; the first build of this update had 156.0.8078.149-1~deb13u1 from the
+  16 December snapshot. The first snapshot.debian.org time with .159 in `debian-security` is `20261220T084516Z`; the
+  build takes `debian-security/<snapshot>` (`thinclient.py`, `sources`), so moving the snapshot is how the fix comes in.
+  Owner, 22 December 2026: "go, rebuild with the chromium fix".
+- **Where:** the files above; SOP `docs/sop/thin-client-image.md` (step 1: moving `debian.snapshot` for a security
+  fix); guide `docs/guides/thin-clients.md` sections 16 (the base made from the pinned Debian snapshot) and 17 (build
+  once: the round tests the one image that is released); the test round of the rebuilt version is recorded in the pull
+  request. AI-assisted by Claude Code.
 
 ### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
 

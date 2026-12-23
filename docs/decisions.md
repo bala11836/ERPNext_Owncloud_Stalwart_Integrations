@@ -15207,6 +15207,8 @@ check themselves in keep their existing workflows.
   change.
 - **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
   already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limit, as before:** when the offline limit ends while Mail is reading, the list stays until that reading has
+  ended or run out of its time; the gate is asked right after it. Not part of the decision.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

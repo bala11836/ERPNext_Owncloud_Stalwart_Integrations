@@ -134,7 +134,8 @@ would let them approve their own.
 - **An approver sees "Sent. 1 worker was not changed. Read the sheet again."** (or "2 workers were not changed"): the
   kept sheet went through, but the company system left some entries out (for example one with a warning). They open the
   sheet again and look at what is left (P319, P315). The same for "Attendance sheet sent, but the app cannot tell
-  whether every entry was approved": what the sheet still lists is not decided.
+  whether every entry was approved" (with a rejection in it: "was decided as you chose"): what the sheet still lists is
+  not decided. All done with a rejection in it, it says "Done: 11 approved, 1 rejected." (P315).
 - **An approver's phone says "1 decision is waiting to send":** the decision is kept on the phone. Open the app with
   signal; it sends by itself. Past its kind's window it says "Please approve again" (P311, P319).
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role

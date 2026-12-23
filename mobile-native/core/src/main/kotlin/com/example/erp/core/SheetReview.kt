@@ -31,9 +31,10 @@ package com.example.erp.core
  * |     |                                                         | P332: only when `warnings` is outside_zones alone |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
- * | S16 | P319: a kept sheet the outbox sent, or that had arrived | [told]: "Approval sent." only when every entry was approved; |
- * |     |                                                         | else how many were not changed (P315), or that the app cannot |
- * |     |                                                         | tell                                                          |
+ * | S16 | P319: a kept sheet the outbox sent, or that had arrived | [told], by each entry's own decision: "Approval sent." only  |
+ * |     |                                                         | when every entry was approved; with a Reject in it the counts |
+ * |     |                                                         | ("Done: ..."); else how many were not changed (P315), or that |
+ * |     |                                                         | the app cannot tell                                          |
  * | S17 | P319: a lost answer the page finds had arrived          | [firstAnswer]: the results per entry, as if it had come       |
  * | S18 | a Reject is kept by entry name and revision             | it stays when the sheet is read again (a worker's own page    |
  * |     |                                                         | opened and left); the entry changed since: never approved in |
@@ -342,14 +343,19 @@ object SheetReview {
             (e["name"] as? String)?.let { it.trim() to if (e["decision"] == Verdict.REJECT.server) Verdict.REJECT else Verdict.APPROVE }
         }
         val results = results(answer, sent)
-        if (allDone(results)) return Told(id, SignedDecision.SENT, ok = true)
-        if (results.isEmpty() || results.any { !it.told }) return Told(id, SENT_NOT_KNOWN, ok = false)
+        // With a Reject in it, "approved" alone would be untrue: the counts as the page says them, or the other line.
+        val rejects = sent.any { it.second == Verdict.REJECT }
+        if (allDone(results)) return Told(id, if (rejects) summary(results) else SignedDecision.SENT, ok = true)
+        if (results.isEmpty() || results.any { !it.told }) return Told(id, if (rejects) SENT_NOT_KNOWN_REJECTS else SENT_NOT_KNOWN, ok = false)
         // P315 (owner, 23 Dec 2026): the count only, never a name; "changed" is true for an approval and a rejection alike.
         val not = results.count { !it.done }
         return Told(id, "Sent. ${if (not == 1) "1 worker was" else "$not workers were"} not changed. Read the sheet again.", ok = false)
     }
 
     const val SENT_NOT_KNOWN = "Attendance sheet sent, but the app cannot tell whether every entry was approved. Open the sheet again to look at what is left."
+
+    /** The same for a sheet with a Reject in it (P315; waiting for the owner's word). */
+    const val SENT_NOT_KNOWN_REJECTS = "Attendance sheet sent, but the app cannot tell whether every entry was decided as you chose. Open the sheet again to look at what is left."
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */
     fun whole(result: SaveResult, code: String?, rejectOnly: Boolean = false): Said = when {

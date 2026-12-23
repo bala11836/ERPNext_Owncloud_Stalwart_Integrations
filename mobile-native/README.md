@@ -426,7 +426,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; with a rejection in it and all done "Done: 1 approved, 1 rejected."; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
@@ -1123,7 +1123,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
   out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
   end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
-  entry's revision and decision and one request ID, only online, never queued (Outbox C15); the answer per entry by its
+  entry's revision and decision and one request ID, kept and sent again like every signed decision when its answer was lost (SD6); the answer per entry by its
   `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
   that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
   memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
@@ -1133,7 +1133,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   with the same sentence until the next step was answered or another site is chosen; not after the person's own
   decision settled it or may have (kept on the phone, or no clear answer; a refused one settled nothing), at any later
   reading, and not under a full answer of 200, where the entry may stand further down. While the phone still keeps that
-  decision, the worker is shown with "Approval saved on the phone. It will send by itself." and the step sends nothing for
+  decision, the worker is shown with "Approval saved on the phone. It sends by itself while the app is open." and the step sends nothing for
   this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
   sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
   and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's

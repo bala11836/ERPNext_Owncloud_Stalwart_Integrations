@@ -479,11 +479,11 @@ class ServerInboxTest {
         }
     }
 
-    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun s16_theStepWorksOnALowPhoneAtDoubleFontSize() = rejectUndoAndSend()
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun s22_theStepWorksOnALowPhoneAtDoubleFontSize() = rejectUndoAndSend()
 
-    @Test @Config(sdk = [35], qualifiers = "w360dp-h800dp", fontScale = 2.0f) fun s16_theStepWorksOnAPhoneAtDoubleFontSize() = rejectUndoAndSend()
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h800dp", fontScale = 2.0f) fun s22_theStepWorksOnAPhoneAtDoubleFontSize() = rejectUndoAndSend()
 
-    @Test @Config(sdk = [35], qualifiers = "w915dp-h412dp-land") fun s16_theStepWorksOnAPhoneHeldSideways() = rejectUndoAndSend()
+    @Test @Config(sdk = [35], qualifiers = "w915dp-h412dp-land") fun s22_theStepWorksOnAPhoneHeldSideways() = rejectUndoAndSend()
 
     /** A normal phone keeps the designer's look: the headline and the bar stay in view, whatever the list shows. */
     @Test

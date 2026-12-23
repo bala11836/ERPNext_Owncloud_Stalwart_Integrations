@@ -837,6 +837,55 @@ class SheetScreenTest {
         assertEquals(sent[0].args["names"], sent[1].args["names"])
     }
 
+    /** S17, S20 (P319 with P315): a lost step that had arrived says each decision's own result; its Reject is never called someone else's. */
+    @Test
+    fun aLostMixedStepThatArrivedSaysBothResults() {
+        answers += Reply.NoConnection("lost", sent = true)
+        status = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to """[{"what": "call", "method": "review_many", "answer": [
+            {"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]}]"""))
+        show()
+        press("Reject", 1)
+        toEnd()
+        sheetValue = sheet.replace(row("FAE-1", "Worker One", true) + ",", "").replace(row("FAE-2", "Worker Two", true, 5) + ",", "")
+        tap("Approve 1, reject 1, with your fingerprint")
+        waitFor("Done: 1 approved, 1 rejected.")
+        shown("Rejected.")
+        assertEquals("nothing sent again", 1, sent.size)
+        press("Read the sheet again")
+        waitFor("Look at these first")
+        none(Approvals.CHANGED)
+        none("Worker One")
+    }
+
+    /** SD17 with S21: a busy step is kept while it is sent; the list read again meanwhile no longer has its workers, the answer still names them. */
+    @Test
+    fun aStepKeptWhileItIsSentStillNamesItsWorkers() = withOutbox { box ->
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        val answer = java.util.concurrent.CountDownLatch(1)
+        gate = answer
+        try {
+            show()
+            press("Reject", 1)
+            toEnd()
+            tap("Approve 1, reject 1, with your fingerprint")
+            compose.waitUntil(30_000) { sent.size == 1 }
+            val args = sent.single().args
+            assertTrue(box.keepDecision(SheetReview.METHOD, args, args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            sheetValue = "[" + row("FAE-4", "Worker Four", true, 3, """, "verification_flagged": 1""") + "]"
+            box.forget()
+            waitFor("Look at these first")
+            none("Worker One")
+        } finally {
+            answer.countDown()
+        }
+        waitFor("Done: 1 approved, 1 rejected.")
+        shown("Worker One")
+        shown("Worker Two")
+        none("FAE-1")
+        none(Approvals.CHANGED)
+    }
+
     private val twoSites get() = sites.replace("}]}]", """}]}, {"name": "SITE-B", "label": "Site B", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [], "shifts": []}]""")
 
     /** b80 (cleanup 3.52 c): with two sites, "Choose another site" goes back to the choice; with one there is no such button. */

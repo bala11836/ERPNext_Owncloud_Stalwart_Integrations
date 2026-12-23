@@ -489,6 +489,32 @@ class SheetReviewTest {
         assertEquals(SheetReview.SENT_NOT_KNOWN, SheetReview.told("r", null, listOf(done("A"))).sentence)
     }
 
+    /** S16 (P315): each entry is told by its own decision: a Reject carried out is done as asked, a refused one was not changed. */
+    @Test
+    fun s16_aKeptSheetWithRejectionsIsToldByEachEntrysOwnDecision() {
+        fun asked(name: String, verdict: Verdict) = mapOf("name" to name, "revision" to 2, "decision" to verdict.server)
+        fun done(name: String, state: String) = mapOf("name" to name, "ok" to true, "code" to "done", "state" to state)
+        fun refused(name: String) = mapOf("name" to name, "ok" to false, "code" to "changed", "state" to "Rejected")
+        val mixed = listOf(asked("A", Verdict.APPROVE), asked("B", Verdict.REJECT), asked("C", Verdict.APPROVE))
+        // A carried-out rejection in a mixed sheet, and only rejections: the counts, never "Approval sent.".
+        assertEquals(Told("r", "Done: 2 approved, 1 rejected.", ok = true), SheetReview.told("r", mixed, listOf(done("A", "Approved"), done("B", "Rejected"), done("C", "Approved"))))
+        val only = listOf(asked("A", Verdict.REJECT), asked("B", Verdict.REJECT))
+        assertEquals(Told("r", "Done: 2 rejected.", ok = true), SheetReview.told("r", only, listOf(done("A", "Rejected"), done("B", "Rejected"))))
+        // A refused rejection (also one someone else rejected first) and everything refused: the owner's count.
+        assertEquals(Told("r", "Sent. 1 worker was not changed. Read the sheet again.", ok = false), SheetReview.told("r", mixed, listOf(done("A", "Approved"), refused("B"), done("C", "Approved"))))
+        assertEquals(Told("r", "Sent. 3 workers were not changed. Read the sheet again.", ok = false), SheetReview.told("r", mixed, listOf(refused("A"), refused("B"), refused("C"))))
+        assertEquals(Told("r", "Sent. 2 workers were not changed. Read the sheet again.", ok = false), SheetReview.told("r", only, listOf(refused("A"), refused("B"))))
+        // Not readable, an entry missing, or done as the opposite of what was asked: the app cannot tell.
+        val all = listOf(done("A", "Approved"), done("C", "Approved"))
+        for (answer in listOf(null, "not a list", emptyList<Any?>(), all, all + done("B", "Approved"), all + mapOf("name" to "B", "ok" to true, "code" to "done"))) {
+            assertEquals("$answer", Told("r", SheetReview.SENT_NOT_KNOWN_REJECTS, ok = false), SheetReview.told("r", mixed, answer))
+        }
+        // Approvals only, now with their own decision: the words as before.
+        val approvals = listOf(asked("A", Verdict.APPROVE), asked("C", Verdict.APPROVE))
+        assertEquals(Told("r", SignedDecision.SENT, ok = true), SheetReview.told("r", approvals, all))
+        assertEquals(Told("r", SheetReview.SENT_NOT_KNOWN, ok = false), SheetReview.told("r", approvals, null))
+    }
+
     /** P319 (Opus): `request_status` keeps a sheet's first answer as the bare list. */
     @Test
     fun s17_theFirstAnswerOfALostSheetIsRead() {

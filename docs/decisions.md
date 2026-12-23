@@ -52,6 +52,11 @@ discussion that led to a decision is not repeated here.
   the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
 - **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
   "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **With a decision per worker (P315, #457):** each worker is told by the decision chosen for that worker: a rejection the
+  server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
+  entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
+  1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
+  every entry was decided as you chose. ..." (**new words, waiting for the owner**).
 - **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
   sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),

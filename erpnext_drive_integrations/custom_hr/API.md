@@ -825,7 +825,9 @@ Takes `name`, and optionally `request_id`. Only the person who captured the entr
 Answers `name`, `state`: `Pending Verification` (only where the site's `engineer_verification` is on and the
 supervisor has an engineer), `Verified` (the engineer captured it), `Submitted`, or `Approved` (a site that needs no
 approval, online). With `engineer_verification` off (the default since 30 November 2026), a sent entry goes
-straight to the project manager. A repeat answers the current state. An entry marked by hand is never approved
+straight to the project manager. A repeat answers the current state. A rejected entry is refused with
+`rejected_final` ("Attendance for this worker and shift was rejected. A rejection is final."), as `save_capture`
+refuses it. An entry marked by hand is never approved
 without the project manager, at every site; one marked by a picked name neither (P155).
 
 ### `my_records` (any)
@@ -1314,7 +1316,7 @@ characters), `revision` (the exception's revision the person opened; required, `
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
 only to the site's HR Exec or the HR Head, never to a person who captured or verified any of that worker's entries of
-that day at any site (`own_record`, on the Desk too), while the rejection's exception is open, or was closed at the Reject itself
+that day at any site (`own_record`, on the Desk too, where who submits a draft, or changes its employee, date or status, is asked the same), while the rejection's exception is open, or was closed at the Reject itself
 with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
 confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
@@ -1364,7 +1366,7 @@ note (`action_needed` where one is needed).
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
-record must be for the same employee and date as the rejected entry and not cancelled. (Since P243, HR may also
+record must be for the same employee and date as the rejected entry and submitted, not a draft or cancelled; this is asked at every review, also of a link made earlier. (Since P243, HR may also
 record it from the key phone, `attendance_exception_record_day`, while the owner allows it.) Without
 `state`, an `Open` exception moves to `Under review` and any other keeps its state.
 
@@ -1386,6 +1388,7 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `action_too_long` | the action taken is over 2,000 characters |
 | `correction_reason_needed`, `correction_reason_too_long` | an attendance record needs a reason, at most 500 characters |
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
+| `attendance_not_submitted` | the Attendance linked now or earlier is a draft: HR submits it first, or `attendance_record` names another one (empty removes the link) |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
 ## HR's requests for other people (P283; Q6 on #383)

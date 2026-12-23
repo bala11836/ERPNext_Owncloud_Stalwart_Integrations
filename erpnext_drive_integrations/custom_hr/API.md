@@ -668,10 +668,10 @@ is `Cancelled`; then it says what the submitted HR Attendance of that worker and
 | Value | When |
 |---|---|
 | `true` | a `Half Day` of the same shift: the day became a Half Day |
-| `false` | no Attendance of the same shift or without a shift, or only `Absent`: the day is not counted |
-| `null` | any other one of the same shift or without a shift: HR marked the day by hand (that has no shift), corrected the Half Day, or a leave was approved |
+| `false` | none, only `Absent`, or only the approved day of the worker's other shift (it names its own check-in): the day is not counted |
+| `null` | any other one of the same shift or without a shift, or one of any shift that names no check-in: HR marked the day by hand, corrected the Half Day, or a leave was approved |
 
-An Attendance of the worker's other shift of that date changes nothing. On `null`, or without the field (an older server), an app says only
+The approved day of the worker's other shift of that date changes nothing. On `null`, or without the field (an older server), an app says only
 that HR changed the day, never "not counted".
 
 ## The person's own leave

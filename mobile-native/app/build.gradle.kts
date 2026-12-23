@@ -297,6 +297,15 @@ android {
         val chatClient = providers.gradleProperty("erpChatClientId").getOrElse("")
         require(Regex("[A-Za-z0-9_-]*").matches(chatClient)) { "erpChatClientId holds a character that does not belong in it" }
         buildConfigField("String", "CHAT_CLIENT_ID", "\"$chatClient\"")
+        // P73, chat phase 4: the alert gateway the chat server sends this phone's alerts to, and this app's ID there. Set
+        // privately (erpChatAlertsUrl, erpChatAlertsApp), never in this repository. The chat server calls that address, the
+        // phone never does, so it may be plain http inside the chat stack. Either of them empty: no chat alerts.
+        val chatAlertsUrl = providers.gradleProperty("erpChatAlertsUrl").getOrElse("")
+        require(chatAlertsUrl.isEmpty() || Regex("https?://[A-Za-z0-9.-]+(:\\d{1,5})?/_matrix/push/v1/notify").matches(chatAlertsUrl)) { "erpChatAlertsUrl must be a host and the path /_matrix/push/v1/notify" }
+        buildConfigField("String", "CHAT_ALERTS_URL", "\"$chatAlertsUrl\"")
+        val chatAlertsApp = providers.gradleProperty("erpChatAlertsApp").getOrElse("")
+        require(chatAlertsApp.length <= 64 && Regex("([A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+)?").matches(chatAlertsApp)) { "erpChatAlertsApp must be an app ID such as com.example.app" }
+        buildConfigField("String", "CHAT_ALERTS_APP", "\"$chatAlertsApp\"")
         // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
         // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
         val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
@@ -383,7 +392,8 @@ android {
             isIncludeAndroidResources = true
             // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
             // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
-            // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
+            // erpFaceModels is used when it is not set. Neither set: the run on the real strangers is skipped,
+            // and says so (allowed-skips.txt); the same cases on made-up strangers always run.
             all {
                 val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
                 it.systemProperty("erpFaceModelsForTests", faceModelsForTests)
@@ -434,6 +444,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
+        // P298: Timber arrives only inside MapLibre; our code logs with android.util.Log as before.
+        disable += "LogNotTimber"
     }
 }
 
@@ -477,6 +489,13 @@ dependencies {
     // SHA-256 in verification-metadata.xml). Only MatrixChat.kt may use it (a repository test), every call there
     // through `held`. Its own TLS trusts only the four bundled roots (ChatTrust); Sentry is never given a DSN.
     implementation("org.matrix.rustcomponents:sdk-android:26.11.17")
+    // The fence map (b144, coordinator 19 Dec 2026: MapLibre, never Google's maps): MapLibre Native's OpenGL ES build
+    // (the default android-sdk is the Vulkan build and requires Vulkan). BSD-2-Clause, Maven Central, 13.8.0 (Dec 2026):
+    // AAR 15.9 MB, arm64 libmaplibre.so 11 MB with 16 KB-aligned LOAD segments; brings geojson and turf 6.0.1 (Apache-2.0),
+    // gestures 0.0.4 (BSD-2), OkHttp 4.12.0, Timber 5.0.1, okio 3.6.0. OSV: no advisories (19 Dec 2026). Only
+    // MapLibreFenceMap.kt uses it, on a style with local sources only (the site's file and our own shapes), so its own
+    // network stack is never used; its Wi-Fi permission is removed in the manifest. SHA-256 in verification-metadata.xml.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).

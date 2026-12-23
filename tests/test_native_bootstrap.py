@@ -42,6 +42,7 @@ def fake_frappe():
     frappe.DoesNotExistError = frappe.TimestampMismatchError = Refused
     frappe.whitelist = lambda **kw: (lambda fn: fn)
     frappe.parse_json = json.loads
+    frappe.cache = types.SimpleNamespace(get_value=lambda key: None)
 
     def throw(message, exc=None):
         raise (exc or Refused)(message)

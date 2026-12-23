@@ -1,6 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.TextButton
@@ -144,18 +146,28 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
- * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2), each by what
+ * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2; P370: also what
+ * waits outside it, [otherUnsent], and that something cannot be read), each by what
  * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
  */
 @Composable
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
-    val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val outbox = OutboxStore.of(context)
+    // P298 (M1): a fence drawn on the map and not sent yet is erased by signing out too.
+    val unsent = listOfNotNull(
+        unsentWords(outbox.waiting, list, otherUnsent(context, outbox.waiting), outbox.unreadable, com.example.erp.face.TeamMarks.finalCount(context)),
+        com.example.erp.core.DrawnFence.SIGN_OUT_WAITING.takeIf { DrawnWaiting.count > 0 },
+    ).joinToString(" ").takeIf { it.isNotEmpty() }
     AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
         text = {
             val question = if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY
-            Text(if (unsent == null) question else "$unsent\n\n$question", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            // It scrolls: a long list at a large text size never pushes the question out of reach.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (part in listOfNotNull(unsent, question)) Text(part, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            }
         },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
         confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },

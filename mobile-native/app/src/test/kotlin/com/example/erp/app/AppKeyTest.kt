@@ -148,6 +148,8 @@ class AppKeyTest {
         assertEquals(
             listOf(
                 "unformat-check-in-v1\n", "unformat-boundary-v1\n",
+                // P298: a zone's fence drawn on the map (the server's DRAWN_CONTEXT).
+                "unformat-drawn-zone-v1\n",
                 // BG-6 (the owner's contract 4aec240c266b): the four late-save signatures.
                 "unformat-late-self-correct-v1\n", "unformat-late-self-check-out-v1\n", "unformat-late-task-add-v1\n", "unformat-late-task-act-v1\n",
                 // S10: the decision's.
@@ -1045,6 +1047,7 @@ class AppKeyTest {
             lockReady = { true }, owner = { owned }, scope = { scope }, now = { clock })
         val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
         note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.noteSaved = true
         try {
             chip.onDelete = { throw ProviderException("the chip failed") }
             repeat(2) { run ->
@@ -1064,11 +1067,37 @@ class AppKeyTest {
             assertTrue(records().isEmpty())
         } finally {
             chip.onDelete = {}
+            Account.noteSaved = false
             note.edit().clear().commit()
         }
         val next = registered(byteArrayOf(2))
         assertTrue("the next person", signIn(get(next.credentialId)) is KeyOutcome.Done)
         assertEquals(1, records().size)
+    }
+
+    /**
+     * P323 (the owner's agent's review of 7b9ecc983): the storage refused the wipe's note, so only this run knows of the wipe:
+     * the records go before the keys, and once the app is closed a key that stayed has no record and signs nothing.
+     */
+    @Test
+    fun p323_withoutASavedNoteTheRecordsGoFirstAndAKeyThatStayedIsUnusable() {
+        val made = registered()
+        Account.noteStuck = true
+        Account.noteSaved = false
+        val seen = mutableListOf<Int>()
+        chip.onDelete = { seen += records().size; throw ProviderException("the chip failed") }
+        try {
+            assertFalse(key.forget())
+        } finally {
+            Account.noteStuck = false // the app was closed: nothing knows of the wipe any more
+            chip.onDelete = {}
+        }
+        assertEquals("no record left when the key was tried", listOf(0), seen)
+        assertTrue("the key stayed", AppKey.PREFIX + WebAuthn.b64url(made.credentialId) in chip.keys)
+        val before = asked
+        assertEquals(KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, "{}".toByteArray()))
+        assertEquals(KeyOutcome.Gone, signIn(get(made.credentialId)))
+        assertEquals("no fingerprint asked", before, asked)
     }
 
     @Test

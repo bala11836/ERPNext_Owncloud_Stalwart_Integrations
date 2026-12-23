@@ -71,6 +71,11 @@ def face_phone_list():
     user = frappe.session.user
     if not (access.is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
         presence.refuse(_('Only HR or the admin can see the face phones.'), 'not_allowed', frappe.PermissionError)
+    return read_face_phones()
+
+
+def read_face_phones():
+    """`face_phone_list` without its check of who asks (P364: `computer_changes`, after its own check)."""
     rows = frappe.get_all(PHONE, fields=[
         'name', 'user', 'state', 'face_granted', 'attested_at', 'last_contact', 'revoked_at', 'revoked_by',
         'revoked_reason', 'revoked_kind', 'revocation_lifted', 'lifted_by', 'lifted_at', 'lift_reason'],
@@ -96,8 +101,13 @@ def face_phone_list():
 def blocked_tablets():
     """The people whose tablet key is blocked at the sign-in service: `user`, `full_name`, `since`, `reason`. A
     sign-in service that cannot be read is a refusal (`signin_service_error`), never an empty list."""
-    from erpnext_drive_integrations.custom_hr import signin_service
     require_admin()
+    return read_blocked_tablets()
+
+
+def read_blocked_tablets():
+    """`blocked_tablets` without its check of who asks (P364, as `read_face_phones`)."""
+    from erpnext_drive_integrations.custom_hr import signin_service
     try:
         rows = signin_service.blocked_tablets()
     except signin_service.Unavailable as error:

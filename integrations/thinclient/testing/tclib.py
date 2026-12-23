@@ -34,7 +34,7 @@ DEFAULTS = {
     'TC_BIG_PC_WAIT': '3600',
     'TC_QEMU_IMAGE': '',
     'TC_CONTAINER_PREFIX': 'tc-pc',
-    'TC_SNAPSHOT': '20261216T000000Z',
+    'TC_SNAPSHOT': '20261221T000000Z',
     'TC_BUILDER_IMAGE': 'debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0',
     'TC_FRESH_BASE_FLAGS': '--rebuild-base',
     'TC_VERSION_PREFIX': '',

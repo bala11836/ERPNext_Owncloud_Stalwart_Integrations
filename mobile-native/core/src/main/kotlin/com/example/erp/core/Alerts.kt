@@ -162,9 +162,10 @@ object Alerts {
     /**
      * A4: what a repeat of one push has in common: its kind with the server's [ALERT_ID]; until the server sends it, the
      * kind, mark and `seq` together (one waiting record's one alert). Null: never taken for a repeat (no usable kind, a
-     * damaged id, no `seq`).
+     * damaged id, no `seq`). A chat push ([chatPush]) has no kind: its checked event ID, as a fingerprint.
      */
     fun repeatKey(data: Map<String, String>): String? {
+        if (chatPush(data) == "message") return "chat:" + fingerprint(data.getValue("event_id"))
         val kind = data["kind"]?.takeIf(KIND_TEXT::matches) ?: return null
         val id = data[ALERT_ID]
         if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$kind:$it" }
@@ -271,6 +272,35 @@ object Alerts {
         return state.seqs + (mark to maxOf(seq.value, state.seqs[mark] ?: seq.value))
     }
 
+    /**
+     * P73, chat phase 4: a push of the chat server's own sender, known by its shape alone (every ERP signal names its
+     * `kind`, this one never does) and read strictly: "message" only with a room ID and an event ID in the chat
+     * standard's form, "read-chat" only when it says that nothing is unread (`unread` 0). Anything else, too many or too
+     * long fields included, is null: nothing is shown, nothing is kept.
+     * ponytail: a count above 0 without a message (read in one chat, others still unread) changes nothing: the push does
+     * not say which chat was read. The alert's number may be too high until Chat is opened or nothing is unread.
+     */
+    fun chatPush(data: Map<String, String>): String? {
+        if ("kind" in data || data.size > CHAT_FIELDS || data.entries.sumOf { it.key.length + it.value.length } > CHAT_CHARS) return null
+        val room = data["room_id"].orEmpty()
+        val event = data["event_id"].orEmpty()
+        val message = ROOM_ID.matches(room) && EVENT_ID.matches(event)
+        return when {
+            !message && (room.isNotEmpty() || event.isNotEmpty()) -> null
+            data["unread"] == "0" -> "read-chat"
+            message -> "message"
+            else -> null
+        }
+    }
+
+    /** Google's own limit for a push's data is 4,096 bytes. */
+    private const val CHAT_CHARS = 4096
+    private const val CHAT_FIELDS = 20
+
+    /** At most 200 characters, as every [reference]; the chat standard allows 255 for an event ID. */
+    private val ROOM_ID = Regex("![!-~]{1,199}")
+    private val EVENT_ID = Regex("\\$[!-~]{1,254}")
+
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)
 
     /** The sort of thing, from the server's short code; null when it sends none or one this app does not know. */
@@ -366,15 +396,10 @@ object Alerts {
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
      * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere.
-     * The chat server's own sender does not use these kinds: it names a room (`room_id`) and gives the unread count
-     * (`unread`), so that shape is read too.
+     * The chat server's own sender does not use these kinds; its shape is read by [chatPush].
      */
     fun handle(data: Map<String, String>, state: AlertState): Pair<AlertState, AlertAction> {
-        val kind = data["kind"] ?: when {
-            data["unread"] == "0" -> "read-chat"
-            "room_id" in data || "event_id" in data -> "message"
-            else -> null
-        }
+        val kind = data["kind"] ?: chatPush(data)
         when (kind) {
             "approval", "verify", "approve_on_phone" -> {
                 // Several at once: its mark is no item's, so nothing is counted or opened by it.
@@ -455,7 +480,8 @@ object Alerts {
                 }
             }
             "message" -> {
-                val room = reference(data["room"] ?: data["room_id"])
+                // Without a `kind` only the room ID that [chatPush] checked counts, never a `room` beside it.
+                val room = reference(data["room"].takeIf { "kind" in data } ?: data["room_id"])
                 // One alert for all chats, counting the chats, not the messages. A chat without a number counts once.
                 val chats = if (state.chats.size >= MAX_MARKS) state.chats else state.chats + (room?.let { fingerprint(it) } ?: "?")
                 // A message in a busy room makes no sound; one to me alone, or one that names me, does.
@@ -482,7 +508,7 @@ object Alerts {
             // asked for (ML-A1). Nothing is guessed from the mark.
             "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"]) {
                 "chat" -> {
-                    val room = reference(data["room"])
+                    val room = reference(data["room"].takeIf { "kind" in data })
                     val left = if (room == null) emptySet() else state.chats - fingerprint(room)
                     return state.copy(chats = left) to if (left.isEmpty()) AlertAction.Remove(Slot.MESSAGE) else AlertAction.Show(Slot.MESSAGE, chatWords(left.size), Strength.QUIET)
                 }
@@ -542,4 +568,27 @@ enum class Maker(val steps: List<String>) {
             }
         }
     }
+}
+
+/** P334: the app's one line before Android's own battery question. */
+const val BATTERY_ASK = "Allow the app to run in the background, so approval alerts and check-ins arrive."
+
+/** P334: the battery card on Cockpit ([BatteryStep.CARD]). */
+const val BATTERY_CARD_TITLE = "Battery setting for alerts"
+const val BATTERY_CARD_TEXT = "This phone may stop the app to save battery, and then you can miss alerts for approvals."
+const val BATTERY_CARD_LATER = "Not now"
+
+/** P334: what the first page after sign-in says about the battery, one at a time: Android's question, then the card. */
+enum class BatteryStep { ASK, CARD }
+
+/**
+ * P334 (the owner and the MD, 21 December 2026). [asked]: Android's own question was asked on this phone; it is asked
+ * once, on every maker's phone, and not where Android already leaves the app alone ([batteryFree]). [cardDone]: the card
+ * was answered. The card is only for the makers with a switch of their own (Autostart), which Android's question does not
+ * touch, so it comes after "Allow" too: it never looks at [batteryFree].
+ */
+fun batteryStep(maker: Maker, batteryFree: Boolean, asked: Boolean, cardDone: Boolean): BatteryStep? = when {
+    !asked && !batteryFree -> BatteryStep.ASK
+    !cardDone && maker in setOf(Maker.XIAOMI, Maker.OPPO, Maker.VIVO) -> BatteryStep.CARD
+    else -> null
 }

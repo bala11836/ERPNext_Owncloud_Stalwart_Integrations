@@ -18,8 +18,7 @@ class PhoneAppSettings(Document):
         # The security settings are compared with the newest settings version, not with what the database holds: a
         # value written around the page cannot become official through someone else's save.
         version = app_settings.version_values('app')
-        held = [k for k, v in version.items()
-                if app_settings.effective(app_settings.BY_KEY[k], previous.get(k)) != v]
+        held = app_settings.written_around('app', previous.get)
         previous.update(version)
         # P217 (S10): the switch as it applied before this save, so on_update raises or closes its standing notice
         # at once when it changes (the hourly check keeps it standing).
@@ -28,10 +27,11 @@ class PhoneAppSettings(Document):
         roles = set(frappe.get_all('Role', pluck='name'))
         try:
             values = app_settings.validate(stored, previous, is_owner(), roles, held)
-            trusted = values['hr_link_trusted_users']
-            app_settings.trusted_users_problem(trusted, app_settings.effective(
-                app_settings.BY_KEY['hr_link_trusted_users'], previous.get('hr_link_trusted_users')),
-                set(frappe.get_all('User', filters={'name': ['in', trusted or ['']], 'enabled': 1}, pluck='name')))
+            for key in ('hr_link_trusted_users', 'speed_record_people_off'):
+                named = values[key]
+                app_settings.trusted_users_problem(named, app_settings.effective(
+                    app_settings.BY_KEY[key], previous.get(key)),
+                    set(frappe.get_all('User', filters={'name': ['in', named or ['']], 'enabled': 1}, pluck='name')), key)
             seen = set()
             for row in self.get(app_settings.MODULE_RULES) or []:
                 role, modules = app_settings.module_rule(row.role, row.modules, roles)

@@ -29,14 +29,16 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
            # NP-1 (10 December 2026): the boundary walk's calls, so the app can tell a server that takes `seq`.
            'custom_hr/site_boundary_service.py',
            # P215 (10 December 2026): the zones of a site, the walk invitations list and the people search.
-           'custom_hr/site_zones.py')
+           'custom_hr/site_zones.py',
+           # P298 (19 December 2026): each site's map file for drawing a zone on the map.
+           'custom_hr/site_map.py')
 # P331: the reader calls in `phone_app/test_reports.py` are left out on purpose: only the agents' reader account calls them.
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'adeba4b6ab75'  # renewed 22 December 2026: P315 ('fc477f994ced') merged with the owner's main 2697ba4e (P352/P353, '38d2e50222a1': `register_device` answers `waiting`, a count of the person's alerts waiting for a retry); both sides kept, additive, no minimum raised.
+FINGERPRINT = 'f23f9c9640d5'  # renewed 23 December 2026: P315 ('adeba4b6ab75': a decision per entry in `review_many`, `site`, `has_photo`) merged with P364 on P349 and P298 (#496 on #482 and #476, '015040a7ec2c'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

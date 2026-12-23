@@ -73,7 +73,7 @@ refresh worker) do not change; this index groups them by module.
 - `drift_check.py` — Read-only check on production that every stack runs what `main` says, that the mounted runtime files equal main or their deployment record (P99), and that served pages match (P59).
 - `runtime_mounts.py` — Which runtime mount is made from which repository file; the record of what was mounted, and `record` for a one-file promotion (P99).
 - `render_runtime.py` — Render public deployment URLs into a build tree; never edit the Git checkout.
-- `run_unit_tests.py` — Run mock-based rules/security suites in separate processes, without a live site.
+- `run_unit_tests.py` — Run mock-based rules/security suites in separate processes, without a live site. Names every skipped test; in CI a skip that is not in `tests/allowed-skips.txt` fails (P312).
 - `test_host_aliases.py` — Resolve this test host's own HTTPS services locally, retaining TLS checks.
 - `verify_erp_assets.py` — Read-only native-bench asset manifest/hook check; run inside the ERP image.
 

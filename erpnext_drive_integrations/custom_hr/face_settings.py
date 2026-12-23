@@ -117,7 +117,7 @@ def cast(setting, raw):
         raise SettingError(f'{setting.label}: a number is needed.')
     try:
         number = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise SettingError(f'{setting.label}: a number is needed.')
     if not math.isfinite(number):
         raise SettingError(f'{setting.label}: a number is needed.')
@@ -236,8 +236,8 @@ def value(key):
 
 
 def limit(key):
-    """A callable for frappe's rate_limit(limit=...), read at each call."""
-    return lambda: value(key)
+    """A callable for frappe's rate_limit(limit=...), read at each call; a fixed number for a whole number (P349)."""
+    return (lambda: key) if isinstance(key, int) else (lambda: value(key))
 
 
 def limited(key, method=None, id_of=None, header=True, methods=('POST',)):

@@ -11,6 +11,7 @@ import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignupRecord
 import com.example.erp.core.SignupState
 import com.example.erp.core.Tracer
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +38,7 @@ class SignOutPageTest {
     private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val before = oneAccount.get(null) to oneDesk.get(null)
     private lateinit var account: Account
+    private val freeBefore = Account.freeBytes
     private var screen: ActivityController<MainActivity>? = null
 
     @Before
@@ -56,6 +58,7 @@ class SignOutPageTest {
         Account.wipeStepFault = {}
         Account.afterWipeStep = {}
         Account.noteWritten = { _, run -> run() }
+        Account.freeBytes = freeBefore
         Account.noteStuck = false
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         SignupStore.forget(app)
@@ -78,6 +81,27 @@ class SignOutPageTest {
         drawn(REQUEST)
         drawn(Account.SIGNED_OUT)
         absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** P349: the own face's days are looked at when the app comes to the front, with nobody signed in and nothing unlocked. */
+    @Test
+    fun p349_theOwnFaceIsLookedAtWheneverTheAppComesToTheFront() {
+        account.signOut(null)
+        open()
+        val face = File(app.noBackupFilesDir, "own-face/own.sealed")
+        // A copy without its times is one that goes at once, whatever the clock says.
+        fun left() { face.parentFile!!.mkdirs(); face.writeText("x") }
+        fun gone() { val end = System.currentTimeMillis() + 5_000; while (face.exists() && System.currentTimeMillis() < end) Thread.sleep(10); assertFalse(face.exists()) }
+        left()
+        screen!!.pause().resume()
+        gone()
+        // Not while a sign-out's wipe is due: that deletes everything itself.
+        left()
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        screen!!.pause().resume()
+        Thread.sleep(300)
+        assertTrue(face.exists())
+        face.parentFile!!.deleteRecursively()
     }
 
     /** And the page stops saying it as soon as a later try in the same run finishes the wipe. */
@@ -123,10 +147,111 @@ class SignOutPageTest {
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 
+    /** P73: an alert tapped and waiting for the unlock is never followed for the next person; for the same one it waits on. */
+    @Test
+    fun aTappedAlertGoesWithItsPerson() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        fun kept() = wish.map { it.invoke(screen!!.get()) }
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").commit()
+        assertEquals("a@example.com", account.user)
+        screen = Robolectric.buildActivity(MainActivity::class.java, AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")).setup()
+        compose.waitForIdle()
+        val tapped = listOf(Place.CHAT, null, InboxJump("!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        account.onChange() // anything about the same person: the door is Out here too, before the unlock
+        compose.waitForIdle()
+        assertEquals("still waiting for the unlock", tapped, kept())
+        account.signOut(null)
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+        // Signed in meanwhile as someone else, without this screen hearing of the sign-out between.
+        screen!!.newIntent(AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "b@example.com").commit()
+        account.onChange()
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+    }
+
+    /** P73: two taps before the unlock: the second alone counts, its missing item too. */
+    @Test
+    fun aSecondTappedAlertTakesNothingFromTheFirst() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        val room = AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")
+        screen = Robolectric.buildActivity(MainActivity::class.java, room).setup()
+        for ((slot, place) in listOf(com.example.erp.core.Slot.DECIDE to Place.INBOX, com.example.erp.core.Slot.MESSAGE to Place.CHAT)) {
+            screen!!.newIntent(room)
+            assertEquals(InboxJump("!room:chat.example.com"), wish[2].invoke(screen!!.get()))
+            screen!!.newIntent(AlertCenter.openApp(app, slot))
+            assertEquals(listOf(place, null, null), wish.map { it.invoke(screen!!.get()) })
+        }
+    }
+
+    /** P73 (C21): the network is back: chat's pusher gets a new round, with the wait and the spread of what waits to be sent. */
+    @Test
+    fun theNetworkBackStartsChatsRegistrationAgain() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        open()
+        ChatStore.alertsAt("address-1")
+        ChatStore.hold(object : ChatClient {
+            override fun spaces() = emptyList<com.example.erp.core.Space>()
+            override fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit) = error("not used")
+            override fun pusher(address: String?) = asked.add(address)
+            override fun close(): kotlinx.coroutines.Job = kotlinx.coroutines.Job().apply { complete() }
+        })
+        try {
+            assertEquals(listOf<String?>("address-1"), asked.toList())
+            val network = org.robolectric.shadows.ShadowNetwork.newInstance(1)
+            org.robolectric.Shadows.shadowOf(app.getSystemService(android.net.ConnectivityManager::class.java)).networkCallbacks.forEach { it.onAvailable(network) }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(63))
+            compose.waitUntil(5_000) { asked.size == 2 }
+        } finally {
+            ChatStore.close()
+        }
+    }
+
+    /**
+     * The storage is full and refuses the note: the page says to free space and come back, not to close the app, also after
+     * a tap whose try found the sign-out unfinished. Space freed, coming back finishes the sign-out and the page says so.
+     */
+    @Test
+    fun aFullStorageAsksForSpaceAndComingBackFinishesTheSignOut() {
+        Account.freeBytes = { Account.FULL_BYTES - 1 }
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        account.signOut(null)
+        open()
+        SignupDesk.of(app, account).trouble = Account.SIGNOUT_UNFINISHED // what such a tap leaves (SignUpTest)
+        assertTrue("still held", account.wipeHolds())
+        compose.waitForIdle()
+        drawn(Account.SIGNOUT_STORAGE_FULL)
+        absent(Account.SIGNOUT_UNFINISHED)
+        screen!!.pause().stop()
+        Account.freeBytes = { Account.FULL_BYTES }
+        Account.noteWritten = { _, run -> run() }
+        screen!!.restart().start().resume()
+        compose.waitUntil(20_000) { !Account.wipeDue(app) && account.door == com.example.erp.core.Door.Out(Account.SIGNED_OUT) }
+        compose.waitForIdle()
+        drawn(Account.SIGNED_OUT)
+        absent(Account.SIGNOUT_STORAGE_FULL)
+        absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** A full storage alone is not enough: the note is written, so closing and opening the app does finish it. */
+    @Test
+    fun aFullStorageThatTookTheNoteSaysTheOrdinarySentence() {
+        Account.freeBytes = { 0 }
+        Account.wipeStepFault = { if (it == 3) error("still broken") }
+        account.signOut(null)
+        open()
+        drawn(Account.SIGNOUT_UNFINISHED)
+        absent(Account.SIGNOUT_STORAGE_FULL)
+    }
+
     /** The storage refuses the note: only this run knows of the wipe. Freed meanwhile, coming back to the app finishes it. */
     @Test
     fun aRefusedNoteIsTriedAgainWhenTheAppComesBackToTheFront() {
         val runs = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        Account.freeBytes = { Account.FULL_BYTES } // refused for another reason than a full storage
         Account.noteWritten = { writing, run -> if (writing) false else run() }
         account.signOut(null)
         assertTrue(Account.noteStuck)
@@ -135,8 +260,9 @@ class SignOutPageTest {
         compose.waitUntil(20_000) { runs.size == 1 }
         assertTrue("still refused, still held", account.wipeHolds()) // waits for the run above
         drawn(Account.SIGNOUT_UNFINISHED)
+        absent(Account.SIGNOUT_STORAGE_FULL)
         screen!!.pause().stop()
-        Account.noteWritten = { _, run -> run() } // the person freed some space
+        Account.noteWritten = { _, run -> run() }
         runs.clear()
         screen!!.restart().start().resume()
         compose.waitUntil(20_000) { !Account.wipeDue(app) && account.door == com.example.erp.core.Door.Out(Account.SIGNED_OUT) }

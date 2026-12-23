@@ -71,7 +71,10 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
                 link.actions(sign)?.let { actions ->
                     Box(Modifier.weight(1f)) {
                         // ponytail: the library's queue sends when the signal is back, so the screen's own signal line is not used; no task from chat yet.
-                        ChatScreen(link.spaces(), LocalDateTime.now(), online = true, manager = false, people = emptyMap(), actions = actions, asked = asked, onOpened = onOpened, settings = settings)
+                        val spaces = link.spaces()
+                        // P73: a tapped alert's room is looked for once chat has read its rooms (just unlocked, it has none yet);
+                        // a room chat does not know then leaves the list as it is.
+                        ChatScreen(spaces, LocalDateTime.now(), online = true, manager = false, people = emptyMap(), actions = actions, asked = asked?.takeIf { spaces.isNotEmpty() }, onOpened = onOpened, settings = settings)
                     }
                 }
             }

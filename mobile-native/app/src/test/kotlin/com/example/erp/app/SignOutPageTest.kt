@@ -125,6 +125,69 @@ class SignOutPageTest {
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 
+    /** P73: an alert tapped and waiting for the unlock is never followed for the next person; for the same one it waits on. */
+    @Test
+    fun aTappedAlertGoesWithItsPerson() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        fun kept() = wish.map { it.invoke(screen!!.get()) }
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "a@example.com").commit()
+        assertEquals("a@example.com", account.user)
+        screen = Robolectric.buildActivity(MainActivity::class.java, AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")).setup()
+        compose.waitForIdle()
+        val tapped = listOf(Place.CHAT, null, InboxJump("!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        account.onChange() // anything about the same person: the door is Out here too, before the unlock
+        compose.waitForIdle()
+        assertEquals("still waiting for the unlock", tapped, kept())
+        account.signOut(null)
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+        // Signed in meanwhile as someone else, without this screen hearing of the sign-out between.
+        screen!!.newIntent(AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com"))
+        assertEquals(tapped, kept())
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "b@example.com").commit()
+        account.onChange()
+        compose.waitForIdle()
+        assertEquals(listOf(null, null, null), kept())
+    }
+
+    /** P73: two taps before the unlock: the second alone counts, its missing item too. */
+    @Test
+    fun aSecondTappedAlertTakesNothingFromTheFirst() {
+        val wish = listOf("getGoTo", "getGoTool", "getGoItem").map { MainActivity::class.java.getDeclaredMethod(it).apply { isAccessible = true } }
+        val room = AlertCenter.openApp(app, com.example.erp.core.Slot.MESSAGE, "!room:chat.example.com")
+        screen = Robolectric.buildActivity(MainActivity::class.java, room).setup()
+        for ((slot, place) in listOf(com.example.erp.core.Slot.DECIDE to Place.INBOX, com.example.erp.core.Slot.MESSAGE to Place.CHAT)) {
+            screen!!.newIntent(room)
+            assertEquals(InboxJump("!room:chat.example.com"), wish[2].invoke(screen!!.get()))
+            screen!!.newIntent(AlertCenter.openApp(app, slot))
+            assertEquals(listOf(place, null, null), wish.map { it.invoke(screen!!.get()) })
+        }
+    }
+
+    /** P73 (C21): the network is back: chat's pusher gets a new round, with the wait and the spread of what waits to be sent. */
+    @Test
+    fun theNetworkBackStartsChatsRegistrationAgain() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String?>()
+        open()
+        ChatStore.alertsAt("address-1")
+        ChatStore.hold(object : ChatClient {
+            override fun spaces() = emptyList<com.example.erp.core.Space>()
+            override fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit) = error("not used")
+            override fun pusher(address: String?) = asked.add(address)
+            override fun close(): kotlinx.coroutines.Job = kotlinx.coroutines.Job().apply { complete() }
+        })
+        try {
+            assertEquals(listOf<String?>("address-1"), asked.toList())
+            val network = org.robolectric.shadows.ShadowNetwork.newInstance(1)
+            org.robolectric.Shadows.shadowOf(app.getSystemService(android.net.ConnectivityManager::class.java)).networkCallbacks.forEach { it.onAvailable(network) }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(63))
+            compose.waitUntil(5_000) { asked.size == 2 }
+        } finally {
+            ChatStore.close()
+        }
+    }
+
     /**
      * The storage is full and refuses the note: the page says to free space and come back, not to close the app, also after
      * a tap whose try found the sign-out unfinished. Space freed, coming back finishes the sign-out and the page says so.

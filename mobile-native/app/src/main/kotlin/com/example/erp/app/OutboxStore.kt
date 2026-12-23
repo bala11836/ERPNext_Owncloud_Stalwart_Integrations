@@ -304,7 +304,7 @@ class OutboxStore private constructor(private val app: Context) {
     @Synchronized
     private fun closeLate(id: String, sure: (Pending) -> Boolean) {
         val item = keptDecision(id) ?: return
-        settle(item, if (sure(item)) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item))
+        settle(item, if (sure(item)) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item), "past_limit")
     }
 
     /** SD5: the kept decision's header for request ID [id], or null. */
@@ -409,16 +409,21 @@ class OutboxStore private constructor(private val app: Context) {
     /** OB10: a new start answer: what was parked is sent again at the next pass (a new process starts unparked). */
     fun unpark() = parked.clear()
 
-    /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
-    private fun settle(item: Pending, told: Told) {
+    /**
+     * Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox).
+     * [end]: how its wait ended, for the speed records (P336, [Speed.waited]); null: the job recorded it.
+     */
+    private fun settle(item: Pending, told: Told, end: String? = if (told.ok) "done" else "refused") {
+        var offset: Long? = null
         var gone = false
         // Opus: only a write that took the item out counts (a failed write leaves it, so it is settled again later).
-        val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
+        val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; offset = now.clock; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
         gone = gone && written
         // Done again with the same reason it has the same request ID: a new signature then, never this old one.
         if (item.decision != null) DECISIONS.done(item.id)
         // N5: a value set again later (20, 15, then 20) is a new request; the old ID would only give the first answer again.
         if (SignedDecision.late(item)) for (forget in listOf(AdminListIds::forgetId, NumberCheckIds::forgetId, InboxIds::forgetId)) forget(item.id)
+        if (gone && end != null) Speed.waited(item, end, phoneClock, offset)
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
@@ -493,7 +498,7 @@ class OutboxStore private constructor(private val app: Context) {
         if (answers.isEmpty()) return tried
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->
             // A team mark the job sent: its sender reads the first answer by sending again under the same ID (TM-S3).
-            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item))
+            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item), end = null)
         }
         SendBox.forgetAnswers(app)
         return tried
@@ -608,12 +613,12 @@ class OutboxStore private constructor(private val app: Context) {
                     NextStep.ASK_AGAIN_LATER -> {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
-                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
+                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false), "past_limit"); continue }
                         // OB11 (b77): an offline own check-in or check-out still being saved past its one day (OF-1) is
                         // closed the same way, so it never holds the day's next item until the server's keep days run out;
                         // b78: so is a late save past its `late_save_max_days`.
                         if (own == null && !item.online && (item.method in Outbox.OWN_DAY || item.method in Outbox.LATE_SAVES) && Outbox.tooOld(item, now(), keepDays, clockOffsetS)) {
-                            settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue
+                            settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false), "past_limit"); continue
                         }
                         held += item.doc; again = true; continue
                     }
@@ -635,7 +640,7 @@ class OutboxStore private constructor(private val app: Context) {
             // A sender judges its own age.
             val old = own == null && !late && (Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock())))
             if (old) {
-                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false))
+                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false), "past_limit")
                 continue
             }
             if (!markTried(item)) return again
@@ -645,7 +650,7 @@ class OutboxStore private constructor(private val app: Context) {
                 is ProofPhotos.Read.Photo -> item.args - ProofPhotos.FILE - ProofPhotos.SHA + (PHOTO to photo.photo)
                 ProofPhotos.Read.Later -> return again
                 ProofPhotos.Read.Lost -> {
-                    settle(item, Told(item.id, photoLost(item), ok = false))
+                    settle(item, Told(item.id, photoLost(item), ok = false), "dropped")
                     continue
                 }
             }

@@ -507,6 +507,38 @@ class OutboxStoreTest {
         assertTrue(told.sentence, told.sentence.startsWith("Not accepted: Check in at Site A, without signal. "))
     }
 
+    /** P336 R3: each way out of the queue leaves one row with its word; what still waits leaves none. */
+    @Test
+    fun p336_everyWayOutOfTheQueueIsOneRow() {
+        fun uuid() = java.util.UUID.randomUUID().toString()
+        SpeedCatcher(app).use { speed ->
+            store().keepClock(0)
+            val steady = com.example.erp.core.ClockMark(T0, 50_000, 3)
+            fun kept(made: Long = T0, tried: Boolean = false) = checkIn(uuid(), at = made, tried = tried).copy(mark = steady.copy(sinceBootMs = 40_000)).also { assertTrue(store().keep(it)) }
+            val sent = kept()
+            flush(store(), Server(Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1"))))
+            val refused = kept()
+            flush(store(), Server(Attendance.CHECK_IN to Reply.Answer(417, "Ramesh is outside.", mapOf("code" to "outside_fence"))))
+            val had = kept(tried = true)
+            flush(store(), Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90"))))
+            val waits = kept()
+            flush(store(), Server())
+            assertEquals(listOf(waits), store().waiting.map { it.copy(tried = false) })
+            assertEquals(listOf(sent.id to "done", refused.id to "refused", had.id to "done"), speed.rows().map { it["id"] to it["end"] })
+            wall = T0 + Outbox.ONE_DAY_MS
+            flush(store(), Server(Requests.STATUS to notReceived))
+            done("TT-1", photo())
+            photoFiles().forEach { it.delete() }
+            wall = T0
+            flush(store(), Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true"))))
+            val rows = speed.rows()
+            assertTrue("$rows", store().waiting.isEmpty())
+            assertEquals(listOf("past_limit", "dropped"), rows.map { it["end"] })
+            assertEquals(listOf(Attendance.CHECK_IN, 10_000, 1), listOf("call", "waited", "offline").map(rows.first()::get))
+            assertFalse("Ramesh" in "$rows" || "Site" in "$rows" || "a@example" in "$rows")
+        }
+    }
+
     @Test
     fun i8_tooOldIsNotSentAndThePersonIsTold() {
         store().keep(checkIn())

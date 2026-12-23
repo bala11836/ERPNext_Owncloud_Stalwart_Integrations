@@ -573,10 +573,12 @@ class Account(
     private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null, start: Boolean = false): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
+        // P336: a sign-out's exception ([heldBack]) is the reports' alone, never the speed batch's in the same call.
+        val held = if (method == PhoneReports.METHOD && args["kind"] == Speed.KIND) Speed.KIND else method
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
-        val first = usable(mine, method) ?: return Reply.Answer(401)
-        val reply = http.callAs(first.access, method, args, trackingId, read, start, stillGoes(method, mine))
+        val first = usable(mine, held) ?: return Reply.Answer(401)
+        val reply = http.callAs(first.access, method, args, trackingId, read, start, stillGoes(held, mine))
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -588,8 +590,8 @@ class Account(
         val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) reply else instead ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
-        if (heldBack(method) || generation != mine) return reply
-        val again = http.callAs(second.access, method, args, trackingId, read, start, stillGoes(method, mine))
+        if (heldBack(held) || generation != mine) return reply
+        val again = http.callAs(second.access, method, args, trackingId, read, start, stillGoes(held, mine))
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
@@ -650,7 +652,7 @@ class Account(
 
     /**
      * P331 (the owner's agent's review of a697b1608; the review of b33d59e38): from the tap on "Sign out" to the end of its
-     * wipe nothing goes under this sign-in but the phone reports' last try; the person was told that what waits is erased.
+     * wipe nothing goes under this sign-in but the phone reports' last try (never the speed batch, P336); the person was told that what waits is erased.
      * Asked just before every single call ([usable], and again after a renewal), so a sender that makes two calls for one
      * item stops between them too. A call held back here answers 401, as for nobody; one held back only when its turn comes
      * ([stillGoes], at the connection's gate) says "no connection". Either way what waits stays for the wipe. The start
@@ -1018,6 +1020,7 @@ class Account(
     fun alertsAt(address: String) {
         if (address.isEmpty() || address.length > 4096) return
         alertAddress = address
+        ChatStore.alertsAt(address) // P73: the chat server's pusher has the same address (CF-3)
         tellAlerts()
     }
 
@@ -1331,7 +1334,8 @@ class Account(
  *     registration, and the downloaded face files (P135; MD, 2 Dec);
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
- *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19). Its session, read before the first
+ *     step while the safe is open, tells the chat server afterwards, best effort (`ChatStore.goodbye`, C24).
  * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
@@ -1369,6 +1373,8 @@ class Account(
         if (!noted) noteStuck = true
         noteSaved = noted
         var failed = !noted
+        // C24: read before the safe is emptied, sent after the last step, on a thread of its own; a locked app sends nothing.
+        val chatGoodbye = ChatStore.goodbye(app)
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
             failed = true
@@ -1451,6 +1457,7 @@ class Account(
         // start runs the whole wipe again. Refused once more: only this run is held (the decision entry's known limit).
         if (!noted) noteStuck = !note()
         fatal?.let { throw it }
+        chatGoodbye()
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
             // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).
@@ -1521,6 +1528,15 @@ class Account(
 
         /** P331: the person in [FILE] tapped OK on the reports' notice. */
         internal const val REPORTS_NOTICE = "reports-notice"
+
+        /**
+         * P336: the person in [FILE] tapped OK on a notice that names the daily speed record. Nothing sets it yet: today's
+         * text does not name it, so an OK on it allows none (the owner and the MD decide the text and how it is asked).
+         */
+        internal const val SPEED_NOTICE = "speed-notice"
+
+        /** As [reportsAllowed], for the speed records: in a build that names whom to ask, after that OK. */
+        internal fun speedAllowed(context: Context) = reportsContact.isNotEmpty() && context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SPEED_NOTICE, false)
 
         /** P331: whom the reports' notice names (the build's private `erpReportsContact`); a test sets its own. */
         internal var reportsContact: String = BuildConfig.REPORTS_CONTACT

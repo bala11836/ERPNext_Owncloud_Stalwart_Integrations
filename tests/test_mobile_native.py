@@ -756,7 +756,7 @@ class MobileNativeTests(unittest.TestCase):
             # Inbox: the server's screen while signed in, else the stand-in (test builds).
             # A stand-in may be wrapped in its made-up label; Cockpit chooses between the server's and the stand-in.
             self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) |MadeUp\(madeUp\) \{{ |when \{{\n(?:.*\n)*?\s+else -> )?(\w+Screen|TestParts\.\w+|more)\(', f'{place} has no screen')
-        self.assertIn('val more = @Composable {\n                MoreScreen(', main)
+        self.assertIn('val more = @Composable { androidx.compose.runtime.key(openTaps) {\n                MoreScreen(', main)
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')

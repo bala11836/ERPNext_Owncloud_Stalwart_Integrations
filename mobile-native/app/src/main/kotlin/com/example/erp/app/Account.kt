@@ -791,8 +791,23 @@ class Account(
         erased.takeIf { written }
     }
 
-    /** [forgetUnsent]: how many went from the open app while the phone could not write their removal; of this run only (a restart reads them again). */
+    /** How many went and nobody read it yet ([forgetUnsent] unwritten, [finishErase]); said with the next refusal. Of this run only. */
     private var unsaid = 0
+
+    /**
+     * P370: an erase still due ([ERASE_DUE]) is done now. How many went; null when it could not be done or written. While
+     * a pair is held (let in again, or `no_access`, which keeps it) the due mark goes as soon as the open app holds nothing
+     * of the old work: later it would take what the person keeps from now on. A server that still refuses erases again.
+     */
+    private fun finishErase(): Int? {
+        if (!prefs.getBoolean(ERASE_DUE, false)) return null
+        val erased = forgetUnsent()
+        val held = tokens() != null
+        val left = listOf(OutboxStore.NAME, ServerWalk.KEPT, ServerHr.DRAFT).any { safe.sealed(it) != null }
+        if (erased != null || (held && !left)) prefs.edit(commit = true) { remove(ERASE_DUE) }
+        if (erased != null && held) unsaid = erased // the next answer replaces the page at once: said with a refusal
+        return erased
+    }
 
     /**
      * P370: a page's write of its unsent work (the site walk, the leave request): only for a person who is in, and under
@@ -1137,6 +1152,7 @@ class Account(
                 }
                 fresh = mine
             }
+            finishErase() // P370: before the door opens, so an erase still due never takes work kept after it
             prefs.edit(commit = true) {
                 putString(USER, who)
                 (answer["full_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }.let { if (it == null) remove(NAME) else putString(NAME, it) }
@@ -1216,10 +1232,7 @@ class Account(
         if (signOutDue(app)) return false
         settle()
         // S-b: an erase decided while locked runs now, and the person is told how much went.
-        if (prefs.getBoolean(ERASE_DUE, false)) forgetUnsent()?.let { erased ->
-            prefs.edit(commit = true) { remove(ERASE_DUE) }
-            if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
-        }
+        finishErase()?.let { erased -> if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased))) }
         if (tokens() == null) {
             if (door !is Door.Out) show(Door.Out())
             return false
@@ -1399,6 +1412,7 @@ class Account(
                 freshOwner = null
                 freshKey = null
                 alertsTold = null
+                unsaid = 0 // P370: never the earlier person's count
             },
             // P323 (Opus re-review of a508a5c75, 3): a file that could not be emptied fails its step.
             { check(lock.forget()) },

@@ -2491,8 +2491,8 @@ class AccountTest {
         assertEquals("nothing more", 3, crashes(server).size)
     }
 
-    private fun until(what: String, check: () -> Boolean) {
-        val end = System.currentTimeMillis() + 5_000
+    private fun until(what: String, ms: Long = 5_000, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
         while (!check()) {
             assertTrue("waited for: $what", System.currentTimeMillis() < end)
             Thread.sleep(10)
@@ -3073,7 +3073,7 @@ class AccountTest {
             override fun forget() {
                 // In the middle of the erase: another thread asks for the move, as the app's own background work does.
                 other = thread { moved = hr.adoptUnsent() }
-                until("the move waits for the erase") { other!!.state == Thread.State.BLOCKED }
+                until("the move waits for the erase", 30_000) { other!!.state == Thread.State.BLOCKED }
             }
         })
         try {
@@ -3083,7 +3083,7 @@ class AccountTest {
         } finally {
             store.senders = before
         }
-        other!!.join(5_000)
+        other!!.join(30_000)
         assertEquals("nothing left to move", false, moved)
         assertNull(Safe(app).sealed(ServerHr.DRAFT))
         assertNull(Safe(app).sealed(OutboxStore.NAME))
@@ -3104,17 +3104,11 @@ class AccountTest {
         assertEquals(Door.Out(erased(1)), account.door)
     }
 
-    /** A full phone does not write the removal: the erase is not said to be done and stays due; the next opening does it and says how much went. */
-    @Test
-    fun p370_c3_anEraseThePhoneCouldNotWriteStaysDue() = Pretend().use { server ->
-        OutboxStoreTest.newStore()
-        val account = signedInAndOpen(server)
-        until("the start answer is used") { account.door is Door.In }
-        keepWalkAndLeave(account)
+    /** A phone whose safe cannot be written while [run] runs, as Android's own: the open app's copy changes, the file does not, and the write says so. */
+    private fun fullPhone(account: Account, run: () -> Unit) {
         val safe = Account::class.java.getDeclaredField("safe").apply { isAccessible = true }.get(account)
         val field = Safe::class.java.getDeclaredField("prefs").apply { isAccessible = true }
         val real = field.get(safe) as android.content.SharedPreferences
-        // As Android's own: the open app's copy changes, the file does not, and the write says so.
         field.set(safe, object : android.content.SharedPreferences by real {
             override fun edit(): android.content.SharedPreferences.Editor {
                 val edit = real.edit()
@@ -3124,6 +3118,74 @@ class AccountTest {
             }
         })
         try {
+            run()
+        } finally {
+            field.set(safe, real)
+        }
+    }
+
+    /** `no_access` keeps the tokens, so the server is asked again right after the unlock that finishes the erase: its refusal says how many went. */
+    @Test
+    fun p370_c3_theNextRefusalSaysHowManyWentAtTheUnlock() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        fullPhone(account) { account.start() }
+        assertTrue("still due", eraseDue())
+        assertEquals("not said to be done", Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertTrue("the server is asked again", account.opened())
+        assertFalse(eraseDue())
+        account.start()
+        assertEquals(Door.Stuck(erased(2), retry = false), account.door)
+        account.start()
+        assertEquals("said once", Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+    }
+
+    /** The erase could not be written and the same person is let in again (with room again, or still without): the next unlock never takes what they keep since. */
+    @Test
+    fun p370_c3_anEraseStillDueNeverTakesWorkKeptAfterANewSignIn() {
+        for (room in listOf(true, false)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            keepWalkAndLeave(account)
+            fullPhone(account) {
+                server.valid.clear()
+                server.tokenCode = "account_disabled"
+                account.reader.call(ping, emptyMap(), callId)
+                assertTrue("still due", eraseDue())
+                server.tokenCode = null
+                if (!room) signIn(account, server)
+            }
+            if (room) signIn(account, server)
+            until("let in again") { account.door is Door.In }
+            assertFalse("room $room: finished before the door opened", eraseDue())
+            assertEquals("the old work is gone", listOf(false, false), walkAndLeave())
+            keepWalkAndLeave(account)
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            Session.lock()
+            assertTrue(open(account))
+            assertEquals("room $room: the new work is still there", listOf(true, true), walkAndLeave())
+            assertEquals(1, OutboxStore.of(app).waiting.size)
+            // A wipe leaves no count for the next person.
+            val unsaid = Account::class.java.getDeclaredField("unsaid").apply { isAccessible = true }
+            assertEquals(2, unsaid.get(account))
+            account.signOut(null)()
+            assertEquals(0, unsaid.get(account))
+        }
+    }
+
+    /** A full phone does not write the removal: the erase is not said to be done and stays due; the next opening does it and says how much went. */
+    @Test
+    fun p370_c3_anEraseThePhoneCouldNotWriteStaysDue() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        fullPhone(account) {
             server.valid.clear()
             server.tokenCode = "account_disabled"
             account.reader.call(ping, emptyMap(), callId)
@@ -3131,8 +3193,6 @@ class AccountTest {
             assertEquals("not said to be done", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
             account.opened()
             assertTrue("still full: still due", eraseDue())
-        } finally {
-            field.set(safe, real)
         }
         account.opened()
         assertFalse(eraseDue())

@@ -22,8 +22,8 @@ COMP, ATT = 'Compensatory Leave Request', 'Attendance Request'
 def _match(row, filters):
     for key, want in (filters or {}).items():
         if isinstance(want, list):
-            assert want[0] == 'in', want
-            if row.get(key) not in want[1]:
+            assert want[0] in ('in', 'between'), want
+            if not (want[1][0] <= row.get(key) <= want[1][1] if want[0] == 'between' else row.get(key) in want[1]):
                 return False
         elif (row.get(key) or 0 if want == 0 else row.get(key)) != want:  # a Check column: 0 when never set
             return False
@@ -290,10 +290,12 @@ class ApproverRole(unittest.TestCase):
 
     def test_an_approved_attendance_requests_attendance_is_cancelled_for_a_role_holder_only(self):
         self.site.rows['Attendance'] = [
-            {'name': 'ATT-1', 'employee': 'EMP-2', 'attendance_request': 'AR-1', 'docstatus': 1},
-            {'name': 'ATT-2', 'employee': 'EMP-2', 'attendance_request': 'AR-2', 'docstatus': 1},
-            {'name': 'ATT-3', 'employee': 'EMP-2', 'attendance_request': 'AR-1', 'docstatus': 2}]
-        doc = types.SimpleNamespace(doctype=ATT, name='AR-1', get=lambda key: {'employee': 'EMP-2'}.get(key))
+            {'name': 'ATT-1', 'employee': 'EMP-2', 'attendance_request': 'AR-1', 'docstatus': 1, 'attendance_date': '2026-12-02'},
+            {'name': 'ATT-2', 'employee': 'EMP-2', 'attendance_request': 'AR-2', 'docstatus': 1, 'attendance_date': '2026-12-02'},
+            {'name': 'ATT-3', 'employee': 'EMP-2', 'attendance_request': 'AR-1', 'docstatus': 2, 'attendance_date': '2026-12-01'},
+            {'name': 'ATT-4', 'employee': 'EMP-2', 'attendance_request': 'AR-1', 'docstatus': 1, 'attendance_date': '2026-12-03'}]
+        doc = types.SimpleNamespace(doctype=ATT, name='AR-1', get={
+            'employee': 'EMP-2', 'from_date': '2026-12-01', 'to_date': '2026-12-02'}.get)
         self.a.cancel_own_attendance(doc)
         self.assertEqual(self.site.cancelled, ['ATT-1'])
         self.site.may_cancel_attendance = True  # HR: Frappe HR's own on_cancel does it

@@ -192,9 +192,12 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
   or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
-  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
-  with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
-  a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
+  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; On Leave
+  or a Half Day with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`;
+  On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody submit. The other
+  half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance
+  tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -986,6 +989,7 @@ list.
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
 | `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
+| `drawn_max_area_m2` | 200000 | 10000 to 500000000 | P298 (owner and MD, 22 December 2026): the largest zone drawn on the map, in m² (20 hectares); a larger drawing is refused `area_too_large`. Never above the site config's `max_area_m2`, which walked zones and circles keep. The admin. Not in `settings`: the phone gets it in `drawn_zones`. A limit that cannot be used switches off drawing only (`drawn_zones` null, `drawing_off`), logged once in 30 days, again after a correction. |
 | `test_reports_per_hour` | 6 | 1 to 60 | P331 (owner and the MD, 21 December 2026): reports one phone may send in an hour, refused ones counted too; more wait on the phone (`report_rate_limited`, 429), so a crash loop cannot fill the disk. The admin. Not in `settings`. |
 | `test_reports_per_day` | 20 | 1 to 100 | P331: reports one phone may send in a day; more wait on the phone (`report_rate_limited`, 429). The admin. Not in `settings`. |
 | `test_reports_kept_per_phone` | 5 | 1 to 10 | P331: reports kept per phone (per person); the oldest is deleted when a new one arrives. The admin. Not in `settings`. |
@@ -1076,6 +1080,13 @@ changes them in the site form or from the phone with `zone_settings`):
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
 | `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
 | `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
+| `drawn_needs_site_confirm` (P298) | on (`1`; also for a site saved before P298) | `1`, `0` | a zone drawn on the map counts for attendance only once confirmed on site (a corner walk, or a check-in inside it by its drawer or a project manager); off: it counts once approved |
+
+**Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
+made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
+`custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
+is kept, never the token) and `max_mb` (default 25, 1–256, the largest file taken; 25 is Frappe's own limit too: API.md "Site map"). Tests: `tests/test_site_map.py`,
+`tests/test_site_map_maker.py` (offline, no network).
 
 ### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
 

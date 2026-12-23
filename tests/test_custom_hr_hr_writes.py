@@ -249,6 +249,7 @@ class Site:
         frappe.clear_messages = lambda: None
         frappe.utils = types.SimpleNamespace(nowdate=lambda: '2026-12-14')
         self.locks, self.set_values, self.before_submit, self.comments, self.no_write = [], [], [], [], set()
+        self.before_cancel = []
         frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists,
                                           sql=self.sql, commit=lambda: self.locks.append('commit'),
                                           set_value=self.set_value, get_default=lambda key: self.defaults.get(key))
@@ -365,6 +366,8 @@ class Site:
             def cancel(self):
                 if self.docstatus != 1:  # Frappe cancels only a submitted document
                     raise Refused('Cannot cancel a draft.')
+                for hook in site.before_cancel:
+                    hook(self)
                 self.stored(docstatus=2)
 
             def set(self, key, value):
@@ -560,6 +563,23 @@ class Calls(unittest.TestCase):
         self.assertEqual((got['status'], got['amended_from']), ('Absent', 'ATT-1'))
         self.assertEqual(self.site.docs[('Attendance', 'ATT-1')]['docstatus'], 2)
         self.assertIn(('Attendance', 'ATT-1', None, False), self.decided)
+
+    def test_a_correction_asks_the_guard_of_a_cancel_and_changes_nothing_when_refused(self):
+        """P325: the correction cancels the day first, so guards.before_cancel_attendance refuses who marked or verified
+        the worker that day (at a site, before they came to the office); its sentence and code reach the phone."""
+        self.site.put(doctype='Attendance', name='ATT-1', employee='EMP-1', attendance_date='2026-12-03', status='Present', docstatus=1)
+        text = 'You marked or checked this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it.'
+        self.assertIn(''.join(text.split()), ''.join((HR / 'guards.py').read_text(encoding='utf-8').replace("'", '').split()))
+
+        def guard(doc):
+            self.assertEqual(doc.name, 'ATT-1')
+            self.site.frappe.local.response['code'] = 'own_record'
+            raise Denied(text)
+        self.site.before_cancel.append(guard)
+        with self.assertRaises(Denied) as refused:
+            self.w.attendance_correct('ATT-1', 'Absent', '2026-12-10 10:00:00', 'Was away')
+        self.assertEqual((str(refused.exception), self.site.frappe.local.response['code']), (text, 'own_record'))
+        self.assertEqual([(d['name'], d['docstatus']) for d in self.site.rows('Attendance')], [('ATT-1', 1)])
 
     def test_a_leave_is_withdrawn_or_cancelled_and_a_repeat_is_already_done(self):
         self.site.put(doctype='Leave Application', name='LA-1', employee='EMP-1', from_date='2026-12-20', to_date='2026-12-21',

@@ -259,6 +259,29 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   for saved networks, and the page showed although the network was saved. `thinclient-vault.service` now starts after
   `thinclient-settings.service` (which reads only the last good copy on the disk, no network), so saved networks are
   back before iwd starts.
+- **A desktop whose vault file is missing makes it again** (P203 follow-up; owner, 22 December 2026: "read and build in
+  this"). Found on a laptop with the thin client next to Windows: its `vault.img` had been moved off TC_DATA by hand
+  (20 December 2026), and nothing made it again, so every start ran without a vault: `wifi-start.log` said "vault not
+  open, 0 saved network(s) put back", no network was kept, and the node state and the enrolment lay on TC_DATA in the
+  clear. Both installers write the file; the start now writes it again when it is missing (`thinclient-tailnet`
+  `vault_file_wanted`, `make_vault_file`), and then makes the vault in it as at a first start (sealed to the TPM 2.0,
+  or bound to the hardware fingerprint without one). Only when all of these hold, else the start runs as before and
+  logs why:
+  - an office desktop (`tc_route=desktop`); a stick or a whole-disk PC keeps its vault partition (TC_VAULT);
+  - the data folder is mounted from the desktop's own TC_DATA, the partition its start menu names by ID (`tc_data=`);
+    never a plugged-in stick's TC_DATA, never any other partition of the PC (Windows' included);
+  - no file named `vault.img` is there, whatever its size: an existing file is never replaced;
+  - not a weak PC without a TPM 2.0 (P227): such a PC keeps no vault, unchanged;
+  - not a trial start (or a start that cannot tell): a vault sealed to a trial that falls back would not open at the
+    good start; it is made at the next start that is not a trial;
+  - TC_DATA keeps 64 MB free after the 64 MB file (the installers' size), so an update still has room.
+
+  The file is written under a temporary name and renamed when complete, so a stop part-way never leaves a short
+  `vault.img`. Once the vault is open, a node state and an enrolment the desktop kept on TC_DATA without a vault
+  (`tailscale`, `enrolment`, `enrolment-node.json`) move into it, before the enrolment is read, so the PC keeps its
+  approval and its company; the copies on TC_DATA are overwritten with zeros and removed. All or nothing: if the copy
+  fails, everything stays on TC_DATA as it was; a vault that already holds any of them is never overwritten. No
+  screen text changes: the Wi-Fi page and the approval page are the ones of every PC.
 - **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
   regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
   production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only
@@ -1043,6 +1066,7 @@ client](../sop/thin-client-approval.md).
 | `rootfs/usr/local/sbin/thinclient-menu`, `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`, `thinclient-stick` (`staged`) | The start menu (P296, section 15.2): the one line on the loader's screen, our menu's lines, the tools in the same start, the update from a stick; tests `tests/test_thinclient_menu.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob` (+ timer), `windows/boot-guard.ps1` (`Run-Job`) | Windows jobs (owner, 21 December 2026, section 26): a job only Windows can do, by a restart into Windows and back; tests `tests/test_thinclient_winjob.py` |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
 | `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4, no list or key on a release stick 5, a system layer the list does not name 6); unsafe start options stop the start; written to `/run/thinclient-verify` (with `release=1` on a release stick) and the console. Release marks: `build_stick.sh --signed-list`, `thinclient-stick` (update, install drive), both installers |
@@ -2745,6 +2769,54 @@ user-menu button.
   1 GB; a new table first), the text for a second monitor under 16 GB, and the texts for "no keyboard", "could not
   start" and "PC cannot run desks" in the plug-in flow (the agreed texts of 17-18 December 2026 stay until then).
 
+### 14.2 Changes of 22 December 2026: desks on screen sooner
+
+Owner, 21 December 2026: "desk1 is starting / desk2 is starting / these screens took a long time / anyway to decrease
+the time? ... like instantly"; 22 December 2026: "in this build. do it now". Measured on a laptop's desk: 32 s before
+the desk's own system ran, 10 s more to its screen, and at a desk's first start 1 min 35 s between its enrolment and its
+node name. Aim: each desk on its screen about 15 s after the PC's own start. Not wanted: keeping a desk's memory on disk.
+
+**Workflow:** nothing to do. No screen and no text changes.
+
+**Logic**
+
+- **The 32 s** was `live-media-timeout=30` on the desk's kernel line (14.1, removed on 21 December 2026); this update
+  carries that change to the PCs. Nothing else on a desk's own start waits by design: QEMU starts the desk's kernel
+  itself (`-kernel`: no boot menu, no firmware looking for a disk), the line has `quiet`, the host's own start and
+  console options are not passed on (`HOST_ONLY_KEYS`), and a desk has no serial port (`-serial none`).
+- **The desks start as soon as the host screen is up.** QEMU's window cannot open before it (found on the virtual PC,
+  18 December 2026), so that is the earliest point; the host service itself starts right after the start's mode is
+  decided, not after any desktop. While the host screen starts, the host looks every 0.25 s (`SCREEN_TICK`) instead
+  of every 2 s (`TICK`).
+- **Next to Windows, the desks' system is copied into memory from the host service's start**, in the background while
+  the host screen starts (`Host.system_early`), instead of when desk 1 starts. Only on a PC that is set up (no page of
+  its own to show first). A failure is logged and desk 1's start tries again, as before; the copy is checked the same.
+- **A desk's first start, enrolment to node name.** A new desk gives itself a private network only when its first
+  signed settings arrive. Applying them restarted the changed parts one after the other, in the order of their names,
+  each waited for: the kiosk, then the printers (`thinclient-printers` gives each printer that does not answer 45 s),
+  and only then the private network that names the node. Now the private network is restarted first, and the kiosk,
+  the printers and the private network are restarted without waiting for them (`systemctl --no-block`; systemd still
+  starts the support screen after the private network). A join that waits for its approval no longer holds the later
+  parts (touchpad, USB block, Web) until an administrator approves either.
+- **Measured and expected.** Measured (laptop, 21 December 2026, before these changes): 32 s, 10 s, 1 min 35 s.
+  Expected, from the code, not measured: about 30 s less per desk start (the timeout); up to 1.75 s less waiting for
+  the host screen; next to Windows, the copy's time overlapped with the host screen's start; at a desk's first start,
+  the kiosk's stop and 45 s per printer that does not answer less (which of these made the 1 min 35 s was not checked:
+  the desk's log was not read). Still in that window: the wait for the network (at most 30 s) and the settings fetch
+  (at most 20 s, again after 30 s when it fails).
+
+**Code**
+
+- `thinclient-settings`: `RESTART` (`kiosk`, `printers`, `tailnet` with `--no-block`), `FIRST`, `restart_order`,
+  `step`.
+- `thinclient-host`: `SCREEN_TICK`, `Host.round` (`screen_wait`), `Host.loop`, `Host.system_early`.
+- `tchost.py`: `desk_cmdline`, `HOST_ONLY_KEYS`, `qemu_command` (unchanged here).
+- Tests: `tests/test_thinclient_settings.py` (`RestartOrder`), `tests/test_thinclient_host.py` (`DesksStartSooner`),
+  `tests/test_thinclient_desks_1221.py` (`FasterStart`).
+- Not checked on a real PC yet: every time above. Found, not changed (it is the PC's own start, not the desks'): the
+  kiosk waits for `thinclient-profile-ctl`, which waits for the network (`network-online.target`, at most 30 s), so a
+  PC without a network shows its first page up to 30 s later.
+
 Written with AI assistance (Claude Code).
 
 ## 14. "Check PC compatibility to install Thin Client alongside your OS" from the stick, with the install in the same session (P293)
@@ -3268,7 +3340,14 @@ built again from scratch, which nobody had started before it was signed. Now the
 - **One build, one set of bytes** (decision 1): what the round tested is what is signed. The squashfs is not
   byte-identical across rebuilds, so a second build could never be "the tested image".
 - **Test parts only in the add-on** (decision 2): a second start-up image, `tc-test-addon.img`, that only a test
-  stick's boot lines load after the release start-up image. Linux unpacks both into one start-up file system. It
+  stick's boot lines load next to the release start-up image: on systemd-boot's lines as the **first** initrd line,
+  before `initrd.img` (23 December 2026), on GRUB's after it. Linux unpacks both into one start-up file system. First
+  on systemd-boot's lines because systemd-boot pads every initrd but the last to 4 bytes when it joins them, while the
+  vault seal's prediction of PCR 9 (`thinclient-stick` `seal_starts()`) joins them without padding; the add-on is
+  padded to 512 bytes, so with it first the prediction holds whatever the size of `initrd.img` (20261222-b91c841's is
+  2 bytes over a multiple of 4, and its TPM delta check failed with the add-on last). The add-on brings no file the
+  release start-up image has (only the folders `etc`, `etc/thinclient` and `scripts`, with the same mode), so the
+  order loses nothing. A release boot line has one initrd line and is not affected either way. It
   brings the test key's **public** part (`/etc/thinclient/update-keyring-test.gpg`, read by the start-time image
   check next to the production key) and a step that runs once the system is mounted (initramfs-tools' live-bottom
   folder, which the release start-up image does not have) and writes into the running system's **memory** only: the
@@ -4361,10 +4440,18 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   own on its own data disk.
 - **Drivers.** Before 22 December 2026 the default profile left out all of `kernel/sound` and
   `kernel/drivers/media/usb`, so no PC and no desk had a speaker, a microphone or a webcam driver (and `thinclient-host`
-  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the system-on-chip sound drivers
-  (`sound/soc`, which need DSP firmware the image does not carry) and the USB TV tuners are left out; the PCs' own sound
-  (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that sets
-  `drop_module_dirs` itself must leave them out of its list too.
+  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the USB TV tuners are left out;
+  the PCs' own sound (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that
+  sets `drop_module_dirs` itself must leave them out of its list too.
+- **Laptop built-in microphones** (owner, 22 December 2026: "go as recommended"). Most Intel laptops from about 2020,
+  and some AMD ones, record from their built-in microphones through the audio DSP (Intel's SOF, AMD's ACP), whose
+  drivers are under `sound/soc` and which loads its firmware from Debian's `firmware-sof-signed`. Until this change
+  `sound/soc` was left out and that firmware was not in the image, so such a microphone had no driver. Now
+  `sound/soc` (with `sound/hda/ext` and the SoundWire bus in `drivers/soundwire`, never left out) stays and
+  `firmware-sof-signed` is in the default `firmware_packages`. Size, measured from Debian's packages (not from a
+  built image; Debian 13's kernel 6.12.117 and `firmware-sof-signed` 2025.01-1): the drivers under `sound/soc` are
+  3.6 MB (181 modules, already compressed); the firmware is 35 MB as files, 290 different ones, about 9 MB compressed;
+  so about 13 MB more in the image, estimated, not checked on a build.
 - **USB cameras work on the PC itself** (owner, 22 December 2026, "yes"): video class `0e` is in the default
   `usb.allow_classes` (section 19), replacing the line of the USB table of 20 December 2026 that blocked them; the
   webcam's microphone (audio class `01`) works as before. A desk never gets a webcam: a desk takes a USB device only
@@ -4396,13 +4483,19 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   `media_urls`) and `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`). `DEFAULT_LEVEL` (70) and the
   microphone's level (80) are constants in `tcsound.py` for now.
 - Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
-  extension's check, the drivers, the policy); `tests/test_thinclient.py` (the module check with the new default).
+  extension's check, the drivers and the laptop microphones' driver and firmware, the policy);
+  `tests/test_thinclient.py` (the module check with the new default).
 
 ### What only a real PC shows (not checked)
 
 - That the PC's own card plays and records at the levels set (the card's control names vary: the volume is the first of
   Master, PCM, Speaker, Headphone, Headset).
-- Newer Intel laptops whose sound needs the SOF DSP driver (`sound/soc`): they stay silent, as before.
+- Newer laptops whose sound goes through the audio DSP (`sound/soc`, `firmware-sof-signed`): that the driver loads,
+  that the speaker plays and that the built-in microphone records. On such laptops the built-in microphone is often a
+  separate recording device of the card (Intel: "DMIC", usually device 6) or a card of its own (AMD: `acp6x`), while
+  Chromium and desk 1's QEMU record from ALSA's "default" (the first card's first device), and no sound server picks
+  the microphone. Not checked whether the default then reaches the built-in microphone; if it does not, making it the
+  default is a further change for the owner.
 - A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
 - Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
 - A USB webcam on a PC without desks, in a Desk call; and on a PC with desks, that it stays with the PC.
@@ -4602,3 +4695,119 @@ Tests: `tests/test_thinclient_lock.py`; `tests/test_thinclient_sway.py` (the one
    minutes without input; on a PC with two desks, lock one desk and use the other.
 
 Written with AI assistance (Claude).
+
+## 26. Windows jobs: a restart into Windows for what only Windows can do, and back (owner, 21 December 2026)
+
+The owner, 21 December 2026: "if you ever have to do install or something in booted os, can you automate the process
+like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to adding it; 22 December
+2026: "in this build. do it now". Only on a PC where the thin client is installed next to Windows (the office desktop
+option, set up from Windows with `install.cmd`); not for desks, sticks, or a PC set up from Linux. No text of ours on
+the screen: a person sees the PC restart, Windows' own start screen, Windows' own restart and the thin client again.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do while the jobs stay off. A PC set up with `install.cmd` from this bundle (or brought
+  up to date by running `install.cmd` again, which renews Windows' task) can take jobs once they are switched on.
+  **Shipped off** (owner, 22 December 2026: "go, ship windows jobs off by default"): the default is 0, so no PC restarts
+  into Windows by itself. The administrator switches it on in the company's settings profile
+  (`"update": {"windows_job_idle_minutes": 10}`, 1 to 240 minutes without input; 0 turns the restarts off again) and
+  signs it with `sign_settings.py` as any other setting, only after one check on a real PC with Windows: the
+  firmware's one-time start (BootNext) reaches Windows and comes back, and BitLocker does not ask for its recovery key
+  on that restart.
+- **When a job is needed (nobody does anything):** every 3 minutes the thin client looks whether the PC needs a job of
+  a kind on its list (below) and whether Windows' task said it can do that kind. At a safe moment it writes the job
+  note on TC_DATA (`windows-job.json`), sets the firmware's one-time start (BootNext) to Windows Boot Manager, and
+  restarts. Windows starts; its task `ThinClientBootOrder` (SYSTEM, at every Windows start) does the job, writes the
+  result into the note, sets Windows' one-time start to the thin client and restarts. The thin client starts again and
+  writes the result to `windows-job.log` on TC_DATA, which the support report carries.
+- **The jobs (the fixed list, `tcwinjob.KINDS`; what our code needs Windows for today):**
+  - `entry-name`: the firmware boot entry made by Windows (`bcdedit`) still has an old name (the brand name of before
+    15 December 2026). The thin client leaves entries that Windows manages alone, so until now it kept that name until
+    `install.cmd` ran again. Windows renames it "Thin Client".
+  - `boot-order`: the thin client's entry is not first in the firmware's start order. Windows' task puts it first (it
+    does so at every Windows start anyway, P305); the job is a Windows start so that it runs.
+  No other kind exists yet (no Secure Boot key, firmware or driver job is in our code); a new kind needs a new image and
+  a new Windows task, both with it on their list.
+- **Exceptions:**
+  - **Someone signs in to Windows in the meantime** (or Windows signs someone in by itself): the job is done, the PC is
+    not restarted, and the result says so. The thin client stays first in the start order, so the next restart reaches
+    it.
+  - **Windows' task does not answer** (an older task, a Windows that did not start, an update screen): the next thin
+    client start counts it as a failed try and tries once more; after the second, the job is given up.
+  - **A job given up:** its line goes to `windows-job.log` and the support report is sent at once. No job starts while it
+    is given up and still needed; it is cleared by itself once it is no longer needed (for example after someone started
+    Windows and its task did the job then). The admin reads the report and follows the SOP.
+  - **A note that cannot be read:** no job starts; reported once each start; the admin removes the note (SOP).
+
+### Logic
+
+- **Windows does only kinds from its own list** (a rule of this build, 22 December 2026: no command ever comes from
+  the note or the network). The note names a kind, never a command; the boot entry is the
+  one in Windows' own record (`install.json`), never one from the note. A note with an unknown kind, a field too many or
+  missing, or out of range is refused ("failed", "refused by Windows: ...") and nothing is run.
+- **The thin client starts only kinds Windows says it can do** (`windows-jobs-ready.json`, written by the task at every
+  run while TC_DATA is well). A PC whose task is older than this never gets a job, so it is never left in Windows.
+- **No loop, ever:** one job at a time; at most 2 tries (2 restarts into Windows) per job; a try fails when Windows
+  wrote no result, wrote "failed", or did the job and the need is still there; after the second the job is given up and
+  reported; a new job starts only 7 days after the last one began. These numbers are rules, not settings.
+- **A safe moment only:** nobody signed in (the profile service's presence, as for the power-off, P251), no key, mouse
+  or touchpad input for `update.windows_job_idle_minutes`, nothing being written (an update, boot files, an install, a
+  new stick, the build VM: `tcpower.busy`), not a version on trial (its two tries are its own), and the PC runs one desk
+  (never a host for desk VMs: a restart would end every desk's session). Windows restarts only when nobody is signed in
+  to Windows. Anything in doubt: no restart.
+- **The setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `update.windows_job_idle_minutes` | 0 (off) | 0 to 240 (0 = no job restarts) | the company's administrator, in the signed settings |
+
+  Shipped off (owner, 22 December 2026: "go, ship windows jobs off by default"), switched on by the administrator's signed
+  setting after one check on a real PC with Windows (the firmware's one-time start, BitLocker). 10 minutes is the
+  suggested value when it is switched on: long enough that a person who just walked away or is about to sign in is not
+  caught by the restart.
+- **While the setting is 0 (the default), P258's "The PC never restarts by itself" holds unchanged.** Once the
+  administrator switches it on, **this changes the restart notice's rule of 15 December 2026 (P258) for these jobs
+  only:** "The PC never restarts by itself" stays true for updates; a Windows job restarts the PC by itself, at the sign-in page with nobody signed in
+  and no input for the set time (owner's yes to the proposal, 21 December 2026).
+- **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
+- **What it replaced:** a job only Windows could do waited until someone started Windows (the boot order) or ran
+  `install.cmd` again (the entry's name).
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcwinjob.py` | The note (`new`, `parse`, `dump`, `FIELDS`, `KINDS`, `Refused`), the Windows side's list (`ready_kinds`), the rules (`step`, `MAX_TRIES`, `WINDOW_SECONDS`), what the PC needs (`needed`), Windows Boot Manager's entry (`windows_entry`), the safe moment (`safe`) |
+| `rootfs/usr/local/sbin/thinclient-winjob` (`round`, `status`) | One look: the result logged, a job started (note, `efibootmgr -n`, `systemctl reboot`), a give-up sends the support report (`thinclient-support-report.service`) |
+| `rootfs/etc/systemd/system/thinclient-winjob.service`, `.timer` | Five minutes after the start, then every 3 minutes; only with `tc_route=desktop`, never in a desk VM, a tool's start or the start menu, never on a host |
+| `windows/boot-guard.ps1` (`Run-Job`, `Job-Refusal`, `Signed-In`, `$jobKinds`) | Windows' side, in the task `ThinClientBootOrder`: the ready note, the job, the result, `bcdedit /set {fwbootmgr} bootsequence` and `shutdown /r /t 0` when nobody is signed in |
+| `rootfs/usr/local/sbin/thinclient-support-report` | The section "Windows jobs (windows-job.log and the job note)" and the unit's journal lines |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['update']`, `LIMITS['update.windows_job_idle_minutes']`, `check`) | The setting (in `/etc/thinclient/update-notice.json`, group `update`: nothing restarts) |
+| `customize.sh` | Enables the timer |
+
+Files on TC_DATA: `windows-job.json` (the note: `format`, `id`, `kind`, `created`, `tries`, `state` waiting, done, failed
+or gave-up, `result`, `finished`, `reported`), `windows-jobs-ready.json` (written by Windows: `format`, `kinds`),
+`windows-job.log` (the thin client's lines). Log lines: "job ID (kind), try N of 2: restarting into Windows (firmware
+entry NNNN) for it", "...: done: ...", "...: failed: ...", "...: given up: no more restarts into Windows for it", "the job
+note cannot be read (...)"; Windows' side writes "boot-guard: Windows job ID (kind): done, ..." to
+`C:\ProgramData\ThinClient\install-errors.log`. Tests: `tests/test_thinclient_winjob.py` (the note, the refusals, no
+loop, the round), `tests/test_thinclient_desktop.py` (`WindowsFlows`: the task with its fakes).
+
+### What only a real PC shows (not checked)
+
+The tests fake the firmware, Windows' commands and the restarts. Not checked on a real PC: that the firmware honours
+BootNext into Windows Boot Manager and Windows' `bootsequence` back; that the task's start trigger runs before anyone
+signs in; that Windows' FAT driver writes the note on TC_DATA through its partition device from the task (the installer
+does so today); that BitLocker on C: does not ask for its recovery key on such a start (the start menu's "Windows" line
+uses the same BootNext); and how long the round trip takes.
+
+### Setup checklist
+
+1. Nothing for the defaults. PCs set up before this version: run `install.cmd` again (Upgrade, or "nothing to do" at the
+   same version), so Windows' task can take jobs; until then no job starts on them.
+2. **On a real PC next to Windows** (a test PC): put Windows Boot Manager first (`efibootmgr -o` over the admins' SSH)
+   or leave an entry with an old name; sign out, leave it 10 minutes; check the PC goes to Windows and back, and that
+   `thinclient-winjob status` and the support report show the job done.
+3. With someone signed in to Windows by itself (auto sign-in): the result says "not restarted", the PC stays in Windows.
+
+Written with AI assistance (Claude Code).

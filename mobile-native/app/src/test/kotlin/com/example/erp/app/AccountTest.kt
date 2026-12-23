@@ -1655,11 +1655,13 @@ class AccountTest {
             val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
             OutboxStore.of(app).keep(waitingCheckIn()) // false after the first round: the same item waits already
             assertNotNull(code, Safe(app).sealed(OutboxStore.NAME))
+            val maps = keptSiteMap()
             server.requests.clear()
             server.valid.clear()
             server.renewStatus = 401
             server.renewCode = code
             account.reader.call(ping, emptyMap(), callId)
+            assertFalse("$code: the kept site maps go (P298)", maps.exists())
             assertEquals(code, Door.Out(why.sentence), account.door)
             assertEquals(code, listOf(ping, SignIn.TOKEN), server.asked)
             assertNull(code, stored(Account.TOKENS))
@@ -1717,10 +1719,12 @@ class AccountTest {
         try {
             switchedOff(server) { account ->
                 seedSecondSafe()
+                val maps = keptSiteMap()
                 server.valid.clear()
                 server.tokenCode = "account_disabled"
                 account.reader.call(ping, emptyMap(), callId)
                 assertFalse("the second safe is empty", SendSafe.has(app, SendSafe.TOKEN) || SendSafe.has(app, SendSafe.ITEMS))
+                assertFalse("P298: the kept site maps go", maps.exists())
             }
         } finally {
             // The chip as it was before, also when the wipe throws.
@@ -1730,6 +1734,14 @@ class AccountTest {
                 SendSafe.chip = chipBefore
             }
         }
+    }
+
+    /** P298 (Opus review of fd78b039): a kept site map, its info and an open copy, as the draw page leaves them. */
+    private fun keptSiteMap() = ServerSiteMaps.dir(app).also { folder ->
+        java.io.File(folder, "open").mkdirs()
+        java.io.File(folder, "a.map").writeText("sealed")
+        java.io.File(folder, "a.info").writeText("sealed")
+        java.io.File(folder, "open/x.pmtiles").writeText("plain")
     }
 
     private fun seedSecondSafe() {
@@ -2824,11 +2836,13 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         mailKept()
+        val maps = keptSiteMap()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         mailGone()
+        assertFalse("P298: the kept site maps go on `no_access` too", maps.exists())
     }
 
     @Test
@@ -4121,6 +4135,8 @@ class AccountTest {
         assertEquals("$why: the plain file is empty", nothing, plain(Account.FILE))
         assertFalse("$why: the lock's key is gone", plain("lock").containsKey(PhoneLock.WRAPPED))
         assertNull("$why: the sign-up's record is gone", SignupStore(app).name)
+        assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
+        assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)
@@ -4130,10 +4146,13 @@ class AccountTest {
     @Test
     fun p323_aWipeStoppedAfterAnyStepIsFinishedAtTheNextStart() = Pretend().use { server ->
         val steps = wipeSteps(server)
-        assertTrue("the wipe has its steps: $steps", steps >= 18)
+        assertTrue("the wipe has its steps: $steps", steps >= 20)
         for (stop in 0 until steps) {
             val account = signedInAndOpen(server)
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
             Account.afterWipeStep = {}
@@ -4209,12 +4228,21 @@ class AccountTest {
         for (bad in 0 until steps) {
             val account = signedInAndOpen(server)
             SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            keptSiteMap()
+            assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
+            DrawnWaiting.count = 1
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }
             account.signOut(null) // does not throw
             assertEquals("step $bad broken: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
             assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
+            // P298 (Opus review of 00ba1dffb, 2 and 3): without the lock's step, which empties the safe and all that goes with
+            // it, the account's own steps do it.
+            if (bad == 1) {
+                assertFalse("the maps' own step", ServerSiteMaps.dir(app).exists())
+                assertEquals("the memory's own step", 0, DrawnWaiting.count)
+            }
             assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
             // The next start, with the step still broken: no crash, every step runs again, the note stays.
             Session.lock()
@@ -4499,6 +4527,7 @@ class AccountTest {
             "the chat store" to { stuck(ChatStore.dir(app)) },
             "the account's plain file" to { refusing(Account.FILE) },
             "the opened files" to { stuck(DriveOpen.root(app)) },
+            "the kept site maps (P298)" to { stuck(ServerSiteMaps.dir(app)) },
         )
         for ((part, block) in parts) {
             val account = signedInAndOpen(server)

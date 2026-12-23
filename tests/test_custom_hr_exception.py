@@ -3452,6 +3452,26 @@ class CancelDay(Base):
         presence.checked_in('EMP-1', self.DAY)
         self.assertIn('Cancelled', asked[0]['state'][1], 'not a check-in of today')
 
+    def test_a_cancelled_day_is_not_decided_from_a_page_or_sheet_opened_before(self):
+        """Alone (`review_entry`) and in the one step (`review_many`): with the revision of before the cancel, and without one."""
+        self.act()
+        s, made = self.m.service, []
+        self.patch(s, 'hr_attendance', made.append)
+        self.frappe.session.user = 'pm@x'
+        self.saved_entries.clear()
+        now = lambda: (dict(self.entries['FAE-1']), {n: d['docstatus'] for n, d in self.days.items()}, len(self.exceptions), len(self.bells))
+        before = now()
+        self.assertEqual((before[0]['state'], before[0]['revision']), ('Cancelled', 3))
+        for decision in ('Approve', 'Reject'):
+            for revision, code in ((2, 'changed'), (None, 'not_ready')):
+                with self.subTest(decision=decision, revision=revision):
+                    self.assertEqual(self.code(lambda: s.review_entry('FAE-1', decision, '', revision)), code)
+                    one = {'name': 'FAE-1', 'decision': decision, **({'revision': revision} if revision else {})}
+                    for result, in (s.review_many([one]), s.review_many([{k: v for k, v in one.items() if k != 'decision'}], decision)):
+                        self.assertEqual((result['ok'], result['code'], result['rule'], result.get('state')),
+                                         (False, 'changed', code, 'Cancelled') if revision else (False, 'refused', code, None))
+                    self.assertEqual((now(), self.saved_entries, made), (before, [], []))
+
 
 
 class ClosedList(Base):

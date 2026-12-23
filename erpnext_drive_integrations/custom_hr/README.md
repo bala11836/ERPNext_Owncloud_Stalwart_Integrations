@@ -1134,6 +1134,13 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
   check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
+- `erpnext_drive_integrations/custom_hr/real_database_integration_tests.py` (needs a marked test site; two approvers
+  at the same moment, a supervisor's mark sent twice, a blocked person end to end, a call the database undid). It commits
+  made-up rows and deletes them at its end, also after a failure; what a killed run left goes at the start of the next one.
+  One run at a time; no notice, mail or push of the run leaves it:
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.real_database_integration_tests.run --kwargs '{"site": "<site>"}'`
+
+The four live runs refuse any site that is not a marked test copy (`CLOUD_DEPLOYMENT_TIER=test` and `cloud_test_copy`).
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

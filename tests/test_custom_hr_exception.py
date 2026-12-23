@@ -2132,9 +2132,8 @@ class PayrollAtSubmit(Base):
         self.paid = True
         self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
 
-    def test_leave_days_and_approved_field_entries_keep_their_own_paths(self):
+    def test_approved_field_entries_keep_their_own_path(self):  # leave days: DeskDrafts
         self.paid = True
-        self.guards.before_submit_attendance(self.draft(status='On Leave', leave_type='Casual Leave'))
         self.guards.before_submit_attendance(self.draft(custom_field_entry='FAE-1'))
 
     def test_it_is_hooked_on_submit_and_on_submit_after(self):
@@ -2182,7 +2181,7 @@ class DeskDrafts(Base):
         doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=self.DAY, status='Present', docstatus=0), **more)
         stored = dict(doc, **(before or {}))
         doc.update(is_new=lambda: new, has_value_changed=lambda f: stored.get(f) != doc.get(f),
-                   flags=types.SimpleNamespace(field_service=more.get('service', False)))
+                   flags=Row(field_service=more.get('service', False), ignore_validate=more.get('ignore_validate')))
         self.frappe.session.user = user
         try:
             save = lambda: self.guards.validate_attendance(doc)
@@ -2220,9 +2219,84 @@ class DeskDrafts(Base):
                 self.assertEqual(self.desk('marker@x', **half), 'own_record')
         self.assertIsNone(self.desk('hr2@x', **half), 'an HR person who may record the day')
         self.leaves = [leave]
-        self.assertIsNone(self.desk('marker@x', **half), "Frappe HR's own leave day")
-        self.leaves = []
-        self.assertIsNone(self.desk('marker@x', new=True, status='On Leave', leave_type='Casual Leave'), 'On Leave is unchanged')
+        self.assertIsNone(self.desk('hr2@x', **half), 'a leave day needs no problem')
+
+    def test_the_attendance_tool_after_a_cancel_is_asked_like_the_desk(self):
+        """The day is unmarked again, so HRMS's tool inserts and submits a new one (v16.60.2, lines 200 to 218)."""
+        tool = lambda user, status: (self.desk(user, new=True, status=status)
+                                     or self.desk(user, docstatus=1, status=status))
+        for status in ('Present', 'Absent', 'Half Day', 'Work From Home'):
+            with self.subTest(status):
+                self.assertEqual(tool('marker@x', status), 'own_record')
+                self.assertIsNone(tool('hr2@x', status), 'another HR person, while the problem is open')
+        self.exceptions.clear()
+        self.assertEqual(tool('hr2@x', 'Present'), 'uncoded', 'nobody without a problem')
+
+    def test_on_leave_by_hand_without_a_leave_or_a_problem_says_what_to_do(self):
+        said = 'No approved leave covers this day. Apply for the leave and have it approved: the day\'s attendance is then made by itself.'
+        self.exceptions.clear()
+        for status, words in (('On Leave', said), ('Present', 'Approved field attendance must be changed through the '
+                                                              'field attendance review process.')):
+            doc = Row(employee='EMP-1', attendance_date=self.DAY, status=status, leave_type='Casual Leave', docstatus=0,
+                      is_new=lambda: True, flags=Row())
+            self.frappe.session.user = 'hr2@x'
+            with self.assertRaises(PermissionError) as refusal:
+                self.guards.validate_attendance(doc)
+            self.assertEqual(str(refusal.exception), words)
+
+    def test_a_half_day_of_leave_made_again_by_hand_follows_the_two_rules(self):
+        """Review of P325: cancelled, then made again with its leave type and the other half Present."""
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        paid = set()
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in paid)
+        self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
+                            half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
+        half = dict(status='Half Day', leave_type='Casual Leave', half_day_status='Present')
+        ways = {'new': dict(new=True), 'submitted': dict(docstatus=1), 'changed': dict(before={'half_day_status': 'Absent'})}
+        for way, how in ways.items():
+            with self.subTest(way):
+                self.assertEqual(self.desk('marker@x', **how, **half), 'own_record')
+                self.assertEqual(self.desk('sup@x', **how, **half), 'own_record')
+                self.assertIsNone(self.desk('hr2@x', **how, **half), 'another HR person, before payroll')
+        self.assertIsNone(self.desk('marker@x', {'late_entry': 1}, **half), 'nothing of the day changed')
+        self.assertIsNone(self.desk('marker@x', docstatus=1, service=True, **half), "the approval's own record")
+        paid.add('EMP-1')
+        for way, how in ways.items():
+            with self.subTest(way, paid=True):
+                self.assertEqual(self.desk('hr2@x', **how, **half), 'payroll_done')
+        submit = lambda **flags: self.code(lambda: self.guards.before_submit_attendance(
+            Row(half, employee='EMP-1', attendance_date=self.DAY, flags=Row(flags))))
+        self.assertEqual(submit(), 'payroll_done')
+        self.assertIsNone(submit(ignore_validate=True), "Frappe HR's leave approval, as it makes the day")
+
+    def test_on_leave_is_free_of_the_two_rules_only_under_an_approved_leave_of_the_whole_day(self):
+        """Owner, 22 December 2026, on #495 (P325)."""
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: True)
+        away = dict(status='On Leave', leave_type='Casual Leave')
+        ways = {'new': dict(new=True), 'submitted': dict(docstatus=1), 'changed to it': dict(before={'status': 'Present'})}
+        paid = lambda: self.code(lambda: self.guards.before_submit_attendance(
+            Row(away, employee='EMP-1', attendance_date=self.DAY)))
+        leave = dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=0, half_day_date=None,
+                     from_date=date(2026, 11, 29), to_date=date(2026, 12, 1))
+        half = dict(half_day=1, half_day_date=self.DAY)
+        for why, leaves in (('none', []), ('cancelled later', [dict(leave, docstatus=2, status='Cancelled')]),
+                            ('cancelled, status kept', [dict(leave, docstatus=2)]),
+                            ('not approved yet', [dict(leave, docstatus=0, status='Open')]),
+                            ("someone else's", [dict(leave, employee='EMP-2')]), ('half of this day', [dict(leave, **half)])):
+            self.leaves = leaves
+            for way, how in ways.items():
+                with self.subTest(why, way=way):
+                    self.assertEqual(self.desk('marker@x', **how, **away), 'own_record')
+            self.assertIsNone(self.desk('hr2@x', docstatus=1, **away), 'an HR person who may record the day')
+            self.assertEqual(paid(), 'payroll_done', why)
+        for why, leaves in (('the whole day', [leave]), ('half of another day', [dict(leave, half_day=1, half_day_date=date(2026, 12, 1))]),
+                            ('half and whole', [dict(leave, **half), leave])):
+            self.leaves = leaves
+            for way, how in ways.items():
+                with self.subTest(why, way=way):
+                    self.assertIsNone(self.desk('marker@x', **how, **away))
+            self.assertIsNone(paid(), why)
 
     def test_a_half_day_without_its_leave_is_checked_for_payroll_too(self):
         from erpnext_drive_integrations.custom_hr import hr_writes
@@ -2231,7 +2305,10 @@ class DeskDrafts(Base):
         self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
         self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
                             half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
+        doc['flags'] = Row(ignore_validate=True)  # a leave approval's own submit
         self.assertIsNone(self.code(lambda: self.guards.before_submit_attendance(doc)))
+        self.leaves = []
+        self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done', 'the flag alone frees nothing')
 
     def test_the_guides_queries_list_the_drafts_nobody_can_submit(self):
         import sqlite3
@@ -2243,11 +2320,12 @@ class DeskDrafts(Base):
             CREATE TABLE `tabAttendance` (name, employee, attendance_date, status, leave_type, docstatus, custom_field_entry);
             CREATE TABLE `tabEmployee` (name, custom_field_attendance_required);
             CREATE TABLE `tabField Worker Assignment` (employee);
-            CREATE TABLE `tabLeave Application` (employee, docstatus, status, from_date, to_date);
+            CREATE TABLE `tabLeave Application` (employee, docstatus, status, from_date, to_date, half_day, half_day_date);
             CREATE TABLE `tabField Attendance Exception` (name, kind, employee, attendance_date, state, cause, closed_at_reject, attendance_record);
             INSERT INTO `tabEmployee` VALUES ('FIELD', 1), ('TEAM', 0), ('OFFICE', 0);
             INSERT INTO `tabField Worker Assignment` VALUES ('TEAM');
-            INSERT INTO `tabLeave Application` VALUES ('FIELD', 1, 'Approved', '2026-11-05', '2026-11-05');
+            INSERT INTO `tabLeave Application` VALUES ('FIELD', 1, 'Approved', '2026-11-05', '2026-11-05', 1, '2026-11-05'),
+                ('FIELD', 1, 'Approved', '2026-11-06', '2026-11-06', 0, NULL), ('FIELD', 2, 'Cancelled', '2026-11-09', '2026-11-09', 0, NULL);
             INSERT INTO `tabField Attendance Exception` VALUES
                 ('open', 'Rejection', 'FIELD', '2026-11-01', 'Open', NULL, 0, NULL),
                 ('closed', 'Rejection', 'FIELD', '2026-11-02', 'Closed', 'Process', 0, 'LINKED'),
@@ -2257,10 +2335,389 @@ class DeskDrafts(Base):
                 ('AT-REJECT', 'FIELD', '2026-11-03', 'Present', NULL, 0, NULL), ('NONE', 'TEAM', '2026-11-04', 'Present', '', 0, ''),
                 ('LEAVE', 'FIELD', '2026-11-06', 'On Leave', 'Casual', 0, NULL), ('HALF-OK', 'FIELD', '2026-11-05', 'Half Day', 'Casual', 0, NULL),
                 ('HALF', 'FIELD', '2026-11-07', 'Half Day', 'Casual', 0, NULL), ('DONE', 'FIELD', '2026-11-08', 'Present', NULL, 1, NULL),
+                ('AWAY', 'FIELD', '2026-11-09', 'On Leave', 'Casual', 0, NULL), ('AWAY-HALF', 'FIELD', '2026-11-05', 'On Leave', 'Casual', 0, NULL),
                 ('DESK', 'OFFICE', '2026-11-04', 'Present', NULL, 0, NULL);
         """)
         self.assertEqual([r[0] for r in db.execute(linked)], ['LINKED'])
-        self.assertEqual(sorted(r[0] for r in db.execute(left)), ['HALF', 'LINKED', 'NONE'])
+        self.assertEqual(sorted(r[0] for r in db.execute(left)), ['AWAY', 'AWAY-HALF', 'HALF', 'LINKED', 'NONE'])
+
+
+class OtherHalf(Base):
+    """P325 (owner, 22 December 2026): the other half of a submitted Half Day follows the two rules too, on both of
+    HRMS's ways to write it (v16.60.2): the attendance tool's one UPDATE, reached through the overridden call, and an
+    approved Attendance Request's `db_set`. Each test goes through our hooks.py, so it fails when nothing is hooked."""
+    DAY = date(2026, 11, 30)
+    TOOL = 'hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool'
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from erpnext_drive_integrations.custom_hr import hooks, hr_writes
+        self.guards, self.hooks, self.paid = self.real_guards(), hooks, set()
+        self.entry()
+        self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.days = {e: self.half(e) for e in ('EMP-1', 'EMP-2')}
+        self.written = []
+
+        def original(employee_list, status, date, mark_half_day=False, half_day_status=None, half_day_employee_list=None):
+            self.written.append((employee_list, status))
+            for employee in json.loads(half_day_employee_list or '[]') if mark_half_day else []:
+                self.days[employee].update(half_day_status=half_day_status, modify_half_day_status=0)
+
+        module = types.ModuleType(self.TOOL)
+        module.mark_employee_attendance = original
+        parts = self.TOOL.split('.')
+        stubs = {'.'.join(parts[:n]): types.ModuleType('.'.join(parts[:n])) for n in range(1, len(parts))}
+        patcher = mock.patch.dict(sys.modules, dict(stubs, **{self.TOOL: module}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.original, self.may_write = original, True
+
+        def has_permission(doctype, ptype, throw=False):
+            if not self.may_write:
+                raise PermissionError(ptype)
+
+        def get_list(doctype, filters, fields, limit):
+            self.assertEqual((doctype, limit), ('Attendance', 0))
+            return [Row({f: d.get(f) for f in fields}) for d in self.days.values()
+                    if all(d[k] in v[1] if isinstance(v, list) else str(d[k]) == str(v) for k, v in filters.items())]
+
+        for name, value in (('call', lambda fn, **k: fn(**{a: v for a, v in k.items() if a != 'cmd'})),
+                            ('parse_json', lambda v: json.loads(v) if isinstance(v, str) else v),
+                            ('has_permission', has_permission), ('get_list', get_list)):
+            had = hasattr(self.frappe, name)
+            if not had:
+                setattr(self.frappe, name, None)
+                self.addCleanup(delattr, self.frappe, name)
+            self.patch(self.frappe, name, value)
+
+    def half(self, employee, **more):
+        return Row(dict(doctype='Attendance', name=f'ATT-{employee}', employee=employee, employee_name=f'Name {employee}',
+                        attendance_date=self.DAY, status='Half Day', half_day_status='Absent', docstatus=1), **more)
+
+    def answer(self, user, call):
+        """(code, sentence) of a refusal, None when it went through."""
+        self.frappe.session.user = user
+        self.frappe.local.response.clear()
+        try:
+            call()
+        except (Refused, PermissionError) as error:
+            return self.frappe.local.response.get('code'), str(error)
+
+    def tool(self, user, employees=('EMP-1', 'EMP-2'), value='Present'):
+        """The tool as its screen calls it: Frappe runs what hooks.py puts in place of HRMS's function."""
+        ours = getattr(self.hooks, 'override_whitelisted_methods', {}).get(self.TOOL + '.mark_employee_attendance')
+        run = getattr(self.guards, ours.rsplit('.', 1)[1]) if ours else self.original
+        return self.answer(user, lambda: self.frappe.call(
+            run, employee_list='["EMP-3"]', status='Present', date=str(self.DAY), mark_half_day=bool(employees),
+            half_day_status=value, half_day_employee_list=json.dumps(list(employees)), cmd=self.TOOL))
+
+    def db_set(self, user, employee, **values):
+        """Frappe's Document.db_set: the values on the document, `before_change`, then the database."""
+        stored = self.days[employee]
+        doc, old = Row(stored), Row(stored)
+        doc.update(values)
+        doc.get_doc_before_save = lambda: old
+        ours = self.hooks.doc_events['Attendance'].get('before_change')
+
+        def write():
+            if ours:
+                getattr(self.guards, ours.rsplit('.', 1)[1])(doc, 'before_change')
+            stored.update(values)
+        return self.answer(user, write)
+
+    def request(self, user, employee='EMP-1', **more):
+        return self.db_set(user, employee, half_day_status='Present', attendance_request='HR-ARQ-1', **more)
+
+    def halves(self):
+        return [d['half_day_status'] for d in self.days.values()]
+
+    def test_every_name_of_the_tools_function_reaches_ours(self):
+        """HRMS v16.60.2: only its own test module imports the function (searched in its whole source)."""
+        ours = {self.TOOL + '.mark_employee_attendance',
+                'hrms.hr.doctype.employee_attendance_tool.test_employee_attendance_tool.mark_employee_attendance'}
+        self.assertEqual(self.hooks.override_whitelisted_methods,
+                         dict.fromkeys(ours, 'erpnext_drive_integrations.custom_hr.guards.mark_employee_attendance'))
+
+    def test_the_tool_refuses_who_marked_the_worker_by_name_and_marks_nobody(self):
+        for user in ('marker@x', 'sup@x'):  # verified, captured
+            code, sentence = self.tool(user)
+            self.assertEqual(code, 'own_record')
+            self.assertTrue(sentence.startswith(self.m.domain.OWN_RECORD) and sentence.endswith(': Name EMP-1'), sentence)
+        self.assertEqual((self.halves(), self.written), (['Absent', 'Absent'], []), 'nobody, the full days neither')
+        self.assertIsNone(self.tool('marker@x', ['EMP-2']), 'the others, marked again without that person')
+        self.assertIsNone(self.tool('hr@x'), 'another HR person')
+        self.assertEqual(self.halves(), ['Present', 'Present'])
+
+    def test_the_tool_refuses_a_paid_day_of_a_field_worker(self):
+        self.paid = {'EMP-2'}
+        code, sentence = self.tool('hr@x')
+        self.assertEqual((code, sentence.endswith(': Name EMP-2')), ('payroll_done', True), sentence)
+        self.assertEqual(self.halves(), ['Absent', 'Absent'])
+        self.patch(self.frappe.db, 'exists', lambda *a, **k: False)  # no team: as before_submit_attendance
+        self.assertIsNone(self.tool('hr@x'))
+
+    def test_the_tool_asks_only_where_a_half_day_changes(self):
+        self.paid = {'EMP-1', 'EMP-2'}
+        self.assertIsNone(self.tool('marker@x', value='Absent'), 'the same value again')
+        self.assertIsNone(self.tool('marker@x', []), 'full days only')
+        self.assertEqual(self.written, [('["EMP-3"]', 'Present')] * 2, "HRMS's own call runs with what it was sent")
+        self.days['EMP-1']['status'] = 'Present'
+        self.assertIsNone(self.tool('marker@x', ['EMP-1']))
+
+    def test_a_half_day_leave_does_not_open_the_worked_half(self):
+        self.days['EMP-1'].update(leave_type='Casual Leave', leave_application='HR-LAP-1', modify_half_day_status=1)
+        self.assertEqual(self.tool('marker@x')[0], 'own_record')
+        self.assertEqual(self.request('marker@x')[0], 'own_record')
+        self.assertIsNone(self.tool('hr@x'))
+
+    def test_who_may_not_write_attendance_learns_nothing_of_payroll(self):
+        self.paid, self.may_write = {'EMP-1'}, False
+        self.assertEqual(self.tool('clerk@x'), (None, 'write'))
+
+    def test_an_approved_request_follows_the_two_rules(self):
+        self.assertEqual(self.request('marker@x'), ('own_record', self.m.domain.OWN_RECORD))
+        self.paid = {'EMP-2'}
+        self.assertEqual(self.request('hr@x', 'EMP-2')[0], 'payroll_done')
+        self.assertEqual(self.halves(), ['Absent', 'Absent'], 'refused before it is stored')
+        self.assertIsNone(self.request('hr@x'), 'another person approves it')
+        self.assertEqual(self.halves(), ['Present', 'Absent'])
+
+    def test_a_request_for_the_full_day_over_a_half_day_follows_them_too(self):
+        """Owner, 22 December 2026: HRMS then changes `status` and leaves the other half as it was."""
+        full = lambda user, employee, status: self.db_set(user, employee, status=status, attendance_request='HR-ARQ-1')
+        for status in ('Present', 'Work From Home'):
+            with self.subTest(status):
+                self.assertEqual(full('marker@x', 'EMP-1', status), ('own_record', self.m.domain.OWN_RECORD))
+                self.paid = {'EMP-2'}
+                self.assertEqual(full('hr@x', 'EMP-2', status)[0], 'payroll_done')
+                self.assertEqual([d['status'] for d in self.days.values()], ['Half Day', 'Half Day'], 'nothing stored')
+        self.assertIsNone(full('hr@x', 'EMP-1', 'Present'), 'another person approves it')
+        self.assertEqual(self.days['EMP-1']['status'], 'Present')
+
+    def test_a_leave_approval_and_other_writes_keep_their_own_paths(self):
+        self.paid = {'EMP-1'}
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', status='On Leave', half_day_status=None, leave_type='Casual Leave',
+                                      leave_application='HR-LAP-0'), 'a leave of the whole day')
+        self.days['EMP-1'] = self.half('EMP-1')
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', shift='Day'), 'not the other half')
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', half_day_status='Present', leave_type='Casual Leave',
+                                      leave_application='HR-LAP-1'), "Frappe HR's leave approval")
+        self.days['EMP-1'] = self.half('EMP-1', status='Absent', half_day_status=None)
+        self.assertIsNone(self.db_set('marker@x', 'EMP-1', status='Half Day', half_day_status='Absent'), 'no Half Day before')
+
+
+class HandCancel(Base):
+    """P325 (owner, 22 December 2026): cancelling a submitted day by hand follows the own-mark and payroll rules; the
+    cancels HRMS makes itself go on. Through our hooks.py, with the calls of HRMS v16.60.2 and Frappe v16.63.1."""
+    DAY = date(2026, 11, 30)
+
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import hooks, hr_writes
+        self.guards, self.paid, self.sources = self.real_guards(), set(), {}
+        self.handler, self.link_handler = (getattr(self.guards, hooks.doc_events['Attendance'][event].rsplit('.', 1)[1])
+                                           for event in ('before_cancel', 'before_validate'))
+        self.entry()
+        self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.frappe.flags = Row()
+        self.addCleanup(delattr, self.frappe, 'flags')
+        base = self.frappe.db.exists
+        ask = {'in': lambda have, want: have in want, '<=': lambda have, want: have <= want, '>=': lambda have, want: have >= want}
+
+        def exists(doctype, filters=None, *a, **k):
+            if doctype not in ('Attendance Request', 'Leave Application'):
+                return base(doctype, filters, *a, **k)
+            row = self.sources.get((doctype, filters['name']))
+            return bool(row) and all(ask[v[0]](row[f], v[1]) if isinstance(v, list) else row[f] == v
+                                     for f, v in filters.items())
+        self.patch(self.frappe.db, 'exists', exists)
+        value = self.frappe.db.get_value  # so that a guard which reads the docstatus alone fails here
+        self.patch(self.frappe.db, 'get_value', lambda doctype, name=None, *a, **k: (
+            self.sources[(doctype, name)]['docstatus'] if (doctype, name) in self.sources else value(doctype, name, *a, **k)))
+        self.day = self.stored()
+
+    def source(self, doctype='Attendance Request', name='HR-ARQ-1', **more):
+        self.sources[(doctype, name)] = row = Row(dict(
+            name=name, employee='EMP-1', from_date=self.DAY, to_date=self.DAY, docstatus=1), **more)
+        return row
+
+    def stored(self, employee='EMP-1', **more):
+        return Row(dict(doctype='Attendance', employee=employee, attendance_date=self.DAY, status='Present', docstatus=1), **more)
+
+    def cancel(self, user, day=None, sent=None, **flags):
+        """Frappe's cancel of a stored day, with the values a caller sends: the refusal's code, None when cancelled."""
+        day = self.day if day is None else day
+        doc = Row(dict(day, docstatus=2, **(sent or {})), flags=Row(flags))
+        doc['get_doc_before_save'], self.sent = lambda: day, doc
+        self.frappe.session.user = user
+        run = lambda: self.handler(doc, 'before_cancel')
+        refused = self.code(run) or ('uncoded' if self.refused(run) else None)
+        if not refused:
+            day['docstatus'] = 2
+        return refused
+
+    def test_who_marked_the_worker_cancels_no_day_and_another_person_does(self):
+        for status in ('Present', 'Absent', 'Half Day', 'On Leave', 'Work From Home'):
+            with self.subTest(status):
+                day = self.stored(status=status)
+                for user in ('sup@x', 'marker@x'):  # captured, verified
+                    self.assertEqual(self.cancel(user, day), 'own_record')
+                self.assertEqual(day['docstatus'], 1)
+                self.assertIsNone(self.cancel('hr@x', day), 'another HR person, payroll not done')
+
+    def test_nobody_cancels_a_field_workers_day_after_its_payroll(self):
+        self.paid = {'EMP-1'}
+        for user in ('hr@x', 'hrx@x', 'Administrator'):
+            self.assertEqual(self.cancel(user), 'payroll_done')
+        self.patch(self.frappe.db, 'exists', lambda *a, **k: False)  # office staff: the owner's Sunday list
+        self.assertIsNone(self.cancel('hr@x'))
+
+    def test_the_stored_day_decides_not_what_the_caller_sends(self):
+        self.source(name='HR-ARQ-9', docstatus=2)  # a request in the middle of its own cancel
+        self.frappe.flags.currently_saving = [('Attendance Request', 'HR-ARQ-9')]
+        for sent in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 1, 1)}, {'attendance_request': 'HR-ARQ-9'}):
+            with self.subTest(sent):
+                self.assertEqual(self.cancel('marker@x', sent=sent), 'own_record')
+        approved = self.stored(custom_field_entry='FAE-1')
+        for sent in ({}, {'custom_field_entry': None}):
+            self.assertEqual(self.cancel('hr@x', approved, sent), 'uncoded', 'an approved field entry, as before')
+
+    def test_the_words_of_the_own_mark_refusal_are_the_agreed_ones(self):
+        self.cancel('marker@x')
+        with self.assertRaises(PermissionError) as refused:
+            self.frappe.session.user = 'marker@x'
+            self.handler(Row(self.day, flags=Row(), get_doc_before_save=lambda: self.day), 'before_cancel')
+        self.assertEqual(str(refused.exception), 'You marked or checked this worker on that day, so you cannot cancel the day '
+                                                 'yourself. Ask another HR person to cancel it.')
+
+    def test_the_cancel_of_an_attendance_request_goes_on(self):
+        self.paid, day, request = {'EMP-1'}, self.stored(attendance_request='HR-ARQ-1'), self.source()
+        self.assertEqual(self.cancel('marker@x', day), 'own_record', 'the day alone, by hand')
+        # HRMS's on_cancel: the request is stored as cancelled first, and Frappe is still saving it
+        self.frappe.flags.currently_saving, request['docstatus'] = [('Attendance Request', 'HR-ARQ-1')], 2
+        self.assertIsNone(self.cancel('marker@x', day))
+        request['docstatus'], day['docstatus'] = 1, 1
+        self.assertIsNone(self.cancel('marker@x', day, ignore_permissions=True), 'approver_role.cancel_own_attendance')
+
+    def test_a_request_not_being_cancelled_now_or_not_of_that_day_frees_nothing(self):
+        """Second review: a discarded draft is stored with docstatus 2 as well, and a link says nothing by itself."""
+        day, now = self.stored(attendance_request='HR-ARQ-1'), [('Attendance Request', 'HR-ARQ-1')]
+        for why, saving, more in (
+                ('discarded, or cancelled, some time ago', [], {'docstatus': 2}),
+                ('another one is being cancelled', [('Attendance Request', 'HR-ARQ-2')], {'docstatus': 2}),
+                ('its save is not a cancel', now, {}),
+                ("another employee's", now, {'docstatus': 2, 'employee': 'EMP-2'}),
+                ('it ends the day before', now, {'docstatus': 2, 'from_date': date(2026, 11, 1), 'to_date': date(2026, 11, 29)}),
+                ('it starts the day after', now, {'docstatus': 2, 'from_date': date(2026, 12, 1), 'to_date': date(2026, 12, 9)})):
+            with self.subTest(why):
+                self.source(**more)
+                self.frappe.flags.currently_saving, self.paid = saving, set()
+                self.assertEqual(self.cancel('marker@x', day), 'own_record')
+                self.paid = {'EMP-1'}
+                self.assertEqual(self.cancel('hr@x', day), 'payroll_done')
+
+    def test_a_leave_approved_over_a_holiday_goes_on(self):
+        self.paid = {'EMP-1'}  # leave_application.py, lines 308 to 311: ignore_permissions, then cancel
+        self.assertIsNone(self.cancel('marker@x', ignore_permissions=True))
+
+    def test_the_desks_cancel_all_of_the_request_or_leave_goes_on(self):
+        for field, doctype in (('attendance_request', 'Attendance Request'), ('leave_application', 'Leave Application')):
+            with self.subTest(doctype):
+                day = self.stored(**{field: 'SOURCE-1'})
+                self.source(doctype, 'SOURCE-1')
+                for root in ((doctype, 'SOURCE-2'), ('Task', 'SOURCE-1'), None):
+                    self.frappe.flags.cancel_all_root = root
+                    self.assertEqual(self.cancel('marker@x', day), 'own_record', root)
+                self.frappe.flags.cancel_all_root = (doctype, 'SOURCE-1')
+                # Frappe skips a root that is not submitted, so only the day would be cancelled
+                for why, more in (('draft', {'docstatus': 0}), ('discarded or cancelled', {'docstatus': 2}),
+                                  ("another employee's", {'employee': 'EMP-2'}), ('another day', {'to_date': date(2026, 11, 29)})):
+                    self.source(doctype, 'SOURCE-1', **more)
+                    self.assertEqual(self.cancel('marker@x', day), 'own_record', why)
+                self.source(doctype, 'SOURCE-1')
+                self.assertIsNone(self.cancel('marker@x', day))
+                self.assertEqual(self.cancel('marker@x', self.stored()), 'own_record', 'a day of no request')
+
+    def save(self, before=None, flags=None, **values):
+        """Frappe's before_validate of a day, before HRMS's own validate: the saved draft, None when it is refused."""
+        doc = Row(self.stored(docstatus=0), get_doc_before_save=lambda: before, flags=Row(flags or {}), **values)
+        return None if self.refused(lambda: self.link_handler(doc, 'before_validate')) else doc
+
+    def amendable(self, *days):
+        """The cancelled days Frappe finds by name."""
+        by_name = {d['name']: d for d in days}
+        self.patch(self.frappe.db, 'get_value', lambda doctype, name, fields, as_dict=False: (
+            Row({f: by_name[name].get(f) for f in fields}) if name in by_name else None))
+
+    def test_nobody_sets_the_request_or_leave_of_a_day_by_hand(self):
+        self.amendable(self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2))
+        draft, save = self.stored(docstatus=0), self.save
+        for field in ('attendance_request', 'leave_application'):
+            with self.subTest(field):
+                self.assertIsNone(save(**{field: 'X-1'}), 'a new day')
+                self.assertIsNone(save(draft, **{field: 'X-1'}), 'planted on a draft')
+                self.assertIsNone(save(Row(draft, **{field: 'X-2'}), **{field: 'X-1'}), 'changed on a draft')
+                self.assertIsNone(save(amended_from='ATT-1', **{field: 'X-1'}), 'planted on an amended copy')
+                self.assertIsNone(save(amended_from='ATT-9', **{field: 'X-1'}), 'an amended copy of nothing')
+                self.assertEqual(save(Row(draft, **{field: 'X-1'}), **{field: 'X-1'})[field], 'X-1', 'as stored')
+                self.assertIsNone(save(Row(draft, **{field: 'X-1'})).get(field), 'taken off')
+                self.assertEqual(save(flags={'ignore_permissions': True}, **{field: 'X-1'})[field], 'X-1', "HRMS's own insert")
+        self.assertIsNotNone(save(), 'a day of its own')
+        self.assertEqual(save(amended_from='ATT-1', attendance_request='HR-ARQ-1')['attendance_request'], 'HR-ARQ-1',
+                         "the Desk's Amend and the phone's correction copy what the cancelled day had")
+
+    def test_a_day_moved_to_another_worker_or_date_loses_its_request_and_leave(self):
+        """Third review: a stored amended copy kept its link when it was moved, and the request then freed it."""
+        both = {'attendance_request': 'HR-ARQ-1', 'leave_application': 'HR-LAP-1'}
+        self.amendable(self.stored(name='ATT-1', docstatus=2, **both))
+        copy = Row(self.stored(docstatus=0), amended_from='ATT-1', **both)
+        for moved in ({'employee': 'EMP-2'}, {'attendance_date': date(2026, 12, 1)}, {'attendance_date': '2026-12-01'}):
+            for why, before in (('a stored copy moved later', copy), ('the date or worker put right before the first save', None)):
+                with self.subTest(why, **moved):
+                    doc = self.save(before, amended_from='ATT-1', **both, **moved)
+                    self.assertIsNotNone(doc, 'saved: HR cannot clear a read-only field')
+                    self.assertEqual((doc['attendance_request'], doc['leave_application']), (None, None))
+        kept = self.save(copy, amended_from='ATT-1', **both, attendance_date='2026-11-30')
+        self.assertEqual(kept['attendance_request'], 'HR-ARQ-1', 'the same day, as the form sends it')
+
+    def test_a_cancelled_day_stays_the_day_it_was(self):
+        sent = {'employee': 'EMP-2', 'attendance_date': date(2026, 12, 1), 'attendance_request': 'HR-ARQ-9', 'leave_application': 'L-9'}
+        self.assertIsNone(self.cancel('hr@x', sent=sent))
+        self.assertEqual([self.sent.get(f) for f in sent], ['EMP-1', self.DAY, None, None])
+
+    def test_an_approvers_cancel_is_not_stopped_by_a_copy_that_was_moved(self):
+        """The approver holds no Attendance Cancel: whatever our code leaves of the request's days, HRMS's `on_cancel`
+        would then fail to cancel for them."""
+        from erpnext_drive_integrations.custom_hr import approver_role
+        self.amendable(self.stored(name='ATT-1', attendance_request='HR-ARQ-1', docstatus=2))
+        days = {'ATT-2': self.stored(name='ATT-2', attendance_request='HR-ARQ-1'),
+                'ATT-3': Row(self.save(amended_from='ATT-1', attendance_request='HR-ARQ-1', attendance_date=date(2026, 12, 1)),
+                             name='ATT-3', docstatus=1)}
+
+        def linked(doctype, filters=None, pluck=None):
+            span = (filters.get('attendance_date') or ['between', [date.min, date.max]])[1]
+            return [d['name'] for d in days.values() if span[0] <= d['attendance_date'] <= span[1]
+                    and all(d.get(f) == v for f, v in filters.items() if f != 'attendance_date')]
+        self.patch(self.frappe, 'get_all', linked)
+        self.patch(self.frappe, 'get_doc', lambda doctype, name: types.SimpleNamespace(
+            flags=Row(), cancel=lambda: days[name].update(docstatus=2)))
+        self.frappe.has_permission = lambda *a, **k: False
+        self.addCleanup(delattr, self.frappe, 'has_permission')
+        approver_role.cancel_own_attendance(Row(self.source(), doctype='Attendance Request'))
+        self.assertEqual(linked('Attendance', {'employee': 'EMP-1', 'attendance_request': 'HR-ARQ-1', 'docstatus': 1}), [],
+                         "HRMS's on_cancel finds nothing left to cancel")
+        self.assertEqual([d['docstatus'] for d in days.values()], [2, 1], 'the moved day is no day of the request')
+
+    def test_the_lists_bulk_cancel_cancels_the_others_and_names_the_refused(self):
+        """Frappe's `_bulk_action`: each day on its own; one refused is rolled back and answered as failed."""
+        self.paid = {'EMP-3'}
+        days = {e: self.stored(e) for e in ('EMP-1', 'EMP-2', 'EMP-3', 'EMP-4')}
+        failed = [e for e, day in days.items() if self.cancel('marker@x', day)]
+        self.assertEqual(failed, ['EMP-1', 'EMP-3'])
+        self.assertEqual([d['docstatus'] for d in days.values()], [1, 2, 1, 2])
 
 
 class SentAgain(Base):

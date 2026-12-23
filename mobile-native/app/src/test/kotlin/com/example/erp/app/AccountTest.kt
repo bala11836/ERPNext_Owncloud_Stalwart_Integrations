@@ -3209,8 +3209,9 @@ class AccountTest {
         until("the start answer is used") { account.door is Door.In }
         keepWalkAndLeave(account)
         server.valid.clear()
+        server.acceptsWhatItIssues = false // else the renewal works and the person rightly stays in
         server.tokenCode = "sign_in_ended"
-        account.reader.call(ping, emptyMap(), callId)
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
         assertTrue("signed out", account.door is Door.Out)
         assertEquals(listOf(true, true), walkAndLeave())
         assertFalse(eraseDue())

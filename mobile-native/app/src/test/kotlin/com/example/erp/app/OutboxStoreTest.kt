@@ -802,15 +802,20 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
-    /** Second recheck: a sealed copy from before the recheck (no employee or time) is dropped on read. */
+    /** Second recheck: a sealed copy from before the recheck (no employee or time) is never sent. P370 (the owner's C3, point 1): nor dropped unsaid; the person removes it. */
     @Test
-    fun c51_anOldSealedCopyIsDropped() {
+    fun c51_anOldSealedCopyIsNeverSentAndStaysUntilThePersonRemovesIt() {
         store().keepClock(0)
         var sealed: String? = """{"user": "EMP-A", "request_id": "req-0000000000000020", "leave_type": "Casual Leave", "from_date": "2026-12-02", "to_date": "2026-12-02"}"""
         val hr = hrWith({ sealed }, { sealed = it })
+        val old = sealed
         assertFalse(hr.adoptUnsent())
-        assertNull(sealed)
+        assertTrue(store().waiting.isEmpty())
         assertNull(hr.unsent("EMP-A"))
+        assertTrue("the page asks about it", hr.draftUnreadable())
+        assertEquals("not dropped unsaid", old, sealed)
+        hr.dropUnreadableDraft()
+        assertNull(sealed)
     }
 
     /** Second recheck: "Failed to get method" for a kept request is told as the off sentence, never the raw words. */
@@ -830,14 +835,19 @@ class OutboxStoreTest {
     fun c51_inProgressIsKeptAndTheSealedCopyGoes() {
         store().keepClock(0)
         var sealed: String? = null
+        var copy: String? = null
         val busy = Server(MyHr.APPLY to Reply.Answer(409, "busy", mapOf("code" to "in_progress"), frappe = true))
-        val hr = ServerHr(Server(), busy, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; true })
+        val hr = ServerHr(Server(), busy, Tracer(), store(), lateDays = { 7 }, clock = { T0 }, loadDraft = { sealed }, saveDraft = { sealed = it; if (it != null) copy = it; true })
         assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
         assertNull(sealed)
         assertEquals(1, store().waiting.size)
-        sealed = "left over"
+        sealed = copy!! // left over: the app stopped between the outbox's write and this one
         assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
         assertNull("kept already: the sealed copy goes too", sealed)
+        // P370 (the owner's C3, point 1): one that cannot be read may be another request: only the person removes it.
+        sealed = "cannot be read"
+        assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), hr.ask(dec2, "req-0000000000000014", "EMP-A"))
+        assertEquals("cannot be read", sealed)
     }
 
     /** #359 review: a busy server (503) or "slow down" (429, with or without a code) keeps the request to send by itself. */

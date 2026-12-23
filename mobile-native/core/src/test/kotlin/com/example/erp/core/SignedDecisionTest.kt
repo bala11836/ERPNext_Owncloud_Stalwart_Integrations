@@ -295,7 +295,7 @@ class SignedDecisionTest {
         assertNull(opens(Sessions.TABLET_ALLOW, "user" to "w@example.com"))
         // The question's words without the reason, one short line.
         assertEquals("Change Grace minutes: 15 -> 20", SignedDecision.about("Change Grace minutes: 15 -> 20. Reason: slow site. Reason: x"))
-        assertEquals("Approve 3 attendance entries: Site A", SignedDecision.about(SheetReview.question(3, "Site A")))
+        assertEquals("Site A: approve 3, reject 1 (Worker A)", SignedDecision.about(SheetReview.question("Site A", 3, listOf("Worker A"))))
     }
 
     @Test

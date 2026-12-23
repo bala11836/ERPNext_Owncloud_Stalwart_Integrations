@@ -44,6 +44,7 @@ import com.example.erp.core.Lead
 import com.example.erp.core.Notices
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
+import com.example.erp.core.Outcome
 import com.example.erp.core.PhonePending
 import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
@@ -80,6 +81,8 @@ class ServerInbox(
     private val reader: Transport, private val writer: Transport, tracer: Tracer, fetcher: FileFetch? = null,
     /** b128: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
     private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
+    /** P315: the signed-in server's contract (no call of its own); null: not known, the one-step sheet is not offered. */
+    private val contract: () -> String? = { null },
     user: () -> String?,
 ) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
@@ -190,13 +193,13 @@ class ServerInbox(
      * The person's sites with their names and shifts (`bootstrap` `sites[]`), for the words of the detail and the
      * fingerprint question. Unreadable: none, and the site's and the shift's IDs are said instead.
      */
-    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { contract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { bootContract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
 
     /** The contract of the last live `bootstrap` read by [sites]: no extra call. */
-    @Volatile private var contract: String? = null
+    @Volatile private var bootContract: String? = null
 
     /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
-    fun takesCause(): Boolean = Exceptions.takesCause(contract)
+    fun takesCause(): Boolean = Exceptions.takesCause(bootContract)
 
     /** b137 (G5): `request_status` of a decision whose answer is not known; null when it cannot be read. */
     fun status(id: String): com.example.erp.core.RequestStatus? = com.example.erp.core.Requests.status(reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()))
@@ -212,6 +215,9 @@ class ServerInbox(
     /** b72: one site's sheet, read live (`approvals`), or why not. Never kept on the phone. */
     fun sheet(site: String): SheetReview.Read = reader.call(SheetReview.APPROVALS, mapOf("site" to site), UUID.randomUUID().toString())
         .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }, Zones.zonesServer(read(ServerAttendance.BOOTSTRAP)?.get("contract"))) }
+
+    /** P315: the one-step sheet only for a server that takes it (the contract of the sign-in; not known: not offered). */
+    fun sheetServed(): Boolean = SheetReview.served(contract())
 
     /** b72: the whole sheet in one call (`review_many`), and the top refusal's `code` when the server gave one. */
     fun reviewMany(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -466,8 +472,9 @@ fun ServerInboxScreen(
         onJumped()
     }
     // b72: a whole site's sheet, approved in one signed step. A warned entry opens on its own page (MD, option A);
-    // Back from it comes to the sheet again, read anew.
-    var sheet by remember { mutableStateOf(false) }
+    // Back from it comes to the sheet again, read anew, with its site and every Reject still chosen: they are held here,
+    // because the sheet is off the screen meanwhile. Null: no sheet open.
+    var sheet by remember { mutableStateOf<SheetHeld?>(null) }
     val item = open
     if (item != null) {
         // PP3 (review of a86903af): said on the item's own page, above its buttons, whichever way it was opened (a
@@ -480,12 +487,13 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+        // S20: a decision made on the worker's own page is told there; the sheet never calls it someone else's.
+        else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onMine = { sheet?.onOwnPage(item.name) }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
-    if (sheet) {
-        SheetPage(server, sign, onBack = { sheet = false }, onDecided = { version++ }, onOne = { name ->
+    sheet?.let { held ->
+        SheetPage(server, held, sign, onBack = { sheet = null }, onDecided = { version++ }, onOne = { name ->
             // Its row of the list when the list has it (its alert's mark); otherwise the entry by its name alone.
             open = list?.firstOrNull { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" && it.name == name }
                 ?: WaitingItem("sheet:$name", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, name, null, null)
@@ -543,7 +551,7 @@ fun ServerInboxScreen(
                 }
             }
             // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
-            if (loaded && listAsOf == null && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a whole sheet", { sheet = true })
+            if (loaded && listAsOf == null && server.sheetServed() && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a site's attendance", { sheet = SheetHeld() })
             // b120: not without a connection (the kept copy, or the list as last read): the line on top says it already.
             if (loaded && items != null && pending == null && listAsOf == null && !stale) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {
@@ -589,6 +597,8 @@ private fun ItemView(
     rowAsOf: Long? = null,
     /** The row is still the copy's because HR's part of the live list could not be read (not for want of a connection). */
     hrNotRead: Boolean = false,
+    /** S20: this person's decision settled the entry, or may have: gone from the list, that is not someone else's work. */
+    onMine: () -> Unit = {},
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
@@ -657,6 +667,7 @@ private fun ItemView(
                 val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                 val answer = Approvals.said(verdict, result, code, cause)
                 if (!answer.keepId) InboxIds.forget(key)
+                if (perhapsDone(answer, result, code)) onMine()
                 // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                 if (answer.reason) {
                     whyStep = false
@@ -750,7 +761,7 @@ private fun ItemView(
                 val why = Approvals.notHere(item, entry)
                 val asked = rejecting
                 // SD13 (cleanup 3.62 a): the outbox still keeps this entry's signed decision: said so, no button.
-                val held = heldDecision(setOf(Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM), entry.name)
+                val held = heldDecision(ENTRY_DECISIONS, entry.name)
                 when {
                     // The decision is on its way: no button, and the line says why Back waits.
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")

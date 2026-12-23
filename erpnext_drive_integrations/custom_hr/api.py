@@ -235,6 +235,7 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'photo',  # P315: read only for the `has_photo` flag below; the file path is never sent
         'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
@@ -245,6 +246,7 @@ def approvals(site,shift=None):
         service.with_names(docs, field, cache=people)
     for doc in docs:
         doc.can_review = can_review(doc, user)
+        doc['has_photo'] = bool(doc.pop('photo', None))  # P315 (owner): a photo flag per row, never thumbnails
     return docs
 
 
@@ -340,10 +342,20 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision, remarks='', request_id=None, cause=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, cause),
-                            content=dict(names=data(names), decision=decision, remarks=remarks,
-                                         **({'cause': cause} if cause else {})))
+def review_many(names, decision=None, remarks='', request_id=None, cause=None, site=None):
+    """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
+    `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
+    2026): the list is of that site only; an entry of another site that the caller may approve refuses the whole call
+    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review). P316: `cause`, only with
+    Reject, answers every rejection's exception."""
+    content = dict(names=data(names), decision=decision, remarks=remarks)
+    if cause:
+        content['cause'] = cause  # P316: only when given, so a request kept from before keeps its fingerprint
+    if site:
+        content['site'] = site  # only when sent: an older app's request is the same as before
+    return request_log.once('review_many', request_id,
+                            lambda: service.review_many(data(names), decision, remarks, cause=cause, site=site),
+                            content=content)
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call

@@ -166,7 +166,7 @@ class LateChangesTest {
     fun afterTheMinutes_partlyDone_isSaidSo() {
         val sheet = com.example.erp.core.SheetReview.METHOD
         val names = mapOf("names" to """[{"name": "A"}, {"name": "B"}]""")
-        val rows = """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]"""
+        val rows = """[{"name": "A", "ok": true, "code": "done", "state": "Approved"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]"""
         val words = "Sent. 1 worker was not changed. Read the sheet again."
         for ((method, first, said) in listOf(
             Triple(AdminLists.BLOCK, """{"code": "partly"}""", "Only a part of this was done: $NAMED. Do it again: blocking twice does no harm."),

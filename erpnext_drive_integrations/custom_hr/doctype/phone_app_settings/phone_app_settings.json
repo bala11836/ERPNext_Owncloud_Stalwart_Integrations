@@ -115,7 +115,10 @@
   "test_report_store_mb",
   "phone_report_screens",
   "speed_record",
-  "speed_record_people_off"
+  "speed_record_people_off",
+  "section_computer_changes",
+  "computer_change_minutes",
+  "computer_change_keep_days"
  ],
  "fields": [
   {
@@ -921,6 +924,26 @@
    "fieldtype": "Small Text",
    "description": "Default empty; allowed user accounts, one a line. Empty: nobody is left out. The list never goes to a phone. Security setting (owner only).",
    "permlevel": 1
+  },
+  {
+   "fieldname": "section_computer_changes",
+   "fieldtype": "Section Break",
+   "label": "Admin work on a computer"
+  },
+  {
+   "fieldname": "computer_change_minutes",
+   "label": "Minutes a change started on a computer waits for the key phone",
+   "fieldtype": "Int",
+   "default": "5",
+   "description": "Default 5; allowed 2 to 10. After it the code on the computer no longer works and the admin starts again. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "computer_change_keep_days",
+   "label": "Days a change from a computer that nobody confirmed is kept",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 7 to 90. Then deleted; saved ones and those stopped with \"Not me\" stay as the record."
   }
  ],
  "permissions": [

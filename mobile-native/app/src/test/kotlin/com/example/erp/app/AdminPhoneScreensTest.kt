@@ -108,7 +108,12 @@ class AdminPhoneScreensTest {
                     "members" to """[{"user": "sup@example.com", "team_role": "Supervisor", "verifier": "pm@example.com", "department": "Civil", "enabled": 0}]""",
                     "assets" to """[{"asset": "AST-1"}]""",
                 ),
-            )
+            ).also {
+                siteGate?.let { gate ->
+                    gate.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                    Thread.sleep(300) // the test already looks for the field by now; a longer wait never fails it
+                }
+            }
             else -> Reply.Answer(404)
         }
     }
@@ -139,7 +144,10 @@ class AdminPhoneScreensTest {
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
     private fun type(label: String, text: String) {
-        reach(compose.onNode(hasSetTextAction() and hasText(label, substring = true))).performTextInput(text)
+        // The field is there only once the page has read what it shows (one site).
+        val field = hasSetTextAction() and hasText(label, substring = true)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(field).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(field)).performTextInput(text)
         compose.waitForIdle()
     }
     private fun writes() = sent.filter { it.id.isNotEmpty() }
@@ -488,11 +496,22 @@ class AdminPhoneScreensTest {
         )) assertTrue(payload, part in payload)
     }
 
+    /** Set: the read of one site, and so its form, waits until the test lets it go. */
+    @Volatile
+    private var siteGate: java.util.concurrent.CountDownLatch? = null
+
     @Test
     fun siteSetup_changedSinceItWasRead_saysSoAndReadsAgain() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        siteGate = gate
         answers += Reply.Answer(409, fields = mapOf("code" to "stale_decision"))
         compose.setContent { ErpTheme(Palettes.LIGHT) { SiteSetupScreen(server, sign, onLeave = {}) } }
-        tap("Site A")
+        try {
+            tap("Site A")
+            shown("Reading the site.")
+        } finally {
+            gate.countDown()
+        }
         type("Reason", "Radius corrected")
         tap("Save the site with your fingerprint")
         shown(AdminPhone.refusal("stale_decision")!!)

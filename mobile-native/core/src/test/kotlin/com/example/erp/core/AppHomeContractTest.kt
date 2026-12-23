@@ -8,7 +8,7 @@ import org.junit.Test
 class AppHomeContractTest {
     @Test fun theAppHomeContractIsKnownEverywhere() {
         // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; 6798e23f5201 and b931936690b6, P316 merged with the owner's mains 02b4f654 and 8bcfa2bb; 6dbc54010b83 and 21970997e75f, P298 on P302, and 3140ae79b584, P298 merged with the owner's main 6e7fe5b7, and 18bc581c5304 with the map download's headers, 5612f99a564c with the upload only from the private side; a merge that drops one from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "6dbc54010b83", "21970997e75f", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c", "cbed8e6f3223", "a425e6c41bbe", "dd07727b38fe", "329b15b3ff9e")) {
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "6dbc54010b83", "21970997e75f", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c", "cbed8e6f3223", "a425e6c41bbe", "dd07727b38fe", "329b15b3ff9e", "89153dbb3a2b", "6b84afbca833", "015040a7ec2c")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -71,8 +71,14 @@ class AppHomeContractTest {
         assertTrue(NewFaces.server("dd07727b38fe") && FenceTimes.server("dd07727b38fe") && HrRequests.server("dd07727b38fe"))
         assertTrue("329b15b3ff9e" in BoundaryWalk.CORNER_CONTRACTS && "329b15b3ff9e" in Exceptions.CAUSE_CONTRACTS) // P349 merged with P298 (#476)
         assertTrue(NewFaces.server("329b15b3ff9e") && FenceTimes.server("329b15b3ff9e") && HrRequests.server("329b15b3ff9e"))
+        assertTrue("89153dbb3a2b" in BoundaryWalk.CORNER_CONTRACTS && "89153dbb3a2b" in Exceptions.CAUSE_CONTRACTS) // P364's server part
+        assertTrue(NewFaces.server("89153dbb3a2b") && FenceTimes.server("89153dbb3a2b") && HrRequests.server("89153dbb3a2b"))
+        assertTrue("6b84afbca833" in BoundaryWalk.CORNER_CONTRACTS && "6b84afbca833" in Exceptions.CAUSE_CONTRACTS) // P364 merged with the owner's main 1385ee8a
+        assertTrue(NewFaces.server("6b84afbca833") && FenceTimes.server("6b84afbca833") && HrRequests.server("6b84afbca833"))
+        assertTrue("015040a7ec2c" in BoundaryWalk.CORNER_CONTRACTS && "015040a7ec2c" in Exceptions.CAUSE_CONTRACTS) // P364 merged with P349 on P298 (#482 on #476)
+        assertTrue(NewFaces.server("015040a7ec2c") && FenceTimes.server("015040a7ec2c") && HrRequests.server("015040a7ec2c"))
         // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since.
-        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c", "cbed8e6f3223", "a425e6c41bbe", "dd07727b38fe", "329b15b3ff9e")) {
+        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c", "cbed8e6f3223", "a425e6c41bbe", "dd07727b38fe", "329b15b3ff9e", "89153dbb3a2b", "6b84afbca833", "015040a7ec2c")) {
             assertTrue(c in NewFaces.CONTRACTS)
             assertTrue(c in FenceTimes.CONTRACTS)
             assertTrue(c in HrRequests.CONTRACTS)

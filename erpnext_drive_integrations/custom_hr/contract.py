@@ -38,7 +38,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '329b15b3ff9e'  # renewed 23 December 2026: P349 ('dd07727b38fe': `own_face` and bootstrap's `own_face` offer) merged with P298 (#476, 'd9f69f66ef7c': a zone drawn on the map); both sides kept, additive, no minimum raised.
+FINGERPRINT = '015040a7ec2c'  # renewed 23 December 2026: P364 ('6b84afbca833': admin work on a computer) merged with P349 on P298 (#482 on #476, '329b15b3ff9e'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

@@ -96,8 +96,12 @@ class PresenceScreenTest {
     private val reader = Transport { method, _, _ ->
         if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to me)) else list.also { listReads.incrementAndGet(); listGate?.await(20, TimeUnit.SECONDS) }
     }
+    /** Set: the next send is answered `busy` first, so the outbox holds it for a moment. */
+    @Volatile
+    private var busyFirst: BusyFirst? = null
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
+        busyFirst?.sending(method, args)
         gate?.await(20, TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "PI-1", "state" to "Cleared", "version" to "v3"))
     }
@@ -478,5 +482,44 @@ class PresenceScreenTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** The page's own decision, held by the outbox for a moment after a `busy`: its result stays on the page until Back. */
+    @Test
+    fun aDecisionAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        busyFirst = busy
+        show()
+        tap("Worker One")
+        reason("Signed in while absent.")
+        tap("Clear the incident")
+        busy.finish()
+        shown("Cleared. The rest of the day passes.")
+        shown("Back to the list")
+        assertEquals(1, sent.size)
+        // A later hold that ends still reads the list again.
+        val before = listReads.get()
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Away-day").fetchSemanticsNodes(); listReads.get() > before }
+        waitFor("Away-day incidents")
+        absent("Cleared. The rest of the day passes.")
+    }
+
+    /** The same for a refusal, also when the page sees the hold end before its answer comes: the words, and the buttons again. */
+    @Test
+    fun aDecisionAnsweredBusyFirstStillSaysItsRefusal() = BusyFirst(compose).use { busy ->
+        busyFirst = busy
+        answers += Reply.Answer(417, fields = mapOf("code" to "signin_service_error"))
+        show()
+        tap("Worker One")
+        reason("Signed in while absent.")
+        tap("Suspend the key")
+        busy.finish(seen = true)
+        shown("The login service could not do it. Nothing was changed. Try again later.")
+        shown("Suspend the key with your fingerprint")
+        assertEquals(1, sent.size)
+        val before = listReads.get()
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Away-day").fetchSemanticsNodes(); listReads.get() > before }
+        waitFor("Away-day incidents")
     }
 }

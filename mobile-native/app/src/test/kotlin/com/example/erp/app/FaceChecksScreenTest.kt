@@ -104,8 +104,12 @@ class FaceChecksScreenTest {
             else -> Reply.Answer(404)
         }
     }
+    /** Set: the next send is answered `busy` first, so the outbox holds it for a moment. */
+    @Volatile
+    private var busyFirst: BusyFirst? = null
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
+        busyFirst?.sending(method, args)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("employee" to "EMP-1", "name" to "FFC-1", "state" to "Resolved"))
     }
     /** Q9: what `face_queue_photo` answers (bytes), or its refusal; every ask is counted. */
@@ -684,5 +688,25 @@ class FaceChecksScreenTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** The page's own decision, held by the outbox for a moment after a `busy`: its result stays on the page until Back. */
+    @Test
+    fun aDecisionAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        busyFirst = busy
+        show()
+        tap("Taken by Sam Supervisor")
+        reason("Not this worker.")
+        tap("Reject")
+        busy.finish()
+        shown(FaceQueue.REJECTED)
+        shown("Back to the list")
+        assertEquals(1, sent.size)
+        // A later hold that ends still leads back to the list, read again.
+        val before = reads.count { it.first == FaceQueue.PENDING }
+        busy.laterHold(sent[0].method, sent[0].args)
+        waitFor("Team photos to check")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Team").fetchSemanticsNodes(); reads.count { it.first == FaceQueue.PENDING } > before }
+        absent(FaceQueue.REJECTED)
     }
 }

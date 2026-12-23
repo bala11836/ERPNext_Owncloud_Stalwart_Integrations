@@ -138,8 +138,12 @@ class ExceptionsScreenTest {
             else -> Reply.Answer(404)
         }
     }
+    /** Set: the next send is answered `busy` first, so the outbox holds it for a moment. */
+    @Volatile
+    private var busyFirst: BusyFirst? = null
     private val writer = Transport { method, args, id ->
         sent += Call(method, args, id)
+        busyFirst?.sending(method, args)
         gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to args["state"], "revision" to "2", "request_id" to args["request_id"]))
     }
@@ -815,5 +819,24 @@ class ExceptionsScreenTest {
         }
         waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Done - with your fingerprint")
+    }
+
+    /** The page's own review, held by the outbox for a moment after a `busy`: its result stays; a later hold that ends clears it. */
+    @Test
+    fun aReviewAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        busyFirst = busy
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        tap("Done - with your fingerprint")
+        busy.finish()
+        shown(com.example.erp.core.Review.CLOSE.done)
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix(".")) // read again, ready for the next answer
+        shown(com.example.erp.core.Review.CLOSE.done)
+        assertEquals(1, sent.size)
+        val before = read.count { it.method == Exceptions.DETAIL }
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before }
+        absent(com.example.erp.core.Review.CLOSE.done)
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
     }
 }

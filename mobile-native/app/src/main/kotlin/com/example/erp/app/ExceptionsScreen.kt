@@ -402,7 +402,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
                 // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
-                WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
+                WhenHeldEnds(held && !onWay) { answer = null; kept = null; onSaved(); version++ } // not while this page sends: the answer is its own
                 answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
                 when (val now = read) {
                     null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the problem.")

@@ -14371,7 +14371,8 @@ check themselves in keep their existing workflows.
   The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
   stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
   for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
-  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step; the mark stays in it
+  while an earlier step failed (the entry on the full storage below). A sign-out the app was
   closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
   files and their key count as the other keys do (`PhoneReports.forget`).
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
@@ -14379,8 +14380,8 @@ check themselves in keep their existing workflows.
   blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
   stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
-  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
-  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  deleted stays until another person signs in. Except when P331's mark is on the storage: the next start then runs the
+  wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
   plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
   Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
   the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
@@ -14424,8 +14425,9 @@ check themselves in keep their existing workflows.
   twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
   so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
   P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
-  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
-  earlier sign-out.
+  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew
+  (unless Android had lost the file in a refused write: the day then begins with that wipe, later and never sooner).
+  The file of the note is not asked then: a finished wipe leaves it empty, with the day of that earlier sign-out.
 - **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
   a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
@@ -14438,7 +14440,12 @@ check themselves in keep their existing workflows.
   2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
   gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
   came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
-  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before. The
+  same holds for a wipe whose note the storage refused before its steps (his review of the erase button, 22 December
+  2026): once the app is closed, nothing may hold a kept record back or run the wipe again. It is then not yet known
+  whether anything will, so the records also go first, and a rerun finds a key that stayed only in the chip's list, when
+  the note is written after the steps, when an earlier start's note is still there but this start's higher count could
+  not be written, and when the person comes back in the same run. In each the key has no record and signs nothing.
 - **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
   server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
   with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
@@ -14450,8 +14457,8 @@ check themselves in keep their existing workflows.
   delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
   choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
   the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
-  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  counts, unless P331's mark is on the storage: the next start then counts. If the wipe ends the app from outside its own
+  code at every start (a crash in native code, or Android ending the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
   the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
   app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
   sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
@@ -14462,6 +14469,35 @@ check themselves in keep their existing workflows.
   `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
   `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### A sign-out that a full storage stops says so (P323, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225, "go", point 7):** "This phone's storage is full. Free some space, then
+  come back to this app to finish signing out."
+- **Why:** when the storage refused the wipe's note, closing the app ends the tries, so "Close and open the app to finish
+  it." was wrong there. Coming back to the app runs the wipe again (the entry above).
+- **When:** only when the note could not be written, before nor after the wipe's steps, and less than 1 MB is free (the
+  limit below which Android itself calls the storage full). In every other case the sentence stays "Sign-out is not
+  finished. Close and open the app to finish it.": the note is on the storage, or it was refused for another reason.
+- **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
+  unfinished left "not finished" on the page after a later try had finished it.
+- **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December),
+  also when the app is opened again; except when the sign-out's mark (P331) is on the storage: the next start then
+  runs the wipe.
+- **With it, from the review of the erase button (22 December 2026):** the order for the sign-in keys when the note was
+  refused (the entry above), and the erase page's failure text comes only while the erase is still offered: a wipe that
+  finishes just as "Erase" is tapped is no refusal.
+- **From the review of the wipe merged with P331 (22 December 2026):** a sign-out's wipe with a failed step clears the
+  account's file but keeps the sign-out's mark in it. The next start then wipes again although the storage never took the
+  wipe's note, and says that the sign-out is done; before, it said nothing. Another person's wipe has no mark and stays
+  silent. No alert or reminder shows or rings from the tap on "Sign out" on, not only from the wipe on
+  (`AlertCenter.receive`, `remindDue`). The wipe and its sentence are one step, so a rerun that finishes in between is
+  never called unfinished. A write that throws counts as refused. If the file cannot be loaded at all, the start stops
+  at the read before it, as before.
+- **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
+  `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 

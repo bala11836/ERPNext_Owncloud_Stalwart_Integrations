@@ -50,6 +50,7 @@ class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
     private val eraserBefore = Account.eraser
+    private val freeBefore = Account.freeBytes
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
@@ -371,8 +372,10 @@ class AccountTest {
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         Account.noteWritten = { _, run -> run() }
         Account.noteStuck = false
+        Account.noteSaved = false
         Account.eraseReady = false
         Account.eraser = eraserBefore
+        Account.freeBytes = freeBefore
         oneAccount.set(null, oneBefore)
         Account.reportsContact = BuildConfig.REPORTS_CONTACT
     }
@@ -4264,13 +4267,22 @@ class AccountTest {
     fun p323_aNoteTheStorageKeepsLetsNobodySignInThisRun() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         Account.noteWritten = { writing, run -> run() && writing } // the phone forgets the note, its storage does not
+        Account.freeBytes = { 0 }
         account.signOut(null)
+        assertFalse("the storage has the note: closing the app does not end the tries", Account.storageFull)
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("held in this run", Account.wipeDue(app))
         assertNull("nobody signs in on this run", account.begin())
         Account.noteWritten = { _, run -> run() }
         assertNotNull("the note can go: the wipe finishes, then the sign-in starts", account.begin())
         assertFalse(Account.wipeDue(app))
+    }
+
+    /** P323: the space the page's sentence asks about is the phone's own count, and "full" is Android's own 1 MB. */
+    @Test
+    fun p323_theFreeSpaceIsThePhonesOwnCount() {
+        assertEquals(app.dataDir.usableSpace.toDouble(), Account.freeBytes(app).toDouble(), 256.0 * (1L shl 20)) // other work on this computer writes too
+        assertEquals(1_048_576L, Account.FULL_BYTES)
     }
 
     private fun prefsFile(name: String) = File(app.dataDir, "shared_prefs/$name.xml")
@@ -4308,7 +4320,9 @@ class AccountTest {
         var tries = -1 // the sign-out's own mark (P331) is written first
         Account.noteWritten = { writing, run -> if (writing && ++tries in 1..3) false else run() }
         Account.wipeStepFault = { if (it == 1) throw Broken() } // so something is left for the next start
+        Account.freeBytes = { 0 }
         account.signOut(null)
+        assertFalse("written after the steps", Account.storageFull)
         assertEquals("three tries before the steps, one after", 4, tries)
         assertEquals("the storage has the note", true, plain(Account.WIPING)[Account.WIPE_STARTED])
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
@@ -4380,6 +4394,7 @@ class AccountTest {
             "the chat store" to { stuck(ChatStore.dir(app)) },
             "the account's plain file" to { refusing(Account.FILE) },
             "the opened files" to { stuck(DriveOpen.root(app)) },
+            "the phone reports" to { stuck(File(app.noBackupFilesDir, "phone-reports")) },
         )
         for ((part, block) in parts) {
             val account = signedInAndOpen(server)
@@ -4411,6 +4426,40 @@ class AccountTest {
         assertFalse("the lock's key is gone", PhoneLock.hasKey(app))
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("the note stays", Account.wipeDue(app))
+    }
+
+    /**
+     * P323 with P331 (Opus review of 9cd367587): a sign-out's wipe that failed keeps the sign-out's mark, and nothing else of
+     * the person. The next start then wipes again although the storage never took the wipe's note, and says it is done.
+     * Another person's wipe has no mark and stays silent.
+     */
+    @Test
+    fun p323_aFailedSignOutKeepsItsMarkSoTheNextStartFinishesAndSaysSo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        account.signOut(null)
+        assertEquals("the mark alone", mapOf<String, Any?>(Account.SIGN_OUT_DUE to true), plain(Account.FILE))
+        assertNull("no note", plain(Account.WIPING)[Account.WIPE_STARTED])
+        Account.wipeStepFault = {}
+        Account.noteWritten = { _, run -> run() }
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        startAgain()
+        assertTrue("wiped again", ran > 0)
+        assertEquals(Door.Out(Account.SIGNED_OUT), (oneAccount.get(null) as Account).door)
+        assertFalse(Account.signOutDue(app))
+        assertEquals(nothing, plain(Account.FILE))
+
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        startAgain()
+        assertEquals("no mark of its own", nothing, plain(Account.FILE))
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        assertEquals("another person's: silent", Door.Out(null), (oneAccount.get(null) as Account).door)
     }
 
     /** P323: the app's process starts again: nothing of the last one is in memory. */
@@ -4607,9 +4656,21 @@ class AccountTest {
             if (left) assertTrue(prefsFile(Account.WIPING).setLastModified(System.currentTimeMillis() - 2 * 24 * 3_600_000L))
             else assertTrue(app.deleteSharedPreferences(Account.WIPING))
             Account.noteWritten = { writing, run -> if (writing) false else run() }
-            startAgain()
-            assertTrue(Account.wipeDue(app))
-            assertFalse("the first start, the old file left: $left", Account.eraseOffered(app))
+            val mark = prefsFile(Account.FILE)
+            // A failed wipe writes the mark's file again; it keeps its time, or the day would start anew at every start.
+            val at = System.currentTimeMillis() / 1_000 * 1_000 - Account.ERASE_AFTER_MS + 3_600_000L
+            assertTrue(mark.setLastModified(at))
+            for (start in 1..2) {
+                startAgain()
+                assertTrue(Account.wipeDue(app))
+                assertFalse("start $start, the old file left: $left", Account.eraseOffered(app))
+                assertEquals("start $start: still when the sign-out was noted", at, mark.lastModified())
+            }
+            assertTrue(mark.setLastModified(at - 2 * 3_600_000L))
+            for (start in 3..4) {
+                startAgain()
+                assertTrue("a day after the sign-out, start $start", Account.eraseOffered(app))
+            }
         }
     }
 
@@ -4623,6 +4684,46 @@ class AccountTest {
             startAgain()
             assertEquals("start $start", start == 3, Account.eraseOffered(app))
         }
+    }
+
+    /** P323: a write Android refused leaves no account file until the next one: its time is then unknown, and the day begins now, never in 1970. */
+    @Test
+    fun p323_aMarkWhoseFileWasGoneIsNotADayOld() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = {
+            prefsFile(Account.FILE).delete() // before every step, so also before the last
+            if (it == 3) throw Broken()
+        }
+        account.signOut(null)
+        assertTrue("the mark was written again", prefsFile(Account.FILE).exists())
+        startAgain()
+        assertTrue(Account.wipeDue(app))
+        assertFalse("minutes after the sign-out", Account.eraseOffered(app))
+    }
+
+    /** P323 (review of #486): a write that throws instead of being refused is a failed wipe too, never a finished one, and the app starts. */
+    @Test
+    fun p323_aWriteThatThrowsIsAFailedWipeAndTheAppStarts() = Pretend().use { server ->
+        val unfinished = Door.Out(Account.SIGNOUT_UNFINISHED)
+        for (writing in listOf(true, false)) {
+            signOutStuck(server)
+            Account.wipeStepFault = {}
+            Account.noteWritten = { w, run -> if (w == writing) error("the file could not be loaded") else run() }
+            startAgain()
+            assertEquals("writing $writing", unfinished, (oneAccount.get(null) as Account).door)
+            assertTrue("writing $writing", Account.wipeDue(app))
+            Account.noteWritten = { _, run -> run() }
+            startAgain()
+            assertFalse("writing $writing", Account.wipeDue(app))
+        }
+        // The tap itself: every step runs all the same.
+        val account = signedInAndOpen(server)
+        Account.noteWritten = { _, _ -> error("the file could not be loaded") }
+        account.signOut(null)
+        assertEquals(unfinished, account.door)
+        assertFalse("the lock went", PhoneLock.hasKey(app))
     }
 
     /** P323: with someone signed in, or no wipe due, nothing is offered and nothing is erased, whatever the flag says. */
@@ -4745,6 +4846,25 @@ class AccountTest {
         assertFalse(Account.wipeDue(app))
         assertTrue("the key went", PlayedKeys.names.isEmpty())
         assertTrue("then its record", records.all.isEmpty())
+    }
+
+    /**
+     * P323 (the owner's agent's review of 7b9ecc983): the storage refuses the wipe's note: the key that stayed keeps no
+     * record, although an earlier wipe's note was saved. With a saved note it keeps it (the test above).
+     */
+    @Test
+    fun p323_aRefusedNoteLeavesNoRecordOfAKeyThatStayed() = Pretend().use { server ->
+        signedInAndOpen(server).signOut(null)
+        val account = signedInAndOpen(server)
+        val records = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        records.edit().putString("x", "y").commit()
+        PlayedKeys.names += AppKey.PREFIX + "x"
+        PlayedKeys.silent = setOf(AppKey.PREFIX + "x")
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        account.signOut(null)
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertTrue("the key stayed", AppKey.PREFIX + "x" in PlayedKeys.names)
+        assertTrue("its record went", records.all.isEmpty())
     }
 
     /** P323: a chip that never lets the lock's key go is a wipe that keeps failing: the erase button is the way out. */
@@ -4999,7 +5119,7 @@ class AccountTest {
             one.set(null, null)
             Account.finishWipe(app)
             assertFalse("the wipe is done", Account.wipeDue(app))
-            assertEquals("nobody signed in", Door.Out(null), (one.get(null) as Account).door)
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
             assertEquals("done: the plain file, the mark in it", nothing, plain(Account.FILE))
         } finally {
             one.set(null, before)
@@ -5034,7 +5154,7 @@ class AccountTest {
             one.set(null, null)
             Account.finishWipe(app)
             assertFalse("the wipe is done", Account.wipeDue(app))
-            assertEquals("nobody signed in", Door.Out(null), (one.get(null) as Account).door)
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
             assertEquals(nothing, storedRaw())
         } finally {
             one.set(null, before)

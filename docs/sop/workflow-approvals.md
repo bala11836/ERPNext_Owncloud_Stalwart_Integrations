@@ -138,5 +138,9 @@ would let them approve their own.
   not decided. All done with a rejection in it, it says "Done: 11 approved, 1 rejected." (P315).
 - **An approver's phone says "1 decision is waiting to send":** the decision is kept on the phone. Open the app with
   signal; it sends by itself. Past its kind's window it says "Please approve again" (P311, P319).
+- **An approver without signal decided a whole attendance sheet:** the phone keeps it, but the company system takes it only
+  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours. Later the phone says "This
+  approval could not be sent in time. Open it again and decide again.": nothing was decided; with signal they open the
+  sheet and decide again (P315). A decision on one worker's own page keeps its hours.
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role
   decides. Delegation (P110) is the planned way to name a stand-in.

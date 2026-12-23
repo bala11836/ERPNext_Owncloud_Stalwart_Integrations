@@ -101,7 +101,10 @@ class SheetScreenTest {
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             // P319: a lost answer is asked about: the request never arrived.
-            com.example.erp.core.Requests.STATUS -> status ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            com.example.erp.core.Requests.STATUS -> {
+                if (read.count { it.method == method } > 1) gateFirst?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                status ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            }
             else -> Reply.Answer(404)
         }
     }
@@ -109,6 +112,10 @@ class SheetScreenTest {
     /** P319: what `request_status` answers; null: never received. */
     @Volatile
     private var status: Reply? = null
+
+    /** P319: set, the reading of a lost step's first answer (the second `request_status`) waits here. */
+    @Volatile
+    private var gateFirst: java.util.concurrent.CountDownLatch? = null
 
     /** P319: set, a send waits here for its answer. */
     @Volatile
@@ -422,6 +429,58 @@ class SheetScreenTest {
         assertEquals(1, sent.size)
         assertEquals(0, compose.onAllNodesWithText("Try again").fetchSemanticsNodes().size)
         shown("Read the sheet again")
+    }
+
+    /** Review of 01efc87d9: the late first answer of Site A's lost step is never shown under Site B, chosen meanwhile. */
+    @Test
+    fun aLateFirstAnswerOfTheFirstSiteIsNeverShownForTheNext() {
+        sites = twoSites
+        siteB = "[" + row("FAE-B1", "Worker Bee", true) + "]"
+        answers += Reply.NoConnection("lost", sent = true)
+        status = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to """[{"what": "call", "method": "review_many", "answer": [
+            {"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]}]"""))
+        val first = java.util.concurrent.CountDownLatch(1)
+        gateFirst = first
+        try {
+            show(until = "Site B")
+            tap("Site A")
+            waitFor("Ready to approve")
+            approveAll()
+            compose.waitUntil(30_000) { read.count { it.method == com.example.erp.core.Requests.STATUS } == 2 }
+            tap("Read the sheet again")
+            waitFor("Ready to approve")
+            tap("Choose another site")
+            waitFor("Choose a site")
+            tap("Site B")
+            waitFor("Worker Bee")
+        } finally {
+            first.countDown()
+        }
+        compose.waitUntil(30_000) { decided == 1 } // the Inbox behind it is still read again
+        compose.waitForIdle()
+        none("Done:")
+        none("to approve on")
+        shown("Worker Bee")
+        button("Approve 1 with your fingerprint").assertExists()
+    }
+
+    /** Review of 01efc87d9: a kept step belongs to the outbox with its ID; signed again after that one ended, it is a new request. */
+    @Test
+    fun aKeptStepSignedAgainAfterItEndedIsANewRequest() {
+        answers += Reply.NoConnection("no signal", kept = true)
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        show()
+        approveAll()
+        waitFor(com.example.erp.core.SignedDecision.KEPT)
+        assertEquals("the outbox has it", emptyList<Pair<String, String>>(), InboxIds.under("review_many"))
+        // This page's phone holds nothing (any more): the refused step ended, and the same workers still wait.
+        tap("Read the sheet again")
+        waitFor("Ready to approve")
+        approveAll()
+        waitFor("Done: 2 approved.")
+        assertEquals(2, signed.size)
+        assertEquals("the same decisions", sent[0].args["names"], sent[1].args["names"])
+        assertTrue("a new request", sent[0].args["request_id"] != sent[1].args["request_id"])
     }
 
     /** P319 (Opus): a server that sets attendance to 0 hours: a busy sheet is not kept and never sent again by itself; it is read again. */

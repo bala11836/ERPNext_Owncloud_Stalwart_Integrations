@@ -90,7 +90,16 @@ class SheetReviewTest {
         assertEquals(SheetReview.Result("A", false, SheetReview.NOT_TOLD_REJECTED, told = false, verdict = Verdict.REJECT), other)
         assertEquals(SheetReview.NOT_TOLD_REJECTED, SheetReview.results(null, listOf("A" to Verdict.REJECT)).single().sentence)
         assertEquals(SheetReview.NOT_TOLD, SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done")), a).single().sentence)
-        assertEquals("1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", SheetReview.summary(listOf(other)))
+        assertEquals("1 with no answer: the app cannot tell whether it was rejected. Read the sheet again.", SheetReview.summary(listOf(other)))
+    }
+
+    /** S9 (P315): the line about missing answers follows what was chosen for those workers. */
+    @Test
+    fun s9_theLineAboutMissingAnswersNamesWhatWasChosen() {
+        fun said(vararg v: Verdict) = SheetReview.summary(SheetReview.results(null, v.mapIndexed { i, x -> "E$i" to x }))
+        assertEquals("1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", said(Verdict.APPROVE))
+        assertEquals("2 with no answer: the app cannot tell whether they were rejected. Read the sheet again.", said(Verdict.REJECT, Verdict.REJECT))
+        assertEquals("2 with no answer: the app cannot tell whether they were decided as you chose. Read the sheet again.", said(Verdict.APPROVE, Verdict.REJECT))
     }
 
     @Test

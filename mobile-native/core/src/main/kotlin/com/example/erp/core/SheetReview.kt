@@ -5,8 +5,10 @@ package com.example.erp.core
  * owner and MD 20 Dec 2026 on #225: each worker approved or rejected in the same step).
  *
  * Read live with `approvals` for one site, never from a kept copy. Signed and sent, its answer lost or without signal, it
- * is kept and sent again like every signed decision (core `SignedDecision` SD6). One request ID per sheet as the person saw it, so a resend after a lost answer is
- * carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
+ * is kept and sent again by itself (core `SignedDecision` SD6), but not for hours like a decision on one entry: the call
+ * names no single document, so the server carries it out only within `decision_signature_seconds` of the fingerprint (120
+ * by default). Later it refuses it (`decision_too_old`, SD11: "Open it again and decide again"); a step it had carried out
+ * already still gets its first answer. One request ID per sheet as the person saw it, so a resend is carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
  *
  * Path table (one test each in SheetReviewTest):
  * | Row | Case                                                    | Rule                                                         |
@@ -310,13 +312,20 @@ object SheetReview {
         val counts = listOfNotNull("$approved approved".takeIf { approved > 0 || rejected == 0 }, "$rejected rejected".takeIf { rejected > 0 }).joinToString(", ")
         val own = results.count { it.onItsOwn }
         val not = results.count { !it.done && it.told && !it.onItsOwn }
-        val unknown = results.count { !it.told }
+        val unknown = results.filter { !it.told }
+        // Worded from what was chosen: a worker chosen to be rejected is never "cannot tell whether it was approved".
+        val one = unknown.size == 1
+        val asked = when (unknown.map { it.verdict == Verdict.REJECT }.toSet()) {
+            setOf(true) -> if (one) "it was rejected" else "they were rejected"
+            setOf(false) -> if (one) "it was approved" else "they were approved"
+            else -> "they were decided as you chose"
+        }
         return listOfNotNull(
             "Done: $counts.".takeIf { approved + rejected > 0 },
             "$not not decided: see why below.".takeIf { not > 0 },
             "$own to approve on ${if (own == 1) "its" else "their"} own: open ${if (own == 1) "it" else "each"} below.".takeIf { own > 0 },
             // b77: plain words, right for one and for many.
-            "$unknown with no answer: the app cannot tell whether ${if (unknown == 1) "it was" else "they were"} approved. Read the sheet again.".takeIf { unknown > 0 },
+            "${unknown.size} with no answer: the app cannot tell whether $asked. Read the sheet again.".takeIf { unknown.isNotEmpty() },
         ).joinToString("\n")
     }
 

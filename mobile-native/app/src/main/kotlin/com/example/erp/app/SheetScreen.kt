@@ -150,7 +150,8 @@ private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
 
 /**
  * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, never from a kept
- * copy; the signed decision itself is kept and sent again like every one (SD6). Workers without a warning are approved
+ * copy. Without signal the signed step is kept and sent by itself, but the server takes it only within
+ * `decision_signature_seconds` of the fingerprint (120 by default); later it refuses it and the person decides again. Workers without a warning are approved
  * unless rejected in their row; a warned one may be rejected in its row and is approved only on its own page (P332), opened through [onOne] like the others the server takes one at a time.
  * The button waits, with its reason in words, until the list was seen to its end (owner, 20 Dec 2026). The fingerprint
  * question names the site, both counts and the rejected workers.
@@ -249,7 +250,8 @@ internal fun SheetPage(
                 } else {
                     SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
                 }
-                if (got.said?.keepId != true) InboxIds.forget(key)
+                // A kept step is the outbox's, with its ID: signed again after that one ended, it is a new request.
+                if (got.said?.keepId != true || got.said.kept) InboxIds.forget(key)
                 // S20: only a whole step that clearly decided nothing leaves its Rejects waiting as before.
                 if (got.said != null && !perhapsDone(got.said, result, code)) {
                     held.answered(names)
@@ -270,7 +272,8 @@ internal fun SheetPage(
         scope.launch {
             val first = withContext(Dispatchers.IO) { server.sheetAnswer(id) }
             if (!shown.get()) return@launch
-            tell(chosen, first?.let { perEntry(decided, it) } ?: SheetAnswer(null, Approvals.HAS_ARRIVED))
+            // Another site was chosen meanwhile: never shown under that one, and its choices stay untouched.
+            if (held.site?.name == chosen.name) tell(chosen, first?.let { perEntry(decided, it) } ?: SheetAnswer(null, Approvals.HAS_ARRIVED))
             onDecided()
         }
     }

@@ -80,6 +80,39 @@ class DecisionReminderTest {
         assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
     }
 
+    /** SD24, SD25: a kept block is counted by the time since boot, whatever the wall clock says, and one that waits for the check-in is not promised to go when the app opens. */
+    @Test
+    fun aKeptBlockIsCountedAfterTheClockMoved_andNamesTheCheckIn() {
+        val block = com.example.erp.core.AdminLists.BLOCK
+        val t0 = System.currentTimeMillis()
+        val day = com.example.erp.core.SignedDecision.RESEND_MS
+        val before = SettingsInUse.windows
+        val box = box()
+        val clock = box.phoneClock
+        try {
+            SettingsInUse.windows = TestWindows.ALL
+            box.phoneClock = { com.example.erp.core.ClockMark(DecisionReminder.now(), 50_000, 3) }
+            assertTrue(box.keepDecision(block, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id), id, "eyJ1Ijoi.MEUCIQ", madeAt = t0, mark = com.example.erp.core.ClockMark(t0, 50_000, 3)))
+            for (moved in listOf(2 * day, -2 * day)) {
+                DecisionReminder.now = { t0 + moved }
+                DecisionReminder.back(app)
+                DecisionReminder.left(app)
+                assertEquals("1 decision is waiting to send. Open the app to send it.", title())
+                assertEquals("its end is a day from now", day / 1000, jobs.getPendingJob(DecisionReminder.END_ID)!!.minLatencyMillis / 1000)
+            }
+            // Refused while the entry is shown: it says so now, not at the next leaving.
+            val server = com.example.erp.core.Transport { method, _, _ ->
+                if (method == com.example.erp.core.Requests.STATUS) com.example.erp.core.Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90"))
+                else com.example.erp.core.Reply.Answer(403, "x", mapOf("code" to "no_check_in"), frappe = true)
+            }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("1 decision is waiting to send. Your check-in is needed first.", title())
+        } finally {
+            SettingsInUse.windows = before
+            box.phoneClock = clock
+        }
+    }
+
     @Test
     fun nothingWaitingLeavesNoEntry() {
         DecisionReminder.left(app)

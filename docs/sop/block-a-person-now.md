@@ -75,8 +75,10 @@ the Desk (System Alert).
   - Keep the app open where there is a connection. The phone sends the same block by itself, up to 24 hours after your
     fingerprint (less when the setting `decision_resend_hours` is lower), but only while the app is open. "Try again" is
     the same request with the first signature, so it does not give you more time.
-  - The phone says "Not done yet: ... Check in first.": check in. The phone then sends the block by itself while the app is open. "Not
-    done yet: ... The login service did not answer.": keep the app open.
+  - The phone says "Not done yet: ... Check in first, ...": check in. The phone then sends the block by itself while the app is
+    open. "... Your account has no employee record, ...": you cannot check in, so another admin blocks the person. "... The
+    login service did not answer." or "... could not check this phone's key.": keep the app open; when it does not pass, another
+    admin blocks the person. The phone keeps the block for up to 24 hours after your fingerprint in each of these.
   - It cannot wait, or you cannot keep the app open: do not wait for the phone. Another admin blocks the person from
     their phone. When yours arrives later it does the same again; blocking twice does no harm.
   - The phone says "This was done: ...": the block was carried out. Read the three steps in the Activity Log entry.

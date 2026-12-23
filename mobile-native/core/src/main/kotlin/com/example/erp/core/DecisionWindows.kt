@@ -21,8 +21,8 @@ class DecisionWindows private constructor(
     /** The fewest hours of any kind; 0 without a table. */
     val strictest: Int = hours.values.minOrNull() ?: 0
 
-    /** SD24: whether the server names [method] a kind it takes late (`admin_late`); an older server, or no table: false. */
-    fun adminLate(method: String): Boolean = methods[method] == ADMIN_LATE
+    /** SD24: whether the server names [method] a kind it takes late (`admin_late`) and gives that kind's hours; an older server, or no table: false. */
+    fun adminLate(method: String): Boolean = methods[method] == ADMIN_LATE && ADMIN_LATE in hours
 
     /**
      * The hours of the decision [method] with its arguments [args] (`doctype` for a call that decides any document).

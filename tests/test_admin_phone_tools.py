@@ -509,7 +509,8 @@ class AdminTools(gates.Site):
         case = sop.split('**The phone says the block is still being carried out')[1].split('- **')[0]
         for words in ('do not wait for the phone', 'up to 24 hours after your fingerprint', 'decision_resend_hours',
                       'only while the app is open', 'it does not give you more time', 'its send-only token is live again',
-                      'Your change was not finished: ...', 'Check in first.'):
+                      'Your change was not finished: ...', 'Check in first, ...', 'Your account has no employee record',
+                      "could not check this phone's key"):
             self.assertIn(words, case)
         self.assertNotIn('two minutes', sop)
         self.assertIn(admin_tools.UNFINISHED, sop)

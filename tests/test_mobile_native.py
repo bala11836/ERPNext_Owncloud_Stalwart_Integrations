@@ -981,7 +981,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['String'])
         self.assertIn('putString(ENDS, waiting.ends.joinToString(","))', reminder)
         self.assertIn('putString(REMINDED, reminded.distinct().joinToString(","))', reminder)
-        self.assertEqual(reminder.count('putString('), 2)
+        # P368 (SD25): which of these ends wait for the day's check-in: the same times again, nothing else.
+        self.assertIn('putString(CHECK_IN, waiting.checkIn.joinToString(","))', reminder)
+        self.assertEqual(reminder.count('putString('), 3)
         # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
         # name and ID: never the invitation link or its token.
         # b108: the private network keeps only its hold rule (one yes/no) unsealed; the node's state stays in the safe.

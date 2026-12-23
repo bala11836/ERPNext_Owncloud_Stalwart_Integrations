@@ -128,6 +128,8 @@ data class Pending(
     val about: String? = null,
     /** SD22: true while surely no send of it ever left the phone whole; false before any send of the outbox. */
     val unsent: Boolean = false,
+    /** SD25: the code the server refused the last send with, for now; null before every send, so an answer that is lost leaves none. */
+    val refusal: String? = null,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
@@ -143,8 +145,8 @@ data class Told(val id: String, val sentence: String, val ok: Boolean, val metho
 sealed interface Settled {
     data class Done(val told: Told) : Settled
 
-    /** Kept; its document waits ([stop]: nothing more can be sent this run; [soon]: asked again in this run; [told]: said once, SD25). */
-    data class Keep(val stop: Boolean, val soon: Boolean = true, val told: Told? = null) : Settled
+    /** Kept; its document waits ([stop]: nothing more can be sent this run; [soon]: asked again in this run; [told]: said once, and [refusal] its code, SD25). */
+    data class Keep(val stop: Boolean, val soon: Boolean = true, val told: Told? = null, val refusal: String? = null) : Settled
 
     /**
      * The item goes untold (its own screen tells the outcome: the team's rows), or is kept again as [next] with a new
@@ -444,7 +446,7 @@ object Outbox {
 
     /**
      * SD22, SD24: one send's result for a change (`SignedDecision.change`): taken (N2: [partly]), or refused as too late,
-     * where only one that had never left the phone before this send ([Pending.unsent]) is surely not made; SD23: refused
+     * where only one that had never left the phone before this send ([Pending.unsent]), or whose last send was refused for now ([Pending.refusal]), is surely not made; SD23: refused
      * as changed meanwhile; null: as any other item.
      */
     private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
@@ -452,18 +454,18 @@ object Outbox {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
         result.outcome == Outcome.REFUSED && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> SignedDecision.lateClock(item, result.sentence)
         result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
-            if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
+            if (item.unsent || item.refusal != null) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
         result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
         result.outcome == Outcome.REFUSED && code == SignedDecision.USED_LOST_CODE -> SignedDecision.lateLost(item)
         else -> null
     }
 
     /** SD25: a kept block refused for something that passes. */
-    private fun waits(item: Pending, result: SaveResult, code: String?): Settled? =
-        if (result.outcome == Outcome.REFUSED || result.outcome == Outcome.NOT_ALLOWED) SignedDecision.waitsOn(item, code)?.let { Settled.Keep(stop = false, soon = false, told = it) } else null
+    private fun waits(item: Pending, result: SaveResult, code: String?, hasEmployee: () -> Boolean): Settled? =
+        if (result.outcome == Outcome.REFUSED || result.outcome == Outcome.NOT_ALLOWED) SignedDecision.waitsOn(item, code, code != SignedDecision.NO_CHECK_IN || hasEmployee())?.let { Settled.Keep(stop = false, soon = false, told = it, refusal = code) } else null
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: waits(item, result, code) ?: when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null, hasEmployee: () -> Boolean = { true }): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: waits(item, result, code, hasEmployee) ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {

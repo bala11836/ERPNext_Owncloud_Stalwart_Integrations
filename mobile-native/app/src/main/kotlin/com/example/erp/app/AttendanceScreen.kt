@@ -487,6 +487,8 @@ internal fun sendOnce(
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                     actions.outbox?.remove(request.outboxId)
                     draft.answered(request.key, accepted = true)
+                    // SD25: a kept block may have waited for this check-in; what waits is looked at at once.
+                    actions.outbox?.let { if (request.method == Attendance.CHECK_IN && it.waiting.isNotEmpty()) it.sendIn(com.example.erp.core.Spread.MIN_MS) }
                     onDone(answer)
                     actions.refresh()
                 }

@@ -850,6 +850,35 @@ class AccountTest {
         Unit
     }
 
+    /**
+     * SD25 (P368): a kept block sent by itself while the admin counts as away today (`away_today`, before any question about
+     * a check-in): one send, the sign-in ends as the server says, the block stays kept, and nothing about it is told.
+     */
+    @Test
+    fun sd25_aWaitingBlockMeetingAwayToday_goesOnce_staysKept_andTheSignInEnds() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        val method = com.example.erp.core.AdminLists.BLOCK
+        val box = OutboxStore.of(app)
+        assertFalse("the start answer names no employee record", box.hasEmployee())
+        assertTrue(box.keepDecision(method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ"))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(5) { 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}""" })
+        // The server ended every session of the person with this answer: the start call and the renewal are refused too.
+        server.scripted[method] = ArrayDeque(listOf(401 to """{"exc_type": "AuthenticationError", "code": "away_today"}"""))
+        server.scripted[SignIn.BOOTSTRAP] = ArrayDeque(listOf(401 to """{"exc_type": "AuthenticationError"}"""))
+        server.renewStatus = 401
+        server.renewCode = "sign_in_ended"
+        repeat(3) { box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {}) }
+        assertEquals("one send", 1, server.requests.count { it.path.endsWith(method) })
+        assertTrue("signed out: ${account.door}", account.door is Door.Out)
+        assertEquals("still kept", callId, box.waiting.single().id)
+        assertNull("no refusal for now", box.waiting.single().refusal)
+        assertTrue("nothing is said about it: ${box.told}", box.told.isEmpty())
+        box.forget()
+        Unit
+    }
+
     /** The same with `account_disabled`: the unsent work goes, the kept decision too, and nothing says it is kept. */
     @Test
     fun sd17_a401OfAnAccountSwitchedOffStillErasesTheKeptDecision() = Pretend().use { server ->

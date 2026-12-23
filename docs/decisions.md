@@ -20,13 +20,16 @@ discussion that led to a decision is not repeated here.
 - **In the log:** the Activity Log row of a late one starts with both times, made on the phone and arrived.
 - **In the app:** the two leave `NO_LATE`; they are still named, noted before every send and ended honestly ("not made" only
   when that is certain; a block "not finished", as its steps at the sign-in service stay), and are sent by themselves while the app is open, also after a restart. "Your change is kept on this phone and sends by itself while the app is open. It is not saved if someone else changes this setting first."
-  "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet." The reminder outside the app counts them.
+  "Your change is kept on this phone and will send by itself while the app is open. It is not confirmed yet." The reminder outside the app counts them, and says when a check-in is needed first.
 - **A kept block that arrives before the admin's check-in, or while the sign-in service is down,** stays on the phone inside its
-  24 hours and is sent again by itself; the admin is told once what it waits for. The first send from the page is answered
+  24 hours and is sent again by itself; the admin is told once what it waits for and for how long it is kept;
+  one without an employee record, who can never check in, is told to ask another admin (from the start answer's `employee`).
+  An own check-in saved from the page sends what waits at once. When the 24 hours end and the server refused the last send for
+  now, the block was "not finished"; when the last answer was lost, it "could not be checked". The first send from the page is answered
   there as before, and a setting still ends.
 - **Their time** runs on the phone's time since it was started, so a moved clock neither ends it early nor makes it longer; only
   after a restart on the clock, corrected by the server's.
-- **An owner's account blocked late:** the notice to the owners says that the admin did it earlier, not "just now".
+- **An owner's account blocked late:** the notice to the owners says that the admin did it earlier and that it was carried out only now, not "just now".
 - **With P319 (`busy`):** a page's try after a wait goes with the signature it was first sent with, also when the outbox finished
   the kept decision meanwhile and forgot it (`Account.noted`); else it would go unsigned, or use up the signature of the next
   question. A whole sheet the server took is told by its results per entry (P319's words), with the button "Open".

@@ -317,8 +317,8 @@ def _tell_owners_blocked():
     from erpnext_drive_integrations.custom_hr import app_settings
     told = 0
     try:
-        what = (_("An admin blocked one of the owner's accounts from the phone. The admin did it earlier, and the phone "
-                  "could send it only now. Who, whom and why are in the Activity Log (block-person). If this was not "
+        what = (_("An admin blocked one of the owner's accounts from the phone. The admin did it earlier, and it was "
+                  "carried out only now. Who, whom and why are in the Activity Log (block-person). If this was not "
                   "expected, act at once.") if presence.made_offline_at() else
                 _("An admin blocked one of the owner's accounts from the phone just now. Who, whom and why are in the "
                   "Activity Log (block-person). If this was not expected, act at once."))

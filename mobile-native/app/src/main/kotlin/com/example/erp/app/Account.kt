@@ -94,6 +94,8 @@ class Account(
     /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
+        // SD25: said only when the start answer was read and names no active employee record.
+        store.hasEmployee = { keptStart().let { it == null || "employee" !in it || (it["employee"] as? String)?.isNotBlank() == true } }
         // P331 (the review of ca72f927c): not once a sign-out is asked for: the header holds the waiting check-in itself (who, where, when).
         http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }
         // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.

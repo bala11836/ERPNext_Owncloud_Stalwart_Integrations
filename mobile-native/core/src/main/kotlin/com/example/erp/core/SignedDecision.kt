@@ -51,7 +51,8 @@ package com.example.erp.core
  * | SD19 | decisions kept while the app is not in front | [waitingWords]: one plain reminder, the count only; again when the |
  * |      |                                              | network returns and once before each window ends ([nextReminder]); |
  * |      |                                              | a sound only from 07:00 to 21:00 ([daytime]); a window that ended  |
- * |      |                                              | leaves the count; when all ended: [endedWords]                     |
+ * |      |                                              | leaves the count; when all ended: [endedWords]; the check-in one   |
+ * |      |                                              | waits for (SD25) is named                                          |
  * | SD20 | a call the server refuses when it arrives    | [NO_LATE], the server's own list (API.md "No late resend"); kept   |
  * |      | late (it names no document to compare)       | only `signal_seconds` from the signature ([resendMs])              |
  * | SD21 | such a change without an answer              | [noAnswer] instead of [KEPT] ([keptWords])                         |
@@ -61,14 +62,15 @@ package com.example.erp.core
  * |      |                                              | the phone's clock ahead: [lateClock]; anything else: [lateUnknown]. |
  * |      |                                              | Each names the change, on the screen only, as [lateLine] does      |
  * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
- * | SD24 | P368: a setting and a block, which the server| [ADMIN_LATE]: kept and sent again for its kind's hours (at most 24,|
- * |      | takes late (it compares the setting's old    | the server's table), also after a restart; [keptWords] says so;    |
+ * | SD24 | P368: a setting and a block, which the server| [ADMIN_LATE]: kept and sent again for its kind's hours (never more |
+ * |      | takes late (it compares the setting's old    | than 24), also after a restart; [keptWords] says so;    |
  * |      | value; a block only takes access away)       | named and ended as SD22 and SD23 ([change]); its time runs on the  |
  * |      |                                              | time since boot, after a restart as SD7 ([leftMs]). A server whose |
  * |      |                                              | table does not name them `admin_late`, or a change that carries    |
  * |      |                                              | [COMPUTER_REQUEST]: as SD20 to SD22 ([takenLate])                  |
  * | SD25 | a kept block refused `no_check_in`, or since | kept inside its hours, sent again by itself ([waitsOn]); told once |
- * |      | the sign-in service did not answer           | what it waits for                                                  |
+ * |      | the sign-in service did not answer, or the   | what it waits for. Its hours over, the last send refused so        |
+ * |      | phone's key could not be checked             | ([Pending.refusal]) and `not_received`: surely not made            |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -137,9 +139,14 @@ object SignedDecision {
     const val RESEND_HOURS = 24
     const val RESEND_MS = RESEND_HOURS * 3_600_000L
 
-    /** SD14 (P311): how long a kept decision [method] with [args] is sent again: its kind's hours in [windows]; a change not taken late (SD20, SD24): at most the signature's seconds. */
-    fun resendMs(windows: DecisionWindows, method: String, args: Map<String, String?>): Long =
-        (windows.hours(method, args) * 3_600_000L).let { if (change(method) && !takenLate(windows, method, args)) minOf(it, windows.signalSeconds * 1000L) else it }
+    /** SD24: never longer (the owner, 23 December 2026), whatever the server's table says. */
+    private const val ADMIN_LATE_MS = 24 * 3_600_000L
+
+    /** SD14 (P311): how long a kept decision [method] with [args] is sent again: its kind's hours in [windows]; a change not taken late (SD20, SD24): at most the signature's seconds; one taken late: at most [ADMIN_LATE_MS]. */
+    fun resendMs(windows: DecisionWindows, method: String, args: Map<String, String?>): Long {
+        val hours = windows.hours(method, args) * 3_600_000L
+        return if (!change(method)) hours else minOf(hours, if (takenLate(windows, method, args)) ADMIN_LATE_MS else windows.signalSeconds * 1000L)
+    }
 
     /** SD3: the exact body: the arguments' JSON with sorted keys (core [Attendance.json]). */
     fun body(args: Map<String, String?>): String = Attendance.json(args.toSortedMap())
@@ -351,16 +358,24 @@ object SignedDecision {
     /**
      * SD25: what a kept block that was refused with [code] waits for, or null: a refusal that passes. Nothing else would send
      * the block again, and one that arrives later does no harm. Not a setting: it ends, as every other approval.
+     * [hasEmployee]: the start answer names the person's employee record; without one the server answers `no_check_in` too,
+     * and there is nobody to check in as. `key_check_unavailable` is not always a silent service: it may name no single
+     * key for this person, and that does not pass by itself, so the sentence names another way.
      */
-    fun waitsOn(item: Pending, code: String?): Told? {
+    fun waitsOn(item: Pending, code: String?, hasEmployee: Boolean = true): Told? {
         if (item.decision == null || item.method != AdminLists.BLOCK || late(item)) return null
-        return when (code) {
-            "no_check_in" -> told(item, "Not done yet: ${named(item)}. Check in first. It is kept and sent by itself after that, while the app is open.", ok = false)
-            // `key_check_unavailable`: the same service, asked for the phone's key by the guard.
-            "signin_service_error", "key_check_unavailable" -> told(item, "Not done yet: ${named(item)}. The login service did not answer. It is kept and sent again by itself while the app is open.", ok = false)
-            else -> null
+        val why = when (code) {
+            NO_CHECK_IN -> if (hasEmployee) "Check in first, then it is sent by itself while the app is open."
+                else "Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record."
+            "signin_service_error" -> "The login service did not answer. It is sent again by itself while the app is open."
+            "key_check_unavailable" -> "The company system could not check this phone's key. It is sent again by itself while the app is open. If it cannot wait, ask another admin to block the person."
+            else -> return null
         }
+        return told(item, "Not done yet: ${named(item)}. $why It is kept for up to ${within((item.limitMs ?: 0L).div(1000).toInt())} after your fingerprint.", ok = false)
     }
+
+    /** P172: the day's check-in is missing. */
+    const val NO_CHECK_IN = "no_check_in"
 
     /** SD22: the change as the fingerprint question named it, without its reason; kept for the screen only, never for a log or an alert. */
     fun about(question: String): String = Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
@@ -386,13 +401,13 @@ object SignedDecision {
 
     /**
      * SD22: `request_status` says [item] never arrived, and it cannot still be on its way: no send of it ever left the
-     * phone whole, or [usedLost]'s time has passed since the last send its limit allowed (a slow call answers
+     * phone whole, or its last one was refused for now ([Pending.refusal], SD25), or [usedLost]'s time has passed since the last send its limit allowed (a slow call answers
      * `not_received` too while it runs) and the server still keeps the ID ([keepDays]).
      */
     fun surelyNotMade(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?, keepDays: Int): Boolean {
         val more = item.limitMs ?: 0
         val last = item.copy(madeAt = item.madeAt + more, mark = item.mark?.let { it.copy(sinceBootMs = it.sinceBootMs + more) })
-        return item.unsent || (usedLost(last, now, offsetNowS, offsetAt) && !Outbox.tooOld(item.copy(limitMs = null), now.wallMs, keepDays))
+        return item.unsent || item.refusal != null || (usedLost(last, now, offsetNowS, offsetAt) && !Outbox.tooOld(item.copy(limitMs = null), now.wallMs, keepDays))
     }
 
     /** SD22: what the person is told; the button beside it opens the person or the setting ([Told.method], [Told.about]). */
@@ -468,10 +483,13 @@ object SignedDecision {
 
     /**
      * SD19 (b137, G2): the reminder while kept decisions wait to send and the app is not in front (rule 6: the count
-     * only, never a document, name or amount); null when none waits.
+     * only, never a document, name or amount); null when none waits. [checkIn]: how many of them wait for the day's check-in
+     * (SD25): opening the app alone does not send those.
      */
-    fun waitingWords(count: Int): String? = when {
+    fun waitingWords(count: Int, checkIn: Int = 0): String? = when {
         count <= 0 -> null
+        checkIn >= count -> "$count ${if (count == 1) "decision is" else "decisions are"} waiting to send. Your check-in is needed first."
+        checkIn > 0 -> "$count decisions are waiting to send. Open the app to send them. Your check-in is needed first for $checkIn."
         count == 1 -> "1 decision is waiting to send. Open the app to send it."
         else -> "$count decisions are waiting to send. Open the app to send them."
     }
@@ -492,17 +510,20 @@ object SignedDecision {
     /**
      * SD19: how many kept decisions still wait, and every kept one's own window end ([ends], 0: none; an ended one too,
      * until the open app told the person about it), so a later count leaves out those whose window ended
-     * ([stillWaiting]) and each window gets its own reminder ([nextReminder]).
+     * ([stillWaiting]) and each window gets its own reminder ([nextReminder]). [checkIn]: those of [ends] that wait for the
+     * day's check-in (SD25).
      */
-    data class Waiting(val count: Int, val ends: List<Long> = emptyList())
+    data class Waiting(val count: Int, val ends: List<Long> = emptyList(), val checkIn: List<Long> = emptyList())
 
     /**
      * SD19: the kept decisions among [items] (the outbox's, one person's) whose own window is still open at [nowMs] (the
-     * owner's review of P319: an ended one is never counted), their windows on the server offset [offsetNowS].
+     * owner's review of P319: an ended one is never counted), their windows on the server offset [offsetNowS]. SD24: a
+     * setting's or a block's window runs on the time since boot ([leftMs]), so its end is said on the wall clock of [now].
      */
-    fun waiting(items: List<Pending>, offsetNowS: Long?, nowMs: Long = Long.MIN_VALUE): Waiting {
-        val ends = items.filter { it.decision != null && !late(it) }.map { Outbox.deadline(it, offsetNowS) ?: 0L }
-        return Waiting(stillWaiting(ends, nowMs), ends)
+    fun waiting(items: List<Pending>, offsetNowS: Long?, now: ClockMark = ClockMark(Long.MIN_VALUE, 0, -1)): Waiting {
+        val kept = items.filter { it.decision != null && !late(it) }.map { it to if (change(it)) now.wallMs + leftMs(it, now, offsetNowS) else Outbox.deadline(it, offsetNowS) ?: 0L }
+        val ends = kept.map { it.second }
+        return Waiting(stillWaiting(ends, now.wallMs), ends, kept.filter { it.first.refusal == NO_CHECK_IN }.map { it.second })
     }
 
     /** SD19: how many of [ends] (0: no end) are still open at [nowMs]. */
@@ -515,7 +536,7 @@ object SignedDecision {
      * SD19: what the entry says while the kept decisions with the windows [ends] are on the phone: how many still wait;
      * when none does, how many ran out ([endedWords]); null: nothing is kept.
      */
-    fun awayWords(ends: List<Long>, nowMs: Long): String? = waitingWords(stillWaiting(ends, nowMs)) ?: endedWords(ends.count { it in 1..nowMs })
+    fun awayWords(ends: List<Long>, nowMs: Long, checkIn: List<Long> = emptyList()): String? = waitingWords(stillWaiting(ends, nowMs), stillWaiting(checkIn, nowMs)) ?: endedWords(ends.count { it in 1..nowMs })
 
     /**
      * SD19: every window ended. The first send's answer may have been lost, so a locked phone cannot tell whether the

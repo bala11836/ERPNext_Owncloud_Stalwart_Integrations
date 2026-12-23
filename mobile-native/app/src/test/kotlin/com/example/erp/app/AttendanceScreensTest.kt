@@ -2549,6 +2549,34 @@ class AttendanceScreensTest {
         }
     }
 
+    /** SD25: a kept block may wait for this very check-in: once it is saved, the outbox looks at what waits at once; with nothing waiting it is not asked. */
+    @Test
+    fun sd25_anOwnCheckInSavedDirectlySendsWhatWaitedForIt() = asksForARun(waits = true)
+
+    @Test
+    fun sd25_anOwnCheckInWithNothingWaitingAsksForNothing() = asksForARun(waits = false)
+
+    private fun asksForARun(waits: Boolean) {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        val before = SettingsInUse.windows
+        val asked = mutableListOf<Long>()
+        try {
+            SettingsInUse.windows = TestWindows.ALL
+            if (waits) assertTrue(box.keepDecision(com.example.erp.core.AdminLists.BLOCK, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to "req-1"), "req-1", "a.b", madeAt = steady.wallMs, mark = steady))
+            box.sendIn = { asked += it }
+            showOwn(Script(checkedIn, outbox = box))
+            tap("Check in")
+            shown("Checked in at 08:57. Waiting for approval.")
+            assertEquals(if (waits) listOf(com.example.erp.core.Spread.MIN_MS) else emptyList<Long>(), asked)
+        } finally {
+            SettingsInUse.windows = before
+            box.sendIn = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /**
      * b56 review B1, S2: "Try again" on a waiting check-in that gets "slow down" (429), a codeless 404 or a code the app
      * does not know never deletes it: it stays kept on the phone, said in the kept words, with no Discard.

@@ -237,6 +237,36 @@ class SignedDecisionTest {
         assertEquals(600, windows("signal_seconds" to 600).signalSeconds)
     }
 
+    /** SD24: a table that names the kind without its hours promises nothing; more than 24 hours is 24 (the owner, 23 December 2026). */
+    @Test
+    fun sd24_neverMoreThan24Hours_andWithoutItsHoursTheSignaturesSeconds() {
+        for (method in SignedDecision.ADMIN_LATE) {
+            for ((hours, ms) in listOf(72 to 24 * 3_600_000L, 24 to 24 * 3_600_000L, 6 to 6 * 3_600_000L, 0 to 0L)) assertEquals("$hours", ms, SignedDecision.resendMs(windows("hours" to mapOf("other" to 72, "admin_late" to hours)), method, emptyMap()))
+            val without = windows("hours" to mapOf("other" to 72), "signal_seconds" to 90)
+            assertEquals(90_000L, SignedDecision.resendMs(without, method, emptyMap()))
+            try {
+                SignedDecision.use(without)
+                assertEquals("and says so", SignedDecision.noAnswer(), SignedDecision.keptWords(method, emptyMap()))
+            } finally {
+                SignedDecision.use(DecisionWindows.NONE)
+            }
+        }
+        assertEquals("another approval keeps its kind's hours", 72 * 3_600_000L, SignedDecision.resendMs(windows(), OtherApprovals.DECIDE, emptyMap()))
+    }
+
+    /** SD25: "not finished" at the end only when the last send was refused for now; a send that began after that takes it back. */
+    @Test
+    fun sd25_aRefusedLastSendIsSurelyNotMade() {
+        val item = block().copy(limitMs = SignedDecision.RESEND_MS, offsetS = 0)
+        val end = ClockMark(t0 + SignedDecision.RESEND_MS, 1, 4) // a restart: nothing else is certain
+        assertFalse(SignedDecision.surelyNotMade(item, end, 0, null, 90))
+        assertTrue(SignedDecision.surelyNotMade(item.copy(refusal = "no_check_in"), end, 0, null, 90))
+        for ((before, words) in listOf<Pair<String?, String>>("no_check_in" to "Your change was not finished: ", null to "It could not be checked whether this was done: ")) for (code in listOf("decision_too_old", "signature_expired")) {
+            val told = (Outbox.settle(item.copy(refusal = before), result(Outcome.REFUSED), code) as Settled.Done).told.sentence
+            assertTrue("$code: $told", told.startsWith(words))
+        }
+    }
+
     /** SD24: an older server, and a computer's change, are never promised more than the signature's seconds, and are worded and ended so. */
     @Test
     fun sd24_onlyAServerThatTakesThemLateGetsTheLongTime_andNeverAComputersChange() {
@@ -281,13 +311,17 @@ class SignedDecisionTest {
         // The server says `no_check_in` with 403, the sign-in service's failures with 417.
         for (outcome in listOf(Outcome.NOT_ALLOWED, Outcome.REFUSED)) {
             for ((code, words) in listOf(
-                "no_check_in" to "Not done yet: Block this person now: Worker One. Check in first. It is kept and sent by itself after that, while the app is open.",
-                "signin_service_error" to "Not done yet: Block this person now: Worker One. The login service did not answer. It is kept and sent again by itself while the app is open.",
-                "key_check_unavailable" to "Not done yet: Block this person now: Worker One. The login service did not answer. It is kept and sent again by itself while the app is open.",
-            )) assertEquals(Settled.Keep(stop = false, soon = false, told = Told(id, words, ok = false, AdminLists.BLOCK)), settled(outcome, code, item))
+                "no_check_in" to "Not done yet: Block this person now: Worker One. Check in first, then it is sent by itself while the app is open. It is kept for up to 24 hours after your fingerprint.",
+                "signin_service_error" to "Not done yet: Block this person now: Worker One. The login service did not answer. It is sent again by itself while the app is open. It is kept for up to 24 hours after your fingerprint.",
+                "key_check_unavailable" to "Not done yet: Block this person now: Worker One. The company system could not check this phone's key. It is sent again by itself while the app is open. If it cannot wait, ask another admin to block the person. It is kept for up to 24 hours after your fingerprint.",
+            )) assertEquals(Settled.Keep(stop = false, soon = false, told = Told(id, words, ok = false, AdminLists.BLOCK), refusal = code), settled(outcome, code, item))
             for (code in listOf("last_admin", "own_request", "not_allowed", "key_suspended")) assertTrue(code, settled(outcome, code, item) is Settled.Done)
             for (other in listOf(item.copy(method = AdminPhone.SETTING_SET), item.copy(method = AdminLists.LIFT), block(), kept())) assertTrue(other.method, settled(outcome, "no_check_in", other) is Settled.Done)
         }
+        // The same code for a person with no employee record, who can never check in; the hours are the item's own.
+        val nobody = Outbox.settle(item.copy(limitMs = 6 * 3_600_000L), result(Outcome.NOT_ALLOWED), "no_check_in") { false } as Settled.Keep
+        assertEquals("Not done yet: Block this person now: Worker One. Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record. It is kept for up to 6 hours after your fingerprint.", nobody.told?.sentence)
+        assertEquals("only asked where it matters", settled(Outcome.REFUSED, "signin_service_error", item), Outbox.settle(item, result(Outcome.REFUSED), "signin_service_error") { error("asked") })
         assertEquals("Block this person now: Worker One. No answer yet.", SignedDecision.lateLine(item))
         assertEquals("Block this person now: Worker One. Still waiting on this phone.", SignedDecision.lateLine(item.copy(refused = "x")))
     }
@@ -472,13 +506,33 @@ class SignedDecisionTest {
         assertEquals("each one's own end", listOf(t0 + SignedDecision.RESEND_MS, t0 + 60_000 + SignedDecision.RESEND_MS), waiting.ends)
         assertEquals(KEPT_WORDS, SignedDecision.KEPT)
         // Owner's review of P319: one whose own window ended is not counted, now or later; its end is kept all the same.
-        val after = SignedDecision.waiting(listOf(kept(), later), null, t0 + SignedDecision.RESEND_MS + 1)
+        val after = SignedDecision.waiting(listOf(kept(), later), null, ClockMark(t0 + SignedDecision.RESEND_MS + 1, 0, -1))
         assertEquals(1, after.count)
         assertEquals(waiting.ends, after.ends)
         assertEquals(2, SignedDecision.stillWaiting(waiting.ends, t0))
         assertEquals("the first one ended", 1, SignedDecision.stillWaiting(waiting.ends, t0 + SignedDecision.RESEND_MS + 1))
         assertEquals(0, SignedDecision.stillWaiting(waiting.ends, t0 + 60_000 + SignedDecision.RESEND_MS))
         assertEquals("no end: still waiting", 1, SignedDecision.stillWaiting(listOf(0L), Long.MAX_VALUE))
+    }
+
+    /** SD19, SD24, SD25: a setting's or a block's end follows the time since boot, on the wall clock of now; one that waits for a check-in is said so. */
+    @Test
+    fun sd19_aLateChangesEndFollowsTheMovedClock_andACheckInIsNamed() {
+        val day = SignedDecision.RESEND_MS
+        val block = kept(AdminLists.BLOCK).copy(offsetS = 0, mark = ClockMark(t0, 1_000, 3), refusal = "no_check_in")
+        for (moved in listOf(9 * day, -9 * day)) {
+            val now = ClockMark(t0 + moved, 1_000 + 3_600_000, 3)
+            val waiting = SignedDecision.waiting(listOf(block, block.copy(refusal = null), block.copy(refusal = "signin_service_error")), 0, now)
+            assertEquals(3, waiting.count)
+            assertEquals(List(3) { now.wallMs + day - 3_600_000 }, waiting.ends)
+            assertEquals(waiting.ends.take(1), waiting.checkIn)
+        }
+        assertEquals("over is over", 0, SignedDecision.waiting(listOf(block), 0, ClockMark(t0 - day, 1_000 + day, 3)).count)
+        assertEquals("a restart: the server's offset", listOf(t0 + day), SignedDecision.waiting(listOf(block), 0, ClockMark(t0 + 1, 5, 4)).ends)
+        assertEquals("1 decision is waiting to send. Your check-in is needed first.", SignedDecision.awayWords(listOf(2_000L), 1_000, listOf(2_000L)))
+        assertEquals("2 decisions are waiting to send. Your check-in is needed first.", SignedDecision.awayWords(listOf(2_000L, 2_000L), 1_000, listOf(2_000L, 2_000L)))
+        assertEquals("3 decisions are waiting to send. Open the app to send them. Your check-in is needed first for 1.", SignedDecision.awayWords(listOf(2_000L, 2_000L, 0L), 1_000, listOf(2_000L)))
+        assertEquals("its window ended: the others only", "1 decision is waiting to send. Open the app to send it.", SignedDecision.awayWords(listOf(2_000L, 3_000L), 2_000, listOf(2_000L)))
     }
 
     /** P319 (M1): the count shown changes at the next window's end; when all ended, the entry says so and never vanishes unsaid. */

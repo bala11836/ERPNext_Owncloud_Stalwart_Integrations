@@ -285,7 +285,7 @@ class LateBlock(tools.AdminTools):
             self.made(ADMIN2, 'a' * 20)()
             self.made(ADMIN2, 'b' * 20)(hours=5)
         self.assertEqual(['just now' in each for each in told], [True, False])
-        self.assertIn('did it earlier', told[1])
+        self.assertIn('The admin did it earlier, and it was carried out only now.', told[1])  # by the outbox or a tap: never why
         self.assertNotIn(ADMIN2, str(told))
 
     def test_a_block_refused_for_now_uses_nothing_up_and_passes_later(self):

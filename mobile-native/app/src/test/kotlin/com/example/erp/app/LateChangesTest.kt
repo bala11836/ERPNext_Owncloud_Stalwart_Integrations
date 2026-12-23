@@ -59,6 +59,8 @@ class LateChangesTest {
         const val MADE = "The company system has your change: $NAMED. Open it to see how it is now."
         const val NOT_FINISHED_LATE = "Your change was not finished: $NAMED. It must reach the company system within 24 hours. Do it again when there is a connection."
         const val NOT_MADE_LATE = "Your change was not made: $NAMED. It must reach the company system within 24 hours. Do it again when there is a connection."
+        const val UNKNOWN_BLOCK = "It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm."
+        const val CHECK_IN_FIRST = "Not done yet: $NAMED. Check in first, then it is sent by itself while the app is open. It is kept for up to 24 hours after your fingerprint."
         const val MINUTE = 60_000L
         const val HOUR = 60 * MINUTE
 
@@ -563,8 +565,8 @@ class LateChangesTest {
     /** SD25: a kept block that arrives before the admin's check-in (the server says so with 403), or while the sign-in service is down, waits; told once; it goes at a later run. */
     @Test
     fun aLateBlockRefusedForNow_isToldOnce_andGoesByItselfLater() {
-        val checkIn = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true) to "Not done yet: $NAMED. Check in first. It is kept and sent by itself after that, while the app is open."
-        val service = Reply.Answer(417, "The sign-in service could not be read: down", mapOf("code" to "signin_service_error"), frappe = true) to "Not done yet: $NAMED. The login service did not answer. It is kept and sent again by itself while the app is open."
+        val checkIn = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true) to CHECK_IN_FIRST
+        val service = Reply.Answer(417, "The sign-in service could not be read: down", mapOf("code" to "signin_service_error"), frappe = true) to "Not done yet: $NAMED. The login service did not answer. It is sent again by itself while the app is open. It is kept for up to 24 hours after your fingerprint."
         for ((first, then) in listOf(checkIn to service, service to checkIn)) {
             signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
             later(20 * HOUR)
@@ -606,7 +608,7 @@ class LateChangesTest {
         later(HOUR)
         flush(refused)
         assertEquals("never past the hours", 1, refused.sent)
-        assertEquals("It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm.", box().told.single().sentence)
+        assertEquals("the server refused the last send, and has nothing", NOT_FINISHED_LATE, box().told.single().sentence)
         assertTrue(box().waiting.isEmpty())
         box().dismiss(id)
         // A setting ends; so does a block that an older server never takes late.
@@ -617,6 +619,53 @@ class LateChangesTest {
             assertEquals("Not accepted: $NAMED. Check in with your phone first.", box().told.single().sentence)
             assertTrue(box().waiting.isEmpty())
             box().dismiss(id)
+        }
+    }
+
+    /**
+     * SD25: refused all day and first looked at more than 15 minutes after its hours, also in a new process after a restart
+     * of the phone: "not finished". Only on the server's own last word: a send after the refusal whose answer was lost, or
+     * a server that cannot say, is never called so.
+     */
+    @Test
+    fun aBlockRefusedAllDay_seenLongAfterItsHours_wasNotFinished() {
+        val refused = Server(status("not_received"), change = Reply.Answer(403, "Check in with your phone first.", mapOf("code" to "no_check_in"), frappe = true))
+        for (restart in listOf(false, true)) for (lost in listOf(false, true)) {
+            signed(left = true, method = AdminLists.BLOCK, fields = BLOCKED)
+            repeat(3) { later(7 * HOUR); flush(refused) }
+            if (lost) flush(Server(status("not_received"), change = Reply.NoConnection("cut", sent = true)))
+            box().dismiss(id)
+            newProcess()
+            later(3 * HOUR + if (restart) 20 * MINUTE else MINUTE, boot = if (restart) clock.boot + 1 else clock.boot)
+            flush(Server(Reply.NoConnection("no signal")))
+            assertEquals("nothing is said before the server was asked", id, box().waiting.single().id)
+            assertTrue(box().told.isEmpty())
+            val server = Server(status("not_received"))
+            flush(server)
+            assertEquals("never sent past its hours", 0, server.sent)
+            assertEquals("restart $restart, lost $lost", if (lost) UNKNOWN_BLOCK else NOT_FINISHED_LATE, box().told.single().sentence)
+            box().dismiss(id)
+        }
+        // The process stopped while a send was on its way: the refusal before it says nothing of this one.
+        signed(left = true, method = AdminLists.BLOCK, fields = BLOCKED)
+        flush(refused)
+        assertEquals("no_check_in", box().waiting.single().refusal)
+        assertTrue(box().leaving(id))
+        assertNull(newProcess().waiting.single().refusal)
+        assertEquals("the line about the wait stays", CHECK_IN_FIRST, box().told.single().sentence)
+    }
+
+    /** SD25: an admin with no employee record is never told to check in. */
+    @Test
+    fun aBlockOfAnAdminWithoutAnEmployeeRecord_namesAnotherWay() {
+        try {
+            box().hasEmployee = { false }
+            signed(left = false, method = AdminLists.BLOCK, fields = BLOCKED)
+            flush(Server(status("not_received"), change = Reply.Answer(403, "x", mapOf("code" to "no_check_in"), frappe = true)))
+            assertEquals("Not done yet: $NAMED. Your account has no employee record, so you cannot check in. Ask another admin to block the person, and ask HR about your record. It is kept for up to 24 hours after your fingerprint.", box().told.single().sentence)
+            assertEquals(id, box().waiting.single().id)
+        } finally {
+            box().hasEmployee = { true }
         }
     }
 
@@ -688,9 +737,9 @@ class LateChangesTest {
     @Test
     fun theReminderCountsOnlyThoseThatStillGo() {
         signed(left = false)
-        assertEquals(0, SignedDecision.waiting(box().waiting, null, clock.wallMs).count)
+        assertEquals(0, SignedDecision.waiting(box().waiting, null, clock).count)
         for ((method, fields) in LATE_TOO) signed(left = false, method = method, fields = fields)
-        assertEquals(2, SignedDecision.waiting(box().waiting, null, clock.wallMs).count)
+        assertEquals(2, SignedDecision.waiting(box().waiting, null, clock).count)
     }
 
     @Test

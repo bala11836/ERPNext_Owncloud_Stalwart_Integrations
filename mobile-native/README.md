@@ -456,7 +456,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   Only from a server whose `decision_windows` names them `admin_late`, and never with `computer_request`; else the 2 minutes above.
   Named, noted before each send and ended as the changes above (`SignedDecision.change`), a block as "not finished"; their time runs
   on the time since boot, after a restart by the clock the server judges (`SignedDecision.leftMs`). A kept block refused `no_check_in`,
-  `signin_service_error` or `key_check_unavailable` stays, is told once and goes at a later run (SD25, `SignedDecision.waitsOn`); the reminder outside the app counts them. A setting that changed meanwhile: `lateStale`, with "Open".
+  `signin_service_error` or `key_check_unavailable` stays, is told once and goes at a later run (SD25, `SignedDecision.waitsOn`; an own check-in saved from the page asks for a run at once). Without an employee record
+  (`OutboxStore.hasEmployee`, from the start answer) it names another admin in place of the check-in. When its hours end and the server refused its last send so (`Pending.refusal`, cleared before every send), it was "not finished". The reminder outside the app counts them,
+  their ends on the time since boot, and names a needed check-in (a clock moved while the app is away is put right when it is next opened). A setting that changed meanwhile: `lateStale`, with "Open".
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn

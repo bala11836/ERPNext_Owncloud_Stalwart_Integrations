@@ -54,6 +54,8 @@ class DecisionReminder : JobService() {
         private const val PREFS = "decision-reminder"
         /** Each kept decision's own window end, comma-separated (0: none): times only, never content. */
         private const val ENDS = "ends"
+        /** Those of [ENDS] that wait for the day's check-in (SD25), the same way. */
+        private const val CHECK_IN = "check-in"
         /** The ends a sounding entry already reminded of, the same way: one reminder per window. */
         private const val REMINDED = "reminded"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -164,9 +166,9 @@ class DecisionReminder : JobService() {
             val app = context.applicationContext
             return alone(app) {
                 if (!Session.isOpen) return null
-                val waiting = SignedDecision.waiting(store.waiting, store.clockOffsetS, now())
+                val waiting = SignedDecision.waiting(store.waiting, store.clockOffsetS, store.phoneClock().copy(wallMs = now()))
                 if (waiting.ends.isEmpty()) return null.also { cancel(app) }
-                prefs(app).edit(commit = true) { putString(ENDS, waiting.ends.joinToString(",")) }
+                prefs(app).edit(commit = true) { putString(ENDS, waiting.ends.joinToString(",")); putString(CHECK_IN, waiting.checkIn.joinToString(",")) }
                 waiting
             }
         }
@@ -212,7 +214,7 @@ class DecisionReminder : JobService() {
             // entry shown goes. Every entry passes here. Asked without a lock: a wipe that hangs never holds this up.
             if (Account.signOutDue(app)) return false.also { cancel(app) }
             // Owner's review of P319: decisions whose own window ended are left out of the count.
-            val words = SignedDecision.awayWords(times(app, ENDS), now()) ?: return false.also { cancel(app) }
+            val words = SignedDecision.awayWords(times(app, ENDS), now(), times(app, CHECK_IN)) ?: return false.also { cancel(app) }
             if (!PhoneLock.hasKey(app) || !AlertCenter.allowed(app)) return false
             app.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "Approvals: waiting to send", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -228,7 +230,7 @@ class DecisionReminder : JobService() {
                 .setOnlyAlertOnce(true)
                 .setSilent(silent)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                // Safe to show in full on a locked phone: it holds nothing but a count.
+                // Safe to show in full on a locked phone: it holds nothing but a count, and that a check-in is needed (SD25).
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             NotificationManagerCompat.from(app).notify(ENTRY_ID, entry.build())
             return true

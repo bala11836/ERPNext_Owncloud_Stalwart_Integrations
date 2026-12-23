@@ -101,6 +101,10 @@ class OutboxStore private constructor(private val app: Context) {
     @Volatile
     var saved: (Pending) -> String? = { null }
 
+    /** SD25: whether the start answer names an employee record of the signed-in person; not known: true. */
+    @Volatile
+    var hasEmployee: () -> Boolean = { true }
+
     /** By method: the saves that send themselves ([Sender]); every other save goes through `Saver`. */
     @Volatile
     var senders: Map<String, Sender> = emptyMap()
@@ -292,12 +296,12 @@ class OutboxStore private constructor(private val app: Context) {
      * SD22: called before every send of a change (`SignedDecision.change`), by the outbox or by a screen: a kept one with
      * [id] may have left the phone from here on, also when the process stops in the middle; an earlier line about [id] is
      * out of date, but not the one that says what the kept one waits for (SD25, [Pending.refused]). False: it could not be written, so it must not be sent. Nothing kept, or a damaged outbox (it can
-     * tell nothing either): true.
+     * tell nothing either): true. The refusal of the send before says nothing of this one ([Pending.refusal]).
      */
     fun leaving(id: String): Boolean = change { now ->
         val waits = now.items.any { it.id == id && it.refused != null }
-        if (now.items.none { it.id == id && it.unsent } && (waits || now.told.none { it.id == id })) null
-        else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false) else it }, told = now.told.filterNot { it.id == id && !waits })
+        if (now.items.none { it.id == id && (it.unsent || it.refusal != null) } && (waits || now.told.none { it.id == id })) null
+        else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false, refusal = null) else it }, told = now.told.filterNot { it.id == id && !waits })
     } || unreadable // asked last: a lock meanwhile is "could not be written"
 
     /** SD22: the time of the kept change [id] is over. Read and closed under this store's lock, so a send noted meanwhile ([leaving]) counts. */
@@ -403,11 +407,13 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /** SD25: what a kept block waits for is told once, and again only when it waits for something else ([Pending.refused] holds what was said). Not parked: [lateOnes] sends it again. */
-    private fun waitsOn(told: Told) {
+    private fun waitsOn(told: Told, code: String?) {
         change { now ->
-            if (now.items.none { it.id == told.id && it.refused != told.sentence }) null
-            else now.copy(items = now.items.map { if (it.id == told.id) it.copy(refused = told.sentence) else it }, told = now.told.filterNot { it.id == told.id } + told)
+            val said = now.items.any { it.id == told.id && it.refused == told.sentence }
+            if (now.items.none { it.id == told.id }) null
+            else now.copy(items = now.items.map { if (it.id == told.id) it.copy(refused = told.sentence, refusal = code) else it }, told = if (said) now.told else now.told.filterNot { it.id == told.id } + told)
         }
+        DecisionReminder.changed(app, this, kept = false) // SD19: an entry already shown says that a check-in is needed
     }
 
     /** OB10: a new start answer: what was parked is sent again at the next pass (a new process starts unparked). */
@@ -663,7 +669,7 @@ class OutboxStore private constructor(private val app: Context) {
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
                 val results = ServerAttendance.nested(result.fields["results"])
-                val done = Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to results)) else null)
+                val done = Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to results)) else null, hasEmployee)
                 // SD22: a sheet partly done is told by its results too.
                 if (done is Settled.Done && (done.told.ok || (late && result.outcome == com.example.erp.core.Outcome.SAVED))) Settled.Done(toldBy(item, results, done.told)) else done
             }
@@ -674,7 +680,7 @@ class OutboxStore private constructor(private val app: Context) {
                     if (settled.stop) return again
                     held += item.doc
                     val waits = settled.told
-                    if (settled.soon) again = true else if (waits != null) waitsOn(waits) else park(item, answered)
+                    if (settled.soon) again = true else if (waits != null) waitsOn(waits, settled.refusal) else park(item, answered)
                 }
             }
         }
@@ -760,7 +766,7 @@ class OutboxStore private constructor(private val app: Context) {
                         .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
                         .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
                         .put("refused", item.refused ?: JSONObject.NULL).put("decision", item.decision ?: JSONObject.NULL)
-                        .put("about", item.about ?: JSONObject.NULL).put("unsent", item.unsent)
+                        .put("about", item.about ?: JSONObject.NULL).put("unsent", item.unsent).put("refusal", item.refusal ?: JSONObject.NULL)
                         .put("mark", item.mark?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
                         .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
                 )
@@ -785,6 +791,7 @@ class OutboxStore private constructor(private val app: Context) {
                         if (!o.has("refused") || o.isNull("refused")) null else o.getString("refused"),
                         if (!o.has("decision") || o.isNull("decision")) null else o.getString("decision"),
                         if (o.isNull("about")) null else o.getString("about"), o.optBoolean("unsent", false),
+                        if (o.isNull("refusal")) null else o.getString("refusal"),
                     )
                 }
             }

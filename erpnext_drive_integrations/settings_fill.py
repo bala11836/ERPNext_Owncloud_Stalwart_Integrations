@@ -1,0 +1,128 @@
+"""After every install and migrate: no settings page keeps an empty box whose setting has a default.
+
+Frappe writes a Single's defaults only when the page is first made, so a setting that comes with an update is stored
+empty on a site that has the page. Our code reads empty as the default, but the Desk sends an empty number box as 0,
+and a page whose range does not hold 0 then refuses every save. `fill` writes into each such box the value that applies
+now, asked from the page's own reader, so nothing that applies changes. It is not always the default: an empty number
+that is read as 0 where 0 is allowed is 0 in force (`rekey_auto`), and some values follow another box.
+
+Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
+never made (it loads all its defaults by itself, and one written row would end that).
+
+A new settings page is added to `PAGES` (tests/test_settings_fill.py fails without it). Field Face Settings and Thin
+Client Profile Settings have their own step. Written with AI assistance (Claude Code).
+"""
+import frappe
+
+
+def _phone_app():
+    # The defaults, not `values()`: a security box emptied around the page stays held and reported (check_settings).
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return {setting.key: setting.fallback() for setting in app_settings.SETTINGS}
+
+
+def _approvals():
+    from erpnext_drive_integrations.custom_hr import approval_rules, teams
+    return {approval_rules.field(key): value for key, value in teams.settings().items()}
+
+
+def _exceptions():
+    from erpnext_drive_integrations.custom_hr import attendance_exception
+    return attendance_exception.settings()
+
+
+def _sign_up():
+    from erpnext_drive_integrations.phone_app import signup
+    return signup.settings()
+
+
+def _crash():
+    from erpnext_drive_integrations.phone_app import crash
+    return crash.settings()
+
+
+def _file_links():
+    from erpnext_drive_integrations.file_links import service
+    return service.settings()
+
+
+def _outside_chat():
+    from erpnext_drive_integrations.outside_chat import service
+    return service.settings()
+
+
+def _notifications():
+    from erpnext_drive_integrations.notifications import mail, service
+    timing = service.timing()
+    return {**{key: getattr(timing, key) for key in service.SETTING_FIELDS}, **mail.numbers(),
+            **{key: mail._switch(key) for key in ('mail_alerts', 'mail_quiet_at_night')}}
+
+
+def _sign_in():
+    from erpnext_drive_integrations.portal import mobile, trace
+    return {'max_sign_in_days': mobile.max_sign_in_days(), 'trace_keep_days': trace.keep_days()}
+
+
+def _mail_check():
+    from erpnext_drive_integrations.onboarding import monitor
+    return monitor.settings()
+
+
+def _desk_web():
+    from erpnext_drive_integrations.portal import site_locale, web_app
+    return {**web_app.settings(), site_locale.FIELD: site_locale.settings()['name']}
+
+
+def _file_tabs():
+    from erpnext_drive_integrations.portal import file_tabs
+    return file_tabs.settings()
+
+
+# Each settings page and what applies on it now, {field: value}.
+PAGES = {
+    'Phone App Settings': _phone_app,
+    'Field Approval Settings': _approvals,
+    'Field Attendance Exception Settings': _exceptions,
+    'Phone Sign-up Settings': _sign_up,
+    'App Crash Settings': _crash,
+    'File Link Settings': _file_links,
+    'Outside Chat Settings': _outside_chat,
+    'Notification Service Settings': _notifications,
+    'Native Sign-in Settings': _sign_in,
+    'Mail Check Settings': _mail_check,
+    'Desk Web Settings': _desk_web,
+    'Desk File Tab Settings': _file_tabs,
+}
+
+
+def _text(value):
+    """As a Single holds it: a yes/no 1 or 0, a list one item a line, a time of day as text."""
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (list, tuple)):
+        return '\n'.join(value)
+    return value if isinstance(value, int) else str(value)
+
+
+def _fill_page(doctype, in_force):
+    if not frappe.db.exists('DocType', doctype):
+        return
+    stored = frappe.db.get_singles_dict(doctype)
+    if not stored:
+        return
+    empty = [field.fieldname for field in frappe.get_meta(doctype).fields
+             if field.default not in (None, '') and stored.get(field.fieldname) in (None, '')]
+    if empty:
+        values = in_force()
+        missing = {key: _text(values[key]) for key in empty if key in values}
+        if missing:
+            frappe.db.set_single_value(doctype, missing)
+
+
+def fill():
+    """after_install, after_migrate. A page that fails is logged; the others are still filled and the migrate goes on."""
+    for doctype, in_force in PAGES.items():
+        try:
+            _fill_page(doctype, in_force)
+        except Exception:  # noqa: BLE001 - an empty box must never stop a migrate
+            frappe.log_error(title=f'{doctype}: empty boxes not filled with their defaults')

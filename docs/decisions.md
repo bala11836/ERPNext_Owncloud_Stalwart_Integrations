@@ -14,10 +14,13 @@ discussion that led to a decision is not repeated here.
 - **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
   (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
   (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
-  gives nobody more than leaving the reason out did.
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
 - **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
 - **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
-  puts an approved zone back to `Proposed`, as it does without a reason.
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
 - **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
   [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
 

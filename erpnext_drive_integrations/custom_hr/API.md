@@ -3170,7 +3170,7 @@ approved zone, and a site without either keeps its point and radius. A refusal a
 - **A zone proposed by someone who may approve it is approved at once** when the proposal also meets that rule (the
   key phone, a `reason`, the guard passed; `propose_circle` and a zone walk's `close` take `reason`); otherwise it
   waits as `Proposed`, so proposing from a computer still works. Only `no_check_in`, `send_only` and
-  `signature_needed` (no `X-Signed-Decision` came with it) from the guard leave it waiting; any other refusal of the
+  `signature_needed` (no `X-Signed-Decision` came with it, or an empty or malformed one) from the guard leave it waiting; any other refusal of the
   guard (`away_today`, `key_suspended`, a signed decision that does not hold: `signature_invalid`,
   `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`) refuses the proposal itself and
   nothing is kept. The signature of a drawing or a walk (`signed`, `signature`) is not a signed decision: the phone app

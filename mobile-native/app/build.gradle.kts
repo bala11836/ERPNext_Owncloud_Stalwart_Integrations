@@ -315,8 +315,8 @@ android {
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(linkPath)) { "erpAppLinkPath must be a plain path" }
         buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         buildConfigField("String", "APP_LINK_PATH", "\"$linkPath\"")
-        // The chat sign-in's return (the owner, C2, 6 Dec 2026): an https App Link on the same host, path `/chat-signed-in` by
-        // default; no private scheme in any build. The manifest's filter takes the same value (chatLinkPath).
+        // The chat sign-in's return (the owner, C2, 6 Dec 2026), as registered for its client: an https address on the same host,
+        // path `/chat-signed-in` by default. The app reads it inside its own round; no link opens the app for it (P392).
         val chatLinkPath = providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(chatLinkPath) && chatLinkPath != linkPath) { "erpChatLinkPath must be a plain path of its own" }
         buildConfigField("String", "CHAT_LINK_PATH", "\"$chatLinkPath\"")
@@ -356,14 +356,12 @@ android {
         buildConfigField("boolean", "QR_ROUTE", (qrRoute == "on").toString())
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
-        manifestPlaceholders["chatLinkPath"] = chatLinkPath
-        // Mail (b61; plan #226): the mail sign-in's return, an https App Link on the same host, `/mail-signed-in` by
-        // default; the webmail's own client at the sign-in service (erpMailClientId) and the JMAP session address
+        // Mail (b61; plan #226): the mail sign-in's return, an https address on the same host, `/mail-signed-in` by
+        // default, read inside the app too (P392); the webmail's own client at the sign-in service (erpMailClientId) and the JMAP session address
         // (erpMailSession), both set privately, never in this repository. Either empty: Mail says "Open this on the web for now."
         val mailLinkPath = providers.gradleProperty("erpMailLinkPath").getOrElse("/mail-signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(mailLinkPath) && mailLinkPath != linkPath && mailLinkPath != chatLinkPath && mailLinkPath != "/erp-mobile-invite") { "erpMailLinkPath must be a plain path of its own" }
         buildConfigField("String", "MAIL_LINK_PATH", "\"$mailLinkPath\"")
-        manifestPlaceholders["mailLinkPath"] = mailLinkPath
         val mailClient = providers.gradleProperty("erpMailClientId").getOrElse("")
         require(Regex("[A-Za-z0-9_-]*").matches(mailClient)) { "erpMailClientId holds a character that does not belong in it" }
         buildConfigField("String", "MAIL_CLIENT_ID", "\"$mailClient\"")
@@ -742,7 +740,7 @@ tasks.register("checkReleaseContents") {
     val productionBuild = production
     val suffix = testSuffix
     val testNumber = testVersionCode.takeIf { testRelease }
-    val returnPaths = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
+    val linkPaths = setOf("${android.defaultConfig.manifestPlaceholders["appLinkPath"]}", "/erp-mobile-invite")
     val pnShipped = pnInBuild
     val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
@@ -820,10 +818,11 @@ tasks.register("checkReleaseContents") {
         val android = "http" + "://schemas.android.com/apk/res/android"
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
-        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each.
+        // P387, P392: a verified link opens the app for the ERP sign-in's return and an invitation, and for nothing else:
+        // chat's and mail's returns are read inside the app, so no other app or page can hand it one.
         val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
             .flatMap { f -> f.getElementsByTagName("data").let { d -> (0 until d.length).map { (d.item(it) as org.w3c.dom.Element).getAttributeNS(android, "path") } } }.toSet()
-        check(returns.containsAll(returnPaths)) { "No verified link in the release for these sign-in returns: ${returnPaths - returns}" }
+        check(returns == linkPaths) { "The release's verified links are $returns, not $linkPaths" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone

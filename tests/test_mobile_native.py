@@ -60,17 +60,15 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('<data android:path="${appLinkPath}" />', manifest)
         self.assertNotIn('/app/signed-in', manifest)
-        # The owner, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
-        # private scheme in any build (every <data android:scheme> is https).
+        # P392: the chat and mail clients' returns are read inside the app, so no link opens it for them; no private
+        # scheme in any build (every <data android:scheme> is https).
         self.assertIn('providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")', build)
-        self.assertIn('manifestPlaceholders["chatLinkPath"] = chatLinkPath', build)
-        chat = manifest.split('<data android:path="${chatLinkPath}" />')[0].rsplit('<intent-filter', 1)[1]
-        self.assertIn('android:autoVerify="true"', chat)
-        self.assertIn('<data android:scheme="https" />', chat)
-        self.assertIn('<data android:host="${appLinkHost}" />', chat)
+        self.assertEqual(re.findall(r'<data android:path="([^"]+)"', manifest), ['${appLinkPath}', '/erp-mobile-invite'])
+        self.assertNotRegex(build, r'manifestPlaceholders\["(chat|mail)LinkPath"\]')
+        self.assertIn('check(returns == linkPaths)', build)
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
+        self.assertNotRegex(activity, r'isChatReturn|isReturn|chatLink\.returned|mail\.returned')
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
@@ -834,7 +832,7 @@ class MobileNativeTests(unittest.TestCase):
         notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
         self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
         for arg in notes:
-            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop)'):
+            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop, host)'):
                 continue
             self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
             for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
@@ -1872,14 +1870,12 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Four verified App Links: the sign-in's return, the chat sign-in's return (the owner, C2), the mail sign-in's return
-        # (b61) and the sign-up's invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 4)
-        mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
-        self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', mail), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${mailLinkPath}')])
+        # Two verified App Links: the sign-in's return and the sign-up's invitation (P82, L9); chat's and mail's returns
+        # never leave the app (P392).
+        self.assertEqual(manifest.count('android:autoVerify='), 2)
         self.assertIn('MailLink.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -2128,7 +2124,9 @@ class MobileNativeTests(unittest.TestCase):
         # (a restored, older count would end every sign-in) and are replaced whole, in one move.
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('appKey.getAssertion(this@MainActivity, request, route = AppKey.Route.OWN, done = done)', main)
-        self.assertEqual(main.count('appKey.getAssertion('), 1)
+        # P392: and a chat or mail sign-in the person tapped, the same own sign-in through the one guard of every question.
+        self.assertIn('title, AppKey.Route.OWN) { o ->', main)
+        self.assertEqual(main.count('appKey.getAssertion('), 2)
         self.assertIn('Counters(java.io.File(app.noBackupFilesDir, COUNTERS))', key)
         self.assertIn('java.nio.file.StandardCopyOption.ATOMIC_MOVE', key)
         # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
@@ -2316,11 +2314,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
+        # Chat's client closes with the lock too (C6), and no build has a chat name until the server sends one (C5, P392).
         self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         # b58: the lanes' answers just read go last (core `Lanes` L5); the busy hold stays.
         self.assertIn('ChatStore.locked()\n        // b58 (core `Lanes` L5): the background answers just read go too; the server\'s busy hold stays.\n        APP_LANES.tap()\n        // b94: the private-network node stops (its state stays sealed in the safe for the next unlock).\n        PrivateLink.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart())\n', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.
@@ -2597,7 +2595,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', debug)
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', release.split('if (testRelease) {')[1].split('            }')[0])
         self.assertIn('check(pages.size == if (testNumber != null) 2 else 0)', build)
-        self.assertIn('check(returns.containsAll(returnPaths))', build)
+        self.assertIn('check(returns == linkPaths)', build)
         self.assertIn('if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res")', build)
         self.assertTrue((NATIVE / 'app/src/testRelease/res/drawable/ic_launcher_foreground.xml').is_file())
         for name in ('erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):

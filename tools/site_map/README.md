@@ -11,24 +11,24 @@ What is in the file (one PMTiles v3 file, a few MB for a box of 2 km x 2 km, zoo
 - the **building outlines** of the box from **Microsoft Global ML Building Footprints** (heights where measured), in
   the file's metadata (`buildings`, GeoJSON) for grey 3D blocks in the app. They end with the pictures they were made
   from (2018 to 2023 for most of India): a new site is not in them, and a few places have none at all;
-- **building heights** (`height_m`) where Microsoft has none: from **Google Open Buildings 2.5D Temporal**, the newest
-  year (2023). These are **estimates** by Google's model from satellite pictures, not survey heights; see "Heights". An
-  outline the tool cannot match to them gets no height;
-- **roads, water and green areas** from **OpenStreetMap**, cut out of a file made by Protomaps, so the app can draw a
-  sharp map: `roads` (lines, `class` major, minor or path; roads in tunnels and railways left out), `water` and `green`
-  (polygons), cut to the box. A road that crosses the edge of a source tile (about 1 km) comes as two lines that meet.
+- with `--basemap`, **roads, water and green areas** from **OpenStreetMap**, out of our own copy of a part of Protomaps' file
+  ("The roads copy" below), so the app can draw a sharp map: `roads` (lines, `class` major, minor or path; roads in tunnels
+  and railways left out), `water` and `green` (polygons), cut to the box. A road that crosses the edge of a source tile
+  (about 1 km) comes as two lines that meet. Without `--basemap` the map has none, and the tool says so;
+- with `--google-heights`, **building heights** (`height_m`) where Microsoft has none, from **Google Open Buildings 2.5D
+  Temporal**, the newest year (2023). **For the test site only** (owner, 24 December 2026, #225): production only on his
+  separate word. Off by default; without it nothing is asked of Google. See "Heights".
 
 A run takes three to four minutes, most of it the Sentinel-2 download.
 
-When the source of the building outlines, the roads or the heights does not answer or cannot be read, the tool stops and
-says which: the server keeps the map it has, which may have them. This holds for Microsoft's outlines too. With
-`--allow-missing` it makes the map without that part (for a first map, or when the source is gone for good), and with
-`--state-dir` it does not count the scene as done, so the next run makes the map again. To add roads and heights to a map the
-server already has before a newer scene comes, run once without `--state-dir`.
+When the source of the building outlines, of the heights, or our roads copy cannot be read, the tool stops and says which:
+the server keeps the map it has, which may have them. With `--allow-missing` it makes the map without that part (for a first
+map, or when the source is gone for good), and with `--state-dir` it does not count the scene as done, so the next run makes
+the map again. To add roads to a map the server already has before a newer scene comes, run once without `--state-dir`.
 
-## Heights
+## Heights (`--google-heights`, test site only)
 
-Each outline gets the **median** of Google's heights (points of 1 m) inside it, counting only points Google too sees as
+These are **estimates** by Google's model from satellite pictures, not survey heights. Each outline gets the **median** of Google's heights (points of 1 m) inside it, counting only points Google too sees as
 building (confidence 0.3 or more); less than half of the outline seen, or under 2 m: no height. The median, because the
 edge of an outline takes in the street or a taller neighbour, which moves a mean or a highest value.
 
@@ -72,11 +72,9 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
 - A building part is read up to its listed size (the index rounds it to one decimal) and unpacked line by line, to at
   most 20 times that. More, a part over 512 MB, one without a listed size, or a part or index (64 MB at most) that arrives
   cut off or cannot be read: no map is made, the server keeps its map (unless `--allow-missing`).
-- Without `--basemap`, the OpenStreetMap file (140 GB, all the world) is not downloaded: the tool asks for the parts it needs (at most 64
-  tiles and their directories), each at most 4 MB (32 MB unpacked) and refused unless the server answers exactly the part
-  asked for, of a file of the size its list gives. Its published checksum is of the whole file, so a part cannot be
-  checked against it.
-- Google's lists of height files are checked against the size and MD5 the bucket publishes. Of the height files (hundreds
+- The roads copy is a local file: it is refused when it is not basemap version 4 with the layers the tool reads, does not
+  cover the whole box, lacks a tile of it, or holds a part over 4 MB (32 MB unpacked). Nothing is asked of Protomaps.
+- With `--google-heights`, Google's lists of height files are checked against the size and MD5 the bucket publishes. Of the height files (hundreds
   of MB each) only the parts under the outlines are read, by HTTPS range requests through GDAL, as for the relief.
 - Every address of a picture or of buildings must be https; any other is refused.
 - The file's details (credits and building outlines) are measured before the upload: the server takes at most 8 MB of
@@ -100,18 +98,22 @@ the gateway's redirect, which would carry the token to the sign-in page).
 
 ## Use
 
-First make the roads file, once for all sites (OpenStreetMap, from Protomaps' newest daily file, named on
-https://maps.protomaps.com/builds ; `pmtiles` is one program, https://github.com/protomaps/go-pmtiles/releases ), and again
-when the roads have changed, for example every three months:
+### The roads copy
+
+Our own copy of a part of OpenStreetMap, made once for all sites by a person, on any computer (owner, 24 December 2026: never
+Protomaps' servers on each run; Protomaps asks the same). `pmtiles` is one program,
+https://github.com/protomaps/go-pmtiles/releases ; the newest daily file is named on https://maps.protomaps.com/builds :
 
 ```
-pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roads.pmtiles --bbox=<W,S,E,N around all sites>
+pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roads.new --bbox=<W,S,E,N around all sites>
+mv /opt/site-map/roads.new /opt/site-map/roads.pmtiles
 ```
 
-A city of 30 km x 33 km was 19 MB and took 17 seconds (24 December 2026). Each run then reads it with `--basemap`, without the
-network. Do not leave `--basemap` out in a scheduled job: the tool would read Protomaps' daily file each time, and Protomaps
-asks to copy it instead. That way is for a one-off. An extract that does not cover a site's whole box, was made with a
-lower `--maxzoom`, or is not of basemap version 4, is refused.
+A city of 30 km x 33 km was 19 MB and took 17 seconds (24 December 2026). Take a large area rather than one box per site:
+Protomaps then does not see where the sites are. Make it again about every three months, and when a new site lies outside it;
+every map file says from which day its roads are (`streets_source`).
+
+### A site's map
 
 ```
 /opt/site-map/.venv/bin/python tools/site_map/make_site_map.py --site <Field Site name> --center 17.4000,78.4000 \
@@ -121,7 +123,7 @@ lower `--maxzoom`, or is not of basemap version 4, is refused.
 
 `--bbox W,S,E,N` instead of `--center` (and `--size-km`, default 2); `--max-cloud 20` (percent); `--days 120`;
 `--min-zoom 10 --max-zoom 16` (16 at most); `--out file.pmtiles` to keep a copy; `--no-upload` to only write it;
-`--no-buildings`; `--allow-missing` (above). Every five days, by cron (one line per site):
+`--no-buildings`; `--allow-missing` and `--google-heights` (above). Every five days, by cron (one line per site):
 
 ```
 17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --basemap /opt/site-map/roads.pmtiles --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state

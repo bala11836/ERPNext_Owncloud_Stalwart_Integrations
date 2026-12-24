@@ -31,12 +31,13 @@
    attendance (site setting `drawn_needs_site_confirm`). When the check-in that confirmed it is rejected later, it
    always goes back to "not confirmed on site", until a check-in or a corner walk confirms it again.
 12. **Site maps (P298):** a map-maker job (any Linux machine; the owner decides where) builds each site's small map
-   file from the newest clear Sentinel-2 picture, open building outlines with their heights, roads, water and green
-   areas from OpenStreetMap and the ground's relief, and sends it to the
+   file from the newest clear Sentinel-2 picture, open building outlines, the ground's relief, and roads, water and green
+   areas from our own copy of OpenStreetMap (on the test site also Google's estimated building heights), and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
    **Privacy:** to build a site's map the map-maker sends that site's area (a box around it) to Earth Search (run
-   on AWS) to find the pictures, and fetches the picture, relief, building, road and height tiles of the area from public
-   storage on AWS S3, Microsoft Azure, Cloudflare (Protomaps) and Google Cloud. No person's location goes anywhere new: check-ins and walks stay on the company system.
+   on AWS) to find the pictures, and fetches the picture, relief and building tiles of the area from public storage on
+   AWS S3 and Microsoft Azure. The roads come from our own copy: Protomaps (Cloudflare) sees only the large area the copy
+   was made for, when it is made. Google Cloud sees a site's area only on the test site, with `--google-heights`. No person's location goes anywhere new: check-ins and walks stay on the company system.
 
 ## Logic
 | Rule | Decided by | When | Why |
@@ -68,8 +69,10 @@
 | A confirming walk's new shape goes back to the approver unless the walker may approve it | agent | 19 Dec 2026 | The approver approves the shape that counts |
 | A drawn zone is at most 200,000 m² (20 hectares), an admin setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner, MD (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
 | When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner, MD (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
-| Site maps from free open data only (Sentinel-2, Copernicus DEM, Microsoft building outlines), no Google, no AI sharpening; private per site; uploaded with a token that opens nothing else | MD, owner | 19 Dec 2026 | Free, offline, our own; Google's terms forbid tracing; sharpening invents detail |
-| Roads, water and green areas from OpenStreetMap and building heights from Google's open dataset (CC BY 4.0; not Google Maps) are added; the heights are Google's model estimates for 2023, missing where they cannot be matched to an outline; when a source fails the server keeps its map | agent, proposed; owner and MD to agree | 24 Dec 2026 | A 10 m picture is a blur when drawing; "no Google" above was about Google Maps, whose terms forbid tracing |
+| Site maps from free open data only (Sentinel-2, Copernicus DEM, Microsoft building outlines), no Google, no AI sharpening; private per site; uploaded with a token that opens nothing else | MD, owner | 19 Dec 2026 | Free, offline, our own; Google's terms forbid tracing; sharpening invents detail. **Changed on 24 December 2026:** "no Google" no longer holds for the test site's building heights (next lines) |
+| Site maps also have roads, water and green areas from OpenStreetMap, read from our own regional copy of the Protomaps file, never from Protomaps' servers on each run | owner, MD (#225, 8029228636) | 24 Dec 2026 | A 10 m picture is a blur when drawing |
+| Building heights from Google's open dataset (Open Buildings 2.5D, CC BY 4.0; not Google Maps), estimates for 2023: **test site only** (`--google-heights`, off by default); production only on the owner's separate word. Changes "no Google" of 19 December for the test site | owner, MD (#225, 8029228636) | 24 Dec 2026 | So the MD can judge them by eye |
+| When a source the map-maker was told to use fails, the server keeps its map (`--allow-missing` makes one without that part) | agent | 24 Dec 2026 | A fuller map is not replaced by a poorer one |
 
 ## Code
 - Rules: `custom_hr/site_boundary.py`. Calls: `custom_hr/site_boundary_service.py` (`issue_token`, `cancel_token`,

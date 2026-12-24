@@ -285,8 +285,6 @@ class Buildings(unittest.TestCase):
                     mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
                     mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
                     mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
-                    mock.patch.object(m, 'fetch_streets', return_value={}), \
-                    mock.patch.object(m, 'estimated_heights', return_value=('2023', {})), \
                     mock.patch.object(m, 'fetch_buildings', return_value=buildings), contextlib.redirect_stdout(out):
                 path = Path(folder) / 'map.pmtiles'
                 args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--no-upload', '--out', str(path)])
@@ -463,43 +461,28 @@ def world_file(tiles, leaf=False, box=(-180, -85, 180, 85), zoom=15, filled=BOX,
             + root).ljust(head, b'\0') + details + leaves + bytes(data)
 
 
-class Ranged(io.BytesIO):
-    length = 0
-
-    def __init__(self, body, headers=()):
-        super().__init__(body)
-        self.headers = dict(headers)
-
-
-def serving(files, asked=None):
-    """FETCHER.open for these addresses; a range request gets its part, as a real server answers."""
-    def opened(request, timeout=None):
-        url = request if isinstance(request, str) else request.full_url
-        if asked is not None:
-            asked.append(url)
-        body = files[url.split('?')[0]]
-        part = None if isinstance(request, str) else request.get_header('Range')
-        if not part:
-            return Ranged(body)
-        a, b = (int(v) for v in part.removeprefix('bytes=').split('-'))
-        return Ranged(body[a:b + 1], {'Content-Range': f'bytes {a}-{b}/{len(body)}'})
-    return mock.patch.object(m.FETCHER, 'open', side_effect=opened)
+def serving(files):
+    """FETCHER.open for these addresses, each answered whole."""
+    return mock.patch.object(m.FETCHER, 'open', side_effect=lambda url, timeout=None: io.BytesIO(files[url.split('?')[0]]))
 
 
 class Streets(unittest.TestCase):
-    """Roads, water and green areas (OpenStreetMap, Protomaps' daily file). These fail if one is cut wrongly at the box,
-    gets the wrong class, or if a wrong or endless answer is taken for "no roads here"."""
+    """Roads, water and green areas (OpenStreetMap, our own copy of a part of Protomaps' file). These fail if one is cut
+    wrongly at the box, gets the wrong class, if a wrong or endless file is taken for "no roads here", or if anything is
+    asked of a server."""
 
-    def files(self, world):
-        name = '20261223.pmtiles'
-        builds = [{'key': '20261224.pmtiles', 'size': 5, 'version': '5.0.0'}, {'key': name, 'size': len(world), 'version': '4.15.2'},
-                  {'key': '20261222.pmtiles', 'size': 5, 'version': '4.15.2'}, {'key': '../x.pmtiles', 'size': 5, 'version': '4.1.0'}]
-        return {m.BASEMAP_BUILDS: json.dumps(builds).encode(), m.BASEMAP + name: world}
+    def read(self, world, box=BOX):
+        """read_streets() of this file; the network is off."""
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(m.FETCHER, 'open', side_effect=AssertionError('no network')):
+            path = Path(folder) / 'roads.pmtiles'
+            path.write_bytes(world)
+            return m.read_streets(box, str(path))
 
     def test_the_box_s_roads_water_and_green_areas(self):
         for leaf in (False, True):
-            with self.subTest(leaf=leaf), serving(self.files(world_file({TILE: CITY}, leaf))):
-                got = m.fetch_streets(BOX)
+            with self.subTest(leaf=leaf):
+                got = self.read(world_file({TILE: CITY}, leaf))
             self.assertIn('OpenStreetMap of 2026-12-23', got['streets_source'])
             roads = got['roads']['features']
             self.assertEqual([r['properties'] for r in roads], [{'class': 'major'}, {'class': 'minor'}, {'class': 'path'}],
@@ -534,42 +517,37 @@ class Streets(unittest.TestCase):
         self.assertEqual([len(small[k]['features']) for k in m.STREETS], [0, 0, 0])
 
     def test_a_large_box_is_read_coarser(self):
-        asked = []
         large = m.bbox_from_center(17.4, 78.4, 20)
-        with serving(self.files(world_file({TILE: CITY}, filled=large)), asked):
-            m.fetch_streets(large)
-        self.assertLessEqual(len(asked), m.BASEMAP_TILES + 4)
-        self.assertEqual({a for a in asked if a.startswith(m.BASEMAP)}, {m.BASEMAP + '20261223.pmtiles'},
-                         'the newest one whose layers are known')
+        with mock.patch.object(m, 'streets_of', return_value={}) as given:
+            self.read(world_file({TILE: CITY}, filled=large), large)
+        tiles = given.call_args.args[0]
+        self.assertTrue(16 < len(tiles) <= m.BASEMAP_TILES and {z for z, _, _ in tiles} == {13}, sorted(tiles)[:1])
 
-    def test_a_local_extract_is_read_without_the_network(self):
-        never = mock.patch.object(m.FETCHER, 'open', side_effect=AssertionError('no network'))
-        with tempfile.TemporaryDirectory() as folder, never:
-            path = Path(folder) / 'roads.pmtiles'
-            path.write_bytes(world_file({TILE: CITY}, box=(78, 17, 79, 18)))
-            got = m.fetch_streets(BOX, str(path))
-            self.assertEqual((len(got['roads']['features']), 'of 2026-12-23' in got['streets_source']), (3, True))
-            for why, world, box in (('the site is not in it', world_file({TILE: CITY}, box=(78, 17, 79, 18)), (77.99, 17.4, 78.01, 17.41)),
-                                    ('made with a lower zoom', world_file({TILE: CITY}, zoom=14), BOX),
-                                    ('cut off', world_file({TILE: CITY})[:-9], BOX), ('empty', b'', BOX)):
-                path.write_bytes(world)
-                with self.subTest(why=why), self.assertRaises(m.Refused):
-                    m.fetch_streets(box, str(path))
-
-    def test_another_version_a_renamed_layer_or_a_missing_tile_is_never_no_roads(self):
-        # The recheck of 4156dc8d3: such a file gave 0 roads without a word, and a fuller map would have been replaced.
+    def test_a_wrong_file_is_refused_never_no_roads(self):
+        # The recheck of 4156dc8d3: another version or layer name gave 0 roads without a word, and a fuller map would have
+        # been replaced.
         renamed = [dict(layer, id='streets') if layer['id'] == 'roads' else layer for layer in DETAILS['vector_layers']]
         no_kind = [dict(layer, fields={'class': 'String'}) for layer in DETAILS['vector_layers']]
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'roads.pmtiles'
-            for why, world, words in (('version 5', world_file({TILE: CITY}, version='5.0.0'), 'not a Protomaps basemap of version 4'),
-                                      ('no version', world_file({TILE: CITY}, version=None), 'not a Protomaps basemap of version 4'),
-                                      ('a renamed layer', world_file({TILE: CITY}, vector_layers=renamed), 'the layers this tool knows'),
-                                      ('a renamed key', world_file({TILE: CITY}, vector_layers=no_kind), 'the layers this tool knows'),
-                                      ('a missing tile', world_file({TILE: CITY}, filled=None), 'lacks the tile 15/')):
-                path.write_bytes(world)
-                with self.subTest(why=why), self.assertRaisesRegex(m.Refused, words):
-                    m.fetch_streets(BOX, str(path))
+        good, form = world_file({TILE: CITY}), 'not in the form'
+        self.assertEqual(len(self.read(world_file({TILE: CITY}, box=(78, 17, 79, 18)))['roads']['features']), 3)
+        for why, world, words in (('the site is not in it', world_file({TILE: CITY}, box=(78.4, 17, 79, 18)), 'cover the whole box'),
+                                  ('made with a lower zoom', world_file({TILE: CITY}, zoom=14), 'cover the whole box'),
+                                  ('version 5', world_file({TILE: CITY}, version='5.0.0'), 'not a Protomaps basemap of version 4'),
+                                  ('no version', world_file({TILE: CITY}, version=None), 'not a Protomaps basemap of version 4'),
+                                  ('a renamed layer', world_file({TILE: CITY}, vector_layers=renamed), 'the layers this tool knows'),
+                                  ('a renamed key', world_file({TILE: CITY}, vector_layers=no_kind), 'the layers this tool knows'),
+                                  ('a missing tile', world_file({TILE: CITY}, filled=None), 'lacks the tile 15/'),
+                                  ('cut off', good[:-9], 'cut off'), ('empty', b'', 'larger than it may be'),
+                                  ('another file', b'<html>'.ljust(20000), form),
+                                  ('not vector tiles', good[:99] + b'\x03' + good[100:], form)):
+            with self.subTest(why=why), self.assertRaisesRegex(m.Refused, words):
+                self.read(world)
+        with mock.patch.object(m, 'MAX_PIECE', 1000), self.assertRaisesRegex(m.Refused, 'larger than it may be'):
+            self.read(good)
+        with mock.patch.object(m, 'MAX_PIECE_UNPACKED', 1000), self.assertRaises(m.Refused):
+            m.unpacked(gzip.compress(b' ' * 100_000), 'a tile')
+        with self.assertRaises((ValueError, IndexError)):
+            list(m.tile_features(CITY[:-3]))
 
     def test_an_endless_number_is_refused(self):
         # The review of 6015d6718: a number had no limit, so a hostile tile of one long number took hours.
@@ -578,30 +556,6 @@ class Streets(unittest.TestCase):
             m.read_varint(b'\xff' * 10 + b'\x01', 0)
         with self.assertRaises(ValueError):
             list(m.tile_features(b'\xff' * 4_000_000))
-
-    def test_a_wrong_answer_is_refused_never_no_roads(self):
-        world = world_file({TILE: CITY})
-        url = m.BASEMAP + '20261223.pmtiles'
-        good = self.files(world)
-        for why, files in (('another page', {**good, url: b'<html>'.ljust(20000)}), ('no known file', {**good, m.BASEMAP_BUILDS: b'[]'}),
-                           ('changed meanwhile', {**good, url: world + b'x'}),
-                           ('not vector tiles', {**good, url: world[:99] + b'\x03' + world[100:]})):
-            with self.subTest(why=why), serving(files), self.assertRaises(m.Refused):
-                m.fetch_streets(BOX)
-        whole_file = lambda request, timeout=None: Ranged(world)  # noqa: E731  a server that ignores the range
-        with mock.patch.object(m.FETCHER, 'open', whole_file), self.assertRaises(m.Refused):
-            m.ranged(url, 0, 10, len(world), 'a tile')
-        never = mock.Mock(side_effect=AssertionError('nothing is asked for'))
-        with mock.patch.object(m.FETCHER, 'open', never):
-            for at, length in ((0, m.MAX_PIECE + 1), (0, 0)):
-                with self.assertRaises(m.Refused):
-                    m.ranged(url, at, length, 1 << 40, 'a tile')
-            with self.assertRaises(m.Refused):
-                m.ranged('http://example.org/x', 0, 10, 100, 'a tile')
-        with mock.patch.object(m, 'MAX_PIECE_UNPACKED', 1000), self.assertRaises(m.Refused):
-            m.unpacked(gzip.compress(b' ' * 100_000), 'a tile')
-        with self.assertRaises((ValueError, IndexError)):
-            list(m.tile_features(CITY[:-3]))
 
 
 def height_list(**changes):
@@ -750,15 +704,16 @@ class Extras(unittest.TestCase):
                       'CC BY 4.0, https://creativecommons.org/licenses/by/4.0/'):
             self.assertIn(words, credit)
 
-    def made(self, streets, heights, outlines=None, *options):
+    def made(self, streets, heights, outlines=None, *options, switches=('--basemap', 'roads.pmtiles', '--google-heights')):
         """make() with these sources: the file's details, what was said, and whether the scene was kept as done."""
-        args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org', *options])
+        args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org',
+                                      *switches, *options])
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(m, 'stac_search', return_value=stac()), \
                 mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
                 mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
                 mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
                 mock.patch.object(m, 'fetch_buildings', **(outlines or {'return_value': self.buildings})), \
-                mock.patch.object(m, 'fetch_streets', **streets) as asked, mock.patch.object(m, 'estimated_heights', **heights), \
+                mock.patch.object(m, 'read_streets', **streets) as read, mock.patch.object(m, 'estimated_heights', **heights), \
                 mock.patch.object(m, 'read_token', return_value=TOKEN), \
                 mock.patch.object(m, 'upload', return_value={'version': 1}) as sent, \
                 contextlib.redirect_stdout(io.StringIO()) as said:
@@ -769,17 +724,33 @@ class Extras(unittest.TestCase):
                 sent.assert_not_called()
                 self.assertEqual(os.listdir(folder), [])
                 raise
-            self.assertEqual(asked.call_args.args[1], args.basemap)
+            self.assertEqual([call.args[1] for call in read.call_args_list], [args.basemap] if args.basemap else [])
             return read_pmtiles(sent.call_args.args[2])['metadata'], said.getvalue(), bool(os.listdir(folder))
 
     def test_a_height_of_the_outlines_own_stays_and_the_others_are_estimated(self):
-        meta, said, kept = self.made({'return_value': self.streets}, {'return_value': ('2023', {1: 12.5})}, None,
-                                     '--basemap', 'roads.pmtiles')
+        meta, said, kept = self.made({'return_value': self.streets}, {'return_value': ('2023', {1: 12.5})})
         self.assertEqual([f['properties'] for f in meta['buildings']['features']], [{'height_m': 7.2}, {}, {'height_m': 12.5}])
         self.assertIn('Model estimates: Google Open Buildings 2.5D Temporal Dataset 2023', meta['heights_source'])
         self.assertIn('estimates adapted from Google', meta['attribution'])
         self.assertIn('3 buildings (2 with a height), 3 roads, 1 water and 1 green areas', said)
         self.assertTrue(kept)
+
+    def test_without_the_switches_nothing_is_asked_of_google_or_protomaps(self):
+        # The owner, 24 December 2026 (#225): roads only from our own copy; Google's heights for the test site only.
+        never = {'side_effect': AssertionError('not asked for')}
+        meta, said, kept = self.made(never, never, switches=())
+        self.assertIn('no --basemap: the map is made without roads, water and green areas\n', said)
+        self.assertFalse({'roads', 'water', 'green', 'heights_source', 'streets_source'} & set(meta))
+        self.assertEqual([f['properties'] for f in meta['buildings']['features']], [{'height_m': 7.2}, {}, {}])
+        self.assertTrue(kept, 'a scheduled job of before goes on as it was')
+        for switches, there in ((('--basemap', 'roads.pmtiles'), (True, False)), (('--google-heights',), (False, True))):
+            with self.subTest(switches=switches):
+                meta, said, kept = self.made({'return_value': self.streets} if there[0] else never,
+                                             {'return_value': ('2023', {1: 12.5})} if there[1] else never, switches=switches)
+                self.assertEqual((('roads' in meta, 'heights_source' in meta), 'no --basemap' in said), (there, not there[0]))
+        source = Path(m.__file__).read_text(encoding='utf-8')
+        self.assertEqual(source.count('build.protomaps.com'), 1, 'named as the origin in the file, never opened')
+        self.assertIn('TEST SITE ONLY (owner, 24 December 2026)', ' '.join(m.parser().format_help().split()))
 
     def test_a_source_that_fails_keeps_the_server_s_map_unless_allowed(self):
         good = ({'return_value': self.streets}, {'return_value': ('2023', {})}, {'return_value': self.buildings})

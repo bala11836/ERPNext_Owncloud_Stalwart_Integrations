@@ -1923,9 +1923,9 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "evaluating",
-      "note": "proposed on 24 December 2026, waits for the owner; roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
-      "not_watched": "open data read at each run"
+      "status": "adopted",
+      "note": "agreed: owner, 24 December 2026 (#225, 8029228636); roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
+      "not_watched": "open data, read from our own regional copy, renewed by hand about every three months"
     },
     {
       "name": "Protomaps basemap (daily vector file)",
@@ -1934,12 +1934,12 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "evaluating",
+      "status": "adopted",
       "also": [
         "https://build.protomaps.com"
       ],
-      "note": "proposed on 24 December 2026, waits for the owner; the OpenStreetMap data comes out of an extract of its daily file (basemap version 4, zoom 15), made once with `pmtiles extract` for all sites, as its makers ask instead of linking to the daily files (https://docs.protomaps.com/basemaps/downloads); without an extract the tool reads the box's parts of the newest one, for a one-off. No account. Read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications",
-      "not_watched": "open data read at each run; the tool refuses a file, daily or local, that is not basemap version 4 with the layers it reads"
+      "note": "agreed: owner, 24 December 2026 (#225, 8029228636); the OpenStreetMap data comes out of our own regional copy of its daily file (basemap version 4, zoom 15), made with `pmtiles extract` for all sites; never read from its servers by the tool. No account. Read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications",
+      "not_watched": "open data, our own copy renewed by hand; the tool refuses a copy that is not basemap version 4 with the layers it reads"
     },
     {
       "name": "go-pmtiles (the pmtiles program)",
@@ -1948,8 +1948,9 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "evaluating",
-      "note": "proposed on 24 December 2026, waits for the owner; run by hand to cut the roads file for all sites out of Protomaps' daily file; tried with 1.31.2 (its SHA-256 as GitHub publishes it); not part of the map-maker"
+      "status": "adopted",
+      "note": "agreed: owner, 24 December 2026 (#225, 8029228636); run by hand to make our own copy of the roads for all sites out of Protomaps' daily file; tried with 1.31.2 (its SHA-256 as GitHub publishes it); not part of the map-maker",
+      "not_watched": "run by hand about every three months; take the newest release then and check its SHA-256"
     },
     {
       "name": "Google Open Buildings 2.5D Temporal Dataset",
@@ -1962,8 +1963,8 @@
       "also": [
         "https://arxiv.org/abs/2310.11622"
       ],
-      "note": "proposed on 24 December 2026, waits for the owner; building heights (model estimates for 2023, at most 100 m; its 1.5 m error was checked in North America, Europe and Japan only), read inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
-      "not_watched": "open data read at each run; the newest year in the bucket is used"
+      "note": "on trial, for the test site only (`--google-heights`, off by default), agreed: owner, 24 December 2026 (#225, 8029228636); production only on his separate word; building heights (model estimates for 2023, at most 100 m; its 1.5 m error was checked in North America, Europe and Japan only), read inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
+      "not_watched": "open data read at each run with the switch; the newest year in the bucket is used"
     },
     {
       "name": "Overture Maps buildings",

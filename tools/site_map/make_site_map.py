@@ -13,9 +13,11 @@ The phone app shows this file under the fence drawing screen (MapLibre), offline
 3. shades them with the ground's relief from the Copernicus DEM GLO-30 (30 m; read by HTTP range requests through
    GDAL: the bucket publishes no checksum per file);
 4. adds the building outlines (and heights where known) of Microsoft's Global ML Building Footprints for the box to
-   the file's metadata, for 3D blocks in the app (its index lists each part's size, no checksum), with heights
-   estimated by Google (Open Buildings 2.5D Temporal) where they come without;
-5. adds the box's roads, water and green areas from OpenStreetMap (Protomaps' daily vector file, only the parts needed);
+   the file's metadata, for 3D blocks in the app (its index lists each part's size, no checksum); with
+   `--google-heights` (test site only, owner, 24 December 2026) also heights estimated by Google (Open Buildings 2.5D
+   Temporal) where they come without;
+5. with `--basemap`, adds the box's roads, water and green areas from OpenStreetMap, out of our own copy of a part of
+   Protomaps' vector file (a local file, never their servers);
 6. writes one PMTiles v3 file with the credits, and sends it to the server with an upload token that can do nothing
    else (`custom_hr.site_map.upload`).
 
@@ -379,42 +381,15 @@ def fetch_buildings(bbox, index_url=BUILDINGS_INDEX):
         raise Refused(f'a building part cannot be read ({type(error).__name__}); the server keeps its current map')
 
 
-# ---------- roads, water and green areas: OpenStreetMap, cut out of Protomaps' daily world file ----------
+# ---------- roads, water and green areas: OpenStreetMap, out of our own copy of a part of Protomaps' file ----------
 
-BASEMAP_BUILDS = 'https://build-metadata.protomaps.dev/builds.json'
-BASEMAP = 'https://build.protomaps.com/'
 BASEMAP_ZOOM = 15  # its finest zoom: about 0.3 m per step
-BASEMAP_TILES = 64  # a box over more tiles than this is read one zoom coarser: never thousands of small requests
-AGENT = {'User-Agent': 'site-map-maker/1'}  # what we are; the file's server refuses Python's default name (403)
+BASEMAP_TILES = 64  # a box over more tiles than this is read one zoom coarser: less detail, no more data
 MAX_PIECE = 4 << 20  # the most one packed directory or tile may be (24 December 2026: a city centre's largest was 41 KB)
 MAX_PIECE_UNPACKED = 32 << 20
 ROAD_CLASS = {'highway': 'major', 'major_road': 'major', 'minor_road': 'minor', 'path': 'path'}  # rail, ferry: left out
 GREEN = {'park', 'garden', 'grass', 'forest', 'wood', 'scrub', 'meadow', 'orchard', 'farmland', 'golf_course',
          'recreation_ground', 'cemetery', 'national_park', 'nature_reserve', 'pitch', 'wetland'}
-
-
-def newest_build(builds):
-    """(name, size) of the newest daily file with the layers this tool knows (basemap version 4)."""
-    usable = [(b['key'], b['size']) for b in builds
-              if re.fullmatch(r'\d{8}\.pmtiles', str(b.get('key'))) and str(b.get('version')).startswith('4.')
-              and isinstance(b.get('size'), int)]
-    if not usable:
-        raise Refused('no daily OpenStreetMap file with the layers this tool knows')
-    return max(usable)
-
-
-def ranged(url, at, length, total, what):
-    """`length` bytes at `at` of a file of `total` bytes: exactly those, or refused (never the whole file)."""
-    if not 0 < length <= MAX_PIECE:
-        raise Refused(f'{what} is larger than it may be')
-    request = urllib.request.Request(https_only(url), headers={**AGENT, 'Range': f'bytes={at}-{at + length - 1}'})
-    with FETCHER.open(request, timeout=60) as answer:
-        if answer.headers.get('Content-Range') != f'bytes {at}-{at + length - 1}/{total}':
-            raise Refused(f'{what} is not the part that was asked for')
-        data = whole(answer, length, what)
-    if len(data) != length:
-        raise Refused(f'{what} arrived cut off')
-    return data
 
 
 def unpacked(data, what):
@@ -656,29 +631,21 @@ def streets_of(tiles, bbox):
     return {name: {'type': 'FeatureCollection', 'features': features} for name, features in out.items()}
 
 
-def fetch_streets(bbox, extract=None):
-    """The box's roads, water and green areas, and the date of the data (`streets_source`): out of `extract`, a local file
-    made once with `pmtiles extract` (the normal way), or out of Protomaps' newest daily file (a one-off)."""
+def read_streets(bbox, copy):
+    """The box's roads, water and green areas, and the date of the data (`streets_source`), out of `copy`: our own copy of
+    a part of Protomaps' file, made with `pmtiles extract` (README.md). Nothing is asked of their servers."""
     zoom = next(z for z in range(BASEMAP_ZOOM, -1, -1) if len(tiles_for(bbox, z, z)) <= BASEMAP_TILES)
-    if extract:
-        with open(extract, 'rb') as file:
-            def read(at, length, what):
-                if not 0 < length <= MAX_PIECE:
-                    raise Refused(f'{what} is larger than it may be')
-                file.seek(at)
-                data = file.read(length)
-                if len(data) != length:
-                    raise Refused(f'{what} is cut off')
-                return data
-            return _streets(read, os.path.getsize(extract), bbox, zoom)
-    with FETCHER.open(urllib.request.Request(BASEMAP_BUILDS, headers=AGENT), timeout=60) as answer:
-        name, total = newest_build(json.loads(whole(answer, MAX_PIECE, 'the list of OpenStreetMap files')))
-    return _streets(lambda at, length, what: ranged(BASEMAP + name, at, length, total, what), total, bbox, zoom)
-
-
-def _streets(read, total, bbox, zoom):
-    tile, date = basemap_reader(read, total, bbox, zoom)
-    tiles = {key: tile(*key) for key in tiles_for(bbox, zoom, zoom)}
+    with open(copy, 'rb') as file:
+        def read(at, length, what):
+            if not 0 < length <= MAX_PIECE:
+                raise Refused(f'{what} is larger than it may be')
+            file.seek(at)
+            data = file.read(length)
+            if len(data) != length:
+                raise Refused(f'{what} is cut off')
+            return data
+        tile, date = basemap_reader(read, os.path.getsize(copy), bbox, zoom)
+        tiles = {key: tile(*key) for key in tiles_for(bbox, zoom, zoom)}
     return {**streets_of(tiles, bbox), 'streets_source': STREETS_SOURCE.format(date=date)}
 
 
@@ -783,7 +750,7 @@ STREETS = ('roads', 'water', 'green')
 
 
 def metadata(scene, buildings, elevation=None, terrain=True, streets=None, heights=None):
-    """`streets`: the roads, water and green areas with their `streets_source` (fetch_streets); `heights`: the year of the
+    """`streets`: the roads, water and green areas with their `streets_source` (read_streets); `heights`: the year of the
     heights estimated by Google, when one is in the file. What is empty is left out, with its credit."""
     kept = {name: streets[name] for name in STREETS if ((streets or {}).get(name) or {}).get('features')}
     if kept:
@@ -1222,9 +1189,14 @@ def make(args, today=None):
     buildings = None if args.no_buildings else \
         part('building outlines', lambda: fetch_buildings(bbox, args.buildings_index), missing, allowed)
     buildings = buildings or {'type': 'FeatureCollection', 'features': []}
-    streets = part('roads, water and green areas', lambda: fetch_streets(bbox, args.basemap), missing, allowed)
-    with _gdal_env():
-        heights_year = part('building heights', lambda: add_heights(buildings, bbox), missing, allowed)
+    streets = heights_year = None
+    if args.basemap is None:
+        print('no --basemap: the map is made without roads, water and green areas')
+    else:
+        streets = part('roads, water and green areas', lambda: read_streets(bbox, args.basemap), missing, allowed)
+    if args.google_heights:
+        with _gdal_env():
+            heights_year = part('building heights', lambda: add_heights(buildings, bbox), missing, allowed)
     elevation = (round(min(heights), 1), round(max(heights), 1)) if heights else None
     meta = fitted_metadata(scene, buildings, elevation, bool(args.hillshade), streets, heights_year)
     data = write_pmtiles(tiles, meta, bbox, args.min_zoom, args.max_zoom)
@@ -1270,8 +1242,10 @@ def parser():
     p.add_argument('--hillshade', type=float, default=0.25, help='relief strength 0 to 1 (0 = off)')
     p.add_argument('--no-buildings', action='store_true')
     p.add_argument('--buildings-index', default=BUILDINGS_INDEX)
-    p.add_argument('--basemap', help="a local file with OpenStreetMap's roads, made with `pmtiles extract` (README.md); "
-                   "without it the needed parts of Protomaps' newest daily file are read: for a one-off only")
+    p.add_argument('--basemap', help="our own copy of OpenStreetMap's roads, water and green areas: a local file made with "
+                   '`pmtiles extract` (README.md); without it the map has none')
+    p.add_argument('--google-heights', action='store_true', help="add Google's estimated building heights: for the TEST SITE "
+                   'ONLY (owner, 24 December 2026); production only on his separate word. Asks Google Cloud for the area')
     p.add_argument('--allow-missing', action='store_true', help='when the source of the buildings, roads or heights fails, '
                    'make the map without them instead of keeping the current one')
     p.add_argument('--state-dir', help='keeps which scene the server has, per site')

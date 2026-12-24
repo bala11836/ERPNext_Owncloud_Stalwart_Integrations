@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -534,8 +535,10 @@ class DrawFenceScreenTest {
         tap("Map data")
         shown(MAP_BLOCKS)
         shown(siteMap.credit)
+        assertEquals("the photo's date only with the photo", 0, compose.onAllNodesWithText("Photo from", substring = true).fetchSemanticsNodes().size)
         tap(SHOW_PHOTO)
         shown("The photo is shown")
+        shown("Photo from")
         tap(SHOW_MAP)
         shown("The blocks are shown")
     }
@@ -567,7 +570,7 @@ class DrawFenceScreenTest {
         waitFor("Corners: 0")
         fun touch(text: String) = reach(compose.onAllNodesWithText(text, substring = true).onFirst()).performTouchInput { click() }.also { compose.waitForIdle() }
         touch(siteMap.credit)
-        touch("Photo from")
+        compose.onNodeWithText("Site A").performTouchInput { click() }
         touch("Map data")
         touch(MAP_BLOCKS.take(20))
         // The panel's own rim, beside its words.
@@ -578,6 +581,26 @@ class DrawFenceScreenTest {
         compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), 4.dp.toPx())) }
         shown("Corners: 1")
     }
+
+    private fun roomForTheMap() {
+        gotMaps += withBuildings()
+        show(TouchMap)
+        shown(DRAW_HOW)
+        val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
+        val steps = compose.onNodeWithTag("steps").fetchSemanticsNode().boundsInRoot
+        assertEquals("the map's share of the height", 0.62, (map.height / (map.height + steps.height)).toDouble(), 0.01)
+        assertEquals("the steps right under the map", map.bottom, steps.top, 1f)
+        // The last button of the steps is still reached by scrolling.
+        compose.onNodeWithText("Remove the saved map from this phone").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp")
+    fun theMapHasTheLargerShareOfAPhone() = roomForTheMap()
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
+    fun theStepsScrollUnderTheMapAtDoubleFontSize() = roomForTheMap()
 
     @Test
     fun aSiteWithoutAMapOffersTheWalk() {

@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -390,10 +391,13 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val mapView: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
             map!!.Show(Modifier.fillMaxSize(), ready, photo, start, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick)
-            // M2: the site and the photo's date at the top, the picture's credit at the bottom, always on solid panels.
-            MapPanel(Modifier.align(Alignment.TopStart).padding(12.dp)) {
-                Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ready.map.photoDay?.let { Text("Photo from ${Format.date(it)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
+            // M2: the site (and the photo's date, while the photo is shown) at the top, the credit at the bottom, always
+            // on solid panels. One line at the usual text sizes, and never under the map's buttons at the right.
+            MapPanel(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp, end = MAP_BUTTONS)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (photo) ready.map.photoDay?.let { Text("Photo from ${Format.date(it)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
+                }
                 if (ready.fromCopy) Text("No signal: the map saved on this phone.", style = MaterialTheme.typography.bodySmall, color = Look.Ink)
             }
             MapPanel(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
@@ -424,14 +428,17 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             mapView(Modifier.weight(0.6f).fillMaxHeight())
         }
     } else {
-        // The map outside the scrolling part, so dragging the map never scrolls the page.
+        // The map outside the scrolling part, so dragging the map never scrolls the page; the larger share is the map's.
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(Modifier.padding(horizontal = Look.Gap), onBack = leave)
-            mapView(Modifier.weight(0.5f).fillMaxWidth())
-            Column(Modifier.weight(0.5f).verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), content = steps)
+            mapView(Modifier.weight(0.62f).fillMaxWidth())
+            Column(Modifier.weight(0.38f).testTag("steps").verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), content = steps)
         }
     }
 }
+
+/** The strip at the map's right edge that its 52 dp buttons take, with 12 dp on each side: no panel goes there. */
+private val MAP_BUTTONS = 76.dp
 
 /** "Map data": where the picture comes from (M2). */
 internal const val MAP_SOURCES = "Picture: Copernicus Sentinel-2, made into one file per site by the company system."

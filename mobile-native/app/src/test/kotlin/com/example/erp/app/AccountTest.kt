@@ -3286,7 +3286,7 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("outbox-erase-due", "erase-1").commit()
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("outbox-erase-due", "erase-0").commit()
         assertTrue(Safe(app).put("outbox-erase-done", "erase-0 erase-1"))
         keepWalkAndLeave(account)
         timesAndChat(twoTimes, 0) {
@@ -3297,7 +3297,7 @@ class AccountTest {
             assertEquals("the new work is still there", listOf(true, true), walkAndLeave())
             assertTrue("the new times too", SendSafe.has(app, SendSafe.FENCE_EVENTS))
             fullPhone(account) { account.start() }
-            assertEquals("not surely on the storage: the note stays", "erase-1", plain(Account.FILE)["outbox-erase-due"])
+            assertEquals("not surely on the storage: the note stays", "erase-0", plain(Account.FILE)["outbox-erase-due"])
             account.start()
             assertNull("the note goes", plain(Account.FILE)["outbox-erase-due"])
             assertEquals(listOf(true, true), walkAndLeave())

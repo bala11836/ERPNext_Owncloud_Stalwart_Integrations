@@ -15471,7 +15471,8 @@ check themselves in keep their existing workflows.
   change; a small rule for it is with the owner, #225). Refused while locked on a phone so full that it refuses the note of the
   erase too, and the app then ends: after the restart nothing is due until the server refuses again (as before). Site entry
   and exit times stand in a file of their own: when a full phone refuses only the file of the other work, the person let in
-  again gets new times kept, and the app ends before that file is written, those times go with the old work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
+  again gets new times kept, and the app ends before that file is written, those times go with the old work. When only the safe's file refuses the write and the app
+  then ends, the old work is back until the next unlock erases it: the sentence can then name each thing twice, too many and never too few. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled" and after "no access": it was not among the four points, and the question is with the owner
   (#225, 7995174572). The same person let in again: it is sent by itself, and the server checks it anew.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the

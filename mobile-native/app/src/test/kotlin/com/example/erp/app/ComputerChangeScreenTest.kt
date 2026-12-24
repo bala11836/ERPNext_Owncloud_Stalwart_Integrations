@@ -356,8 +356,8 @@ class ComputerChangeScreenTest {
         }
     }
 
-    private fun smallScreen(palette: Palette, before: String = "administrator\nnotifications", value: String = "Administrator registration") {
-        val name = "Notification registration confirmation (minutes)"
+    private fun smallScreen(palette: Palette, before: String = "administrator\nnotifications", value: String = "Administrator telecommunications") {
+        val name = "Notification telecommunications confirmation (minutes)"
         read = Reply.Answer(200, fields = shownChange + mapOf("label" to name, "before" to before, "value" to value))
         open(palette)
         scan()

@@ -187,7 +187,9 @@ class ApprovedDaysScreenTest {
         assertEquals("20", listed.last()["start"])
         val reads = listed.size
         compose.openCalendar()
+        absent("cannot be marked") // HR's marking page says it; here a day is looked up
         compose.assertBlocked(today.plusDays(1), open = today, today = today)
+        absent("cannot be marked")
         compose.closeCalendar()
         assertEquals("not past today", reads, listed.size)
         val picked = today.minusDays(3)

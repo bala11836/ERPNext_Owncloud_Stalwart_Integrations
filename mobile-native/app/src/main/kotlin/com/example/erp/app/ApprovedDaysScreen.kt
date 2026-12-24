@@ -60,7 +60,7 @@ internal fun ApprovedDaysPage(server: ServerHrPeople, writes: ServerAdminLists, 
     AdminPage({ if (chosen != null) chosen = null else onLeave() }, ApprovedDays.TITLE) {
         Text(ApprovedDays.MEANS, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         Text(site.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-        DayPick("Day", day, today, DayWords.markChips(today), { !it.isAfter(today) }, DayWords.MARK_NOT_FUTURE, { day = it })
+        DayPick("Day", day, today, DayWords.markChips(today), { !it.isAfter(today) }, null, { day = it }) // no sentence: nothing is marked here
         PagedRows(days, R.drawable.ic_person, ApprovedDays.EMPTY, onOpen = { opened = it }, pill = StatusKind.OK to EntryState.APPROVED.word)
     }
 }

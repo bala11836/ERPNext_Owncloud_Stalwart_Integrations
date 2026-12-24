@@ -145,8 +145,12 @@ class ExceptionsScreenTest {
             else -> Reply.Answer(404)
         }
     }
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
+    @Volatile
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, id ->
         sent += Call(method, args, id)
+        beforeAnswer(method, args)
         gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to args["state"], "revision" to "2", "request_id" to args["request_id"]))
     }
@@ -166,6 +170,7 @@ class ExceptionsScreenTest {
     /** Run right after the fingerprint answered, in the same moment (before the review is launched). */
     private var onSigned: (() -> Unit)? = null
     private var left = 0
+    private var view: android.view.View? = null
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
 
     /** Set: one exception's page waits until the test lets it go. */
@@ -195,6 +200,7 @@ class ExceptionsScreenTest {
                 }
             }
             CompositionLocalProvider(LocalWindowInfo provides window) {
+                view = androidx.compose.ui.platform.LocalView.current
                 backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                 ExceptionsScreen(server, { what, done -> signed += what; done(true, null); onSigned?.invoke() }, onLeave = { left++ }, open = open)
             }
@@ -490,6 +496,28 @@ class ExceptionsScreenTest {
         shown("Worker One: the day")
     }
 
+    /** The page went after the fingerprint, before the send began: nothing is sent, and no page says "Sending" any more. */
+    @Test
+    fun aPageThatWentBeforeItsSendBegan_leavesNoSendingBehind() {
+        show(open = "FAX-1")
+        tap("Phone or app problem")
+        waitFor("Save - with your fingerprint")
+        val save = compose.onNode(hasText("Save - with your fingerprint") and hasClickAction()).fetchSemanticsNode()
+        try {
+            compose.runOnUiThread {
+                // What the page launches waits for its turn, as on a phone; the page goes before that.
+                save.config[SemanticsActions.OnClick].action!!.invoke()
+                assertTrue("signed, on its way", ExceptionIds.sending)
+                (view!!.parent as androidx.compose.ui.platform.AbstractComposeView).disposeComposition()
+            }
+            compose.waitUntil("no page waits for it any more", WAIT_MS) { !ExceptionIds.sending }
+            assertEquals(1, signed.size)
+            assertEquals("the send never began", 0, sent.size)
+        } finally {
+            ExceptionIds.sending = false
+        }
+    }
+
     /** X17 (P316): nothing goes without a tapped answer; a cause someone must fix closes only with what was done. */
     @Test
     fun aFollowUpCause_closesOnlyWithWhatWasDone() {
@@ -767,13 +795,13 @@ class ExceptionsScreenTest {
         Session.open(ByteArray(32) { 7 })
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
         try {
+            beforeAnswer = { method, args -> assertTrue(box.keepDecision(method, args, args["request_id"]!!, "eyJ1Ijoi.MEUCIQ")) } // in the outbox before the page has its answer, as Account does
             answers += Reply.NoConnection("timeout", sent = true, kept = true)
             show(open = "FAX-1")
             tap("Phone or app problem")
             tap("Save - with your fingerprint")
             waitSent(1)
             waitFor(com.example.erp.core.SignedDecision.KEPT)
-            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             absent("with your fingerprint")
             val before = read.count { it.method == Exceptions.DETAIL }
             box.forget()
@@ -795,6 +823,7 @@ class ExceptionsScreenTest {
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
         try {
             recordDay = true
+            beforeAnswer = { method, args -> assertTrue(box.keepDecision(method, args, args["request_id"]!!, "eyJ1Ijoi.MEUCIQ")) } // in the outbox before the page has its answer, as Account does
             answers += Reply.NoConnection("timeout", sent = true, kept = true)
             show(open = "FAX-1")
             tap(Exceptions.RECORD_DAY_BUTTON)
@@ -805,7 +834,6 @@ class ExceptionsScreenTest {
             waitSent(1)
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             assertEquals(Exceptions.RECORD_DAY, sent[0].method)
-            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             compose.waitForIdle()
             assertEquals(1, signed.size)
             absent("Try again")
@@ -878,5 +906,55 @@ class ExceptionsScreenTest {
         }
         waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Done - with your fingerprint")
+    }
+
+    /** The page's own review, held by the outbox for a moment after a `busy`: its result stays; a later hold that ends clears it. */
+    @Test
+    fun aReviewAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        tap("Done - with your fingerprint")
+        busy.finish()
+        shown(com.example.erp.core.Review.CLOSE.done)
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix(".")) // read again, ready for the next answer
+        shown(com.example.erp.core.Review.CLOSE.done)
+        assertEquals(1, sent.size)
+        val before = read.count { it.method == Exceptions.DETAIL }
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before }
+        absent(com.example.erp.core.Review.CLOSE.done)
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+    }
+
+    /** The same for a refusal: the words, and the answer still on the page with its button. */
+    @Test
+    fun aReviewAnsweredBusyFirstStillSaysItsRefusal() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        answers += Reply.Answer(417, fields = mapOf("code" to "cause_unknown"))
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        tap("Done - with your fingerprint")
+        busy.finish()
+        shown(Exceptions.refusal("cause_unknown")!!)
+        waitFor("Done - with your fingerprint")
+        assertEquals(1, sent.size)
+        assertEquals("not read again", 1, read.count { it.method == Exceptions.DETAIL })
+    }
+
+    /** The page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: read again, once. */
+    @Test
+    fun aKeptReviewTheOutboxFinishedUnseenIsReadAgain() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        tap("Done - with your fingerprint")
+        busy.finish()
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent(com.example.erp.core.SignedDecision.KEPT)
+        compose.waitForIdle()
+        assertEquals("read again once", 2, read.count { it.method == Exceptions.DETAIL })
+        assertEquals(1, sent.size)
     }
 }

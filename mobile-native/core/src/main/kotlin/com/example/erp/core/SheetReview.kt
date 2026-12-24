@@ -106,11 +106,11 @@ object SheetReview {
     const val NOT_GIVEN = "The company system did not give the sheet. Nothing was decided."
     const val WARNINGS_NOT_KNOWN = "Its warnings could not all be read. Open it on its own to see them."
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
-    /** The same for a worker chosen to be rejected (the owner's agent, 20 Dec 2026; waiting for the owner's word). */
+    /** The same for a worker chosen to be rejected (the owner's agent, 20 Dec 2026; agreed: owner, 24 December 2026). */
     const val NOT_TOLD_REJECTED = "No answer came for this one, so the app cannot tell whether it was rejected. Read the sheet again."
-    /** The server refused a list with workers of another site (`mixed_sites`); the owner's agent's words, waiting for the owner's. */
+    /** The server refused a list with workers of another site (`mixed_sites`); the owner's agent's words, agreed: owner, 24 December 2026. */
     const val MIXED_SITES = "This list has workers from another site. Nothing was sent. Read the sheet again."
-    /** One worker moved to another site after the list was checked (`mixed_sites` on the entry); waiting for the owner's word. */
+    /** One worker moved to another site after the list was checked (`mixed_sites` on the entry); agreed: owner, 24 December 2026. */
     const val MOVED_SITE = "This worker moved to another site. Nothing was decided for this worker. Read the sheet again."
 
     /** P315: servers that take a decision per entry and check `site` (0d1b73eaf3e8 on; 43c4b34fe2cb had no site check); an unknown, newer one is tried. */
@@ -363,7 +363,7 @@ object SheetReview {
 
     const val SENT_NOT_KNOWN = "Attendance sheet sent, but the app cannot tell whether every entry was approved. Open the sheet again to look at what is left."
 
-    /** The same for a sheet with a Reject in it (P315; waiting for the owner's word). */
+    /** The same for a sheet with a Reject in it (P315; agreed: owner, 24 December 2026). */
     const val SENT_NOT_KNOWN_REJECTS = "Attendance sheet sent, but the app cannot tell whether every entry was decided as you chose. Open the sheet again to look at what is left."
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */

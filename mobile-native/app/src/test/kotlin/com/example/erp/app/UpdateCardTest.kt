@@ -265,6 +265,11 @@ class UpdateCardTest {
         compose.waitForIdle()
         assertEquals(0, count("OK"))
         assertFalse(desk(null).updated)
+        // Android told of the update only after the app was opened again: said at the next look.
+        val early = desk(null)
+        displaySettings(app).edit(commit = true) { putBoolean(AppUpdate.DONE, true) }
+        early.goOn()
+        assertTrue(early.updated)
     }
 
     @Test

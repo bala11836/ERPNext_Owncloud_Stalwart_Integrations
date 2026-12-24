@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
+
+- **Decided (owner):** when a person who may approve zones draws or walks a new zone in the phone app and types a
+  reason, one fingerprint covers both the drawing and its approval. The question at the fingerprint names the zone, the
+  site, the area, that it is approved now, the time and the whole reason. When such a person only saves a zone, the app
+  says: "Saved. The zone is not in use yet. Approve it in the list of zones."
+- **Why:** since the repair of 23 December (entry below) such a zone was saved but waited for a second fingerprint in
+  the list of zones, although the same person had just given the reason.
+- **How it stays safe:** the approval is signed under a first line of its own (`unformat-drawn-zone-approve-v1`,
+  `unformat-boundary-approve-v1`), so no other signature of the key passes for it, and the other way round. The name,
+  the reason, the shape, the site and the person must be exactly what was sent; anything else is refused whole. It counts
+  within `decision_signature_seconds`, once (a drawing by its request ID, a walk by its session). A suspended key, a day
+  away, the key phone and today's check-in count as for every approval. Too late, or with a time that cannot be used,
+  the zone is kept as `Proposed`.
+- **Release condition:** the app that knows this server's contract fingerprint must reach the phones before the server
+  is updated, or together with it. An older app does not know the new fingerprint and stops recording crossings of the
+  site's edge until it is updated; crossings of that time are lost, not delayed.
+- **Not covered:** a circle (it already carries a signed decision), the corner way and the pages of an invited project
+  manager (no reason box there; the sentence above is said there too), a walk that confirms a drawn zone, the site's edge.
+- **Where:** `custom_hr/site_zones.py` (`statement`), `custom_hr/site_boundary.py`, `custom_hr/presence.py` (`guard`),
+  `custom_hr/API.md` (zones, "One fingerprint"), guide [site boundary](guides/site-boundary.md); in the app core
+  `ZoneApproval`; tests `tests/test_site_zones.py`, `ZonesTest`, `DrawFenceScreenTest`, `WalkScreenTest`.
+  AI-assisted by Claude Code.
+
 ### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
 
 - **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the

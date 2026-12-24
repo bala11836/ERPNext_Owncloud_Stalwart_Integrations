@@ -26,7 +26,7 @@
     refused: 'Only the admin can do this.',
     offline: 'No connection. Try again when you have signal.',
     noAnswer: 'The company system could not answer just now. Try again later.',
-    busy: 'The company system is busy. This page asks again by itself.',
+    busy: 'The company system is busy. This page asks again by itself.', // state() does
     hidden: 'Hidden, because nobody used this page for 5 minutes.',
     unknown: 'This page does not exist. Here is the start.',
   };
@@ -63,11 +63,12 @@
   const button = (words, onclick, className) =>
     el('button', {type: 'button', textContent: words, onclick, className: ('ac-button ' + (className || '')).trim()});
 
-  /** One of the agreed states in place of what `box` holds. `again` is a function: a button (busy: also by itself). */
+  /** One of the agreed states in place of what `box` holds. `again` is a function: a button; when busy it is called
+      by itself, without a button. */
   function state(box, kind, {words, again} = {}) {
     const [name, tone] = KINDS[kind];
     const card = el('div', {className: 'ac-card ac-state'}, line(name, words || SAY[kind] || '', tone),
-      again && kind !== 'reading' ? button(kind === 'empty' ? 'Read it again' : 'Try again', again) : null);
+      again && !['reading', 'busy'].includes(kind) ? button(kind === 'empty' ? 'Read it again' : 'Try again', again) : null);
     box.replaceChildren(card);
     if (kind === 'busy' && again) setTimeout(() => { if (card.isConnected) again(); }, AGAIN_MS);
   }

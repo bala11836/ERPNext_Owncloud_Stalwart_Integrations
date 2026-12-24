@@ -472,6 +472,7 @@ class HrClosedNotice(Base):
     def test_a_site_without_an_hr_exec_or_whose_hr_exec_lost_the_role(self):
         self.entry('FAE-1')['site'] = 'SITE-9'
         self.frappe.session.user = 'pm@x'
+        self.patch(self.m.service, 'approval_access', lambda doc, user: user.startswith('pm'))  # SITE-9 too
         self.m.service.review_entry('FAE-1', 'Reject', '')
         self.assertEqual(self.heads()[0], ['hr@x'], 'no HR Exec at all')
         self.records.clear(), self.bells.clear()

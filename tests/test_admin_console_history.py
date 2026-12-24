@@ -271,6 +271,7 @@ class Lines(History):
             self.log(7, site_zones._record, ADMIN, f'ZONE-1 retired {odd}', gone)
             self.log(8, admin_phone.record, ADMIN, f'setting app.hr_link_trusted_users: {gone} -> {listed}', bare)
             self.log(9, admin_tools.record, ADMIN, bare, {n: {'outcome': 'done'} for n in ('face_phones', 'phone_key', 'sessions')}, gone, [])
+            self.log(9.5, admin_phone.record, ADMIN, 'a line cut short by someone@', None)
             self.close(10, key='chat_pinned_rooms', before='#gate@site.example', after='#stores', by=bare)
             self.close(11, because='not_me', by=gone)
             self.singles['Phone App Settings'].update(chat_pinned_rooms='#stores')
@@ -279,7 +280,7 @@ class Lines(History):
         self.assertGreater(len(answer['items']), 18)
         for item in answer['items']:
             for field, value in item.items():
-                self.assertNotRegex(json.dumps(value), r'\S@\S', (item['id'], field))
+                self.assertNotIn('@', json.dumps(value), (item['id'], field))
         items = {i['title']: i for i in answer['items']}
         self.assertEqual({t for t in items if 'access turned off' in t}, {'Name not known: company system access turned off'})
         note, = (i for i in answer['items'] if i['title'].endswith(': note'))
@@ -316,13 +317,14 @@ class PeopleAndSites(History):
         kept = {'user': ADMIN2, 'team_role': 'Approver', 'enabled': 1}
         self.save(1, 'Field Site', 'North', changed=[['radius_m', 100.0, 150.0]], added=[
             ['members', dict(kept, name='b')], ['members', {'user': PERSON, 'team_role': 'Supervisor', 'department': 'Civil', 'enabled': 1}],
-            ['assets', {'asset': 'Crane 1'}]], removed=[['members', dict(kept, name='a')]],
+            ['assets', {'asset': 'Crane 1'}]], removed=[['members', dict(kept, name='a')], ['assets', {'asset': 'Crane 2'}]],
             row_changed=[['members', 1, 'c', [['enabled', 1, 0]]]])  # Frappe counts rows from 0
         self.log(1, admin_phone.record, ADMIN, 'save_site North', 'new supervisor')
         items = self.items('site', 'North')
         self.assertEqual({(i['title'], i['before'], i['after']) for i in items}, {
-            ('North: Allowed radius', '100', '150'), ('North: Permitted machines', None, 'Crane 1'),
-            ('North: Supervisors and approvers', None, 'Pavan Manager (Supervisor, Civil)'),
+            ('North: Allowed radius', '100', '150'), ('North: Permitted machines', None, 'Put on: Crane 1'),
+            ('North: Permitted machines', 'Taken off: Crane 2', None),
+            ('North: Supervisors and approvers', None, 'Put on: Pavan Manager (Supervisor, Civil)'),
             ('North: Supervisors and approvers, row 2', '1', '0')})
         self.assertEqual({i['reason'] for i in items}, {'new supervisor'})
 

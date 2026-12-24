@@ -54,7 +54,7 @@ GAPS = (
                                                                  'seen, not what it was before.'),
 )
 
-ADDRESS = re.compile(r'[^\s<>()",;:]+@[^\s<>()",;:]+')
+ADDRESS = re.compile(r'[^\s<>()",;:]+@[^\s<>()",;:]*')  # an Activity Log line is cut short, perhaps right after the @
 NOTE = re.compile(r'Started on the computer signed in at \S+ \S+ \(sign-in [^()\s]+\), '
                   r'confirmed on the key phone signed in at \S+ \S+ \(sign-in [^()\s]+\)\. ')
 SETTING = re.compile(r'setting (\w+)\.(\w+): (.*)', re.S)
@@ -255,6 +255,11 @@ def _person(read, row, data):
                    title=_role_title(name, values['role'], sign > 0))
 
 
+def _put(sign, text):
+    """(before, after) of somebody or something put on a list or taken off it, each saying which."""
+    return (None, _('Put on: {0}').format(text)) if sign > 0 else (_('Taken off: {0}').format(text), None)
+
+
 def _site(read, row, data):
     site = row['docname']
 
@@ -269,9 +274,9 @@ def _site(read, row, data):
         if values['enabled'] in ('0', 'False'):
             more.append(_('switched off'))
         text = f'{read.person(values["user"])} ({", ".join(m for m in more if m)})'
-        yield entry(_label(SITE, 'members'), None if sign > 0 else text, text if sign > 0 else None)
+        yield entry(_label(SITE, 'members'), *_put(sign, text))
     for values, sign in _table(data, 'assets', ('asset',)):
-        yield entry(_label(SITE, 'assets'), None if sign > 0 else values['asset'], values['asset'] if sign > 0 else None)
+        yield entry(_label(SITE, 'assets'), *_put(sign, values['asset']))
     for table, number, _field, before, after in _rows_changed(data):
         yield entry(_('{0}, row {1}').format(_label(SITE, table), number),
                     *(admin_phone.as_text(v) for v in (before, after)))
@@ -408,7 +413,7 @@ def _merge(records, *told):
                     record['reason'] = record['reason'] or line['reason']
                     if line['source'] == COMPUTER or record['source'] not in (COMPUTER, KEY_PHONE):
                         record['source'] = line['source']
-                    if record['after'] is None:
+                    if record['before'] is None and record['after'] is None:  # taken off a list: a before alone
                         record['before'], record['after'] = line['before'], line['after']
         for line in alone:
             out.append(line)

@@ -123,5 +123,6 @@ def impact(page, key, value=None):
     warning = None
     if (page, key) == ('app', 'location_max_age_minutes') and after and int(after) < app_settings.value(key):
         warning = _(WEAK_GPS)
-    return {'before': before or admin_phone.as_text(default), 'after': after, 'valid': message is None, 'message': message, 'who': _who(page, key),
+    # Neither value of a security setting: nobody starts such a change here, and two of these lists hold accounts.
+    return {'before': None if owner_only else before or admin_phone.as_text(default), 'after': None if owner_only else after, 'valid': message is None, 'message': message, 'who': _who(page, key),
             'where': _where(page, key), 'applies': setting_facts.facts(page, key)['applies'], 'warning': warning}

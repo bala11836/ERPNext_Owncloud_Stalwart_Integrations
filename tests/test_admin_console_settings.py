@@ -267,6 +267,10 @@ class Impact(Console):
         self.owner = True
         self.assertEqual((self.look('4', 'lock_misses')['valid'], self.look('4', 'lock_misses')['message']),
                          (False, changes.NOT_HERE))
+        for key in ('hr_link_trusted_users', 'speed_record_people_off', 'lock_misses'):
+            seen = self.look('someone@site.example', key)
+            self.assertEqual((seen['valid'], seen['before'], seen['after']), (False, None, None), key)
+            self.assertNotIn('@', str(seen), key)
 
     def test_the_place_setting_warns_only_when_it_gets_stricter(self):
         key = 'location_max_age_minutes'

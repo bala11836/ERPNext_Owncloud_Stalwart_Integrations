@@ -386,8 +386,19 @@ class TheScripts(unittest.TestCase):
         self.assertEqual((seen['list'].count(NOT_ADMIN), seen['buttons'], seen['rows']), (2, [], []))
         self.assertIn('No connection. Try again when you have signal.', self.run_page(needs=['offline'])[0]['list'])
         seen = self.run_page([('wait', 11)], needs=[{'status': 503, 'html': True}, NEEDS])
-        self.assertIn('The company system is busy. This page asks again by itself.', seen[0]['list'])
+        self.assertIn('The company system is busy. This page tries again by itself every 10 seconds. You need not do anything.', seen[0]['list'])
         self.assertIn('New phones waiting3 waiting', seen[1]['list'])
+
+    def test_busy_really_asks_again_every_ten_seconds(self):
+        busy = {'status': 503, 'html': True}
+        seen = self.run_page([('wait', 9), ('wait', 1), ('wait', 9), ('wait', 1)], needs=[busy, busy, NEEDS])
+        self.assertEqual([s['calls'] for s in seen], [2, 2, 3, 3, 4])
+        self.assertEqual(['every 10 seconds' in s['list'] for s in seen], [True, True, True, True, False])
+
+    def test_an_old_address_of_a_job_says_so_beside_the_list(self):
+        seen = self.run_page([('go', '#/home/gone')])
+        self.assertIn('This job was not found. The address may be old. Pick a job from the list.', seen[1]['detail'])
+        self.assertIn('People and roles', seen[1]['list'])
 
     def test_hidden_after_five_minutes_without_use(self):
         seen = self.run_page([('wait', 299), ('move',), ('wait', 299), ('wait', 1), ('wait', 60), ('press', 'Show again')])

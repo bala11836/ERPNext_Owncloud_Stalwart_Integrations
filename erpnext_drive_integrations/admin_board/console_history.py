@@ -10,8 +10,9 @@ It is put together from the records that exist, and only from what they hold:
   shown as it stands, without a before and an after.
 
 One change leaves a row in several of them; rows of the same person about the same thing, at most NEAR apart, are one
-item. A sign-in name is never shown: a person by their full name. A field that is no setting of `admin_phone.pages` is
-named but its values are not shown. `undo` is only what /admin-computer may be opened with; nothing is changed here.
+item. No mail address, and so no sign-in name, is ever shown (`_shown`): a person by their full name. A field that is no
+setting of `admin_phone.pages` is named but its values are not shown. `undo` is only what /admin-computer may be opened
+with; nothing is changed here.
 """
 import datetime
 import html
@@ -28,7 +29,7 @@ PAGE, FETCH, MOST, ROUNDS = 50, 200, 3200, 5
 NEAR = datetime.timedelta(seconds=10)  # one change writes all its rows in one request
 LAST = '~'  # sorts after every item's id
 KEY_PHONE, COMPUTER, SAVED = 'Key phone', 'Computer and key phone', 'Change history'
-HIDDEN = '(sign-in name)'
+HIDDEN = '(a mail address, not shown)'
 SITE = 'Field Site'
 
 # Our own records an admin changes that keep no change history (`track_changes` 0): (record, what, why).
@@ -88,11 +89,11 @@ class _Reader:
         return name if name and '@' not in name else _('Name not known')
 
     def plain(self, text):
-        """A text for the page: a known sign-in name as the full name, any other address hidden."""
+        """A text for the page: the sign-in name of an account as `person` shows it, any other mail address hidden."""
         def shown(found):
-            name = self.names.get(found.group(0).rstrip('.').casefold())
-            return name if name and '@' not in name else HIDDEN
-        return ADDRESS.sub(shown, str(text or ''))
+            address = found.group(0).rstrip('.')
+            return (self.person(address) if address.casefold() in self.names else _(HIDDEN)) + found.group(0)[len(address):]
+        return ADDRESS.sub(shown, text) if text else text
 
     def text(self, page, key, value):
         """A setting's value as the console shows it; an empty one stands for the default."""
@@ -260,7 +261,7 @@ def _site(read, row, data):
     def entry(label, before, after):
         return dict(scope='site', what=(site,), ref=site, title=f'{site}: {label}', before=before, after=after)
     for key, old, new in _changed(data):
-        yield entry(_label(SITE, key), read.plain(admin_phone.as_text(old)), read.plain(admin_phone.as_text(new)))
+        yield entry(_label(SITE, key), admin_phone.as_text(old), admin_phone.as_text(new))
     for values, sign in _table(data, 'members', ('user', 'team_role', 'department', 'verifier', 'enabled')):
         more = [values['team_role'], values['department']]
         if values['verifier']:
@@ -273,7 +274,7 @@ def _site(read, row, data):
         yield entry(_label(SITE, 'assets'), None if sign > 0 else values['asset'], values['asset'] if sign > 0 else None)
     for table, number, _field, before, after in _rows_changed(data):
         yield entry(_('{0}, row {1}').format(_label(SITE, table), number),
-                    *(read.plain(admin_phone.as_text(v)) for v in (before, after)))
+                    *(admin_phone.as_text(v) for v in (before, after)))
 
 
 # ---------- the records with reasons ----------
@@ -361,8 +362,7 @@ def _read_line(read, prefix, subject, content):
         found = SITE_SETTINGS.fullmatch(line)
         if found:
             return dict(scope=scope, what=(found[1],), title=line, ref=found[1], source='Activity Log', reason=reason)
-    return dict(scope=scope, what=('line', subject), title=read.plain(line), ref=None, source='Activity Log',
-                reason=reason)
+    return dict(scope=scope, what=('line', subject), title=line, ref=None, source='Activity Log', reason=reason)
 
 
 def _number(text):
@@ -442,11 +442,11 @@ def _cursor(text):
 
 def _undo(read, item):
     """The value to start a change with that puts back what was there: only for a plain setting that still has the value
-    this change gave it. Never where the text shown is not the value itself: accounts are shown by name, and an Activity
-    Log line alone is a text Frappe may have cleaned."""
+    this change gave it. Never where the text shown is not the value itself: accounts are shown by name, a mail address
+    is not shown, and an Activity Log line alone is a text Frappe may have cleaned."""
     page, key = item['page'], item['key']
     if key is None or item['before'] is None or item['after'] is None or item['before'] == item['after'] \
-            or _holds_people(page, key) or item['id'].startswith('a'):
+            or _holds_people(page, key) or item['id'].startswith('a') or read.plain(item['before']) != item['before']:
         return None
     _doctype, _label, default, owner_only = read.settings[(page, key)]
     if owner_only or not computer_changes._same(default, read.value_now(page, key), item['after']):
@@ -455,8 +455,9 @@ def _undo(read, item):
 
 
 def _shown(read, item):
-    return {'id': item['id'], 'at': str(item['at'])[:19], 'scope': item['scope'], 'title': item['title'],
-            'before': item['before'], 'after': item['after'], 'by': read.person(item['user']),
+    """The one way out: every text goes through `plain` here, whichever record it came from."""
+    return {'id': item['id'], 'at': str(item['at'])[:19], 'scope': item['scope'], 'title': read.plain(item['title']),
+            'before': read.plain(item['before']), 'after': read.plain(item['after']), 'by': read.person(item['user']),
             'reason': read.plain(item['reason']) or None, 'source': item['source'], 'page': item['page'],
             'key': item['key'], 'undo': _undo(read, item)}
 
@@ -469,7 +470,7 @@ def history(scope='all', ref=None, search=None, cursor=None):
     in what is shown. A page may hold few items, or none, and still have a next one."""
     computer_changes.require_admin_computer()
     if scope not in ('all', *SCOPES):
-        _refuse(_('There is no such list.'), 'scope_unknown')
+        _refuse(_('This part of the history was not found. Open the history again.'), 'scope_unknown')
     ref, search = str(ref or '').strip(), str(search or '').strip()[:100].casefold()
     before, last = _cursor(cursor)
     read, limit, found = _Reader(), FETCH, []

@@ -290,7 +290,8 @@ class Map(Site):
             self.console.job_map()
         self.roles, self.conf['cloud_features'] = {'System Manager'}, {'admin_alerts': False}
         for call in (self.console.job_map, self.console.needs_you):
-            with self.assertRaisesRegex(self.frappe.PermissionError, '^This page is closed, because the admin alerts are switched off.$'):
+            with self.assertRaisesRegex(self.frappe.PermissionError, '^This page works together with the admin alerts, and these are '
+                                        'switched off on the server. Ask the person who looks after the server to switch them on.$'):
                 call()
 
     def test_a_person_without_the_right_gets_the_map_without_those_links(self):

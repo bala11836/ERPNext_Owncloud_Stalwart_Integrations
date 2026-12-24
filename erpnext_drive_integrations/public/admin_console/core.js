@@ -26,7 +26,7 @@
     refused: 'Only the admin can do this.',
     offline: 'No connection. Try again when you have signal.',
     noAnswer: 'The company system could not answer just now. Try again later.',
-    busy: 'The company system is busy. This page asks again by itself.', // state() does
+    busy: 'The company system is busy. This page tries again by itself every 10 seconds. You need not do anything.', // state() does, after AGAIN_MS
     hidden: 'Hidden, because nobody used this page for 5 minutes.',
     unknown: 'This page does not exist. Here is the start.',
   };

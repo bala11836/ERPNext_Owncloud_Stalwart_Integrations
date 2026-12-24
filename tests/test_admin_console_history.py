@@ -2,7 +2,7 @@
 Activity Log lines written by the real writers.
 
 These checks fail if anyone but the admin on their own computer reads it; if a line that is not in an exact form gets a
-before and an after; if a sign-in name is shown; if one change is shown twice or lost between two pages; if a wildcard
+before and an after; if a mail address (a sign-in name) is shown in any field; if one change is shown twice or lost between two pages; if a wildcard
 works in the search; if an undo is offered for a security setting or a value that has changed since; or if one of our
 own admin records without a change history is not named.
 """
@@ -90,6 +90,8 @@ class WhoReads(History):
 
     def test_an_unknown_list_or_page_is_refused(self):
         self.turned_away('scope_unknown', console_history.history, 'secrets')
+        with self.assertRaisesRegex(fake.ValidationError, '^This part of the history was not found. Open the history again.$'):
+            self.request(console_history.history, 'secrets')
         for cursor in ('abc', '2026-99-99|v1', '|', '%'):
             self.turned_away('cursor_invalid', console_history.history, 'all', None, None, cursor)
         self.assertEqual(self.items(cursor='9999-12-31T23:59:59|~'), [])
@@ -244,8 +246,48 @@ class Lines(History):
         self.close(7, by='gone@x')
         text = json.dumps(self.read())
         self.assertNotIn('@', text)
-        for shown in ('Bela Boss', 'Name not known', '(sign-in name)', 'Pavan Manager: company system access turned off'):
+        for shown in ('Bela Boss', 'Name not known', '(a mail address, not shown).', 'Pavan Manager: company system access turned off'):
             self.assertIn(shown, text)
+        self.assertNotIn('(sign-in name)', text)
+
+    def test_no_field_ever_holds_a_mail_address(self):
+        """Every record that can name somebody, with an account whose name is itself an address, one without a name, one that
+        is gone, and lists of them."""
+        odd, bare, gone = 'odd@site.example', 'bare@site.example', 'gone@site.example'
+        everybody = [PERSON, odd, bare, gone]
+        listed = '\n'.join(everybody)
+        member = dict(team_role=f'Lead {gone}', department=odd, enabled=0)
+        with mock.patch.dict(NAMES, {odd: 'other@site.example', bare: None}):
+            self.version(0, {'hr_link_trusted_users': [], 'chat_pinned_rooms': ['#gate@site.example']})
+            self.version(1, {'hr_link_trusted_users': everybody, 'chat_pinned_rooms': ['#gate@site.example', '#stores']}, by=odd)
+            self.save(2, 'User', odd, by=bare, changed=[['enabled', 1, 0]], added=[['roles', {'role': f'Role {gone}'}]])
+            self.save(3, 'Field Site', f'North {gone}', by=gone, changed=[['note', listed.replace('\n', '<br>'), ', '.join(everybody)]],
+                      added=[['members', dict(member, user=user, verifier=bare)] for user in everybody] + [['assets', {'asset': odd}]],
+                      removed=[['members', dict(member, user=ADMIN2, verifier=odd)]],
+                      row_changed=[['members', 0, 'a', [['user', bare, gone], ['verifier', odd, PERSON]]]])
+            self.log(4, admin_phone.record, odd, f'{bare}: add role HR User', f'<{gone}>, ({odd}); "{PERSON}"')
+            self.log(5, admin_phone.record, ADMIN, f'save_site East {gone}', f'asked by mailto:{bare}')
+            self.log(6, admin_phone.record, ADMIN, f'something about {listed}', listed)
+            self.log(7, site_zones._record, ADMIN, f'ZONE-1 retired {odd}', gone)
+            self.log(8, admin_phone.record, ADMIN, f'setting app.hr_link_trusted_users: {gone} -> {listed}', bare)
+            self.log(9, admin_tools.record, ADMIN, bare, {n: {'outcome': 'done'} for n in ('face_phones', 'phone_key', 'sessions')}, gone, [])
+            self.close(10, key='chat_pinned_rooms', before='#gate@site.example', after='#stores', by=bare)
+            self.close(11, because='not_me', by=gone)
+            self.singles['Phone App Settings'].update(chat_pinned_rooms='#stores')
+            self.keep()
+            answer = self.read()
+        self.assertGreater(len(answer['items']), 18)
+        for item in answer['items']:
+            for field, value in item.items():
+                self.assertNotRegex(json.dumps(value), r'\S@\S', (item['id'], field))
+        items = {i['title']: i for i in answer['items']}
+        self.assertEqual({t for t in items if 'access turned off' in t}, {'Name not known: company system access turned off'})
+        note, = (i for i in answer['items'] if i['title'].endswith(': note'))
+        self.assertEqual(note['before'], 'Pavan Manager\nName not known\nName not known\n(a mail address, not shown)')
+        self.assertEqual(note['after'], 'Pavan Manager, Name not known, Name not known, (a mail address, not shown)')
+        self.assertEqual(note['title'][:35], 'North (a mail address, not shown): ')
+        rooms = [i for i in answer['items'] if i['key'] == 'chat_pinned_rooms']
+        self.assertEqual([(i['after'], i['undo']) for i in rooms][:1], [('#stores', None)], 'the value before is not all shown: not offered')
 
 
 class PeopleAndSites(History):

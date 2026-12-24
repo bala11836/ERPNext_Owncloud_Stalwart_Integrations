@@ -25,7 +25,8 @@ def may_read_values():
 def refusal():
     """What somebody reads who is not `allowed`: with the alert inbox off, nobody is."""
     return frappe._('Only the admin can do this.') if alerts.enabled() else frappe._(
-        'This page is closed, because the admin alerts are switched off.')
+        'This page works together with the admin alerts, and these are switched off on the server. Ask the person who looks '
+        'after the server to switch them on.')
 
 
 def _alert_rows():

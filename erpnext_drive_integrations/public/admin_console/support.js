@@ -20,11 +20,11 @@
   function open(box) {
     const out = el('div', {className: 'av-page'});
     box.append(out);
-    read(out, 'Reading what is here.', () => AC.call(MAP), (found) => {
+    read(out, 'Reading the support pages.', () => AC.call(MAP), (found) => {
       const group = found.groups.find((each) => each.id === 'alerts');
       const jobs = group ? group.jobs.filter((each) => each.where !== 'console') : []; // a view of this console: this one
       if (jobs.length) out.append(el('ul', {className: 'ac-card av-list'}, jobs.map(job)));
-      else AC.state(out, 'empty', {words: 'There is nothing here for you.'});
+      else AC.state(out, 'empty', {words: 'Your roles do not open any support page. Ask an admin if you need one.'});
     });
   }
   AC.register('support', {title: 'Support', open});

@@ -152,7 +152,7 @@
             el('div', {}, el('h2', {textContent: group.title, tabIndex: -1}), group.subtitle ? el('p', {className: 'ac-soft', textContent: group.subtitle}) : null)),
           ...group.jobs.map((job) => jobRow(job, job.id === chosen[1]))));
       } else if (chosen.length && groups) {
-        detail.replaceChildren(back, el('div', {className: 'ac-card ac-state'}, line('warning', 'This job is not in the list.', 'ac-warn')));
+        detail.replaceChildren(back, el('div', {className: 'ac-card ac-state'}, line('warning', 'This job was not found. The address may be old. Pick a job from the list.', 'ac-warn')));
       } else if (chosen.length) {
         detail.replaceChildren(back, wait);
         waiting();

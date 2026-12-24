@@ -15407,16 +15407,16 @@ check themselves in keep their existing workflows.
   it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
   write.
 - **Known limits:** a site time that cannot be read cannot be removed by the person without a sign-out, although the
-  line says not to sign out (a question for the owner). Switched off while locked, or on a full phone: an app that ends between the
+  line says not to sign out (its removal is agreed: owner, 24 December 2026, #225; the next pull request brings it). Switched off while locked, or on a full phone: an app that ends between the
   saved number and the erase of chat or the site times counts those once more at the next refusal. When the
   server ended a person's sign-in, their unsent work stays for them; another person who then signs in on that phone and is
   refused ("no access") before the server named them has that work erased and reads how many things went (as before this
-  change; a question for the owner). The note of a due erase is in another file than the work:
+  change; a small rule for it is with the owner, #225). The note of a due erase is in another file than the work:
   when that file cannot be written either as the person is let in again, new work is saved after that, and the app ends
   before it writes the file once more, the next unlock takes the new work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
   stays after "account disabled": it was not among the four points.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
-  second part (drawn fences and the four points) go to him with the pull request.
+  second part (drawn fences and the four points) on 24 December 2026 (#225, 8016488260, point 7).
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tellErased`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`, `unsentParts`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
   `FenceWatch.kt` (`unsentCount`), `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),

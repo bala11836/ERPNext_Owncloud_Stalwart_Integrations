@@ -908,10 +908,11 @@ class Account(
 
     /**
      * S34: [now] checked against the last use with [days]: too long unused signs out (as S13) and tells the server as
-     * Sign out does, off this thread; otherwise [now] is kept as the last use. True when still signed in.
+     * Sign out does, off this thread; otherwise [now] is kept as the last use, unless it is none ([aUse] false: the open
+     * app asked by itself, so the days are checked and run on). True when still signed in.
      */
     @Synchronized
-    private fun stillUsed(now: UseMark, days: Int): Boolean {
+    private fun stillUsed(now: UseMark, days: Int, aUse: Boolean = true): Boolean {
         val last = lastUse()
         if (SignIn.unusedTooLong(last, now, days)) {
             val pair = tokens()
@@ -921,7 +922,7 @@ class Account(
             kotlin.concurrent.thread { tell() }
             return false
         }
-        keepUse(SignIn.afterUse(last, now))
+        if (aUse) keepUse(SignIn.afterUse(last, now))
         return true
     }
 
@@ -930,7 +931,8 @@ class Account(
      * every opening of the app (S19 to S27). Without an answer the last one, kept in the safe, stays in use. Then a
      * crash report kept from an earlier run goes, for the signed-in person only (P150, core CrashReport C10).
      * [byItself]: the open app asks, nobody waits for it (core `StartAgain`): without an answer nothing on the screen changes.
-     * It is no use of the app (S34): a phone or tablet left open does not renew its `key_unused_days` by itself.
+     * It is no use of the app (S34): a phone or tablet left open does not renew its `key_unused_days` by itself. Its answer
+     * is still checked against them, and past them it ends the sign-in as at an unlock.
      */
     fun start(byItself: Boolean = false) {
         // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
@@ -1180,10 +1182,10 @@ class Account(
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
                     putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)
                 }
-                // S34: every start answer an opening asked for is a use (never one the open app asked for by itself), judged
-                // with the server's own time (`server_now_utc`): after a restart of the phone the decision is made here
-                // (second review of b5014ac8, SF2, SF3).
-                if (firstHand && !byItself && !stillUsed(now, start.settings.settings.keyUnusedDays)) return false
+                // S34: every start answer is judged with the server's own time (`server_now_utc`): after a restart of the
+                // phone the decision is made here (second review of b5014ac8, SF2, SF3). One an opening asked for is a use;
+                // one the open app asked for by itself is not.
+                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays, aUse = !byItself)) return false
                 SettingsInUse.now = start.settings.settings
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).

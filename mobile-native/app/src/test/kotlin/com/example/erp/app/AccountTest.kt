@@ -4345,14 +4345,59 @@ class AccountTest {
         repeat(4) { day ->
             running += 86_400_000L
             wall += 86_400_000L
-            server.bootstrapStatus = if (day == 1) 503 else 200
+            server.bootstrapStatus = if (day == 1 || day == 3) 503 else 200
             account.start(byItself = true)
             assertEquals("day ${day + 1}: not a use", opened, use())
         }
-        assertTrue("still open, as without the question", account.door is Door.In)
-        assertEquals(running, account.answeredAt())
+        assertTrue("still open: the fourth day brought no answer", account.door is Door.In)
+        assertEquals(running - 86_400_000L, account.answeredAt())
         Session.lock()
         assertFalse("the next opening, 4 days after the last one", open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+    }
+
+    /** S34: an answer the open app asked for checks the days all the same: past them the sign-in ends as at an unlock. */
+    @Test
+    fun theOpenAppsOwnAnswerEndsAKeyUnusedForTooLong() = Pretend().use { server ->
+        boot = 1
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        running += 3 * 86_400_000L
+        wall += 3 * 86_400_000L
+        account.start(byItself = true)
+        assertTrue("the third day is within them", account.door is Door.In)
+        running += 1
+        wall += 1
+        account.start(byItself = true)
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        assertNull("the tokens go", stored(Account.TOKENS))
+        until("the server is told, as at a sign-out") { server.revoked > 0 }
+    }
+
+    /**
+     * S34 (the owner's review of #548): the phone restarted with a clock days behind and was unlocked without signal, so by
+     * its own clock the key was still within its days. The answer the open app then asks for brings the server's time.
+     */
+    @Test
+    fun afterARestartWithAWrongClockTheOpenAppsOwnAnswerDecides() = Pretend().use { server ->
+        boot = 1
+        server.settings = """{"key_unused_days": 3}"""
+        signedInAndOpen(server).let { first -> until("the start answer is used") { first.door is Door.In } }
+        Session.lock()
+        // Four days later; the phone's clock says one hour.
+        val day4 = wall + 4 * 86_400_000L
+        server.serverNow = { day4 }
+        boot = 2
+        running = 1_000L
+        wall += 3_600_000L
+        val account = account(server)
+        server.bootstrapStatus = 503
+        assertTrue(open(account))
+        account.start()
+        assertTrue("without signal, by the phone's clock: the kept start", account.door is Door.In)
+        server.bootstrapStatus = 200
+        account.start(byItself = true)
         assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
     }
 

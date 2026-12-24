@@ -1003,6 +1003,12 @@ class HttpTransportTest {
     /** Every call's total limit [ms] instead of the real ones (none stays none: the face download's pages). */
     private fun short(ms: Long) = { method: String, save: Boolean -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { ms } }
 
+    /**
+     * The limit of a test in which something must have gone out, or come back, before the limit passes. A busy machine
+     * once needed more than 400 ms for that; the call then rightly says that nothing was sent, and the test failed.
+     */
+    private val roomy = 3_000L
+
     private fun timed(block: () -> Reply): Pair<Reply, Long> {
         val started = System.nanoTime()
         val reply = block()
@@ -1027,7 +1033,7 @@ class HttpTransportTest {
     @Test
     fun aTricklingCallsConnectionIsEndedSoonAfterItsLimit() = ownPool { calls ->
         Hang(trickle = true).use { server ->
-            HttpTransport(server.base, limit = short(400), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+            HttpTransport(server.base, limit = short(roomy), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true)
             val until = System.nanoTime() + 3_000_000_000L
             while (server.ended.get() < 1 && System.nanoTime() < until) Thread.sleep(20)
             assertEquals(1, server.ended.get())
@@ -1082,16 +1088,17 @@ class HttpTransportTest {
     }
 
     /**
-     * P333: waiting for a turn does not eat a call's own limit. Four calls stay stuck for 3 s; a 5th whose own limit is
-     * only 500 ms still goes out and is answered once a thread frees, within its turn's allowance plus its own limit.
+     * P333: waiting for a turn does not eat a call's own limit. Four calls stay stuck for 5 s, of which at least 3.5 s
+     * are left when a 5th begins to wait; its own limit is only 2.5 s, and it still goes out and is answered once a
+     * thread frees, within its turn's allowance plus its own limit.
      */
     @Test
     fun aCallsLimitStartsWhenItsTurnComes() = ownPool { calls ->
         Hang(trickle = true).use { server ->
-            val stuck = poolFull(server, 3_000, calls)
-            val (reply, took) = nextCall(500, calls)
+            val stuck = poolFull(server, 5_000, calls)
+            val (reply, took) = nextCall(2_500, calls)
             assertTrue("$reply", reply is Reply.Answer)
-            assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 500))
+            assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 2_500))
             stuck.forEach { it.join(5_000) }
         }
     }
@@ -1150,11 +1157,11 @@ class HttpTransportTest {
     @Test
     fun aSaveWithNoAnswerEndsAtItsLimitAndSaysItMayHaveArrived() {
         Hang().use { server ->
-            val (reply, took) = timed { HttpTransport(server.base, limit = short(400)).call("custom_hr.api.self_check_in", mapOf("site" to "SITE-0001"), id) }
+            val (reply, took) = timed { HttpTransport(server.base, limit = short(roomy)).call("custom_hr.api.self_check_in", mapOf("site" to "SITE-0001"), id) }
             assertEquals(Reply.NoConnection("past the call's time limit", sent = true), (reply as Reply.NoConnection).copy(tookMs = 0))
-            assertTrue("$took ms", took in 350..5_000)
+            assertTrue("$took ms", took in roomy - 50..roomy + 4_600)
             // The saving layer reads it as any lost answer: "may have been done", never "nothing was sent".
-            val result = Saver(Tracer(), HttpTransport(server.base, limit = short(400))).save(id, "Check-in", "custom_hr.api.self_check_in", emptyMap())
+            val result = Saver(Tracer(), HttpTransport(server.base, limit = short(roomy))).save(id, "Check-in", "custom_hr.api.self_check_in", emptyMap())
             assertEquals(Outcome.NO_CONNECTION, result.outcome)
             assertFalse(result.sentence, result.sentence.contains("Nothing was sent"))
         }
@@ -1202,10 +1209,10 @@ class HttpTransportTest {
     fun aBodyWriteThatBlocksEndsAtTheLimit() {
         Hang(read = false).use { server ->
             val photo = "A".repeat(16 * 1_048_576) // far more than the sockets' buffers
-            val (reply, took) = timed { HttpTransport(server.base, limit = short(500)).call("custom_hr.api.self_check_in", mapOf("photo" to photo), id) }
+            val (reply, took) = timed { HttpTransport(server.base, limit = short(roomy)).call("custom_hr.api.self_check_in", mapOf("photo" to photo), id) }
             assertTrue("$reply", reply is Reply.NoConnection)
             assertTrue("the body had begun to go out", (reply as Reply.NoConnection).sent)
-            assertTrue("$took ms", took in 450..5_000)
+            assertTrue("$took ms", took in roomy - 50..roomy + 4_600)
         }
     }
 
@@ -1265,14 +1272,14 @@ class HttpTransportTest {
         val file = part()
         val mail = part()
         Hang(trickle = true).use { server ->
-            val http = HttpTransport(server.base, fileLimit = { _, _ -> 400 })
+            val http = HttpTransport(server.base, fileLimit = { _, _ -> roomy })
             var started = System.nanoTime()
             assertEquals(past, http.fetch("t", "custom_hr.api.file", emptyMap(), file, size, id))
-            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+            assertTrue((System.nanoTime() - started) / 1_000_000 in roomy - 50..roomy + 4_600)
             val kept = file.length()
             started = System.nanoTime()
             assertEquals(past, http.mailFile(server.base + "/jmap/download/a", "t", mail, size))
-            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+            assertTrue((System.nanoTime() - started) / 1_000_000 in roomy - 50..roomy + 4_600)
             val mailKept = mail.length()
             Thread.sleep(600) // the dribble goes on: a write of an ended call would land by now
             assertEquals("the part file never grows after the limit", kept, file.length())
@@ -1456,7 +1463,7 @@ class HttpTransportTest {
     fun anEnrolmentStepsConnectionWaitsAsLongAsItsTotal() {
         Hang(trickle = true).use { server ->
             val opened = java.util.concurrent.CopyOnWriteArrayList<java.net.HttpURLConnection>()
-            val transport = object : HttpTransport(server.base, limit = short(300)) {
+            val transport = object : HttpTransport(server.base, limit = short(roomy)) {
                 override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?): java.net.HttpURLConnection = super.open(uri, signIn, times).also { opened += it }
             }
             transport.hop(java.net.CookieManager(), server.base + "/api/v3/flows/executor/x/", enrol = true)
@@ -1510,8 +1517,8 @@ class HttpTransportTest {
     fun p336_aCallWithoutAnAnswerSaysHowItEnded() {
         SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
             // Its body went out and nothing came: past the limit, and the late thread changes nothing any more.
-            Hang().use { HttpTransport(it.base, limit = short(400)).call("frappe.ping", mapOf("a" to "b"), uuid()) }
-            Hang(trickle = true).use { HttpTransport(it.base, limit = short(400)).callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
+            Hang().use { HttpTransport(it.base, limit = short(roomy)).call("frappe.ping", mapOf("a" to "b"), uuid()) }
+            Hang(trickle = true).use { HttpTransport(it.base, limit = short(roomy)).callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
             // Nobody listens there.
             val gone = Hang().let { server -> server.base.also { server.close() } }
             HttpTransport(gone).call("frappe.ping", emptyMap(), uuid())
@@ -1531,7 +1538,7 @@ class HttpTransportTest {
             assertEquals(listOf("past_limit", "past_limit", "no_answer", "no_answer", "unsafe", "held"), rows.map { it["end"] })
             assertEquals(listOf(1, 1, 0, 0, 0, 0), rows.map { it["sent"] })
             assertEquals(listOf("ConnectException", "NotJoined", "SSLHandshakeException"), rows.subList(2, 5).map { it["err"] })
-            assertTrue(rows[0].getLong("ms") in 350..5_000 && !rows[0].has("status") && rows[1].getInt("status") == 200)
+            assertTrue(rows[0].getLong("ms") in roomy - 50..roomy + 4_600 && !rows[0].has("status") && rows[1].getInt("status") == 200)
         }
     }
 

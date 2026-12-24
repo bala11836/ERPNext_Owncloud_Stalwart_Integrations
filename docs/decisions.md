@@ -14341,10 +14341,13 @@ check themselves in keep their existing workflows.
 - **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
   any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
   `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
-  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
-  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
-  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
-  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`; the
+  words are replaced by `domain.OWN_MARK` since the entry "Earlier verifiers are kept" below, 22 December 2026). The
+  people the exception itself names stay refused; since that entry the one who marked it gets `own_record` too, the
+  others `not_allowed`. An HR Head, or another HR Exec of the site, who marked and verified nothing for that worker
+  that day records it. Not covered: closing an exception (it creates no
+  attendance). A face capture that was rejected before it became an entry counts since the entry "A rejected face
+  capture counts as a mark" below. Who submits a draft that someone else
   saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
@@ -14384,7 +14387,68 @@ check themselves in keep their existing workflows.
   `docs/sop/attendance-approval.md`; `custom_hr/guards.py` (`leave_day`, `validate_attendance`,
   `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
   `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
-  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
+  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). New refusal
+  codes on existing calls (`submit`: `rejected_final`; `attendance_exception_review`: `attendance_not_submitted`); the
+  phone shows the server's sentence. The contract fingerprint is the same. AI-assisted by Claude Code.
+
+### Earlier verifiers are kept, and a notice read in Frappe's own bell is read (P325 follow-up, 22 December 2026)
+
+- **Asked (owner's agent, 22 December 2026, on #484):** "please keep the earlier verifiers, or check the version
+  history", and "please mark it read from there too, or say why not".
+- **Earlier verifiers:** `capture` and `submit` clear `verified_by`, because a new version is checked anew. That
+  happens to an entry that was `Returned` (nothing has set that state since 1 December 2026, but such entries may
+  still be sent again), and until the entry above it happened to a rejected one sent again. The person who verified
+  the earlier version could then record that day (`own_record` did not see them) and also approve the entry. Now the
+  entry's own save (`FieldAttendanceEntry.on_update`) writes whoever stops being `verified_by` to a record of its own,
+  `Field Attendance Earlier Verifier`, whichever path cleared them. `service.verified_before` reads it for `record_day`, the Desk
+  guard, `can_record_day`, the notice to HR and the entry's own review (`review`, `review_many`, `can_review`).
+- **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
+  whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
+  on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
+  entry's own review keeps its words for its current verifier. The person who marked the very entry the exception is about reads it too, when
+  they are HR for that site (before: `not_allowed`); they were refused before and still are.
+- **An earlier verifier at the review** (owner's agent, 23 December 2026, on #512) reads "You checked an earlier version
+  of this entry, so you cannot approve or reject it yourself. Ask another project manager of the site to do it."
+  "A different approver must review this verified record." does not fit somebody who is no longer the verifier. The
+  code stays `own_record`. The sentence is agreed (owner, 24 December 2026, #225). The
+  phone app keeps its own words for this code.
+- **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
+  versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
+  lost a verifier before this change theirs back, where a version still says so and the account still exists. It
+  prints how many it gave back and how many it skipped, without names.
+- **Before the migrate** the new DocType is missing: reading it says "nobody" (Frappe's `exists` answers a missing
+  table with nothing), so the new rule is off, and the answer may carry Frappe's message that the DocType is not found;
+  a save that clears or replaces a verifier fails. The promotion plan therefore migrates in a one-off container before
+  the new image serves anyone, and checks after it that the table exists. Between that migrate and the deploy the old
+  image can still clear a verifier without keeping them, so the patch runs once more after the deploy (it writes
+  only what is missing).
+- **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
+  is still told that it waits: the admin adds a second project manager to the site.
+- **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
+  service is refused (`guards.ControlledDocument`), the administrator's too. Only someone who can run server scripts or
+  the bench console can still write to the table directly, as to every other one. The person is a link to User, which
+  Frappe renames with the account.
+- **Not a field on the entry:** the entry's fields are part of the phone app's contract (`custom_hr/contract.py`), so
+  a field there would change the contract for something the app does not read.
+- **Unchanged:** who reviews an attendance exception. A verifier, earlier or current, was never one of the people an
+  exception is about (`concerned`), and a site refuses one person as project manager and engineer (`pm_also_marks`).
+- **The bell:** Frappe's bell calls `mark_as_read` or `mark_all_as_read`
+  (`frappe/desk/doctype/notification_log/notification_log.py`), which write the field directly, so no document event
+  runs. In Frappe 16.60.2 the bell uses only the second ("Mark all as read"); from 16.63.1 opening one notice uses the
+  first. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
+  person's `inform` record of the same notice gets `read_at` (`notifications.service.read_with_bell`), so it
+  leaves the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
+- **The same notice** (owner's agent, 23 December 2026, on #512) is one about the same document with the same sentence:
+  what writes both a line in the bell and an `inform` record gives them one sentence. The document alone
+  is not enough: a notice with no line of its own in the bell (a new zone, told to the admins) would be read when the
+  person had read anything else about that document, also long ago, and its mail would never go. The Inbox does not show
+  such a notice beside the other one, so the mail may be all they get. If the two sentences ever differ, the mail
+  goes although the line was read: one mail too many, never a notice lost.
+- **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
+  count would stay unread until then).
+- **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register
+  HRMS-3 and FRAPPE-41; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
+  `tests/test_notification_service.py` (`NoticeMail`). No contract change. AI-assisted by Claude Code.
 
 ### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
 
@@ -14405,7 +14469,9 @@ check themselves in keep their existing workflows.
   (`leave_application.py`, lines 348 to 350).
 - **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
   whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
-  first, so nobody else learns whose payroll is done.
+  first, so nobody else learns whose payroll is done. For an own mark it says the sentence for recording a day
+  (`domain.OWN_MARK`, since "Earlier verifiers are kept" above), then its own ending, because HR records a day there. The approver
+  of a request keeps `domain.OWN_RECORD`: they approve, they do not record.
 - **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
   day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
   and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
@@ -14474,6 +14540,41 @@ check themselves in keep their existing workflows.
   `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
   (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
   arguments or answers changed. AI-assisted by Claude Code.
+
+### A rejected face capture counts as a mark; the HR Heads are told when no HR Exec may record (P325, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "A rejected face capture counts as having marked that worker for the
+  own-mark rule", and "The HR Heads are told when no HR Exec of that site may record the day".
+- **Agreed (owner, 22 December 2026, "go", on #225):** the notice's words, "A day was rejected, and no HR Exec of the
+  site may record it. If the worker worked that day, record it before payroll."; and a face capture that still waits for
+  the project manager does not count as a mark until it is rejected or becomes attendance.
+- **Rejected face capture:** `_own_mark` also asks for a Field Face Capture of that attendance date in the state
+  `Rejected`, taken by the person, whose worker is the one the phone named (`claimed_employee`) or the one the server
+  recognised (`suggested_employee`); either is enough, also when they differ. Only a project manager's `reject` sets
+  that state: a check that finds no face or another person's face only sends the capture to them. A capture that names
+  nobody counts for nobody, and one that still waits does not count. There is no other limit back in time: only the day
+  itself is asked for, and the record stays when its photo is deleted.
+- **HR Heads:** when a rejection's exception opens (Open or Under review) and no HR Exec of the site may record the day
+  (there is none, or each marked or verified that worker), the HR Heads who may record it get one silent notice: bell,
+  Inbox "For my information", the 4-hour mail when unread. `tell_hr` (before, `tell_hr_closed`) does this and the notice
+  of a day closed at the rejection. It asks the site's HR Execs first and stops at the first who may; the HR Heads only
+  when none may. It is asked once, when the exception opens; nothing after that day's payroll. Accounts are compared,
+  not people: someone with two accounts is two.
+- **Also for a rejected face capture:** the HR Heads are told, as built (agreed: owner, 24 December 2026, #225,
+  8016835840).
+- **Many rejections at once:** each opens its own exception and sends its own notice for now. One row per site and day:
+  agreed (the same answer), a follow-up; its text goes to the owner first.
+- **Two paths for one day:** after a rejected face capture the supervisor is told to mark the worker again, and HR may
+  record the same day (always when `face_approve_on_phone` is no, because such a capture can only be rejected). Not
+  changed here: the day gets one HR attendance, whoever is first.
+- **The index on a site migrated before:** Frappe makes a DocType's indexes only when it imports the DocType again, and
+  a migrate skips one whose definition did not change (`modules/import_file.py`, 16.60.2). The patch
+  `custom_hr.patches.face_capture_day_index` makes it there, and the promotion plan checks it with `SHOW INDEX`.
+- **Why information and not a decision:** an HR Head does not review a rejection, so a decision would wait for them,
+  with reminders, until the project manager closes it. The daily reminder is unchanged and does not go to them.
+- **Where:** guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`;
+  `custom_hr/attendance_exception.py`, `custom_hr/exception_rules.py` (`HR_HEADS_TEXT`), an index on Field Face Capture;
+  tests in `tests/test_custom_hr_exception.py`. No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

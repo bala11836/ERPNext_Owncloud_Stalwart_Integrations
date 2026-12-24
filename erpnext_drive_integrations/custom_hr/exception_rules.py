@@ -356,6 +356,9 @@ NO_LOCATION_ALERT_TITLE = 'No-location review: an exception to review'
 HR_CLOSED_TEXT = ("A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it "
                   'before payroll.')
 HR_CLOSED_REASON = 'supervisor_mistake'
+# Owner, 22 December 2026: the HR Heads' notice of an open one when no HR Exec of the site may record the day.
+HR_HEADS_TEXT = ('A day was rejected, and no HR Exec of the site may record it. If the worker worked that day, record it '
+                 'before payroll.')
 
 
 # P24: the texts of an approved day HR cancels, word for word as the owner agreed them (22 December 2026, #225). The

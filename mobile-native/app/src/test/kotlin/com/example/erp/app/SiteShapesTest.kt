@@ -1,11 +1,16 @@
 package com.example.erp.app
 
+import com.example.erp.core.FenceShape
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.GZIPOutputStream
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,6 +57,53 @@ class SiteShapesTest {
         assertEquals(shades(), shades())
         assertEquals(setOf(0, 1, 2), shades().toSet())
         assertTrue("most neighbours differ: ${shades()}", shades().zipWithNext().count { (one, next) -> one != next } > 30)
+    }
+
+    /** Places in metres east and north of a made-up point, as a file has them. */
+    private fun metres(vararg rings: List<Pair<Double, Double>>) = rings.joinToString(",", "[", "]") { ring ->
+        (ring + ring.first()).joinToString(",", "[", "]") { (x, y) -> "[${10 + x / (111_195 * cos(Math.toRadians(20.0)))},${20 + y / 111_195}]" }
+    }
+
+    private fun JSONObject.rings() = getJSONObject("geometry").getJSONArray("coordinates").let { all ->
+        (0 until all.length()).map { r -> all.getJSONArray(r).let { ring -> (0 until ring.length()).map { ring.getJSONArray(it).let { at -> (at.getDouble(0) - 10) * 111_195 * cos(Math.toRadians(20.0)) to (at.getDouble(1) - 20) * 111_195 } } } }
+    }
+
+    private fun turned(ring: List<Pair<Double, Double>>, degrees: Double) = Math.toRadians(degrees).let { t -> ring.map { (x, y) -> x * cos(t) - y * sin(t) to x * sin(t) + y * cos(t) } }
+
+    /** The tilted view's own copy: a gap between neighbours, whichever way they stand; the true outline is written as it was read. */
+    @Test
+    fun aBlockStandsALittleInsideItsOutlineAndTheOutlineStaysTrue() {
+        fun box(x: Double, wide: Double, deep: Double) = listOf(x to 0.0, x + wide to 0.0, x + wide to deep, x to deep)
+        for (degrees in listOf(0.0, 30.0, 45.0)) {
+            val row = listOf(metres(turned(box(0.0, 5.0, 15.0), degrees)), metres(turned(box(5.0, 5.0, 15.0), degrees)))
+            val got = SiteShapes.read(file(details(*row.map { outline(it) }.toTypedArray())))!!
+            val kept = JSONObject(got.buildings!!).features()
+            for ((i, one) in row.withIndex()) assertEquals(org.json.JSONArray(one).toString(), kept[i].getJSONObject("geometry").getJSONArray("coordinates").toString())
+            val (left, right) = JSONObject(got.blocks!!).features().map { turned(it.rings()[0], -degrees) }
+            assertEquals("the gap at $degrees", 0.6, right.minOf { it.first } - left.maxOf { it.first }, 0.03)
+            assertEquals("the ends at $degrees", 0.53, left.minOf { it.second }, 0.03)
+        }
+    }
+
+    @Test
+    fun aSmallShedKeepsItsShapeAndNoBlockCrossesItself() {
+        fun block(vararg rings: List<Pair<Double, Double>>) = JSONObject(SiteShapes.read(file(details(outline(metres(*rings)))))!!.blocks!!).features().single().rings()
+        val shed = listOf(0.0 to 0.0, 2.0 to 0.0, 2.0 to 3.0, 0.0 to 3.0)
+        val small = block(shed)[0]
+        assertEquals("12 % less wide", 1.76, small.maxOf { it.first } - small.minOf { it.first }, 0.03)
+        assertEquals("12 % less deep", 2.64, small.maxOf { it.second } - small.minOf { it.second }, 0.03)
+        val bent = listOf(0.0 to 0.0, 20.0 to 0.0, 20.0 to 4.0, 4.0 to 4.0, 4.0 to 30.0, 0.0 to 30.0)
+        val comb = listOf(0.0 to 0.0, 9.0 to 0.0, 9.0 to 9.0, 6.0 to 9.0, 6.0 to 0.2, 3.0 to 0.2, 3.0 to 9.0, 0.0 to 9.0)
+        for (shape in listOf(shed, bent, turned(bent, 25.0), comb, turned(comb, 70.0))) {
+            val got = block(shape)[0]
+            assertEquals(shape.size + 1, got.size)
+            assertEquals("closed", got.first(), got.last())
+            assertFalse("$shape", FenceShape.crosses(got.dropLast(1).map { (x, y) -> FenceShape.Corner(20 + y / 111_195, 10 + x / 100_000) }))
+            for ((was, now) in shape.zip(got)) assertTrue("$was to $now", hypot(was.first - now.first, was.second - now.second) <= 0.77)
+        }
+        // A yard stays inside, with walls around it.
+        val (outer, yard) = block(listOf(0.0 to 0.0, 12.0 to 0.0, 12.0 to 12.0, 0.0 to 12.0), listOf(3.0 to 3.0, 3.0 to 9.0, 9.0 to 9.0, 9.0 to 3.0))
+        assertTrue("$outer $yard", yard.minOf { it.first } - outer.minOf { it.first } > 2.4 && outer.maxOf { it.second } - yard.maxOf { it.second } > 2.4)
     }
 
     @Test
@@ -117,13 +169,13 @@ class SiteShapesTest {
         }
     }
 
-    /** Tiny lists take far more memory than their text; one square is 14 (4 places of 3, and 2 lists around them), its height one more. */
+    /** Tiny lists take far more memory than their text; one square is 14 (4 places of 3, and 2 lists around them) and its block's 4 places 12 more, its height one more. */
     @Test
     fun moreNumbersThanAnOutlineNeedsAreNotKept() {
         val two = file(details(outline(SQUARE), outline(SQUARE)))
-        assertNotNull(SiteShapes.read(two, perShape = 14, inAll = 28))
-        assertNull("one shape too large", SiteShapes.read(two, perShape = 13, inAll = 28))
-        assertNull("too many in all", SiteShapes.read(two, perShape = 14, inAll = 27))
+        assertNotNull(SiteShapes.read(two, perShape = 26, inAll = 52))
+        assertNull("one shape too large", SiteShapes.read(two, perShape = 25, inAll = 52))
+        assertNull("too many in all", SiteShapes.read(two, perShape = 26, inAll = 51))
         assertNull("empty lists count", SiteShapes.read(file(details(outline("[${"[],".repeat(50)}[]]"), outline(SQUARE))), perShape = 50, inAll = 1000))
         assertNull("the real limit for one shape", SiteShapes.read(file(details(outline("[${"[],".repeat(100_000)}[]]"), outline(SQUARE)))))
     }

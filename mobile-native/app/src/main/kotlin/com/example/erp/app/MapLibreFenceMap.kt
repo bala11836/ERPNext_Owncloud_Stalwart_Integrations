@@ -149,7 +149,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put(layer("outlines", "fill", "blocks", JSONObject().put("fill-color", hex(map.block)).put("fill-opacity", map.blockAlpha)))
             .put(
                 layer(
-                    "blocks", "fill-extrusion", "blocks",
+                    "blocks", "fill-extrusion", "blocks-apart",
                     JSONObject().put("fill-extrusion-color", shaded(map.shades)).put("fill-extrusion-opacity", map.blockAlpha)
                         .put("fill-extrusion-height", JSONArray().put("get").put("height")),
                 ),
@@ -207,6 +207,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put("water", JSONObject().put("type", "geojson").put("data", empty()))
             .put("roads", JSONObject().put("type", "geojson").put("data", empty()))
             .put("blocks", JSONObject().put("type", "geojson").put("data", empty()))
+            .put("blocks-apart", JSONObject().put("type", "geojson").put("data", empty()))
             .put("band", JSONObject().put("type", "geojson").put("data", empty()))
             .put("saved", JSONObject().put("type", "geojson").put("data", empty()))
             .put("here", JSONObject().put("type", "geojson").put("data", empty()))
@@ -389,7 +390,7 @@ internal object MapLibreFenceMap : FenceMap {
         LaunchedEffect(style) {
             // Read by the engine off the main thread.
             val shapes = site.shapes ?: return@LaunchedEffect
-            for ((source, shape) in listOf("green" to shapes.green, "water" to shapes.water, "roads" to shapes.roads, "blocks" to shapes.buildings)) {
+            for ((source, shape) in listOf("green" to shapes.green, "water" to shapes.water, "roads" to shapes.roads, "blocks" to shapes.buildings, "blocks-apart" to shapes.blocks)) {
                 if (shape != null) style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(shape)
             }
         }

@@ -2597,10 +2597,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', debug)
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', release.split('if (testRelease) {')[1].split('            }')[0])
         self.assertIn('check(pages.size == if (testNumber != null) 2 else 0)', build)
-        self.assertIn('check(returns.containsAll(returnPaths))', build)
+        # Reworded buttons must be reworded in the check too, else it finds nothing for the wrong reason.
+        pages = re.findall(r'"([^"]+)"', build.split('val pages = listOf(')[1].split(')')[0])
+        self.assertEqual(pages, [re.search(rf'const val {name} = "([^"]+)"', (KOTLIN / page).read_text(encoding='utf-8')).group(1)
+                                 for name, page in (('SIGN_IN_TO_CHAT', 'ServerChatScreen.kt'), ('SIGN_IN_TO_MAIL', 'ServerMailScreen.kt'))])
+        self.assertIn('check(returns.containsAll(returnLinks))', build)
         self.assertIn('if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res")', build)
         self.assertTrue((NATIVE / 'app/src/testRelease/res/drawable/ic_launcher_foreground.xml').is_file())
-        for name in ('erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):
+        for name in ('erpTestServer', 'erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):
             self.assertIn(f'"{name}"', build.split('fun testBuildProblem(')[1].split('\n}\n')[0])
         self.assertIn('versionCode = 10000\n        versionName = "1.0.0"\n', build)
         self.assertIn('check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2])))', build)

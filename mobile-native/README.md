@@ -1632,11 +1632,13 @@ Decided by Claude under the project rule "decide tooling yourself":
   number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It
   also shows the real Chat and the real Mail (`CHAT_AND_MAIL`, false in a production release and in a release without a
   number), never their stand-ins; `checkReleaseContents` stops when either page is missing from its file, or is in the
-  file of another release, and when a sign-in's return link is missing. It is
+  file of another release, and when a sign-in's return link is missing. **One command makes the file:**
+  `gradle :app:checkReleaseContents -PerpVersionCode=<number>`, with the private values set; it builds
+  `app/build/outputs/apk/release/app-release-unsigned.apk` and checks it. `assembleRelease` alone skips these checks of the file. It is
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
   release key, which only the key holder has, and `checkSignedApk` refuses every file whose version says `-test`.
-- **A test build with its own number** (debug or release) stops without a server, together with `-PerpProduction=true`, and
-  when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
+- **A test build with its own number** (debug or release) stops without a server, when that server is not the test site
+  (`erpTestServer`, compared by host), together with `-PerpProduction=true`, and when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
   settings, and neither page could open. `checkProductionGuard` tries it with each of them empty.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).

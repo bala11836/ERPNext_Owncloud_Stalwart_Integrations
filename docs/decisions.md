@@ -15503,8 +15503,8 @@ check themselves in keep their existing workflows.
 - **Before:** the test phones had a debug build. It was larger, held made-up practice mails, and had been built without the
   chat and mail settings: neither page could open, and nothing had stopped it.
 - **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
-  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, and when the
-  app's ID or a sign-in, chat, mail or alert setting is empty.
+  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, when
+  that server is not the test site's, and when the app's ID or a sign-in, chat, mail or alert setting is empty.
 - **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
   builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
   the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production

@@ -143,15 +143,17 @@ qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { err
 /**
  * Why a test build with its own number must not be made, or null (P387; the owner, 24 Dec 2026). Such a build goes to
  * people's phones, so with a server set it also has chat, mail and alerts: one was handed out without them, and Chat and
- * Mail could not open. A build without a number (the checks) or without a server needs none. Names settings, never values.
+ * Mail could not open. Its server is the test site's (erpTestServer, compared by host, as for the QR route), never
+ * production's. A build without a number (the checks) or without a server needs none. Names settings, never values.
  */
 fun testBuildProblem(numbered: Boolean, value: (String) -> String): String? {
     if (!numbered || value("erpServer").isEmpty()) return null
     val empty = listOf(
         "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl", "erpChatAlertsApp",
-        "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
+        "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer",
     ).filter { value(it).isEmpty() }
-    return if (empty.isEmpty()) null else "A test build with its own number (erpVersionCode) goes to people's phones and needs these private settings, empty now: $empty"
+    if (empty.isNotEmpty()) return "A test build with its own number (erpVersionCode) goes to people's phones and needs these private settings, empty now: $empty"
+    return if (hostOf(value("erpServer")).let { it != null && it == hostOf(value("erpTestServer")) }) null else "A test build with its own number (erpVersionCode) is for the test site only: erpServer must be the test site (erpTestServer)"
 }
 
 testBuildProblem(testVersionCode != null) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
@@ -225,7 +227,7 @@ tasks.register("checkProductionGuard") {
         // P387: a numbered test build with a server and an empty chat, mail or alert value is refused, naming the setting only.
         val phoneTest = listOf(
             "erpServer", "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl",
-            "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
+            "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer",
         ).associateWith { "set" }
         check(testBuildProblem(true) { phoneTest[it].orEmpty() } == null) { "Test build guard: complete values are enough" }
         check(testBuildProblem(true) { "" } == null && testBuildProblem(false) { if (it == "erpServer") "set" else "" } == null) { "Test build guard: without a server or a number none is needed" }
@@ -233,6 +235,7 @@ tasks.register("checkProductionGuard") {
             val got = testBuildProblem(true) { if (it == left) "" else phoneTest[it].orEmpty() }
             check(got != null && got.endsWith("empty now: [$left]")) { "Test build guard: an empty $left must be refused by name" }
         }
+        check(testBuildProblem(true) { if (it == "erpServer") "elsewhere" else phoneTest[it].orEmpty() }?.contains("test site only") == true) { "Test build guard: a server that is not the test site must be refused" }
         // The reports' contact: needed by every build with a server, by no other; its value is never repeated.
         val server = web("erp.example.com")
         check(reportsContactProblem("", "") == null) { "Reports contact: a build without a server needs none" }
@@ -742,7 +745,7 @@ tasks.register("checkReleaseContents") {
     val productionBuild = production
     val suffix = testSuffix
     val testNumber = testVersionCode.takeIf { testRelease }
-    val returnPaths = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
+    val returnLinks = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders["appLinkHost"]}${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
     val pnShipped = pnInBuild
     val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
@@ -773,7 +776,8 @@ tasks.register("checkReleaseContents") {
         checkApk(apk, notices)
         // P387: the phone test needs Chat and Mail, and a production release shows neither. Without CHAT_AND_MAIL nothing
         // hands them to the frame, and R8 leaves their pages out: their sign-in buttons' words (a whole string of 15
-        // characters in the dex file: its length, the words, a zero byte) are in the finished file exactly when it shows them.
+        // characters in the dex file: its length, the words, a zero byte) prove that the page's code is in the finished file.
+        // That the frame offers it is held by a Kotlin test (ChatLinkTest, p387...).
         val dex = ZipFile(apk).use { zip -> zip.entries().asSequence().filter { it.name.endsWith(".dex") }.joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) } }
         val pages = listOf("Sign in to chat", "Sign in to mail").filter { "${it.length.toChar()}$it\u0000" in dex }
         check(pages.size == if (testNumber != null) 2 else 0) { "Only the phone test's release has Chat and Mail, and always both (P387, CHAT_AND_MAIL); in this one: $pages" }
@@ -820,10 +824,16 @@ tasks.register("checkReleaseContents") {
         val android = "http" + "://schemas.android.com/apk/res/android"
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
-        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each.
+        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each, on
+        // the build's own link host.
         val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
-            .flatMap { f -> f.getElementsByTagName("data").let { d -> (0 until d.length).map { (d.item(it) as org.w3c.dom.Element).getAttributeNS(android, "path") } } }.toSet()
-        check(returns.containsAll(returnPaths)) { "No verified link in the release for these sign-in returns: ${returnPaths - returns}" }
+            .flatMap { f ->
+                val data = f.getElementsByTagName("data").let { d -> (0 until d.length).map { d.item(it) as org.w3c.dom.Element } }
+                fun all(name: String) = data.map { it.getAttributeNS(android, name) }.filter { it.isNotEmpty() }
+                all("host").flatMap { host -> all("path").map { host + it } }
+            }.toSet()
+        // The host is private: only the paths are named.
+        check(returns.containsAll(returnLinks)) { "No verified link in the release for these sign-in returns: ${(returnLinks - returns).map { "/" + it.substringAfter("/") }}" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone

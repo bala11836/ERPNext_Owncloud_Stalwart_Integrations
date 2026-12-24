@@ -16,6 +16,7 @@ Every sentence a person sees for [site entry and exit times](fence-times.md), as
 | No Google Play services | Off: this phone has no Google Play services, so nothing is noted. | Off | none |
 | Kept times cannot be read (P370, 24 December 2026; not yet agreed) | Site entry or exit times saved on this phone cannot be read, so they cannot be sent. Times that can be read are still sent. | ! | Remove the times that cannot be read |
 | The question before they are removed | Remove them from this phone? They were not sent, and they cannot be sent any more. | ! | Yes, remove them · No, keep them |
+| The phone could not remove them | Not removed yet. Try again. If this happens again, free some space on this phone. | ! | Remove the times that cannot be read |
 | Over the bottom of every screen meanwhile | Site times saved on this phone cannot be read. Open More, then This phone, to remove them. | ! | none |
 | Shown under "not allowed" (the page before Android's question) | If you forget to check in, your approver can see when your phone entered and left your site that day. | | |
 | | What is noted: only the time your phone enters or leaves your own site, during your shift and {margin} minutes before and after it. | | |

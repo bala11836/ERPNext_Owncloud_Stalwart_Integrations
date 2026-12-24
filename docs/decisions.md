@@ -15375,7 +15375,7 @@ check themselves in keep their existing workflows.
     (`SendSafe.read` tells that from a key that does not answer now). One that cannot be read stays until the person
     removes it on This phone after a question (the owner, 24 December 2026; its sentences go to him with the pull request) or
     until the sign-out, and is named there. Meanwhile a line says where to remove it; with an outbox that cannot be read
-    either, only the line that says not to sign out. A phone that cannot write the removal keeps the time and goes on saying so. When the server ends the send-only token, the
+    either, only the line that says not to sign out. A phone that cannot write the removal keeps the time and says that it is not removed yet. When the server ends the send-only token, the
     whole list goes at once, as before (P288).
   - **After "account disabled" or "no access"** the kept site walk and the leave request kept as a draft go too: after the
     team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing

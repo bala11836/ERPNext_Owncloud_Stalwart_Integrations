@@ -107,13 +107,17 @@ private fun UnreadableTimes(version: Int) {
     val scope = rememberCoroutineScope()
     val bad by produceState(false, version, FenceWatch.changes) { value = withContext(Dispatchers.IO) { FenceWatch.unreadable(context) } }
     var removing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     if (!bad) return
     Notice(StatusKind.BAD, "Site entry or exit times saved on this phone cannot be read, so they cannot be sent. Times that can be read are still sent.")
     if (removing) {
         Notice(StatusKind.WARN, "Remove them from this phone? They were not sent, and they cannot be sent any more.")
-        OutlineButton("Yes, remove them", { removing = false; scope.launch(Dispatchers.IO) { FenceWatch.dropUnreadable(context) } }, danger = true)
+        OutlineButton("Yes, remove them", { removing = false; scope.launch { failed = !withContext(Dispatchers.IO) { FenceWatch.dropUnreadable(context) } } }, danger = true)
         OutlineButton("No, keep them", { removing = false })
-    } else OutlineButton("Remove the times that cannot be read", { removing = true }, danger = true)
+    } else {
+        if (failed) Notice(StatusKind.WARN, "Not removed yet. Try again. If this happens again, free some space on this phone.")
+        OutlineButton("Remove the times that cannot be read", { removing = true; failed = false }, danger = true)
+    }
 }
 
 /** What became of a claim: [done] on the server's word; [answered] false: no answer (the same request ID again). */

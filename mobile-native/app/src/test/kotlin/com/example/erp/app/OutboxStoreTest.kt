@@ -2186,6 +2186,7 @@ class OutboxStoreTest {
         val said = "Site entry or exit times saved on this phone cannot be read, so they cannot be sent. Times that can be read are still sent."
         val line = "Site times saved on this phone cannot be read. Open More, then This phone, to remove them."
         val ask = "Remove the times that cannot be read"
+        val notRemoved = "Not removed yet. Try again. If this happens again, free some space on this phone."
         try {
             assertTrue(SendSafe.ready(app))
             assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, kept))
@@ -2207,11 +2208,12 @@ class OutboxStoreTest {
             compose.onNodeWithText("Remove them from this phone? They were not sent, and they cannot be sent any more.").assertExists()
             compose.onNodeWithText("No, keep them").performScrollTo().performClick()
             assertEquals("nothing goes without a yes", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
-            // A full phone cannot write it: still said, and the button is there again.
+            // A full phone cannot write it: the person reads that it was not removed, and the button is there again.
+            compose.onNodeWithText(notRemoved).assertDoesNotExist()
             compose.onNodeWithText(ask).performScrollTo().performClick()
             compose.onNodeWithText("Yes, remove them").performScrollTo().performClick()
             compose.waitUntil(30_000) { phone!!.refused.get() >= 2 }
-            compose.waitForIdle()
+            waitFor(notRemoved)
             compose.onNodeWithText(said).assertExists()
             compose.onNodeWithText(line).assertExists()
             assertEquals("nothing went", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
@@ -2220,6 +2222,7 @@ class OutboxStoreTest {
             compose.onNodeWithText("Yes, remove them").performScrollTo().performClick()
             waitFor(said, there = false)
             waitFor(line, there = false)
+            compose.onNodeWithText(notRemoved).assertDoesNotExist()
             assertEquals("the readable one stays to be sent", left, com.example.erp.app.fence.FenceWatch.events(app)!!.map { it.id })
             assertFalse(com.example.erp.app.fence.FenceWatch.unreadable(app))
         } finally {

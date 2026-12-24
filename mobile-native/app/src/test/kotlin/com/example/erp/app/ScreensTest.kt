@@ -562,7 +562,7 @@ class ScreensTest {
         shown("Take a photo of your face.")
         go(Situation.WEAK_PHONE)
         shown("No key was made.")
-        assertEquals(0, compose.onAllNodesWithText("Make my key").fetchSemanticsNodes().size)
+        absent("Make my key") // neither the button nor a step that names it
         // B1: a new key is offered only when this phone's key can never sign in again, and given up only after a yes.
         go(Situation.SIGN_IN_ENDED)
         absent("Ask for a new key")

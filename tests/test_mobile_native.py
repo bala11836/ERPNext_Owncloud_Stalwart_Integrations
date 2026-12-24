@@ -2973,6 +2973,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(sentences, ['AppKey.kt', 'ComputerSignInScreen.kt', 'ComputerSignInScreen.kt'])
         welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         self.assertNotIn('FingerprintMark', welcome)
+        self.assertNotIn('KeyMark', welcome)
+        self.assertEqual(re.findall(r'PageMark\(R\.drawable\.(\w+)', welcome), ['ic_key'] * 5)
+        # "No key was made" names the button of the page it stands on: the access request's own, and the invitation's.
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey(SignupDesk.notMade(CONFIRM_AND_SEND))', activity)
+        self.assertEqual(activity.count('withLockKey(SignupDesk.NOT_MADE)'), 1)
         self.assertEqual(welcome.count('MainButton("Make my key"'), 2, 'the steps name this button')
         self.assertEqual(welcome.count('MainButton("Open with fingerprint"'), 1)
 

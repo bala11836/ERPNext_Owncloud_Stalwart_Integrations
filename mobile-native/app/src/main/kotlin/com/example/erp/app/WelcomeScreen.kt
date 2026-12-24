@@ -606,8 +606,10 @@ private fun MakeKey(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> 
             TopBar(onHelp = onHelp)
             Eyebrow("This phone")
             Title("Make your key")
-            Lead(TAP_MAKE_MY_KEY)
-            Lead("2. Your phone's fingerprint box will then pop up. Confirm once with your finger.")
+            if (facts.keyProblem == null) { // else no button is shown: the notice below says why
+                Lead(TAP_MAKE_MY_KEY)
+                Lead("2. Your phone's fingerprint box will then pop up. Confirm once with your finger.")
+            }
             RowCard(R.drawable.ic_lock, "Stays in this phone", "It cannot be copied, backed up or moved.")
             if (facts.standIn) Notice(StatusKind.INFO, "Test build without the company system: nobody signs in, and everything inside is made up.")
             else if (facts.account.isNotBlank()) Small("Signed in as ${facts.account}.")

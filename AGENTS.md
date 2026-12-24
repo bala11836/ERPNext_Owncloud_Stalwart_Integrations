@@ -179,7 +179,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (925f8b6 2026-12-23); do not edit. -->
+<!-- Generated from the owner's working agreements (efe4cd6 2026-12-24); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -257,7 +257,8 @@ the owner's private operations. A project's own rules above add what is specific
   a choice and opened a pull request on its own: "assume we're always in planning until i
   say 'go'".
   - **Go means go** (owner, 18 December 2026: "go means go. anything else is not a go"). Only
-    the word "go" starts work. "Agreed", "ok", "yes", "fine", "as recommended", "add it to the
+    the word "go" starts work, and only the word "build" starts building (see "Build means
+    build"). "Agreed", "ok", "yes", "fine", "as recommended", "add it to the
     next update", a picked option or an answer to my question are not a go, however they read.
     "Agreed, add it to the next update" means: record it on the next-build list and stop. No
     helpers, branches, builds or test rounds start for it; everything on that list is built
@@ -554,7 +555,8 @@ setting up becomes trial and error.
 - **Written with the decision, once the owner says "go".** A decision taken in a conversation, a pull request
   comment or a meeting is not a "go" (see "An answer is not a go"). After each decision I list the record changes it
   needs (guide, SOP, decision log, work item, records) and where, and wait. Once the owner says "go", it goes into
-  the guide and the decision log in the same change, and into code in the same pull request. Until then it stays on
+  the guide and the decision log in the same change, and into code in the same pull request once the owner
+  says "build" for it (see "Build means build"). Until then it stays on
   that list, so no decision is lost. A decision that exists only in a chat, a comment or an agent's memory counts as
   not recorded. (Owner, 2 December 2026: "recording waits for go too".)
 - **A pull request that changes behaviour updates its guide in the same pull request**, or it is not ready for

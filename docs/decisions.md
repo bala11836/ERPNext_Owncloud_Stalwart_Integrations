@@ -29,7 +29,8 @@ discussion that led to a decision is not repeated here.
     that lacks it hides its feature without a word once the app knows the contract. So a change that renews the fingerprint adds it to the app's lists too.
 - **Our proposal, the third part (24 December 2026; not yet agreed by the owner): pages that say where things are.** `docs/architecture`:
   an index with one overview, one page each for sign-in and keys, attendance and face, approvals and alerts, work kept
-  offline, and sites, zones and maps, and a checklist for a new module. They link to the guides and do not repeat them;
+  offline, and sites, zones and maps, short pages for the other modules of the app and its server side (`modules/`), one
+  line with the guide for the rest, and a checklist for a new module. They link to the guides and do not repeat them;
   where a page and a guide disagree, the guide holds. `tests/test_module_manifest.py` checks that the links, files,
   functions and records a page names exist.
 - **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`, `tests/test_module_manifest.py`,

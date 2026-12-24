@@ -61,6 +61,45 @@ flowchart LR
 | [Sites, zones and maps](sites-zones-maps.md) | Fences, walked and drawn zones, the site map, entry and exit times |
 | [A new module or feature](NEW-MODULE-CHECKLIST.md) | The steps, and the files that must change together |
 
+## Every module
+
+A module is one entry of `modules.json`. These have a short page:
+
+| Module | Page |
+|:--|:--|
+| `mobile-native` | the phone app: the five pages above |
+| `custom-hr` | the five pages above, and [HR and admin work](modules/hr-and-admin-work.md) |
+| `portal-sso` | [the Desk, sessions and the app's tokens](modules/portal-sso.md) |
+| `authentik-identity` | [the sign-in service's configuration](modules/authentik-identity.md) |
+| `phone-app-server` | [server parts only the phone app uses](modules/phone-app-server.md) |
+| `notifications`, `mobile-push` | [the notification service](modules/notifications.md), [alerts to the phone](modules/mobile-push.md) |
+| `team-tasks` | [team tasks and the Inbox](modules/team-tasks.md) |
+| `chat`, `chat-rooms`, `outside-chat` | [chat](modules/chat.md), [rooms that follow the sites](modules/chat-rooms.md), [outside communication](modules/outside-chat.md) |
+| `mail` | [mail](modules/mail.md) |
+| `drive`, `drive-store`, `file-links` | [Drive and work photos](modules/drive-and-work-photos.md), [links instead of copies](modules/file-links.md) |
+| `onboarding` | [vendors and answers from outside](modules/onboarding.md) |
+| `admin-alerts` | [the admin's alert inbox](modules/admin-alerts.md) |
+
+These run on the servers or in the office and have only their guide:
+
+| Module | Guide |
+|:--|:--|
+| `erp-addon-shell` | joins our server modules into one app (`erpnext_drive_integrations/hooks.py`); [building and deploying](../guides/operations-build-and-deploy.md) |
+| `deployment`, `branding` | [building and deploying](../guides/operations-build-and-deploy.md), [branding and client identity](../guides/operations-branding-and-client-identity.md) |
+| `test-refresh` | [the test site](../guides/operations-test-site.md) |
+| `backup` | [backups and recovery](../guides/operations-backups-and-recovery.md) |
+| `monitoring` | [monitoring and alerts](../guides/operations-monitoring-and-alerts.md) |
+| `admin-board` | [the Admin board](../guides/admin-board.md) |
+| `scanner` | [virus scanning](../guides/virus-scanning.md) |
+| `dms`, `document-worker` | [documents](../guides/documents-dms.md) |
+| `onlyoffice-editor` | [office editor](../guides/office-editor.md) |
+| `insights-adapter`, `website` | [Insights and the front page](../guides/insights-and-website.md) |
+| `frigate`, `cameras` | [cameras](../guides/cameras.md) |
+| `headscale`, `private-network-devices` | [the private network](../guides/private-network.md) |
+| `thinclient`, `thinclient-sessions` | [thin clients](../guides/thin-clients.md) |
+| `pbx` | [office phone system (SOP)](../sop/office-phone-system.md) |
+| `mobile-app` | the app before the native one; [phone app](../guides/phone-app.md) |
+
 ## Where the code is
 
 | Folder | What |

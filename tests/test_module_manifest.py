@@ -258,8 +258,9 @@ class ModuleManifestTests(unittest.TestCase):
         files = tracked_files()
         records = {json.loads((ROOT / f).read_text(encoding='utf-8')).get('name') for f in files
                    if re.fullmatch(rf'{APP}/\w+/doctype/(\w+)/\1\.json', f)}
-        wrong = []
-        for page in sorted((ROOT / 'docs/architecture').glob('*.md')):
+        index = (ROOT / 'docs/architecture/INDEX.md').read_text(encoding='utf-8')
+        wrong = [f"INDEX.md: no line for {m['id']}" for m in MANIFEST['modules'] if f"`{m['id']}`" not in index]
+        for page in sorted((ROOT / 'docs/architecture').rglob('*.md')):
             text = page.read_text(encoding='utf-8')
             wrong += [f'{page.name}: link {link}' for link in re.findall(r'\]\(([^)#]+)', text) if not (page.parent / link).exists()]
             for name in re.findall(r'`([^`\n]+)`', text):

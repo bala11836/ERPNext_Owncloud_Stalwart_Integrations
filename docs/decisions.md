@@ -15792,6 +15792,44 @@ check themselves in keep their existing workflows.
   `AppFrame.kt`, `MainActivity.kt`, `RingActivity.kt`; tests `AlertAskTest` and those named `p382_...`.
   AI-assisted by Claude Code.
 
+### The round scan and its voice at one's own check-in, on every phone, also on silent (P381, 24 December 2026)
+
+- **Why:** the ring of the face trial and the spoken steps came only with the face files (about 261 MB, for people who
+  register or mark faces). Everyone else saw a plain picture and heard nothing, and on a silent phone nobody heard a step.
+- **The round scan and its voice on every phone, at the own check-in:** agreed: owner, 24 December 2026 (#225, 8030777789).
+- **The voice speaks on silent and vibrate too, at the media volume:** agreed: owner, 24 December 2026 (#225,
+  8030777789). This changes point 4 of P318 (20 December 2026), which kept the voice quiet there.
+- **Raising a media volume of 0 for the check:** decided: no (owner, 24 December 2026, #225, 8030777789). The app never
+  changes the volume. At 0 the voice stays quiet and the line "Sound is off..." shows, for that case only.
+- **The words of that line:** "Sound is off. Turn up the media volume to hear the steps." (before: "Turn up the volume or
+  switch off silent", which no longer helps); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Other music gets quieter while the camera is open** and comes back when the page closes, the camera fails or the app
+  goes to the back (Android's audio focus); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Every other situation and text** as in the table posted before the build (#225, 8030842734); agreed: owner,
+  24 December 2026 (#225, 8031570681).
+- **How:** the ring is the trial's own drawing, fed by what the camera already measures; the head's turn comes from the
+  small face finder every app has. Fifteen fixed sentences, none with a name and none new, were made once with the voice
+  the app already uses (Kokoro-82M, voice Heart; Apache-2.0) and ship as sounds (213 kB). A test reads the sentences from
+  the code that shows them and fails when one has no sound of its own.
+- **For the owner to see (follows from the voice on silent; not in the table posted before):** on a phone with the face
+  files the result of the own check is spoken too, so now also on silent and vibrate, for example: "Recognised. Thank you.", "This does
+  not look like a live face.", "Sent. It counts as a failed attempt.", "Your face is not registered on this phone. The
+  photo is sent and the company system checks it.", "Not sent: the phone recognised someone else. Tell your project
+  manager and HR.", "Not sent as you: the photo does not resemble your registered face. Tell your project manager.",
+  "Something went wrong. Nothing was saved." No name is spoken. People standing near can hear it.
+- **Large text on a small phone:** the ring keeps 164 dp and Back stays whole; the words between them scroll.
+- **Not changed:** how the step is judged, the photo, the signature, the time limits, what is sent, the server's match;
+  a worker's photo, team marking, face registration and the new phone's step.
+- **Known limits:** without the face files the ring turns green while the photo is taken, so for a moment it can be green
+  over a photo that is then refused ("Once more."). In a "total silence" Do Not Disturb the phone itself blocks the sound
+  and no line says so. When the same step is due again within 8 seconds of its last speaking, the screen shows it at once
+  and the voice follows when the 8 seconds are over. When another app takes the camera while the page is open, other music
+  stays quieter until Back. Not tried on a real phone yet.
+- **Where:** `mobile-native` `CheckInScan.kt`, `CheckInVoice.kt` (`QuieterMusic`), `FaceCamera.kt` (`soundOff`), `Kokoro.kt`
+  (`Voice.say`), `FaceCheck.kt`, `core` `Attendance.kt` (`CueJudge.lean`), `tools/make_check_in_sounds.py`; guide
+  `docs/guides/phone-app.md`; tests `CheckInScanTest`, `CheckInVoiceTest`, `CalmCheckTest`, `VoiceStartTest`,
+  `AttendanceTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
 ### HR cancels a wrong approved day, in one act that always leaves a record (P24, 22 December 2026)
 
 - **Decided (owner, 22 December 2026, #225 comment 7952638169):** "go" to the plan and its 23 texts (comment 7952351105), with

@@ -32,6 +32,7 @@ import com.example.erp.app.CaptureRun
 import com.example.erp.app.FaceShot
 import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
+import com.example.erp.app.QuieterMusic
 import com.example.erp.app.SettingsInUse
 import com.example.erp.app.SoundOff
 import com.example.erp.app.StepAsk
@@ -154,6 +155,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         val s = session
         val check = rememberCheck(s, selfie, who, people, face, run, calm)
         val shownCue = cue ?: stepCue
+        val crashed = s.ui.collectAsState().value.result != null && s.crashed
         // b136 (O48): an accepted capture of the online check-in goes on at once (the fingerprint follows), with the step
         // answered before its first reading; a step run out meanwhile: a new step and a new capture by themselves.
         if (step != null) LaunchedEffect(check.good) {
@@ -170,10 +172,12 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
             card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null, calm = calm) },
             // b136: a capture to take again is no refusal: no red ring and no buzz (P318: self check-in only).
             outcome = ringOutcome(check.good, check.live, calm), outcomeText = check.headline,
-            below = if (step == null) null else { ink ->
+            // P381: the sound-off line at every own check-in, also without signal; the slim line only with an online step.
+            below = if (!calm) null else { ink ->
                 // O49: little time left: a slim line, no number, no alarm colour.
                 slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
                 SoundOff(ink)
+                if (!crashed) QuieterMusic()
             },
         )
     }

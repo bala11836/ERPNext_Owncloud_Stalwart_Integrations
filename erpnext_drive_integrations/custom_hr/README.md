@@ -191,12 +191,14 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
-  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
-  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; On Leave
-  or a Half Day with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`;
-  On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody submit. The other
-  half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance
-  tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`), also an
+  earlier version: when an entry is captured or sent again its verifier is cleared, and the entry's own save keeps them
+  as a `Field Attendance Earlier Verifier` (`service.keep_verifier`, `verified_before`; they do not approve the entry
+  either). The guard asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or
+  status; On Leave or a Half Day with a leave type is exempt only under an approved leave application for that day
+  (`guards.leave_day`; On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody
+  submit. The other half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through
+  HRMS's attendance tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
   (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),

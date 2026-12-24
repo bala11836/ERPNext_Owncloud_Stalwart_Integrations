@@ -15571,7 +15571,9 @@ check themselves in keep their existing workflows.
     done, with the server's next refusal when the sign-in is still held ("no access"). The note stays until then. Somebody let in again: an erase still due is finished before the app opens, and it
     never takes work kept after that, also on a full phone (found in the owner's review of #523, 24 December 2026): the note
     has a number, and the write that takes the work out leaves the same number beside it, in the same file. A due erase
-    whose number stands there is done. So when a full phone refuses the write and the app ends, the storage holds either the old
+    whose number stands there is done. The note keeps every number not finished yet, never only the last, and one erase
+    finishes all of them, so a number that a full phone kept on its storage never erases later work. So when
+    a full phone refuses the write and the app ends, the storage holds either the old
     work, and it still goes before the app opens, or only what was kept later, and that stays. Not taken: keeping the app
     closed while the phone is full (a person with signal could not work, and it needs a new sentence), or refusing new
     work until then (the same). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as

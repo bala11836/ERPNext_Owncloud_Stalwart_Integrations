@@ -777,21 +777,26 @@ class Account(
     /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). [now], [withOutbox]: see [forgetUnsent]. */
     private fun eraseOutbox(now: Int, withOutbox: Int = 0): Int = forgetUnsent(now, withOutbox) ?: 0.also { noteErase() }
 
-    /** P370: an erase is due from now on, under a number of its own ([eraseDue]). */
-    private fun noteErase() = prefs.edit(commit = true) { putString(ERASE_DUE, id()) }
+    /**
+     * P370: an erase is due from now on, under a number of its own ([eraseDue]), beside those not finished: a storage
+     * that refuses this write keeps the earlier note, so the next erase must mark that one's numbers as done too. Only what
+     * the safe says is done leaves the note (locked: nothing), so it does not grow with each refusal on a full phone.
+     */
+    private fun noteErase() = prefs.edit(commit = true) { putString(ERASE_DUE, (dueErases() - erasesDone().orEmpty() + id()).joinToString(" ")) }
 
     /**
-     * P370: an erase is due ([noteErase]) and the safe does not say that this one is done ([ERASE_DONE], put there by the
+     * P370: an erase is due ([noteErase]) and the safe does not say that each one noted is done ([ERASE_DONE], put there by the
      * very write that takes the work out). So on a full phone the note and the work never contradict each other, also when
      * the app ends in between: either the old work is still on the storage and the erase is due, or both are gone and what
      * is there now was kept later. An earlier build's note is a plain `true`: a number like any other.
      */
-    private val eraseDue: Boolean get() = dueErase().let { it != null && it !in erasesDone().orEmpty() }
+    private val eraseDue: Boolean get() = (dueErases() - erasesDone().orEmpty()).isNotEmpty()
 
-    private fun dueErase(): String? = prefs.all[ERASE_DUE]?.toString()
+    /** The numbers in the note. One erase is the erase of all of them. */
+    private fun dueErases(): Set<String> = prefs.all[ERASE_DUE]?.toString()?.split(" ")?.toSet().orEmpty()
 
     /** All of them until the wipe, not the last alone: a full phone may still have an earlier note on its storage. Null while the app is locked and some are there: nobody knows then, so nothing is erased. */
-    private fun erasesDone(): List<String>? = if (safe.sealed(ERASE_DONE) == null) emptyList() else safe.read(ERASE_DONE)?.split(" ")
+    private fun erasesDone(): Set<String>? = if (safe.sealed(ERASE_DONE) == null) emptySet() else safe.read(ERASE_DONE)?.split(" ")?.toSet()
 
     /**
      * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
@@ -830,8 +835,8 @@ class Account(
         val gone = outbox.forget() ?: return locked()
         val erased = sum(gone, words.size, withOutbox, now)
         // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
-        // The due erase's number with it: from this write on it is done, and what is kept later is never taken for it.
-        val done = dueErase()?.let { mapOf(ERASE_DONE to (before - it + it).joinToString(" ")) }.orEmpty()
+        // The due erases' numbers with it: from this write on they are done, and what is kept later is never taken for them.
+        val done = dueErases().ifEmpty { null }?.let { mapOf(ERASE_DONE to (before + it).joinToString(" ")) }.orEmpty()
         val written = safe.put(done, removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
         when {
             // Locked just before that write: the walk and the draft are still there and are counted when they go.
@@ -857,9 +862,9 @@ class Account(
      * server that still refuses erases again). With nobody in it is due anew, so the next opening says how many went.
      */
     private fun finishErase(): Int? {
-        val due = dueErase() ?: return null
+        val due = dueErases().ifEmpty { return null }
         val done = erasesDone() ?: return null // locked just now: asked again at the unlock
-        if (due in done) {
+        if (done.containsAll(due)) {
             // Done already. Its note goes only once that is surely on the storage (this write holds the whole file).
             if (safe.put(emptyMap())) prefs.edit(commit = true) { remove(ERASE_DUE) }
             return null

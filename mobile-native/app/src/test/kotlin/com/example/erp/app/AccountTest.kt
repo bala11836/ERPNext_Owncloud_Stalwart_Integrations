@@ -3004,8 +3004,8 @@ class AccountTest {
 
     private fun walkAndLeave() = listOf(ServerWalk.KEPT, ServerHr.DRAFT).map { Safe(app).sealed(it) != null }
 
-    /** Due, unless the safe says that this very erase is done; as the app reads it. */
-    private fun eraseDue() = plain(Account.FILE)["outbox-erase-due"]?.toString().let { it != null && it !in stored("outbox-erase-done")?.split(" ").orEmpty() }
+    /** Due, unless the safe says that every erase noted is done; as the app reads it. */
+    private fun eraseDue() = (plain(Account.FILE)["outbox-erase-due"]?.toString()?.split(" ").orEmpty() - stored("outbox-erase-done")?.split(" ").orEmpty().toSet()).isNotEmpty()
 
     private fun erased(count: Int) = SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(count)
 
@@ -3328,6 +3328,64 @@ class AccountTest {
         assertFalse(eraseDue())
     }
 
+    /**
+     * The owner's review of #523 (24 December 2026): refused twice while locked, and the storage refuses the second note, so it
+     * keeps the first one's number. The one erase that follows is the erase of both: after a restart the first number never
+     * takes the work kept since.
+     */
+    @Test
+    fun p370_c3_anEarlierNumberTheStorageKeptNeverErasesNewWork() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        fun note() = plain(Account.FILE)["outbox-erase-due"]?.toString()
+        refusedWhileLocked(server, account)
+        val first = note()!!
+        val room = storageFull(Account.FILE)
+        signIn(account, server)
+        Session.open(ByteArray(32) { 7 }) // unlocked, and locked again before the opening's own erase ran ([Account.opened])
+        refusedWhileLocked(server, account)
+        assertNotEquals("the second refusal is noted, in the app's memory only", first, note())
+        signIn(account, server)
+        open(account)
+        assertEquals("the erase ran", listOf(false, false), walkAndLeave())
+        account.start()
+        assertTrue("let in again", account.door is Door.In)
+        keepWalkAndLeave(account)
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        room()
+        val next = appEndsAndStarts(server)
+        assertEquals("the storage kept the first number", first, note())
+        assertTrue("still signed in", open(next))
+        next.start()
+        assertTrue(next.door is Door.In)
+        assertEquals("the new work is still there", listOf(true, true), walkAndLeave())
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+        assertFalse(eraseDue())
+    }
+
+    /** A note stands already, an earlier build's plain yes or one whose erase is done: a refusal while locked is due under a number of its own beside it, and one erase finishes both. */
+    @Test
+    fun p370_c3_aRefusalWhileLockedIsDueBesideTheNoteThatStands() {
+        for (isDone in listOf(false, true)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean("outbox-erase-due", true).commit()
+            if (isDone) assertTrue(Safe(app).put("outbox-erase-done", "true"))
+            keepWalkAndLeave(account)
+            refusedWhileLocked(server, account)
+            val noted = (plain(Account.FILE)["outbox-erase-due"] as String).split(" ")
+            assertEquals("done $isDone", "true" to 2, noted.first() to noted.size)
+            open(account)
+            assertEquals("done $isDone: the work goes", listOf(false, false), walkAndLeave())
+            assertEquals("each number once", noted, stored("outbox-erase-done")?.split(" "))
+            assertNull("the note goes", plain(Account.FILE)["outbox-erase-due"])
+            account.signOut(null)() // the next round starts with an empty phone
+        }
+    }
+
     private fun unsaid() = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getInt("outbox-erase-unsaid", 0)
 
     /** What an erase took is the earlier person's: the next person never reads it, nor does it outlive a sign-out. */
@@ -3543,6 +3601,7 @@ class AccountTest {
             assertEquals("not said to be done", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
             account.opened()
             assertTrue("still full: still due", eraseDue())
+            assertFalse("the note does not grow", " " in plain(Account.FILE)["outbox-erase-due"] as String)
         }
         account.opened()
         assertFalse(eraseDue())

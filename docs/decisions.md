@@ -149,6 +149,42 @@ discussion that led to a decision is not repeated here.
 - **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
   [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
 
+### Phone app: no SMS permission in the app, so it installs from the download page (P377, owner, 23 December 2026)
+
+- **Decided (owner, #225, 23 December 2026, comment 7988372028, on point 1 of the joint proposal in comment
+  7987742765):** `RECEIVE_SMS` and its listener are taken out now, as an own small pull request. The number check by SMS
+  is not part of the four-phone test; the in-person check stays.
+- **What:** the app declares no SMS permission and has no SMS listener. "Receive number checks" stays under More on a
+  phone the admin made a receiver and says: "This version of the app cannot receive number checks." A person whose entry
+  just disappeared would not know why. **Replaces** the SMS listener built with that page (S6, b88).
+- **Its texts:** agreed: owner, 24 December 2026 (#225, 8016488260).
+- **Why:** in India, Google Play Protect blocks installing an app from a web page as soon as its manifest declares
+  `RECEIVE_SMS`, `READ_SMS`, a notification listener or an accessibility service. That would stop everyone's install for
+  the sake of the few receiver phones.
+- **A receiver phone does not check in while it cannot hear:** until now the page checked in whether or not the SMS
+  permission was given. The server takes a check-in as "this phone works" and gives its number to people, whose messages
+  nobody would then read.
+- **What the server sees:** after three missed check-ins the admin is told about that phone, and as critical once no
+  confirmed receiver checks in. **But** with none checking in, the server still names the confirmed receiver heard last,
+  so the messages of people, and of vendors on the public page, to it are lost: every receiver must be switched off.
+  The admin's page says that this version cannot receive number checks and offers only "Switch off". With every receiver switched off a check does not start ("Number checks are not
+  switched on yet."), and then the project manager's list in the app does not show the person either: it shows only who
+  used up the day's tries.
+- **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping.
+- **What comes next (owner, #225, 23 December 2026, comment 7989826150):** after the four-phone test first the in-person
+  check without failed tries before it, then a one-hour test of SMS Retriever and of a missed call. The way of receiving
+  is not chosen yet: the owner chooses on the results.
+- **An updated phone:** messages an earlier version had sealed are still handed over; each hand-over also counts at the
+  server as a sign of life for three check-ins' time. Sign-out, a wipe and the end of the receiver role empty them.
+  Android drops a permission the new version does not declare; the app no longer names the old listener.
+- **A check stops the return:** no APK or bundle is written when its merged manifest, libraries included, declares one of
+  these, an SMS or MMS permission, or such a service.
+- **Not checked:** the install on a real phone with Play Protect on, and an update over a phone that was a receiver.
+- **Where:** guide `docs/guides/number-verification.md`; SOPs `docs/sop/number-check-receiver-phone.md`,
+  `docs/sop/vendor-number-check.md`; `mobile-native`: `AndroidManifest.xml`, `app/build.gradle.kts`
+  (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
+  `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is

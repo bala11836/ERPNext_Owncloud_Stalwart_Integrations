@@ -22,6 +22,13 @@
       "restart": []
     },
     {
+      "name": "Earlier verifiers of an attendance entry (P325)",
+      "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_attendance_earlier_verifier/**"],
+      "stacks": ["erp"],
+      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the DocType Field Attendance Earlier Verifier exists before the new code asks for it", "after the migrate, check that the table exists (it must print true): bench --site <site> execute frappe.db.table_exists --args '[\"Field Attendance Earlier Verifier\", False]'. Without it an earlier verifier is not recognised, answers may carry a message that the DocType is not found, and sending such an entry again fails", "after the deploy, run the patch once more: bench --site <site> execute erpnext_drive_integrations.custom_hr.patches.earlier_verifiers.execute. Between the migrate and the deploy the old image can still clear a verifier without keeping them; the patch writes only what is missing"],
+      "restart": []
+    },
+    {
       "name": "ERP core and pinned apps",
       "paths": ["deployment/upstream-lock.json", "deployment/build-lock.json", "deployment/python-constraints.txt", "tools/prepare_erp_image.py", "tools/build_erp_core.py"],
       "stacks": ["erp"],

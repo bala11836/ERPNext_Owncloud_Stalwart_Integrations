@@ -310,9 +310,8 @@ class ServerInboxTest {
         tap("I have looked at everything above")
         tap("Approve with your fingerprint")
         waitSent(1)
-        waitFor("Back to the list")
         sheetRows = then
-        tap("Back to the list")
+        backToTheList()
         waitFor("Ready to approve")
     }
 
@@ -414,8 +413,7 @@ class ServerInboxTest {
         tap("I have looked at everything above")
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor("Back to the list")
-        tap("Back to the list")
+        backToTheList()
         waitFor("Look at these first")
         toEnd()
         // Still listed: decided alone again or rejected again; the step has nothing to approve.
@@ -1046,6 +1044,13 @@ class ServerInboxTest {
         assertEquals(Approvals.WAITING_LIMIT, compose.onAllNodesWithText("Attendance to verify", substring = true).fetchSemanticsNodes().size)
         absent("No other requests")
         reach(compose.onNode(hasText("Read it again") and hasClickAction())).assertIsDisplayed()
+    }
+
+    /** After a lost answer the page checks by itself and grows when that ends: a tap in between would miss the button, which moved down. */
+    private fun backToTheList() {
+        waitFor("Back to the list")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.Recovery.ASKING, substring = true).fetchSemanticsNodes().isEmpty() }
+        tap("Back to the list")
     }
 
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()

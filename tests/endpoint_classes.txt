@@ -1,6 +1,5 @@
 # Server functions whose name does not stand in the source of the phone app (P390), without "erpnext_drive_integrations.",
 # in order. Read by tests/test_atlas_parity.py: a new server function gets its line here, or its call in the app.
-# 166 names
 
 admin_alerts.api.report
 admin_board.api.board

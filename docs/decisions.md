@@ -18,7 +18,17 @@ discussion that led to a decision is not repeated here.
   a line. A new server function gets its line there, or its call in the app; otherwise the test fails. So nobody adds, renames
   or removes one by accident.
 - **Corrected on the way:** the outbox table named the heartbeat call in the wrong module (row C49). Nothing changes for a person.
-- **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`; `mobile-native` core
+- **Our proposal, the second part (24 December 2026; not yet agreed by the owner): the borders between the modules.** No new package.
+  - `tests/test_module_manifest.py` reads every import and every dotted name in a string, a hook or a job for example. What
+    one module uses of another must be covered by `depends_on` in `modules.json`, directly or through a declared dependency:
+    whoever takes a module over takes those with it. The crossings of today stand in one list in the test, each with its
+    files and its reason; `depends_on` was not changed for them. A new crossing fails, and so does a line that is no longer true.
+  - `tests/test_mobile_native.py`: the app's rules module (`core`) names no Android plugin and no library but its test
+    library, so the compiler keeps refusing Android there.
+  - `tests/test_mobile_contract.py`: the server's contract fingerprint stands in every contract list of the app. A list
+    that lacks it hides its feature without a word once the app knows the contract. So a change that renews the fingerprint adds it to the app's lists too.
+- **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`, `tests/test_module_manifest.py`,
+  `tests/test_mobile_native.py`, `tests/test_mobile_contract.py`; `mobile-native` core
   `Outbox.kt`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
 
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)

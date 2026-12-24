@@ -710,6 +710,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('assertEquals("rules files were read", true, sources.size > 5)', test)
         self.assertIn('":core:test"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'), 'the check command runs it')
 
+    def test_the_rules_module_stays_free_of_android(self):
+        # P390: a pure Kotlin/JVM module has no Android on its classpath, so the compiler refuses it; this keeps it one.
+        code = re.sub(r'//[^\n]*|/\*.*?\*/', '', (NATIVE / 'core/build.gradle.kts').read_text(encoding='utf-8'), flags=re.S)
+        self.assertEqual(re.findall(r'\bid\(([^)]*)\)', code), ['"org.jetbrains.kotlin.jvm"'], 'the only plugin')
+        self.assertEqual(re.findall(r'(\w+)\("([^":]+):', code), [('testImplementation', 'junit')], 'the only library')
+        self.assertNotRegex(code, r'(?i)android|\bapply\b|\bproject\(|\bfiles\(|\bfileTree\(|\blibs\.')
+
     def test_delegation_is_signed_and_keeps_to_its_rules(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Delegation.kt').read_text(encoding='utf-8')
         # Everything: never the higher official, nobody on leave, only with approved leave, never past its end.

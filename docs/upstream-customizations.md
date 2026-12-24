@@ -1125,6 +1125,18 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   neither function. **Check on the test site** that "Mark all as read" still works with the old image serving.
 - **Tests:** `tests/test_notification_service.py` (`NoticeMail`, on a fake of Frappe's two functions).
 
+### FRAPPE-42 The load test's made-up accounts rely on Frappe's user limit, contacts and order of notices (P144)
+
+- **What:** test copy only. The command gets past Frappe's limit of new users an hour (`throttle_user_limit`, default 60)
+  for itself; it saves made-up Employees and Field Sites with `flags.ignore_validate`; it deletes the contact Frappe makes
+  for each new user, by its fields `user`, `Contact Email`, `Contact Phone` and `Dynamic Link`; and it refuses while a
+  `Notification` or `Assignment Rule` is on for what it makes, because Frappe writes their notices after the commit.
+  The procedure uses `bench ready-for-migration` to see that no background job waits or runs.
+- **How:** `erpnext_drive_integrations/custom_hr/load_test.py`.
+- **Upgrade:** **re-check** with a run of 10 accounts on the test site before the next load test
+  ([load test](sop/load-test.md)): the accounts are made, and the clean-up answers `still_open: 0`.
+- **Tests:** `tests/test_load_accounts.py`.
+
 ### ERPNEXT-1 Custom fields on Task, Supplier and Contact
 
 - **What:** `hov_baseline_*` after Task `exp_end_date`; the KYC and vendor

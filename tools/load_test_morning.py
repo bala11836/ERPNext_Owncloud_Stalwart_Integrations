@@ -26,7 +26,7 @@ test server itself with `--on-the-server` (last in the queue for the processor, 
 this computer's loopback address, which is where both arrive; a public address would go through production's gateway, so
 there is no way to give one. `--i-may-load` names the test site: the owner gave the day and his yes.
 
-Nobody real is reached: it starts only with a keys file that carries the server's own check of that
+No real person is told: it starts only with a keys file that carries the server's own checks of that
 (`custom_hr.load_test.make_accounts`, on a marked test copy only), with accounts of the made-up domain; its first calls,
 one per site, must answer as a made-up account without mailbox, chat name, employee record or office role, at a site with
 made-up people only; and every phone checks its own start answer the same way, or the whole run stops.
@@ -169,6 +169,10 @@ def photo(path):
     return f'data:image/{kind};base64,' + base64.b64encode(Path(path).read_bytes()).decode()
 
 
+def named(counts):
+    return ', '.join(f'{kind} x{n}' for kind, n in sorted(counts.items())) or 'none'
+
+
 def percentile(ordered, share):
     return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
 
@@ -179,7 +183,8 @@ class Run:
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
         self.slots, self.lock, self.stop = threading.Semaphore(args.parallel), threading.Lock(), threading.Event()
         self.why, self.rows, self.window = '', [], collections.deque(maxlen=WINDOW)
-        self.longest_turn = self.doubles = self.proved = self.unproved = self.files = self.failed_phones = 0
+        self.longest_turn = self.doubles = self.files = self.failed_phones = 0
+        self.proved, self.unproved = collections.Counter(), collections.Counter()  # by kind of save
 
     def halt(self, why):
         with self.lock:
@@ -278,8 +283,7 @@ class Run:
         records = len({message.get('name') for message in done})
         with self.lock:
             self.doubles += max(fresh - 1, records - 1, 0)
-            self.proved += len(done) > 1
-            self.unproved += len(done) < 2
+            (self.proved if len(done) > 1 else self.unproved)[kind] += 1
         if self.stop.is_set():
             raise Stopped
 
@@ -349,8 +353,12 @@ class Run:
               f'\nlongest wait for one of the {self.args.parallel} places: {self.longest_turn * 1000:.0f} ms (not in the times above)'
               f'\nerrors by kind: {", ".join(f"{k} {c} x{n}" for (k, c), n in sorted(errors.items())) or "none"}'
               f'\nphones that could not start: {self.failed_phones}; site map files fetched: {self.files}'
-              f'\nDOUBLES MADE BY RETRIES: {self.doubles} (proved on {self.proved} request IDs; {self.unproved} were refused '
-              'or unanswered and prove nothing)')
+              f'\nDOUBLES MADE BY RETRIES: {self.doubles} (proved on {sum(self.proved.values())} request IDs; '
+              f'{sum(self.unproved.values())} were refused or unanswered and prove nothing)'
+              f'\n  sent twice and answered twice, so checked for doubles: {named(self.proved)}'
+              f'\n  sent twice and refused or unanswered, so not checked: {named(self.unproved)}'
+              + ('\n  PRACTICE: these request IDs are the practice server\'s; they prove nothing about the ERP'
+                 if self.args.practise else ''))
 
     def not_measured(self):
         """What these numbers do not say (owner, 24 December 2026)."""
@@ -362,7 +370,9 @@ class Run:
               '\n- Production: these are the numbers of the test server, its size, its data and whatever else ran there.'
               '\n- The own check-in\'s photo against the person\'s own face and its saving, the step of a key phone, a decided'
               '\n  approval: the made-up accounts are no key phones and have no employee record.'
-              f'\n- Only refused by the rules or failed, so timed only up to there: {", ".join(by_rule) or "nothing"}.'
+              + ('' if all(self.proved[k] for k in ('check-in', 'approval')) and not self.args.practise else
+                 '\n- Whether the ERP saves a check-in or an approval once when it is sent twice.')
+              + f'\n- Only refused by the rules or failed, so timed only up to there: {", ".join(by_rule) or "nothing"}.'
               + ('' if self.files else '\n- The site map\'s file: no phone fetched it.')
               + '\n- Alerts arriving on a phone, mail, chat, calls, the office pages, weak signal, waiting work sent later,'
               '\n  a phone\'s first sign-up, and face downloads (tools/load_test_field.py times those).')
@@ -493,9 +503,9 @@ def main(argv=None):
             parser.error('--keys is needed.')
         keys = json.loads(Path(args.keys).read_text(encoding='utf-8'))
         proof = keys.get('proof') or {}
-        if proof.get('mail_muted') is not True or proof.get('real_people_told') != 0:
-            parser.error('the keys file does not show that no mail or alert reaches a real person; make the accounts again '
-                         'with this version of custom_hr.load_test.make_accounts.')
+        if proof.get('mail_muted') is not True or proof.get('notice_rules') != 0 or proof.get('told_before_commit') != 0:
+            parser.error('the keys file does not carry the server\'s checks that no real person is told; make the accounts '
+                         'again with this version of custom_hr.load_test.make_accounts.')
         users = keys['users'][:args.phones]
         if len(users) < args.phones:
             parser.error(f'the keys file has {len(users)} accounts; ask for as many with --phones, or make more.')

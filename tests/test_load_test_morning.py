@@ -47,7 +47,7 @@ class Where(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 tool.main([*more, '--keys', self.keys('fake-load-supervisor01' + tool.DOMAIN)])
 
-    def keys(self, *users, proof=(('mail_muted', True), ('real_people_told', 0)), known=False):
+    def keys(self, *users, proof=(('mail_muted', True), ('notice_rules', 0), ('told_before_commit', 0)), known=False):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name) / 'keys.json'
@@ -111,10 +111,11 @@ class Where(unittest.TestCase):
             self.assertIn(name, fields)  # the server still says it under these names
 
     def test_no_keys_file_without_the_servers_proof_that_nobody_real_is_told(self):
-        for proof in ((), (('mail_muted', True),), (('mail_muted', True), ('real_people_told', 1)),
-                      (('mail_muted', False), ('real_people_told', 0))):
+        good = {'mail_muted': True, 'notice_rules': 0, 'told_before_commit': 0}
+        for proof in ({}, *({**good, k: v} for k, v in (('mail_muted', False), ('notice_rules', 1), ('told_before_commit', 1))),
+                      *({k: v for k, v in good.items() if k != gone} for gone in good)):
             with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
-                self.against('', self.keys('fake-load-supervisor01' + tool.DOMAIN, proof=proof, known=True), 1)
+                self.against('', self.keys('fake-load-supervisor01' + tool.DOMAIN, proof=proof.items(), known=True), 1)
             self.assertIn('real person', said.getvalue())
 
     def test_real_people_are_refused(self):
@@ -141,6 +142,7 @@ class Morning(unittest.TestCase):
         self.assertEqual(result, 0, out)
         self.assertIn('DOUBLES MADE BY RETRIES: 0 (proved on 32 request IDs; 0 were', out)
         self.assertIn('site map files fetched: 8', out)
+        self.assertIn('PRACTICE: these request IDs are the practice server\'s; they prove nothing about the ERP', out)
         self.assertIn('32 saves kept', out)
         self.assertLessEqual(int(out.split('at most ')[-1].split()[0]), 3)
 
@@ -154,6 +156,9 @@ class Morning(unittest.TestCase):
         self.assertEqual(result, 0, out)
         self.assertIn('errors by kind: none', out)
         self.assertIn('RETRIES: 0 (proved on 16 request IDs; 16 were refused', out)
+        self.assertIn('so checked for doubles: alerts address x8, face check x8\n', out)
+        self.assertIn('so not checked: approval x8, check-in x8\n', out)
+        self.assertIn('Whether the ERP saves a check-in or an approval once when it is sent twice', out)
         self.assertIn('timed only up to there: approval, check-in, check-in step.', out)
 
     def test_it_stops_at_errors(self):

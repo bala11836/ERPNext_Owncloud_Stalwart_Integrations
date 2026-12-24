@@ -2,8 +2,8 @@
 spread evenly, refused outside a marked test copy, nobody real told, and nothing made-up left open afterwards.
 
 The module runs for real against a small database made here. It keeps the rules that matter: a new user above the
-hourly limit is refused, a worker or a site saved with its usual checks is refused or tells the HR Head, a failed run
-rolls back. Frappe itself (saving, links, the count's SQL) is checked by the first run on the test site."""
+hourly limit is refused, a worker or a site saved with its usual checks is refused or tells the HR Head, a contact is made for
+every new user after the commit, a file stays on the disk until a rollback takes it. Frappe itself (saving, links, the count's SQL) is checked by the first run on the test site."""
 import copy
 import json
 import os
@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
+from datetime import timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +49,7 @@ class Record(Doc):
 
 class World:
     def __init__(self, conf):
-        self.conf, self.tables, self.number, self.kept = conf, {}, 0, None
+        self.conf, self.tables, self.number, self.kept, self.disk, self.jobs = conf, {}, 0, None, set(), []
 
     def table(self, doctype):
         return self.tables.setdefault(doctype, {})
@@ -57,14 +58,24 @@ class World:
         self.number += 1
         row.setdefault('name', f'{doctype[:3]}-{self.number}')
         row.setdefault('owner', 'Administrator')
+        row.setdefault('creation', NOW)
+        row.setdefault('modified', NOW)
         self.table(doctype)[row['name']] = row
         return row['name']
 
     def commit(self):
-        self.kept = copy.deepcopy(self.tables)
+        jobs, self.jobs = self.jobs, []
+        for job in jobs:
+            job()
+        self.kept, self.kept_disk = copy.deepcopy(self.tables), set(self.disk)
 
     def rollback(self):
-        self.tables = copy.deepcopy(self.kept)
+        self.tables, self.disk, self.jobs = copy.deepcopy(self.kept), set(self.kept_disk), []
+
+    def contact(self, user, address=None, **more):
+        name = self.add('Contact', user=user, **more)
+        self.add('Contact Email', parenttype='Contact', parent=name, email_id=address or user)
+        return name
 
     def store(self, doc, new):
         kind, usual = doc['doctype'], not doc.flags.ignore_validate
@@ -72,6 +83,9 @@ class World:
             doc['name'] = doc['email']
             if len(self.table('User')) > self.conf.get('throttle_user_limit', 60):
                 raise Refused('Throttled')
+            self.jobs.append(lambda: self.contact(doc['email']))
+        if kind == 'File':
+            self.disk.add(doc['file_name'])
         if kind == 'Employee' and usual:
             raise Refused('needs a first team, and tells its approver')
         if kind == 'Field Site' and usual:
@@ -98,6 +112,7 @@ class World:
             value, (how, what) = row.get(field), wanted if isinstance(wanted, list) else ('=', wanted)
             if not {'=': lambda: value == what, '!=': lambda: value != what, 'in': lambda: value in what,
                     'like': lambda: self.like(what, value), 'not like': lambda: not self.like(what, value),
+                    '>=': lambda: value >= what,
                     'is': lambda: bool(value) == (what == 'set')}[how]():
                 return False
         return True
@@ -188,8 +203,8 @@ class Accounts(Harness):
         before = copy.deepcopy(self.world.tables)
         with self.assertRaises(Refused) as caught:
             self.load.make_accounts(**dict(dict(count=20, map_mb=1), **kw))
-        self.world.rollback()  # bench ends the connection without a commit
-        self.assertEqual(self.world.tables, before)
+        self.assertEqual({k: v for k, v in self.world.tables.items() if v}, {k: v for k, v in before.items() if v})
+        self.assertEqual(self.world.disk, self.world.kept_disk, 'no made-up file stays on the disk')
         self.assertEqual(list(self.folder.iterdir()), [], 'no keys file is left')
         for word in words:
             self.assertIn(word, str(caught.exception))
@@ -198,7 +213,7 @@ class Accounts(Harness):
         self.test_site()
         out, keys = self.make()
         w = self.world
-        self.assertEqual((out['accounts'], out['made'], out['sites'], out['real_people_told']), (200, 200, 10, 0))
+        self.assertEqual((out['accounts'], out['made'], out['sites'], out['told_before_commit']), (200, 200, 10, 0))
         self.assertEqual(set(Counter(k['site'] for k in keys['users']).values()), {20})
         self.assertEqual(len(keys['sites']), 10)
         self.assertNotIn(self.seed, keys['sites'])
@@ -209,8 +224,8 @@ class Accounts(Harness):
             self.assertEqual([r['user'] for r in rows if r['team_role'] == 'Approver'], [f'fake-approver@{QA}'])
             self.assertEqual(sorted(r['supervisor'] for r in w.rows('Field Worker Assignment', {'site': site})), sorted(team))
         self.assertEqual(w.count('Field Worker Assignment'), 200)
-        self.assertEqual(keys['proof']['real_people_told'], 0)
-        self.assertIs(keys['proof']['mail_muted'], True)
+        self.assertEqual({k: v for k, v in keys['proof'].items() if k != 'made_at'},
+                         {'mail_muted': True, 'notice_rules': 0, 'told_before_commit': 0})
         self.assertNotIn('throttle_user_limit', self.frappe.conf, 'Frappe\'s own limit is back')
         self.assertEqual(w.count('Field Site Member', {'parent': self.seed}), 1, 'nobody is added at the QA site')
 
@@ -233,9 +248,12 @@ class Accounts(Harness):
         self.frappe.conf.clear()
         out = self.load.remove_keys()
         self.assertEqual(out, {'accounts_closed': 200, 'workers_closed': 200, 'sites_closed': 10,
-                               'stand_in_phones_ended': 0, 'still_open': 0, 'real_people_told': 0})
+                               'stand_in_phones_ended': 0, 'contacts_kept': 0, 'still_open': 0,
+                               'told_by_the_accounts': 0, 'notices_to_real_people_since_ours_or_others': 1,
+                               'accounts_made_at': str(NOW)}, 'the one notice is somebody else\'s, of the same minute')
         self.assertEqual(self.secrets, {})
-        for doctype in ('Field Worker Assignment', 'Mobile Device', 'Notification Record', 'File'):
+        for doctype in ('Field Worker Assignment', 'Mobile Device', 'Notification Record', 'File', 'Contact',
+                        'Contact Email'):
             self.assertEqual(w.count(doctype), 0, doctype)
         self.assertEqual(w.count('User', {'enabled': 1}), 3)
         self.assertEqual(w.count('User', {'api_key': ['is', 'set']}), 0)
@@ -300,11 +318,62 @@ class Accounts(Harness):
             self.assertEqual(len(asked), 20)
             self.load._worker = real
 
+    def test_refused_while_a_rule_of_the_site_could_tell_a_real_person(self):
+        self.test_site()
+        for kind, on, off in (('Notification', {'enabled': 1}, {'enabled': 0}),
+                              ('Assignment Rule', {'disabled': 0}, {'disabled': 1})):
+            for document_type in self.load.WRITES:
+                name = self.world.add(kind, name=f'Tell HR of a new {document_type}', document_type=document_type, **on)
+                self.world.commit()
+                self.refused(kind, name, document_type)
+                self.assertEqual(self.world.table(kind)[name], {**self.world.table(kind)[name], **on}, 'never switched off here')
+                self.world.table(kind)[name].update(off)
+        self.world.add('Notification', document_type='Purchase Order', enabled=1)
+        self.world.commit()
+        self.assertEqual(self.make(10)[0]['accounts'], 10)
+
     def test_a_notice_a_made_up_account_caused_is_counted_at_the_clean_up(self):
         self.test_site()
         self.make(10)
-        self.world.add('Notification Log', for_user=HEAD, owner=f'fake-load-supervisor01@{QA}')
-        self.assertEqual(self.load.remove_keys()['real_people_told'], 1)
+        later = NOW + timedelta(minutes=5)
+        self.world.add('Notification Log', for_user=HEAD, owner=f'fake-load-supervisor01@{QA}', creation=later)
+        self.assertEqual(self.load.remove_keys()['told_by_the_accounts'], 1)
+
+    def test_a_notice_a_background_job_wrote_later_is_counted_whoever_owns_it(self):
+        self.test_site()
+        self.world.table('Notification Log').clear()
+        self.world.add('Notification Log', for_user=HEAD, creation=NOW - timedelta(minutes=5))  # before the accounts
+        self.make(10)
+        for number, (doctype, field) in enumerate(self.load.TOLD, 1):
+            self.world.add(doctype, creation=NOW + timedelta(minutes=5), **{field: HEAD})
+            out = self.load.remove_keys()
+            self.assertEqual((out['notices_to_real_people_since_ours_or_others'], out['told_by_the_accounts']), (number, 0))
+
+    def test_the_keys_stay_dead_when_a_later_step_of_the_clean_up_fails(self):
+        self.test_site()
+        self.make(10)
+
+        def broken(*args):
+            raise RuntimeError('the database went away')
+        self.patch(self.load, '_drop_maps', broken)
+        with self.assertRaises(RuntimeError):
+            self.load.remove_keys()
+        self.world.rollback()  # as Frappe ends a command that failed
+        self.assertEqual(self.world.count('User', {'api_key': ['is', 'set']}), 0)
+        self.assertEqual(self.world.count('User', {'name': ['like', f'fake-load-supervisor%@{QA}'], 'enabled': 1}), 0)
+        self.assertEqual(self.secrets, {})
+
+    def test_only_a_contact_that_is_certainly_ours_goes(self):
+        self.test_site()
+        self.make(4)
+        w, user = self.world, f'fake-load-supervisor{{:02d}}@{QA}'.format
+        contacts = {row['user']: name for name, row in w.table('Contact').items()}
+        w.add('Contact Phone', parenttype='Contact', parent=contacts[user(1)], phone='000')
+        w.add('Dynamic Link', parenttype='Contact', parent=contacts[user(2)], link_name='Somebody')
+        w.add('Contact Email', parenttype='Contact', parent=contacts[user(3)], email_id='person@company.example')
+        other = w.contact('person@company.example')
+        self.assertEqual(self.load.remove_keys()['contacts_kept'], 3)
+        self.assertEqual(set(w.table('Contact')), {contacts[user(i)] for i in (1, 2, 3)} | {other})
 
     def test_the_made_up_map_passes_the_servers_own_checks_and_only_the_made_up_sites_have_it(self):
         self.test_site()

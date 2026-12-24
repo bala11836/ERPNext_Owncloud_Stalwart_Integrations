@@ -15,17 +15,23 @@ approver) at a point in the open sea, with a made-up map file of `map_mb` MB. It
 refuses unless the site's stand-in for the phone hardware check is on (face_phone.test_stand_in_on), which is only
 possible on a marked test copy.
 
-**Nobody real is reached.** It refuses while the site's mail is not muted, while a person outside the made-up domain is
-at the QA site, and when a made-up account has a phone number or another address; and it takes everything back when its
-own work made a notice, an alert or a mail for anyone outside that domain. The keys file carries that result (`proof`),
-and tools/load_test_morning.py starts only with it.
+**No real person is told.** It refuses while the site's mail is not muted, while a person outside the made-up domain is
+at the QA site, when a made-up account has a phone number or another address, and while a Notification or an Assignment
+Rule is switched on for a kind of record this tool makes (WRITES): Frappe sends such a rule's notices after the commit,
+where they can no longer be counted or taken back. It names those rules and never switches them off itself. It also
+counts the notices, alerts and mails its own work wrote for anyone outside that domain, before the commit, and takes
+everything back when there is one. That count does not see what a background job writes later. The keys file carries the
+result (`proof`), and tools/load_test_morning.py starts only with it.
 
-`remove_keys` runs on any site, with or without the stand-in, and leaves nothing made-up open: it takes every load
-account's key away and disables it, ends its worker (status Left) and their team, switches the load sites off without
-members and map, deletes the accounts' alerts addresses and notices, and takes the face part from every phone registered
-with the stand-in. It answers what is still open (`still_open`, must be 0) and how many notices the accounts' own calls
-made for real people (`real_people_told`, must be 0). The disabled accounts, workers and sites and the request and face
-check records stay as records. The keys file is deleted on the host after the run (docs/sop/load-test.md).
+`remove_keys` runs on any site, with or without the stand-in, and leaves nothing made-up open. First, and kept by its own
+commit, it takes every load account's key away and disables it; then it ends its worker (status Left) and their team,
+switches the load sites off without members and map, deletes the accounts' alerts addresses, notices and contacts, and
+takes the face part from every phone registered with the stand-in. It answers `still_open` (must be 0),
+`told_by_the_accounts` (notices for real people that the accounts' own calls wrote, must be 0) and
+`notices_to_real_people_since_ours_or_others`: every notice, alert or mail for a real person since `accounts_made_at`,
+whoever caused it. That last number is no proof: the server cannot tell a job this tool started from somebody else's
+ordinary work, so the operator reads the list when it is not 0 (docs/sop/load-test.md). The disabled accounts, workers and
+sites and the request and face check records stay as records. The keys file is deleted by hand after the run.
 """
 import hashlib
 import json
@@ -50,6 +56,9 @@ OLD_QA_DOMAIN = 'attendance-qa.example.invalid'
 # Where a notice, an alert or a mail to a person leaves a row, and the field that names the person.
 TOLD = (('Notification Log', 'for_user'), ('Notification Record', 'user'), ('Mobile Push Send', 'user'),
         ('Email Queue Recipient', 'recipient'))
+# What this tool and the accounts' own calls write: a site's own notice rule on one of these could tell a real person.
+WRITES = ('User', 'Employee', 'Contact', 'File', 'Field Site', 'Field Worker Assignment', 'Mobile Device', 'App Request',
+          'Field Face Attempt')
 
 
 def _require_test():
@@ -88,10 +97,17 @@ def _real_people_told(**more):
 
 
 def _nobody_real(site):
-    """Before anything is made: no mail leaves this site, and only made-up people are at the site the copies come from
-    (its approver is theirs too)."""
+    """Before anything is made: no mail leaves this site, no notice rule of the site watches what is made here, and only
+    made-up people are at the site the copies come from (its approver is theirs too)."""
     if not frappe.conf.get('mute_emails'):
         frappe.throw('Mute the test site\'s mail first (site config mute_emails): no mail may leave during a load test.')
+    rules = [f'{kind} "{row.name}" ({row.document_type})' for kind, on in (('Notification', {'enabled': 1}),
+                                                                           ('Assignment Rule', {'disabled': 0}))
+             for row in frappe.get_all(kind, filters={'document_type': ['in', WRITES], **on},
+                                       fields=['name', 'document_type'], limit=1000)]
+    if rules:
+        frappe.throw('These rules of the site could tell a real person about the made-up records: ' + ', '.join(rules)
+                     + '. Ask the owner whether they may be switched off for the run.')
     location = frappe.get_doc('Field Site', site)
     people = {p for row in location.members for p in (row.user, row.get('verifier')) if p}
     if not all(face_phone.made_up(p) for p in people):
@@ -211,8 +227,12 @@ def make_accounts(count=40, sites=10, map_mb=5, keys_path=None):
     try:
         return _make(count, min(sites, count), map_mb, location, department, company, path, handle)
     except BaseException:
-        handle.close()
-        os.remove(path)  # nothing half-written is left behind; the database work rolls back with the request
+        # Nothing half-made is left behind. Without this rollback Frappe would leave the map file on the disk.
+        try:
+            frappe.db.rollback()
+        finally:
+            handle.close()
+            os.remove(path)
         raise
     finally:
         if limit is None:
@@ -250,10 +270,11 @@ def _make(count, sites, map_mb, location, department, company, path, handle):
         told = _real_people_told() - before
         if told:
             frappe.throw(f'{told} notices, alerts or mails would go to real people. Nothing was kept.')
-        json.dump({'proof': {'mail_muted': True, 'real_people_told': 0, 'made_at': str(now_datetime())},
+        # `told_before_commit`: jobs that start after the commit are not in it (remove_keys counts again).
+        json.dump({'proof': {'mail_muted': True, 'notice_rules': 0, 'told_before_commit': 0, 'made_at': str(now_datetime())},
                    'sites': names, 'users': keys}, handle)
     frappe.db.commit()
-    return {'accounts': count, 'made': made, 'sites': sites, 'map_mb': map_mb, 'real_people_told': 0,
+    return {'accounts': count, 'made': made, 'sites': sites, 'map_mb': map_mb, 'told_before_commit': 0,
             'department': department or '', 'keys_file': path}
 
 
@@ -273,6 +294,23 @@ def _open(users, workers, sites):
     return sum(frappe.db.count(doctype, filters) for doctype, filters in questions)
 
 
+def _drop_contacts(users):
+    """The contact Frappe makes for every new user (frappe.core.doctype.user.user.create_contact). Only one that is
+    certainly ours goes: of a load account, with that account's address alone, no phone number and no link. Answers how
+    many others stay."""
+    kept = 0
+    for row in frappe.get_all('Contact', filters={'user': ['in', users]}, fields=['name', 'user'], limit=10000):
+        mine = {'parenttype': 'Contact', 'parent': row.name}
+        addresses = frappe.get_all('Contact Email', filters=mine, pluck='email_id')
+        if (any(a != row.user for a in addresses) or frappe.db.count('Contact Phone', mine)
+                or frappe.db.count('Dynamic Link', mine)):
+            kept += 1
+            continue
+        frappe.db.delete('Contact Email', mine)
+        frappe.db.delete('Contact', {'name': row.name})
+    return kept
+
+
 def remove_keys():
     """After the run, on any site and with or without the stand-in: no load account keeps a key or stays enabled, no
     made-up worker, team or site stays open, and no stand-in phone keeps its face part. Written directly, without the
@@ -286,19 +324,25 @@ def remove_keys():
     for user in users:
         frappe.db.set_value('User', user, {'api_key': None, 'enabled': 0}, update_modified=False)
         remove_encrypted_password('User', user, 'api_secret')
+    frappe.db.commit()  # the keys stay dead whatever fails below; run it again then
+    sites = _load_sites()
+    # `make_accounts` saves the load sites, and nothing here changes `modified`: the newest run's time.
+    made = (frappe.get_all('Field Site', filters={'name': ['in', sites]}, pluck='modified', limit=1000) if sites else
+            frappe.get_all('User', filters={'name': ['in', users]}, pluck='creation', limit=1000) if users else [])
     workers = frappe.get_all('Employee', filters={'employee_number': ['like', f'{face_phone.LOAD_WORKER_NUMBER}%']},
                              pluck='name', limit=1000)
     if workers:
         frappe.db.delete('Field Worker Assignment', {'employee': ['in', workers]})
     for name in workers:
         frappe.db.set_value('Employee', name, {'status': 'Left', 'relieving_date': nowdate()}, update_modified=False)
-    sites = _load_sites()
     _drop_maps(sites)
     if sites:
         frappe.db.delete('Field Site Member', {'parenttype': 'Field Site', 'parent': ['in', sites]})
     for name in sites:
         frappe.db.set_value('Field Site', name, 'enabled', 0, update_modified=False)
+    contacts = 0
     if users:
+        contacts = _drop_contacts(users)
         # An earlier version of this tool put the accounts at the QA site itself.
         others = frappe.get_all('Field Site Member', filters={'user': ['in', users]}, pluck='parent', limit=10000)
         for doctype, field in (('Field Site Member', 'user'), ('Mobile Device', 'user'), ('Mobile Push Send', 'user'),
@@ -307,7 +351,10 @@ def remove_keys():
         for name in set(others):
             frappe.clear_document_cache('Field Site', name)
     phones = face_phone.end_stand_in_phones()
-    told, still_open = _real_people_told(owner=['like', f'{PREFIX}%']), _open(users, workers, sites)
+    out = {'accounts_closed': len(users), 'workers_closed': len(workers), 'sites_closed': len(sites),
+           'stand_in_phones_ended': phones, 'contacts_kept': contacts, 'still_open': _open(users, workers, sites),
+           'told_by_the_accounts': _real_people_told(owner=['like', f'{PREFIX}%']),
+           'notices_to_real_people_since_ours_or_others': _real_people_told(creation=['>=', max(made)]) if made else 0,
+           'accounts_made_at': str(max(made)) if made else None}
     frappe.db.commit()
-    return {'accounts_closed': len(users), 'workers_closed': len(workers), 'sites_closed': len(sites),
-            'stand_in_phones_ended': phones, 'still_open': still_open, 'real_people_told': told}
+    return out

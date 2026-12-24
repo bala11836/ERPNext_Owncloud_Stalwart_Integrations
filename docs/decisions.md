@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
+
+- **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up
+  sites instead of one, and nothing made-up stays open afterwards; run from another computer over the private network, on
+  the test server itself only as the second choice; a report that lists what was not measured; made-up face picture and
+  map; a stop rule; no alert or mail to a real person; a small run with 10 accounts first. The owner names the day.
+- **Why:** with every account at one site the start answer is heavier than in life, and a script on the measured server
+  takes processor time from it.
+- **Loopback only:** the script takes no public address. The test site's public address passes production's gateway, which
+  would then carry the load. An operator's SSH port forward reaches the test ERP's own web port, and nothing is opened.
+- **No real person is told:** the accounts are refused while mail is not muted, while a real person is at the QA site, or
+  while a Notification or Assignment Rule of the site watches a kind of record the load test makes. Frappe sends such a
+  rule's notices after the commit, so counting before the commit does not see them. The clean-up counts every notice to
+  a real person since the accounts were made; it cannot tell ours from others', so a number above 0 is looked at by hand.
+- **Clean-up:** the keys die first, by their own commit; then workers, teams, sites, map, alerts addresses, notices and the
+  contacts that are certainly ours. The disabled accounts, workers and sites stay as records for the next run.
+- **Not decided:** which times count as good.
+- **Where:** `tools/load_test_morning.py`, `custom_hr/load_test.py`, `custom_hr/load_test_map.py`; tests
+  `test_load_accounts`, `test_load_test_morning`; SOP `docs/sop/load-test.md`. AI-assisted by Claude Code.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

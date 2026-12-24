@@ -423,7 +423,7 @@ class LoadAccounts(Harness):
         sys.modules['frappe.utils.password'].remove_encrypted_password = \
             lambda doctype, name, fieldname='password': removed.append((name, fieldname))
         self.frappe.get_all = lambda doctype, filters=None, pluck=None, **kw: \
-            users(filters['name'][1]) if doctype == 'User' else []
+            users(filters['name'][1]) if doctype == 'User' and filters['name'][0] == 'like' else []
         self.frappe.db.delete = lambda *a: None
         return load, removed
 

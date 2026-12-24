@@ -345,7 +345,7 @@ class Table(unittest.TestCase):
             if job['where'] in (jobs.KEY_PHONE, jobs.NOT_READY):
                 self.assertIsNone(job['url'], job['id'])
                 self.assertTrue(job['badge'], job['id'])
-        self.assertEqual([j['id'] for j in self.ALL if j['where'] == jobs.NOT_READY], ['delegation', 'screen_help'])
+        self.assertEqual([j['id'] for j in self.ALL if j['where'] == jobs.NOT_READY], ['delegation', 'person_phone', 'screen_help'])
 
 
 class Links(Site):

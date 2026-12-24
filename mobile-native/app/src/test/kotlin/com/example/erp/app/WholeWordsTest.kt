@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -107,7 +108,7 @@ class WholeWordsTest {
             if (first) compose.setContent {
                 key(look) {
                     val context = LocalContext.current
-                    val phone = Density(context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = if (look.text == 1.3f) 1f else look.text }))
+                    val phone = Density(context.createConfigurationContext(Configuration(LocalConfiguration.current).apply { fontScale = if (look.text == 1.3f) 1f else look.text }))
                     CompositionLocalProvider(LocalDensity provides phone) {
                         ErpTheme(look.palette, if (look.text == 1.3f) TextSize.LARGE else TextSize.PHONE) {
                             ServerInboxScreen(ServerInbox(reader, reader, Tracer()) { null }, { _, _ -> }, reminders = Reminders(read = { reminded }))

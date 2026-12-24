@@ -678,8 +678,9 @@ discussion that led to a decision is not repeated here.
   with the standard library) and building heights from Google Open Buildings 2.5D Temporal 2023 (CC BY 4.0), so the
   phone can draw a sharp map with 3D buildings: 0 of 2,235 Microsoft outlines at the test site had a height. The heights are
   Google's model estimates (its 1.5 m error was checked in North America, Europe and Japan only): the median inside the
-  outline, or missing when the outline cannot be matched to Google's picture beyond doubt (rows of equal houses, under 30
-  outlines). When a source fails the server keeps its map, unless the operator allows a map without that part. This changes
+  outline, or missing when the outline cannot be clearly matched to Google's picture (rows of equal houses, under 30
+  outlines). Known limit: one move is used for all outlines; when 10 to 35 % of them lie 6 to 16 m differently from the
+  rest, about 8 % of the heights were wrong in a simulation (605 of 7,832); not checked whether real outlines do this. When a source fails the server keeps its map, unless the operator allows a map without that part. This changes
   "no Google": it meant Google Maps, whose terms forbid tracing; this is an open dataset, but Google Cloud, and Cloudflare
   when no extract is used, now also see which area is asked for. OpenStreetMap's own building heights are not put on
   Microsoft's outlines: mixing the two in one layer would put it under the share-alike ODbL. Set aside: the Overpass service

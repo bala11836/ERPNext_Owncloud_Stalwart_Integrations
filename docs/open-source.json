@@ -1939,7 +1939,7 @@
         "https://build.protomaps.com"
       ],
       "note": "proposed on 24 December 2026, waits for the owner; the OpenStreetMap data comes out of an extract of its daily file (basemap version 4, zoom 15), made once with `pmtiles extract` for all sites, as its makers ask instead of linking to the daily files (https://docs.protomaps.com/basemaps/downloads); without an extract the tool reads the box's parts of the newest one, for a one-off. No account. Read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications",
-      "not_watched": "open data read at each run; the tool uses only files of basemap version 4 and says so when there is none"
+      "not_watched": "open data read at each run; the tool refuses a file, daily or local, that is not basemap version 4 with the layers it reads"
     },
     {
       "name": "go-pmtiles (the pmtiles program)",

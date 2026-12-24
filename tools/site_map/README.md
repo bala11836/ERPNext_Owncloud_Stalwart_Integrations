@@ -38,6 +38,10 @@ the outlines in the file stay where Microsoft has them. **No outline gets a heig
 best place is more than 18 m away, or when another place 6 m or more away fits nearly as well: in many rows of equal houses
 each house also fits on its neighbour, and would get its height. The tool says so.
 
+One move serves all outlines of a Google file. When 10 to 35 % of them lie 6 to 16 m differently from the rest, it cannot
+fit both groups: in a simulation about 8 % of the heights were then wrong and still given (605 of 7,832). Whether real
+outlines do this was not checked.
+
 What to expect: the heights are Google's model estimates for 2023, not measured on site. Google states a mean error of
 1.5 m, but checked it only in North America, Europe and Japan; for India the error is not known. The real sharpness is about
 4 m, and heights end at 100 m: a taller tower shows as about 100 m at most. Where Microsoft drew a tower and its low
@@ -106,8 +110,8 @@ pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roa
 
 A city of 30 km x 33 km was 19 MB and took 17 seconds (24 December 2026). Each run then reads it with `--basemap`, without the
 network. Do not leave `--basemap` out in a scheduled job: the tool would read Protomaps' daily file each time, and Protomaps
-asks to copy it instead. That way is for a one-off. An extract that does not cover a site's whole box, or was made with a
-lower `--maxzoom`, is refused.
+asks to copy it instead. That way is for a one-off. An extract that does not cover a site's whole box, was made with a
+lower `--maxzoom`, or is not of basemap version 4, is refused.
 
 ```
 /opt/site-map/.venv/bin/python tools/site_map/make_site_map.py --site <Field Site name> --center 17.4000,78.4000 \

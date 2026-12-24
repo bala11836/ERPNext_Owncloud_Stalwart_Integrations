@@ -459,9 +459,10 @@ def read_directory(raw):
 
 
 def basemap_reader(read, total, bbox, zoom):
-    """(a function (z, x, y) -> the unpacked vector tile, or None where the file has none; the date of its OpenStreetMap
-    data). `read(at, length, what)` gives a part of the file. A file that does not reach the zoom or cover the box is
-    refused: a tile it leaves out would pass for "no roads here"."""
+    """(a function (z, x, y) -> the unpacked vector tile; the date of its OpenStreetMap data). `read(at, length, what)`
+    gives a part of the file. Refused, as they would pass for "no roads here": a file that does not reach the zoom or
+    cover the box, one of another version or without the layers this tool reads, and a tile that is not in it (these
+    files have every tile, also of open sea)."""
     head = read(0, min(16384, total), 'the start of the OpenStreetMap file')  # holds the header and the root directory
     if len(head) < 127 or head[:8] != b'PMTiles\x03' or tuple(head[97:100]) != (2, 2, 1):  # gzip, gzip, vector tiles
         raise Refused('the OpenStreetMap file is not in the form this tool knows')
@@ -471,6 +472,9 @@ def basemap_reader(read, total, bbox, zoom):
         raise Refused(f'the OpenStreetMap file does not cover the whole box up to zoom {zoom}')
     what = 'the details of the OpenStreetMap file'
     details = json.loads(unpacked(read(meta_at, meta_len, what), what))
+    layers = {layer['id'] for layer in details['vector_layers'] if 'kind' in layer['fields']}
+    if not str(details.get('version')).startswith('4.') or not {'roads', 'water', 'landuse'} <= layers:
+        raise Refused('the OpenStreetMap file is not a Protomaps basemap of version 4 with the layers this tool knows')
     date = re.match(r'\d{4}-\d\d-\d\d', str(details.get('planetiler:osm:osmosisreplicationtime')))
 
     @functools.lru_cache(maxsize=None)
@@ -483,9 +487,10 @@ def basemap_reader(read, total, bbox, zoom):
         for _ in range(4):  # the specification allows a root and at most three levels of leaves
             first, run, length, offset = found[max(bisect.bisect_right(found, tile_id, key=lambda e: e[0]) - 1, 0)]
             if run:
+                if not first <= tile_id < first + run:
+                    raise Refused(f'the OpenStreetMap file lacks the tile {z}/{x}/{y} of the box')
                 what = 'a tile of the OpenStreetMap file'
-                return unpacked(read(data_at + offset, length, what), what) \
-                    if first <= tile_id < first + run else None
+                return unpacked(read(data_at + offset, length, what), what)
             found = entries(leaf_at + offset, length)
         raise Refused('a directory of the OpenStreetMap file cannot be read')
     return tile, date[0] if date else 'an unknown date'
@@ -673,7 +678,7 @@ def fetch_streets(bbox, extract=None):
 
 def _streets(read, total, bbox, zoom):
     tile, date = basemap_reader(read, total, bbox, zoom)
-    tiles = {key: data for key in tiles_for(bbox, zoom, zoom) if (data := tile(*key))}
+    tiles = {key: tile(*key) for key in tiles_for(bbox, zoom, zoom)}
     return {**streets_of(tiles, bbox), 'streets_source': STREETS_SOURCE.format(date=date)}
 
 

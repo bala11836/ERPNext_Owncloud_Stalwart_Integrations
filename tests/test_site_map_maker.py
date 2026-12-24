@@ -437,9 +437,17 @@ CITY = (layer('roads', [feature(2, [[(100, 100), (200, 100), (200, 5000)]], (0, 
                 STREET_KEYS, STREET_VALUES))
 
 
-def world_file(tiles, leaf=False, box=(-180, -85, 180, 85), zoom=15):
-    """A small PMTiles file of vector tiles as Protomaps' daily one: gzip tiles, its root one entry to a leaf or not."""
+DETAILS = {'version': '4.15.2', 'planetiler:osm:osmosisreplicationtime': '2026-12-23T04:00:00Z',
+           'vector_layers': [{'id': name, 'fields': {'kind': 'String'}} for name in ('earth', 'landuse', 'roads', 'water')]}
+
+
+def world_file(tiles, leaf=False, box=(-180, -85, 180, 85), zoom=15, filled=BOX, **details):
+    """A small PMTiles file of vector tiles as Protomaps' daily one: gzip tiles, its root one entry to a leaf or not. The
+    other tiles of the box `filled` (None: none) are there and empty."""
     data, entries = bytearray(), []
+    if filled:
+        near = next(z for z in range(15, 0, -1) if len(m.tiles_for(filled, z, z)) <= m.BASEMAP_TILES)
+        tiles = {**dict.fromkeys(m.tiles_for(filled, near, near), b''), **tiles}
     for tile_id, body in sorted((m.zxy_to_tileid(*k), gzip.compress(v)) for k, v in tiles.items()):
         entries.append((tile_id, len(data), len(body)))
         data += body
@@ -447,7 +455,7 @@ def world_file(tiles, leaf=False, box=(-180, -85, 180, 85), zoom=15):
     if leaf:
         leaves = root
         root = gzip.compress(varint_bytes(1, entries[0][0], 0, len(leaves), 1))
-    details = gzip.compress(json.dumps({'planetiler:osm:osmosisreplicationtime': '2026-12-23T04:00:00Z'}).encode())
+    details = gzip.compress(json.dumps({**DETAILS, **details}).encode())
     head = 16384
     at = head + len(details)
     return (struct.pack('<7sB11Q6B4i', b'PMTiles', 3, 127, len(root), head, len(details), at, len(leaves), at + len(leaves),
@@ -527,8 +535,9 @@ class Streets(unittest.TestCase):
 
     def test_a_large_box_is_read_coarser(self):
         asked = []
-        with serving(self.files(world_file({TILE: CITY})), asked):
-            m.fetch_streets(m.bbox_from_center(17.4, 78.4, 20))
+        large = m.bbox_from_center(17.4, 78.4, 20)
+        with serving(self.files(world_file({TILE: CITY}, filled=large)), asked):
+            m.fetch_streets(large)
         self.assertLessEqual(len(asked), m.BASEMAP_TILES + 4)
         self.assertEqual({a for a in asked if a.startswith(m.BASEMAP)}, {m.BASEMAP + '20261223.pmtiles'},
                          'the newest one whose layers are known')
@@ -546,6 +555,21 @@ class Streets(unittest.TestCase):
                 path.write_bytes(world)
                 with self.subTest(why=why), self.assertRaises(m.Refused):
                     m.fetch_streets(box, str(path))
+
+    def test_another_version_a_renamed_layer_or_a_missing_tile_is_never_no_roads(self):
+        # The recheck of 4156dc8d3: such a file gave 0 roads without a word, and a fuller map would have been replaced.
+        renamed = [dict(layer, id='streets') if layer['id'] == 'roads' else layer for layer in DETAILS['vector_layers']]
+        no_kind = [dict(layer, fields={'class': 'String'}) for layer in DETAILS['vector_layers']]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'roads.pmtiles'
+            for why, world, words in (('version 5', world_file({TILE: CITY}, version='5.0.0'), 'not a Protomaps basemap of version 4'),
+                                      ('no version', world_file({TILE: CITY}, version=None), 'not a Protomaps basemap of version 4'),
+                                      ('a renamed layer', world_file({TILE: CITY}, vector_layers=renamed), 'the layers this tool knows'),
+                                      ('a renamed key', world_file({TILE: CITY}, vector_layers=no_kind), 'the layers this tool knows'),
+                                      ('a missing tile', world_file({TILE: CITY}, filled=None), 'lacks the tile 15/')):
+                path.write_bytes(world)
+                with self.subTest(why=why), self.assertRaisesRegex(m.Refused, words):
+                    m.fetch_streets(BOX, str(path))
 
     def test_an_endless_number_is_refused(self):
         # The review of 6015d6718: a number had no limit, so a hostile tile of one long number took hours.

@@ -12,6 +12,7 @@ discussion that led to a decision is not repeated here.
   `compileDebugKotlin` with "GC overhead limit exceeded", before any test. So main would likely stop
   building once they are in. With 3 GB the same joined app compiled and 3,043 tests ran; two failed for another reason.
 - **Costs:** a build machine needs up to 1 GB more during a build. Nothing changes in the app.
+- **Where:** `mobile-native/gradle.properties`; no manual step: every build reads it.
 
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 

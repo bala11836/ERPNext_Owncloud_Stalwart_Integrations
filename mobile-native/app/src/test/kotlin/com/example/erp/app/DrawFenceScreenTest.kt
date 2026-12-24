@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -601,21 +602,59 @@ class DrawFenceScreenTest {
     @Test
     @Config(qualifiers = "w384dp-h853dp")
     fun theCreditIsASmallChipClearOfTheMapsButtons() {
-        val long = "Contains modified Copernicus Sentinel data 2026; Building footprints: Microsoft; " + "ground ".repeat(55)
-        gotMaps += withBuildings().copy(map = siteMap.copy(credit = long))
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
         show(TouchMap)
-        shown("Copernicus Sentinel 2026, Microsoft buildings")
+        val short = "Copernicus Sentinel 2026, Microsoft buildings, Copernicus WorldDEM-30 relief"
+        shown(short)
         val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
-        val chip = compose.onNodeWithText("Copernicus Sentinel 2026, Microsoft buildings").fetchSemanticsNode().boundsInRoot
+        val chip = compose.onNodeWithText(short).fetchSemanticsNode().boundsInRoot
         val strip = with(compose.density) { 76.dp.toPx() }
         assertTrue("the chip takes ${map.bottom - chip.top} of ${map.height} px", map.bottom - chip.top < map.height / 3)
         assertTrue("the buttons' strip stays free", chip.right <= map.right - strip)
+        wholeCreditCanBeRead(realCredit)
         tap("Map data")
-        shown(long.take(60))
-        shown(MAP_SOURCES)
-        shown(MAP_BLOCKS)
-        compose.onNodeWithText("Map data").assertIsDisplayed()
+        shown(short)
     }
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
+    fun theWholeCreditCanBeReadAtDoubleFontSize() {
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
+        show(TouchMap)
+        wholeCreditCanBeRead(realCredit)
+    }
+
+    /** A credit with a part the app does not know is on the map whole, without a tap; the buttons stay. */
+    @Test
+    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
+    fun aCreditTheAppDoesNotKnowIsShownWhole() {
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = "$realCredit; Another source"))
+        show(TouchMap)
+        shown("$realCredit; Another source")
+        wholeCreditCanBeRead("$realCredit; Another source")
+    }
+
+    /** "Map data" opens the whole credit at its first line; scrolled to the end, the last line under it shows and the buttons are still there. */
+    private fun wholeCreditCanBeRead(credit: String) {
+        tap("Map data")
+        val box = compose.onNodeWithTag("credit").fetchSemanticsNode()
+        val words = compose.onNodeWithText(credit)
+        assertEquals("starts at the first line", box.positionInRoot.y, words.fetchSemanticsNode().positionInRoot.y, 1f)
+        assertTrue("room for a few lines: ${box.size.height}", box.size.height >= with(compose.density) { 96.dp.toPx() })
+        val end = box.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+        compose.onNodeWithTag("credit").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, end) }
+        compose.waitForIdle()
+        val last = compose.onNodeWithText(MAP_BLOCKS).fetchSemanticsNode()
+        assertEquals("scrolled to the end", box.positionInRoot.y + box.size.height, last.positionInRoot.y + last.size.height, 2f)
+        shown(MAP_SOURCES)
+        for (button in listOf("Map data", SHOW_PHOTO)) compose.onNodeWithText(button).assertIsDisplayed()
+    }
+
+    /** As the map-maker writes it (464 characters). */
+    private val realCredit = "Contains modified Copernicus Sentinel data 2026; Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0); " +
+        "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS " +
+        "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
+        "delegation do not incur any liability for any use of the Copernicus WorldDEM-30"
 
     private fun roomForTheMap() {
         gotMaps += withBuildings()

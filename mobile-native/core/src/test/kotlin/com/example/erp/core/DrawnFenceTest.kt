@@ -279,13 +279,32 @@ class DrawnFenceTest {
         assertEquals("Contains modified Copernicus Sentinel data 2026", DrawnFence.siteMap(mapFields)!!.credit)
         assertEquals("Contains modified Copernicus Sentinel data 2025, processed", DrawnFence.credit("Contains modified Copernicus Sentinel data 2025, processed", "2026"))
         assertEquals("Contains modified Copernicus Sentinel data", DrawnFence.credit(null, null))
-        // On the map: one short line naming each source of the whole credit; never a source that is not in it.
+    }
+
+    /** On the map: one short line naming every source of the credit. The words are those tools/site_map/make_site_map.py writes. */
+    @Test
+    fun f18TheShortCreditNamesEverySourceOrIsTheWhole() {
         val sentinel = "Contains modified Copernicus Sentinel data 2026"
         assertEquals("Copernicus Sentinel 2026", DrawnFence.shortCredit(sentinel))
-        val buildings = "$sentinel; Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)"
-        assertEquals("Copernicus Sentinel 2026, Microsoft buildings", DrawnFence.shortCredit(buildings))
-        assertEquals("Copernicus Sentinel 2026, Microsoft buildings, © OpenStreetMap contributors", DrawnFence.shortCredit("$buildings; © OpenStreetMap contributors (ODbL)"))
-        for (other in listOf("Contains modified Copernicus Sentinel data", "Another picture", "")) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
+        val buildings = "Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)"
+        assertEquals("Copernicus Sentinel 2026, Microsoft buildings", DrawnFence.shortCredit("$sentinel; $buildings"))
+        val relief = "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS " +
+            "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
+            "delegation do not incur any liability for any use of the Copernicus WorldDEM-30"
+        val today = "$sentinel; $buildings; $relief"
+        assertEquals("Copernicus Sentinel 2026, Microsoft buildings, Copernicus WorldDEM-30 relief", DrawnFence.shortCredit(today))
+        val streets = "Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)"
+        val heights = "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset 2023 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
+        assertEquals(
+            "Copernicus Sentinel 2026, © OpenStreetMap contributors, Microsoft buildings, Google building heights, Copernicus WorldDEM-30 relief",
+            DrawnFence.shortCredit("$sentinel; $streets; $buildings; $heights; $relief"),
+        )
+        for (
+            other in listOf(
+                "Contains modified Copernicus Sentinel data", "Another picture", "", "$sentinel, processed", buildings, "$sentinel; ", "$today; Another source",
+                "Another source; $today", "$sentinel; Another source; $relief", today.replace("Permissive 2.0", "Permissive 3.0"), today.replace("; all rights reserved", ""),
+            )
+        ) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
     }
 
     @Test

@@ -309,15 +309,47 @@ object DrawnFence {
         ?: ("Contains modified Copernicus Sentinel data" + (day?.trim()?.take(4)?.takeIf { y -> y.length == 4 && y.all(Char::isDigit) }?.let { " $it" } ?: ""))
 
     /**
-     * F18: the credit in one short line for the map itself, naming each source; the whole [credit] stands under "Map data".
-     * A credit without the Sentinel line and its year is shown whole.
+     * F18: the credit in one short line for the map itself, naming every source in it; the whole [credit] stands under "Map
+     * data". Only a credit made of nothing but the map-maker's own [SOURCES], word for word, is shortened: with one part
+     * unknown or worded otherwise, or without the Sentinel line, it is shown whole.
      */
     fun shortCredit(credit: String): String {
-        val year = Regex("Contains modified Copernicus Sentinel data (\\d{4})").find(credit)?.groupValues?.get(1) ?: return credit
-        return listOfNotNull(
-            "Copernicus Sentinel $year", "Microsoft buildings".takeIf { "Microsoft" in credit }, "© OpenStreetMap contributors".takeIf { "OpenStreetMap" in credit },
-        ).joinToString(", ")
+        var rest = credit.trim()
+        val names = mutableListOf<String>()
+        while (true) {
+            val (source, found) = SOURCES.firstNotNullOfOrNull { s -> s.words.matchAt(rest, 0)?.let { s to it } } ?: return credit
+            names += source.name + found.groupValues.getOrNull(1)?.let { " $it" }.orEmpty()
+            rest = rest.substring(found.range.last + 1)
+            if (rest.isEmpty()) break
+            if (!rest.startsWith("; ")) return credit
+            rest = rest.removePrefix("; ")
+        }
+        return if (names.any { it.startsWith(SENTINEL) }) names.joinToString(", ") else credit
     }
+
+    private class Source(val name: String, val words: Regex)
+
+    private const val SENTINEL = "Copernicus Sentinel"
+
+    /** The credits that tools/site_map/make_site_map.py writes, joined with "; " (the relief's has a ";" of its own), and their short names. */
+    private val SOURCES = listOf(
+        Source(SENTINEL, Regex("Contains modified Copernicus Sentinel data (\\d{4})")),
+        Source("Microsoft buildings", Regex.fromLiteral("Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)")),
+        Source(
+            "Copernicus WorldDEM-30 relief",
+            Regex.fromLiteral(
+                "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS " +
+                    "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
+                    "delegation do not incur any liability for any use of the Copernicus WorldDEM-30",
+            ),
+        ),
+        // From the map-maker's own, separate change.
+        Source("© OpenStreetMap contributors", Regex.fromLiteral("Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)")),
+        Source(
+            "Google building heights",
+            Regex("Building heights: adapted from Google Open Buildings 2\\.5D Temporal Dataset \\d{4} \\(CC BY 4\\.0, https://creativecommons\\.org/licenses/by/4\\.0/\\)"),
+        ),
+    )
 
     /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
     fun marginWords(limits: FenceShape.Limits): String? =

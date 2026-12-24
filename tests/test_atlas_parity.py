@@ -123,7 +123,15 @@ def constants(kotlin):
 
 def owner(kotlin, at):
     """The object or class a constant stands in: `Calls` of `Calls.HR`."""
-    return (re.findall(r'\b(?:object|class|interface)\s+(\w+)', kotlin.bare[:at]) or ['this'])[-1]
+    open_ones, named = [], None  # the names of the blocks still open at this place
+    for m in re.finditer(r'\b(?:object|class|interface)\s+(\w+)|[{}]', kotlin.bare[:at]):
+        if m.group(1):
+            named = m.group(1)
+        elif m.group(0) == '{':
+            open_ones, named = open_ones + [named], None
+        elif open_ones:
+            open_ones.pop()
+    return ([name for name in open_ones if name and name != 'companion'] or ['this'])[-1]
 
 
 def kotlin_calls(kotlin, addresses=False, held=()):
@@ -156,7 +164,9 @@ def kotlin_calls(kotlin, addresses=False, held=()):
     # A constant with a whole name that something is added to, here or from another file.
     names = re.compile(r'(?:\b(\w+)\s*\.\s*)?\b(\w+)\b')
     spots = [m for m in re.finditer(names.pattern + r'(?=\s*(?:\)\s*)*(?:\+|\.\s*plus\b))', bare) if kotlin.grows(m.end())]
-    spots += [m for a, b in kotlin.templates for m in names.finditer(bare, a, b)]
+    # In a text; one that is only compared (`${if (method == Calls.READ) ...}`) stands in no name.
+    compared = lambda m: re.search(r'(?:[=!]=|\bin)\s*$', bare[:m.start()][-20:]) or re.match(r'\s*(?:[=!]=|!?in\b)', bare[m.end():m.end() + 20])  # noqa: E731
+    spots += [m for a, b in kotlin.templates for m in names.finditer(bare, a, b) if not compared(m)]
     unclear += [line(m.start()) for m in spots if f'{m.group(1)}.{m.group(2)}' in held or m.group(2) in whole and m.group(1) in (None, 'this', owner(kotlin, whole[m.group(2)][1]))]
     return calls, sorted(set(unclear))
 
@@ -165,9 +175,9 @@ def app_calls():
     """Every call the app's own source names (sources of tests and of test builds left out): {name: file:line}, and the unclear
     places."""
     calls, unclear, files = {}, [], {}
-    for path in sorted((ROOT / 'mobile-native').glob('*/src/*/**/*.kt')):
+    for path in sorted((ROOT / 'mobile-native').glob('**/src/*/**/*.kt')):
         place = path.relative_to(ROOT).as_posix()
-        if not re.search('test|debug', place.split('/')[3].lower()):
+        if '/build/' not in place and not re.search('test|debug', place.split('/src/')[1].split('/')[0].lower()):
             files[place] = Kotlin(path.read_text(encoding='utf-8'))
     held = {f'{owner(k, home)}.{name}' for k in files.values() for name, (_, home, _) in constants(k)[1].items()}
     for place, kotlin in files.items():
@@ -297,6 +307,10 @@ class Parity(unittest.TestCase):
                          # a comment sign in a text does not hide the rest of the line
                          '"${f("a//b")}" + PHONE', '"${f("/*")}${PHONE}y"'):
             self.assertEqual([5], kotlin_calls(source + computed, held={'Calls.READ'})[1], computed)
+        for compared in ('"${if (m == Calls.READ) "one" else "two"}"', '"${if (Calls.READ != m) "one" else "two"}"'):
+            self.assertEqual([], kotlin_calls(source + compared, held={'Calls.READ'})[1], compared)
+        home = Kotlin('object A {\n    class B { fun f() { g() } }\n    const val C = "hrms.api.get_y"\n}\nconst val D = "hrms.api.get_z"')
+        self.assertEqual(['A', 'this'], [owner(home, home.source.index(f'const val {name}')) for name in 'CD'])
         for fine in ('"/api/method/"', '"/api/method/$y"', '"/api/method/$y?$z"', '"/api/method/" + Calls.READ + "?" + z'):
             self.assertEqual([], kotlin_calls(source + fine, True, {'Calls.READ'})[1], fine)
         self.assertEqual([5], kotlin_calls(source + '"/api/method/frappe_x.$y"', True)[1])

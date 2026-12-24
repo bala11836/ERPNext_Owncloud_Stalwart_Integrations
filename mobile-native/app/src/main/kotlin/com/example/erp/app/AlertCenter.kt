@@ -90,6 +90,10 @@ data class AlertsView(
     val noPage: Fix? = null,
     /** Google gave this phone no delivery address: alerts cannot reach it (no Google Play services, or it failed). */
     val noAddress: Boolean = false,
+    /** P382: whether the phone allows this app's alerts (Android 13 and newer ask; earlier: always). */
+    val allowed: Boolean = true,
+    /** P382: the kind "Approvals: ringing" is on but set to silent in the phone's settings. */
+    val approvalsSilent: Boolean = false,
 )
 
 /**
@@ -107,6 +111,9 @@ object AlertCenter {
     const val SLOT = "slot"
     const val ACTION_SHOW = "com.example.erp.app.ALERT_SHOW"
     const val ACTION_STOP = "com.example.erp.app.ALERT_STOP"
+
+    /** P382: the phone's own test stops only its own ring. */
+    const val ACTION_STOP_TEST = "com.example.erp.app.ALERT_STOP_TEST"
     const val ACTION_REMIND = "com.example.erp.app.ALERT_REMIND"
     const val ACTION_REMIND_DUE = "com.example.erp.app.ALERT_REMIND_DUE"
 
@@ -191,6 +198,12 @@ object AlertCenter {
 
     /** The phone's number for the ringing entry of a slot; the quiet entry uses the slot's own number. */
     private fun ringId(slot: Slot) = 100 + slot.id
+
+    /** P382: the phone's own test has its own two entries, so it never replaces or silences a real approval's. */
+    internal const val TEST_ENTRY_ID = 900
+    internal const val TEST_RING_ID = 901
+    private fun entryId(alert: AlertAction.Show) = if (alert.test) TEST_ENTRY_ID else alert.slot.id
+    private fun ringId(alert: AlertAction.Show) = if (alert.test) TEST_RING_ID else ringId(alert.slot)
 
     /** Makes the kinds known to the phone. Safe to call every time the app starts. */
     fun prepare(context: Context) {
@@ -313,7 +326,7 @@ object AlertCenter {
         val manager = NotificationManagerCompat.from(context)
         val inside = inApp?.takeIf { Session.isOpen }
         if (inside != null) {
-            if (allowed(context)) manager.notify(alert.slot.id, entry(context, alert).setSilent(true).build())
+            if (allowed(context)) manager.notify(entryId(alert), entry(context, alert).setSilent(true).build())
             // Something that waits for the person themselves gets a line in the app and one short sound; a chat or a
             // mail only changes its number.
             if (alert.strength != Strength.QUIET && alert.slot.lead == Lead.INBOX) {
@@ -325,13 +338,16 @@ object AlertCenter {
         }
         if (!allowed(context)) return
         // The quiet entry first: it is what stays in the list after the ringing stops.
-        manager.notify(alert.slot.id, entry(context, alert).build())
+        manager.notify(entryId(alert), entry(context, alert).build())
         if (alert.strength != Strength.RING) return
-        manager.notify(ringId(alert.slot), ring(context, alert).build())
+        // P382: the phone has one ringing sound: a test never takes it from a real approval that rings now, only its entry shows.
+        if (alert.test && rings(context, alert.slot)) return
+        manager.notify(ringId(alert), ring(context, alert).build())
         if (!alert.test && alert.slot == Slot.DECIDE) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putString(RINGING, alert.item.orEmpty()) }
         // A locked or dark phone gets the full page from the phone itself. A phone in use gets only the banner,
-        // unless the person allowed this app to open over other apps: then the same page is opened here.
-        if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
+        // unless the person allowed this app to open over other apps: then the same page is opened here. A test does not
+        // use up the minute between two pages ([pageDue]): a real approval right after it still opens its own.
+        if (page && onTop(context) == true && inUse(context) && (alert.test || pageDue(context))) runCatching { context.startActivity(page(context, alert)) }
     }
 
     /**
@@ -503,7 +519,7 @@ object AlertCenter {
      * its fingerprint, where the person sees the thing first; "Remind in 2 hours" (the set hours) only stops the ringing for now.
      */
     private fun ring(context: Context, alert: AlertAction.Show): NotificationCompat.Builder {
-        val id = ringId(alert.slot)
+        val id = ringId(alert)
         val page = PendingIntent.getActivity(context, id, page(context, alert), FLAGS)
         // b129: "Remind" carries the one thing that rang (none when several did), so it is reminded of on its own.
         fun tap(action: String) = PendingIntent.getBroadcast(context, id, Intent(context, AlertReceiver::class.java).setAction(action).putExtra(SLOT, alert.slot.name).putExtra(ITEM, alert.item).putExtra(ABOUT, alert.about?.code), FLAGS)
@@ -519,7 +535,7 @@ object AlertCenter {
         // b132 (review of 628e1cdd): a thing whose two reminders rang gets "Stop", never a third "Remind".
         val remind = remindOffered() && (if (alert.item == null) listMayRemind(context) else mayRemind(context, alert.item))
         return when {
-            alert.test -> builder.addAction(0, "Stop", tap(ACTION_STOP)).addAction(0, "Open", open(context, alert))
+            alert.test -> builder.addAction(0, "Stop", tap(ACTION_STOP_TEST)).addAction(0, "Open", open(context, alert))
             // The phone shows three choices on a banner at most; "Delegate" is on the full page and in the thing itself.
             // Only the test build's stand-in has these shortcuts. The real Inbox opens the thing at its detail view,
             // where its own buttons (Approve and Reject, or Verify and Flag) are: here "Approve" would promise too much.
@@ -619,6 +635,13 @@ object AlertCenter {
 
     /** A choice was made, or the full page closed: the ringing stops. The quiet entry stays in the list. */
     fun stopRing(context: Context, slot: Slot) = NotificationManagerCompat.from(context).cancel(ringId(slot))
+
+    /** Whether a real alert of [slot] rings now (its ringing entry goes with "Stop", or by itself after [RING_MS]). */
+    private fun rings(context: Context, slot: Slot) =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == ringId(slot) }
+
+    /** P382: "Stop" on the phone's own test: only the test's ring. */
+    fun stopTest(context: Context) = NotificationManagerCompat.from(context).cancel(TEST_RING_ID)
 
     private fun reminder(context: Context) =
         PendingIntent.getBroadcast(context, 400, Intent(context, AlertReceiver::class.java).setAction(ACTION_REMIND_DUE), FLAGS)
@@ -827,6 +850,12 @@ object AlertCenter {
         }
     }
 
+    /** P382: the kind "Approvals: ringing" was set to silent (lowered, or its sound taken away), not switched off ([blocked]). */
+    fun approvalsSilent(context: Context): Boolean {
+        val kind = NotificationManagerCompat.from(context).getNotificationChannel(AlertKind.APPROVALS.id) ?: return false
+        return kind.importance != NotificationManager.IMPORTANCE_NONE && (kind.importance < NotificationManager.IMPORTANCE_DEFAULT || kind.sound?.toString().isNullOrEmpty())
+    }
+
     /** Android 14 and newer: whether the person allowed this app's full page over the locked screen. Earlier: always. */
     fun fullPageAllowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
@@ -939,6 +968,7 @@ class AlertReceiver : BroadcastReceiver() {
         val slot = Slot.entries.find { it.name == intent.getStringExtra(AlertCenter.SLOT) }
         when (intent.action) {
             AlertCenter.ACTION_SHOW -> AlertCenter.receive(context, AlertCenter.scheduled(intent))
+            AlertCenter.ACTION_STOP_TEST -> AlertCenter.stopTest(context)
             AlertCenter.ACTION_STOP -> slot?.let { AlertCenter.stopRing(context, it) }
             AlertCenter.ACTION_REMIND -> slot?.let { AlertCenter.remindLater(context, it, asked = true, intent.getStringExtra(AlertCenter.ITEM), About.of(intent.getStringExtra(AlertCenter.ABOUT))) }
             AlertCenter.ACTION_REMIND_DUE -> AlertCenter.remindDue(context)

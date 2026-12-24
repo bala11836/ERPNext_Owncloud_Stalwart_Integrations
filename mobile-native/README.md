@@ -568,7 +568,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
-    the text size, and whether the battery question and card were answered (P334).
+    the text size, whether the battery question and card were answered (P334), and whether the page about alerts was (P382).
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
@@ -1399,6 +1399,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   only when it does not open. Then, on Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus and Vivo/iQOO, one card on Cockpit with the
   maker's steps, also after "Allow", which does not switch on the maker's Autostart. Each once per install (sign-out
   keeps it), never together, only over the first page.
+  **Alerts asked for by itself (P382), before the battery:** `AlertAsk` keeps what was asked, once per install. Where the
+  phone does not allow the app's alerts (Android 13 and newer), the app's own page comes over the first page after sign-in
+  and "Allow alerts" opens the phone's question. `alertLine` is Cockpit's line while approvals cannot ring (alerts off, the
+  kind "Approvals: ringing" off or silent), for everybody; its button opens the phone's question once more, then the
+  phone's settings. It wins the place of the battery card. The phone's own test has its own two entries and its own "Stop",
+  so it never replaces or silences a real approval's; while one rings, a test shows only its entry.
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -1699,7 +1705,7 @@ service, also not from a library: Google Play Protect then blocks the install fr
 |:--|:--|
 | `android.permission.INTERNET` | The connection to the one server of the build |
 | `android.permission.ACCESS_NETWORK_STATE` | The face files download by themselves on Wi-Fi only (P135); Google's alerts library checks the connection |
-| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
+| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer, by itself once after sign-in, P382) |
 | `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
 | `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
 | `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Android's own question whether the app may run in the background, asked once after sign-in (P334); Google Play may refuse it if the app is ever published there |

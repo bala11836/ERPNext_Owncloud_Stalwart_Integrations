@@ -36,7 +36,7 @@ Each person reads only their own. The admin sets the times.
 
 - Three kinds: decide, work, inform; only a decision rings (P108).
 - A thing that was decided closes its records and takes its alerts away (P108).
-- A lost send job is found and queued again; mail goes only when the phone was not reached (P299).
+- A lost send job is found and queued again; a decision or work is mailed only when the phone was not reached (P299).
 - A document under a workflow moves only through its workflow, by every route of the Desk (P118).
 
 ## Tests

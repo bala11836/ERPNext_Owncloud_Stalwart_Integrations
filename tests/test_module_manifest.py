@@ -40,7 +40,7 @@ def matches(path, globs):
 def tracked_files():
     try:
         out = subprocess.run(['git', 'ls-files'], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-        files = [line for line in out.splitlines() if line]
+        files = [line for line in out.splitlines() if (ROOT / line).is_file()]  # not one deleted and not staged yet
         if files:
             return files
     except (OSError, subprocess.CalledProcessError):
@@ -129,8 +129,8 @@ CROSSED = {
 def named_modules(source, path):
     """The dotted names of our own app one Python file imports, or names in a string of its own (a hook, a job, get_attr).
 
-    ponytail: a name put together at run time is seen only by its prefix (`'<app>.team_tasks.' + name`); an f-string and a
-    table of names without the app's name in front are not (hooks.py, custom_hr/send_token.py).
+    ponytail: a name put together at run time is seen only by its start (`'<app>.team_tasks.' + name`, also as an f-string);
+    not seen are a module put in at run time and a table of names without the app's name (hooks.py, custom_hr/send_token.py).
     """
     package = path.split('/')[:-1]
     for node in ast.walk(ast.parse(source)):
@@ -264,7 +264,7 @@ class ModuleManifestTests(unittest.TestCase):
             text = page.read_text(encoding='utf-8')
             wrong += [f'{page.name}: link {link}' for link in re.findall(r'\]\(([^)#]+)', text) if not (page.parent / link).exists()]
             for name in re.findall(r'`([^`\n]+)`', text):
-                if re.fullmatch(r'[\w./-]+\.(py|kt|json|yaml|md)', name) and not any(f'/{f}'.endswith(f'/{name}') for f in files):
+                if re.fullmatch(r'[\w./-]+\.(py|kt|kts|json|yaml|md|html|js|txt)', name) and not any(f'/{f}'.endswith(f'/{name}') for f in files):
                     wrong.append(f'{page.name}: file {name}')
                 call = re.fullmatch(r'(\w+)\.(\w+)\.(\w+)', name)
                 if call:

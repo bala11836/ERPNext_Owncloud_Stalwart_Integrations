@@ -68,7 +68,8 @@ for all, the admin sets the settings. The names and rights are in the guide and 
 
 - **`Field Attendance Entry`, `Field Face Capture`:** their fields are part of the contract (`custom_hr/contract.py`), and
   approvals, the Inbox, exceptions and HR's attendance read them.
-- **`custom_hr/access.py`:** chat rooms, tasks, photos, alerts and zones ask it who belongs to a site.
+- **`custom_hr/access.py`:** teams, faces, zones, photos and phone sign-up ask it who belongs to a
+  site. Chat rooms read the site's members themselves (`chat_rooms/sync.py`), so a change there does not follow by itself.
 - **The face model or its match line:** phone and server must use the same model; the faces on every phone are made
   with it, so they are made again.
 - **`self_check_in`:** also sent by the locked phone with the send-only token, under a signature over its fields.

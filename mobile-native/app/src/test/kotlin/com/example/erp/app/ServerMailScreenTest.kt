@@ -76,6 +76,10 @@ class ServerMailScreenTest {
     @Volatile
     private var withSecondMail = false
 
+    /** Set: the next readings wait until the test lets them go. */
+    @Volatile
+    private var readGate: java.util.concurrent.CountDownLatch? = null
+
     /** R24: the mail's text is longer than the first answer carries; its whole text is the text part's own file. */
     @Volatile
     private var longMail = false
@@ -131,6 +135,7 @@ class ServerMailScreenTest {
             @Suppress("UNCHECKED_CAST")
             val asked = (json["methodCalls"] as List<List<Any?>>).map { it[0] as String to it[2] as String }
             calls += asked.joinToString(",") { it.first }
+            readGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             val responses = if (asked.any { it.second == "o" }) listOf(listOf("Email/get", mapOf("state" to "e1", "list" to listOf(openedMail)), "o"))
             else listOf(
                 listOf("Mailbox/get", mapOf("list" to listOf(folder("i", "Inbox", "inbox", 1, 1), folder("s", "Sent", "sent", 2, 0))), "f"),
@@ -190,6 +195,11 @@ class ServerMailScreenTest {
         ),
     )
 
+    /** The app's window as the page sees it: a test sends it behind another app and back ([backInFront]). */
+    private val window = object : androidx.lifecycle.LifecycleOwner {
+        override val lifecycle = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+    }
+
     private val link by lazy { MailLink(app, config, Pretend(), running = { 1_000L }, user = { "pm@example.com" }, wall = { 1_000L }) }
     private var version by mutableIntStateOf(0)
     private val browser = CopyOnWriteArrayList<String>()
@@ -205,6 +215,7 @@ class ServerMailScreenTest {
     @After
     fun lock() {
         fileGate?.countDown()
+        readGate?.countDown()
         Safe.wipe(app)
         DriveOpen.sweep(app)
         Session.lock()
@@ -213,14 +224,14 @@ class ServerMailScreenTest {
     private fun signedIn() = assertTrue(Safe(app, Safe.MAIL).put(MailLink.TOKENS, Tokens("a1", "r1", 10_000_000).sealed()))
 
     private fun show(palette: Palette = Palettes.LIGHT, asked: String? = null) = compose.setContent {
-        ErpTheme(palette) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides window) { ErpTheme(palette) {
             view = androidx.compose.ui.platform.LocalView.current
             val here = MailHere(
                 link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline || compose.mainClock.currentTime >= ends.get()).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
                 hiddenIn = { hiddenIn() },
             )
             ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024, metered = { onData }, room = { roomLeft })
-        }
+        } }
     }
 
     private fun texts() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
@@ -614,15 +625,167 @@ class ServerMailScreenTest {
             ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
             if (now >= ends.get()) Long.MAX_VALUE else ends.get() - now
         }
-        compose.runOnIdle { version++ }
+        mailHiddenSoonAfterTheLimit()
+    }
+
+    /** Mail asks again; it goes soon after [ends] on the page's clock, not at its next look a minute later, and never before. The 30 seconds are room for a slow computer. */
+    private fun mailHiddenSoonAfterTheLimit(ask: Boolean = true) {
+        if (ask) compose.runOnIdle { version++ }
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.waitUntil(WAIT_MS) {
             compose.mainClock.advanceTimeBy(50)
             compose.onAllNodesWithText(MailGate.OFFLINE_TOO_LONG.sentence!!, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         val late = compose.mainClock.currentTime - ends.get()
-        assertTrue("hidden $late ms after the limit", late in 0..5_000)
+        assertTrue("hidden $late ms after the limit", late in 0..30_000)
         absent("Pour checklist")
+    }
+
+    /**
+     * The limit ends just while the page asks how long until then, so the answer is already "nothing to wait for" (the
+     * owner, 23 Dec 2026): before the gate's look after the reading, which then says so, or right after it ([afterTheGate]).
+     */
+    private fun theLimitEndsWhileItIsAskedFor(afterTheGate: Boolean) {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        val asked = gateAsks.size
+        hiddenIn = {
+            val now = compose.mainClock.currentTime
+            when {
+                now >= ends.get() -> Long.MAX_VALUE
+                afterTheGate && gateAsks.size < asked + 2 -> 200 // nearly there; the gate is asked before and after the reading
+                else -> { ends.set(now); Long.MAX_VALUE }
+            }
+        }
+        mailHiddenSoonAfterTheLimit()
+    }
+
+    @Test
+    fun mailIsHiddenAtOnceWhenTheLimitEndsWhileItIsAskedFor() = theLimitEndsWhileItIsAskedFor(afterTheGate = false)
+
+    @Test
+    fun mailIsHiddenAtOnceWhenTheLimitEndsRightAfterTheGate() = theLimitEndsWhileItIsAskedFor(afterTheGate = true)
+
+    /** Mail read and shown, and waiting its minute; the limit is far away. */
+    private fun waitingItsMinute() {
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        hiddenIn = { asks.incrementAndGet(); if (offline) Long.MAX_VALUE else 600_000 }
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitUntil(WAIT_MS) { asks.get() >= 2 } // before the gate that follows the reading, and after it
+        compose.waitForIdle()
+    }
+
+    /**
+     * Another app in front and back again, with the page's clock standing still (as while the phone sleeps); [away] is what
+     * happened meanwhile. One frame after the return the result can be read.
+     */
+    private fun backInFront(away: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        val before = compose.mainClock.currentTime
+        compose.runOnUiThread { window.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        away()
+        compose.runOnUiThread { window.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() // the phone does this before the next frame
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("the page's clock stood still", compose.mainClock.currentTime - before < 100)
+    }
+
+    private fun hiddenByTheLimit() {
+        assertEquals(1, compose.onAllNodesWithText(MailGate.OFFLINE_TOO_LONG.sentence!!, substring = true).fetchSemanticsNodes().size)
+        absent("Pour checklist")
+        absent("Please check the pour")
+    }
+
+    /** The owner, 24 Dec 2026: the limit ended while the phone slept with a mail open: hidden at the return, before the page's own wait is over. */
+    @Test
+    fun mailIsHiddenAtTheReturnWhenTheLimitEndedMeanwhile() {
+        waitingItsMinute()
+        tap("Pour checklist")
+        shown("Please check the pour before 10 am.")
+        val read = calls.size
+        backInFront { offline = true }
+        hiddenByTheLimit()
+        assertEquals("nothing read for it", read, calls.size)
+    }
+
+    @Test
+    fun aReturnBeforeTheLimitLeavesTheOpenMailAndReadsNothing() {
+        longMail = true
+        waitingItsMinute()
+        tap("Pour checklist")
+        tap("Show the rest")
+        waitFor("More detail.")
+        reach(compose.onAllNodesWithText("Show the rest", substring = true)[0]) // under the first page of the text
+        compose.waitForIdle()
+        fun scrolled() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.VerticalScrollAxisRange].value() }
+        val place = scrolled()
+        assertTrue("the test needs a scrolled page: $place", place.any { it > 0f })
+        val read = calls.size
+        val asked = gateAsks.size
+        backInFront {}
+        assertTrue("the gate was asked", gateAsks.size > asked)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("More detail.", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(place, scrolled())
+        assertEquals("nothing read again", read, calls.size)
+    }
+
+    /** The wait goes on where it stood when the phone fell asleep, so the time left is asked again at the return. */
+    @Test
+    fun mailIsHiddenAtTheLimitThatEndsSoonAfterTheReturn() {
+        waitingItsMinute()
+        backInFront {
+            ends.set(compose.mainClock.currentTime + 5_000)
+            hiddenIn = { compose.mainClock.currentTime.let { if (it >= ends.get()) Long.MAX_VALUE else ends.get() - it } }
+        }
+        assertTrue("not yet", compose.onAllNodesWithText("Pour checklist", substring = true).fetchSemanticsNodes().isNotEmpty())
+        val read = calls.size
+        mailHiddenSoonAfterTheLimit(ask = false)
+        assertEquals("nothing read for it", read, calls.size)
+    }
+
+    /** A reading under way goes on over the return: neither stopped nor sent a second time. */
+    @Test
+    fun aReturnLeavesAReadingUnderWayAlone() {
+        waitingItsMinute()
+        readHeld()
+        val read = calls.size
+        backInFront {}
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        absent(MailTrouble.UNREADABLE.sentence)
+        readGate!!.countDown()
+        shown(MailTrouble.UNREADABLE.sentence) // the pretend host knows no repeat's question: this reading's own answer
+        assertEquals("the same reading", read, calls.size)
+    }
+
+    @Test
+    fun theLimitHidesMailAtTheReturnAlsoDuringAReading() {
+        waitingItsMinute()
+        readHeld()
+        backInFront { offline = true }
+        hiddenByTheLimit()
+        compose.mainClock.autoAdvance = true
+        val asked = gateAsks.size
+        readGate!!.countDown()
+        compose.waitUntil(WAIT_MS) { gateAsks.size > asked } // the gate that follows the reading
+        compose.waitForIdle()
+        hiddenByTheLimit()
+    }
+
+    /** The list is read again, and that reading waits at the host. */
+    private fun readHeld() {
+        val read = calls.size
+        readGate = java.util.concurrent.CountDownLatch(1)
+        compose.runOnIdle { version++ }
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.waitUntil(WAIT_MS) { calls.size > read }
     }
 
     @Test

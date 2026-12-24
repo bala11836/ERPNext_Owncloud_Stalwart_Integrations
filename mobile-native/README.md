@@ -1011,7 +1011,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   opens on them, looking straight down (plain outlines, so no roof leans over the ground). Tilted, they are 3D blocks; a touch on the tilted
   map changes no corner, it turns the map flat first. "Show the photo" and "Show the map" switch. A height the file does not give is drawn 6 m and
   said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
-  buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. The phone's place is a
+  buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. While the fence is drawn on a phone the app's bottom bar
+  is away (`MapRoom`); it is back however the page is left. The phone's place is a
   blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept
   or sent; a made-up place never counts), and "Where am I" is always there; without a place one line says what to do. The map opens on the
   phone's place when that lies on it, else on the site's saved point, else on its middle. The saved point is a pin with its radius as a

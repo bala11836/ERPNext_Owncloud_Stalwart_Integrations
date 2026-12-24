@@ -1,6 +1,8 @@
 package com.example.erp.app
 
 import android.content.Context
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -184,6 +187,8 @@ class DrawFenceScreenTest {
         override val lifecycle = LifecycleRegistry(this)
     }
 
+    private var backs: OnBackPressedDispatcher? = null
+
     /** Whether the page is open; its own ways out close it. */
     private var pageOpen by mutableStateOf(true)
 
@@ -226,6 +231,7 @@ class DrawFenceScreenTest {
 
     private fun show(map: FenceMap?, palette: Palette = Palettes.LIGHT, mayDecide: Boolean = false) = compose.setContent {
         ErpTheme(palette) {
+            backs = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
             if (pageOpen) CompositionLocalProvider(LocalLifecycleOwner provides app) {
                 DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = mayDecide, map = map, onWalk = { walked++; pageOpen = false }, onBack = { pageOpen = false })
@@ -844,6 +850,48 @@ class DrawFenceScreenTest {
         val closed = placeReads
         laterOn()
         assertEquals("nothing once the page closed", closed, placeReads)
+    }
+
+    /** The app's bottom bar is away while the fence is drawn, and back on [way] out. */
+    private fun barComesBack(way: () -> Unit) {
+        assertEquals("before", 0, MapRoom.pages)
+        show(StandIn(square))
+        shown(DRAW_HOW)
+        assertEquals("while drawing", 1, MapRoom.pages)
+        way()
+        compose.waitUntil(WAIT_MS) { MapRoom.pages == 0 }
+    }
+
+    @Test
+    fun theBarComesBackWithThePagesBack() = barComesBack {
+        compose.onNodeWithContentDescription("Back").performSemanticsAction(SemanticsActions.OnClick)
+        shown("The page is closed")
+    }
+
+    @Test
+    fun theBarComesBackWithThePhonesBack() = barComesBack {
+        compose.runOnUiThread { backs!!.onBackPressed() }
+        shown("The page is closed")
+    }
+
+    @Test
+    fun theBarComesBackWithTheWalk() = barComesBack { tap("Walk the edge instead") }
+
+    @Test
+    fun theBarComesBackWhenTheMapIsRemoved() = barComesBack { tap("Remove the saved map from this phone") }
+
+    /** An alert, another place of the app or a sign-out takes the page away without its own Back. */
+    @Test
+    fun theBarComesBackWhenThePageIsTakenAway() = barComesBack { compose.runOnIdle { pageOpen = false } }
+
+    /** Saved: the page says so and is still open, its map gone. */
+    @Test
+    fun theBarComesBackOnceTheFenceIsSaved() = barComesBack {
+        for (i in square.indices) tap("Map place ${i + 1}")
+        tap("Close the shape")
+        compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Gate")
+        tap("Save with your fingerprint")
+        shown(DrawnFence.CONFIRM_ON_SITE)
     }
 
     private fun look(palette: Palette) {

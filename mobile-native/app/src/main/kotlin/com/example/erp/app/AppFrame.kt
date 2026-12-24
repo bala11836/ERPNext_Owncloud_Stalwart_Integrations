@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.BadgeDefaults
 import androidx.compose.foundation.shape.CircleShape
@@ -189,10 +190,25 @@ class ReadOrder<T>(
 
 /**
  * Walk R12 (F2): while the keyboard is open on a phone, the bottom bar goes, so the screen above the keyboard keeps its
- * room (the bar sits under the keyboard and only took room from the messages). A side rail stays.
+ * room (the bar sits under the keyboard and only took room from the messages). A side rail stays. [MapRoom] uses it too.
  */
 internal fun barWhileTyping(typing: Boolean, usual: NavigationSuiteType): NavigationSuiteType =
     if (typing && usual in setOf(NavigationSuiteType.NavigationBar, NavigationSuiteType.ShortNavigationBarCompact, NavigationSuiteType.ShortNavigationBarMedium)) NavigationSuiteType.None else usual
+
+/**
+ * P298: while the fence is drawn on the map the bottom bar goes too, so the map gets its room (MD, 24 Dec 2026). The page
+ * says so with [RoomForTheMap]; however it is left (Back, saved, the walk instead, an alert, signed out), its part
+ * leaves the screen with it and the bar is back.
+ */
+internal object MapRoom {
+    var pages by mutableIntStateOf(0)
+}
+
+@Composable
+internal fun RoomForTheMap() = DisposableEffect(Unit) {
+    MapRoom.pages++
+    onDispose { MapRoom.pages-- }
+}
 
 /** The groups of More (owner, 29 Nov: "More in three groups"; the admin's group AD0, shown only with a row in it). */
 enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }
@@ -775,7 +791,7 @@ fun AppFrame(
     if (state.battery == BatteryStep.ASK && place == places.first() && tool == null && cardList == null && goTo == null && (place == Place.COCKPIT || !led)) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
-    val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
+    val barType = barWhileTyping(WindowInsets.isImeVisible || MapRoom.pages > 0, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
     val barColors = barItemColors()
     NavigationSuiteScaffold(
         layoutType = barType,
@@ -801,7 +817,8 @@ fun AppFrame(
         // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
         val outbox = OutboxStore.of(LocalContext.current)
         val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
-        Box(Modifier.statusBarsPadding()) {
+        // Without the bar for the map, the phone's own buttons at the bottom keep their room.
+        Box(Modifier.statusBarsPadding().then(if (MapRoom.pages > 0 && barType == NavigationSuiteType.None) Modifier.navigationBarsPadding() else Modifier)) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(

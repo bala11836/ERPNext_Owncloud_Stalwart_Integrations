@@ -154,6 +154,52 @@ discussion that led to a decision is not repeated here.
   `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).
 
+### Phone app: an admin change without an answer no longer promises to send itself (owner, 22 December 2026)
+
+- **Decision (owner, 22 December 2026):** the app must not promise what cannot happen. The server refuses an admin
+  change that names no document (`decision_too_old`) when it first arrives more than `decision_signature_seconds` (120)
+  after the fingerprint, but the app said "Approval saved on the phone. It will send by itself." for up to 24 hours. Now
+  it says, in the owner's words: "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again."
+  (true whether the change left the phone or not; the minutes are the server's setting). The line at the bottom names
+  the change and says only "No answer yet."
+- **After the minutes:** the app never sends the change again. It asks the server for the first answer of that request ID
+  and names the change: not made, made, or could not be checked, with one button that opens the person or setting (after a block only "OK", as a worker
+  without a desk account is in no list of people). "Not
+  made" is said only when it is certain: no send left the phone whole, or the server still does not know the request 15
+  minutes after the last possible send. Every send, the outbox's and a page's own, is noted in the safe first, and is not
+  sent when that cannot be written; while a change waits, its page has no button. A busy server is asked again by itself,
+  not before the wait it names is over. A change only partly done is said so. The name is shown only inside the open app,
+  never in a notification or a log. A whole attendance sheet is named by its site and the two counts ("Site A: approve 19, reject 1"),
+  never by the rejected workers.
+- **A phone's clock that is ahead** is not "too late": every page that signs shows the server's own sentence about the
+  clock, "Allow a tablet again" and joining the company network included. Only with the code `signature_expired`: the same
+  reason beside another code never hides that refusal.
+- **While a page sends,** it stays until its own answer is read, also when the waiting list finishes the same change meanwhile.
+- **A new site waits longer:** the server gives a site no unique name, so it would take a second one of the same name. While its first
+  send may still run (15 minutes after the last possible one), a new site is therefore not said to be "could not be checked": the line stays
+  "No answer yet." and the app asks again by itself; after that it was surely not made, or it was. For every other change on the list, doing it twice ends the same or the server refuses the second.
+- **A site that waits holds only its own page** in Site setup, a new site only "Set up a new site", the shifts only theirs.
+- **Known limits:** when the server refuses such a change for a reason that may pass, it stays kept and the reason is not shown; it ends as not
+  made, made or could not be checked. A whole sheet that waits holds the sheet page of its own site only (the call names the site since P315), and an
+  "Allow a tablet again" that waits holds that form for every person. A change has no name ("a change made on this phone") only when an older app kept it, or when
+  the phone was locked and opened again between its two keeps. A phone that does not report its start count holds a new site without an answer for the 90 days.
+- **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
+  which is now complete; a test finds the calls in the server's code and compares all three.
+- **With P319 (`busy` and the reminder outside the app):** a page's try after a wait goes with the signature it was first sent
+  with, also when the outbox finished the kept decision meanwhile and forgot it (`Account.noted`); else it would go unsigned,
+  or use up the signature of the next question. A whole sheet the server took is told by its results per entry (P319's and P315's words),
+  with the button "Open". The reminder never counts these changes: opening the app after the minutes sends nothing, so "waiting to
+  send" and "ran out of time. Open the app to see if you must decide again." are never said of them; the open app names them.
+- **Still to be built (owner, 22 December 2026, decided after this work began):** a late setting change (up to 24 hours) is
+  saved only if the setting still has the old value, and otherwise the admin is told that nothing was saved; a late block
+  of a person is allowed too. Roles, accounts and sites keep the limit. Until the server does this, it refuses all of them
+  late and the app says so for all of them; then the setting change and the block leave the list.
+- **Why:** an admin who blocks a lost phone's owner without signal must know at once that it may not have happened.
+- **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `Sessions.kt`, `PrivateNetwork.kt`, `AppFrame.kt` and
+  the admin screens; `custom_hr/API.md` ("Late resends of signed decisions"); guide
+  [device and presence](guides/device-and-presence.md) ("The admin's phone: people, settings and site setup"); tests
+  `tests/test_decision_windows.py`, `SignedDecisionTest.kt`, `LateChangesTest.kt`. AI-assisted by Claude Code.
+
 ### Phone app: a download deletes its own file when the app is locked (22 December 2026)
 
 - **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download

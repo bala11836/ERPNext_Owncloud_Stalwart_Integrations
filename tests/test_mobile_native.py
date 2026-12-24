@@ -361,7 +361,7 @@ class MobileNativeTests(unittest.TestCase):
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
-        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # The admin's start page: only with the server's part for the admin, never a stand-in.
@@ -760,7 +760,7 @@ class MobileNativeTests(unittest.TestCase):
             # Inbox: the server's screen while signed in, else the stand-in (test builds).
             # A stand-in may be wrapped in its made-up label; Cockpit chooses between the server's and the stand-in.
             self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) |MadeUp\(madeUp\) \{{ |when \{{\n(?:.*\n)*?\s+else -> )?(\w+Screen|TestParts\.\w+|more)\(', f'{place} has no screen')
-        self.assertIn('val more = @Composable {\n                MoreScreen(', main)
+        self.assertIn('val more = @Composable { androidx.compose.runtime.key(openTaps) {\n                MoreScreen(', main)
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -1892,7 +1892,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('HttpTransport(', main)
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
-        self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        # SD22: anything that is no read goes through `noted`, which sends once too.
+        self.assertIn('val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)', account)
         # P319 (Opus B1): a decision's later tries are bound to the sign-in it began under, and it is kept only for the person
         # it began under: asked and written in one step under the wipe's lock, and nowhere else in this class.
         self.assertIn('return decided(method, args, trackingId, reply, begun)', account.split('private fun signedCall(')[1].split('\n    }\n')[0])
@@ -2867,7 +2868,7 @@ class MobileNativeTests(unittest.TestCase):
         # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
         self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
-        self.assertIn('AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
+        self.assertIn('AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
         self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
         # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
         alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

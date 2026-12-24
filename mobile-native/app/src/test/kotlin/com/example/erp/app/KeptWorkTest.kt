@@ -130,7 +130,8 @@ class KeptWorkTest {
         val id = id(100 + i)
         Pending(
             id, method, mapOf("doctype" to "Leave Application", "name" to "LA-$i", "names" to "[\"LA-$i\"]", "remarks" to null, "request_id" to id),
-            SignedDecision.WHAT, "decision|$id", "decision|$id", ME, T0 + 100 + i, SignedDecision.RESEND_MS,
+            SignedDecision.WHAT, "decision|$id", "decision|$id", ME, T0 + 100 + i,
+            if (method in SignedDecision.NO_LATE) 120_000 else SignedDecision.RESEND_MS, // SD20: only the signature's own seconds
             tried = true, offsetS = OFFSET_S, decision = "eyJ1Ijoi$i.MEUCIQ$i", mark = CLOCK,
         )
     }

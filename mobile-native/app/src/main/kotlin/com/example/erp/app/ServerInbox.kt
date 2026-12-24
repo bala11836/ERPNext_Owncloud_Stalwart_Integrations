@@ -255,6 +255,12 @@ internal object InboxIds {
         ids.remove(key)
     }
 
+    /** N5: the outbox settled the request [id]: the same step done again is a new request. */
+    @Synchronized
+    fun forgetId(id: String) {
+        ids.values.remove(id)
+    }
+
     @Synchronized
     fun clear() {
         ids.clear()

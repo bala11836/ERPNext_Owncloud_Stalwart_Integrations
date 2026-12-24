@@ -124,13 +124,20 @@ data class Pending(
     val refused: String? = null,
     /** S10 (core `SignedDecision`, SD6): a signed decision's `X-Signed-Decision`, sent again unchanged; null: not a decision. */
     val decision: String? = null,
+    /** SD22: what a change of `SignedDecision.NO_LATE` does, for the screen inside the open app only (it names a person). */
+    val about: String? = null,
+    /** SD22: true while surely no send of it ever left the phone whole; false before any send of the outbox. */
+    val unsent: Boolean = false,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
 data class ClockMark(val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
-/** What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. */
-data class Told(val id: String, val sentence: String, val ok: Boolean)
+/**
+ * What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. [method] and
+ * [about] (SD22): the change it is about and what the "Open" button opens; null: only "OK".
+ */
+data class Told(val id: String, val sentence: String, val ok: Boolean, val method: String? = null, val about: String? = null)
 
 /** What one send's answer means for the item kept (OB2 to OB5). */
 sealed interface Settled {
@@ -448,14 +455,31 @@ object Outbox {
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
+    /**
+     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken (N2: [partly]), or refused as too late,
+     * where only one that had never left the phone before this send ([Pending.unsent]) is surely not made; SD23: refused
+     * as changed meanwhile; null: as any other item.
+     */
+    private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
+        !SignedDecision.late(item) -> null
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
+        result.outcome == Outcome.REFUSED && SignedDecision.clockAhead(result.fields) -> SignedDecision.lateClock(item, result.sentence)
+        result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
+            if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
+        result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
+        else -> null
+    }
+
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
             // SD17 (b137): `busy` is never final (the server kept nothing under the ID): kept and sent again like `in_progress`.
             code == "in_progress" || code == SignedDecision.BUSY -> Settled.Keep(stop = false)
+            // P311: the phone's clock is ahead: the server's own sentence, for an approval sent later too.
+            item.decision != null && SignedDecision.clockAhead(result.fields) -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. ${result.sentence}", ok = false))
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
             item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
@@ -477,8 +501,8 @@ object Outbox {
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
 
-    /** b137 (G14): a kept decision is named by its document (the arguments it was sent with), else by its [Pending.what]. */
-    private fun named(item: Pending): String = item.decision?.let { SignedDecision.document(item.args) } ?: item.what
+    /** b137 (G14): a kept decision is named by its change (SD22, [Pending.about]) or its document (the arguments it was sent with), else by its [Pending.what]. */
+    private fun named(item: Pending): String = item.about ?: item.decision?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)

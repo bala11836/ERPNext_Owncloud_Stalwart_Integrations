@@ -2229,7 +2229,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
-        take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
+        take = camera.split('    fun take() {')[1].split('\n' + '    CameraPage(')[0]
         # Before the shot (SF2): the pass's token is kept, and without a holding pass the app refuses and takes nothing.
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)

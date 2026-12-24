@@ -289,6 +289,12 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
     val started: Boolean get() = turn0 != null
 
     /**
+     * For the camera's picture only, never judged on: how far [turn] is from the straight-on start (before it: from
+     * [centre]), in steps of the turn asked; above 0: to the person's own left.
+     */
+    fun lean(turn: Double): Double = (turn - (turn0 ?: centre)) / goal
+
+    /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
      * With [since] (SF2): and it is still that pass, not a later one.
      */

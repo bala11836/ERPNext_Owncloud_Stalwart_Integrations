@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import com.example.erp.face.LANDMARKER
 import com.example.erp.face.LANDMARKER_SHA256
+import com.example.erp.face.OneEuro
 import com.example.erp.face.pinnedModel
 import android.Manifest
 import android.content.Context
@@ -32,19 +33,13 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,13 +50,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -108,6 +100,7 @@ import kotlin.math.hypot
  * only while one face looks straight on (`PairShot.straight`, read again on the photo itself); then the cue is said, a
  * fresh `CueJudge` judges the turn, and the second photo is taken by itself once for each pass, with every check of
  * [cue] above (SF1, SF2). [onPair] gets both, unmirrored as the camera took them; [onDone] gets null on Back only.
+ * [calm] (P318): the own check-in: calm hints, and the face trial's round scan ([RoundScan]) in place of the plain picture.
  * [step] (b136, O45-O48; in place of [cue]): the online check-in's step is asked only once one steady, good face has
  * been in view for half a second (`core` `StepWatch`), then judged as [cue] is; a step that runs out before the photo
  * is handed on is asked again by itself ("One moment..."). [onStepped] gets the photo with the step it was taken after
@@ -178,6 +171,10 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
     val cue = given
     // O49: how full the slim line is while the step has little time left; null otherwise.
     var slow by remember { mutableStateOf<Float?>(null) }
+    // The own check-in's round scan ([calm]): a picture of what is judged below, never asked back.
+    var scan by remember { mutableStateOf(EMPTY_RING) }
+    var faceCame by remember { mutableStateOf(false) }
+    val dot = remember { OneEuro() }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
     val judges = remember(given) { AtomicReference(if (pair) null else given?.let { CueJudge(it) }) }
     /**
@@ -196,7 +193,12 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
     var first by remember { mutableStateOf<String?>(null) }
     val shots = remember { PairShot() }
     var autoShot by remember { mutableIntStateOf(0) }
-    val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val view = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            if (calm) implementationMode = PreviewView.ImplementationMode.COMPATIBLE // so the round window can clip it
+        }
+    }
     val shot = remember {
         ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -263,6 +265,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                 // RK-S8: the re-key judges on the server's own measure; the check-in keeps its own.
                 val stepSeen = judge?.frame(facts.faces, frame.blink, if (pair) frame.rekeyTurn else frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
                 val started = judge?.started ?: true
+                val lean = judge?.lean(frame.turn) ?: 0.0
                 val straightNow = PairShot.straight(facts.faces, frame.rekeyTurn)
                 // No light to put on (a rear camera without a torch): the darker limit never applies.
                 steady = steady.next(facts, overall, canLight)
@@ -282,7 +285,13 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                     val stepless = step != null && (judge == null || judges.get() !== judge)
                     ready = now.ready && stepSeen && (!straightPhase || straightNow) && !stepless
                     if (stepSeen) missed = false
+                    if (facts.faces > 0) faceCame = true
+                    if (calm) {
+                        val asked = (given ?: stepCue).takeIf { judge != null && !stepless }
+                        scan = scanOf(faceCame, asked, stepSeen, started, lean.toFloat(), dot.filter(lean.coerceIn(-1.4, 1.4), SystemClock.uptimeMillis()).toFloat(), problem)
+                    }
                     val words = when {
+                        calm && !faceCame -> LOOK_AT_CAMERA
                         // A new step is on its way (the last one ran out): the camera stays open.
                         stepless && watch.asking && stepCue != null -> Attendance.ONE_MOMENT
                         stepless -> problem ?: "Hold still."
@@ -310,7 +319,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                 canLight = selfie || camera.cameraInfo.hasFlashUnit()
                 // The camera closes in the background and its torch with it: when it is open again, so is the light.
                 camera.cameraInfo.cameraState.observe(owner) { state -> if (state.type == CameraState.Type.OPEN) light() }
-                line = "Look at the camera."
+                line = LOOK_AT_CAMERA
             } catch (e: IllegalArgumentException) {
                 line = if (selfie) "This phone has no front camera." else "This phone has no rear camera."
             } catch (e: IllegalStateException) {
@@ -409,23 +418,15 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
         })
     }
 
-    Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(if (selfie) "Your photo" else "The worker's photo", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-        // The screen light for a selfie in the dark: a white ring round the picture.
-        val ring = if (lit && selfie) Modifier.border(24.dp, Look.ScreenLight, CircleShape) else Modifier
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth().aspectRatio(0.75f).then(ring).semantics { contentDescription = "Camera" }) {
-                AndroidView({ view }, Modifier.fillMaxSize())
-            }
-        }
-        // O49: little time left: a slim line, no number, no alarm colour.
-        slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
+    CameraPage(
+        title = if (selfie) "Your photo" else "The worker's photo",
+        // Green while the photo of a step just seen is taken; a photo refused brings the step back.
+        scan = if (!calm) null else if (taking) GREEN_RING else scan,
+        screenLight = lit && selfie, slow = slow,
         // b136: calm while reading: a hint, never the error colour.
-        Status(if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line)
-        if (step != null) SoundOff()
-        // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
-        OutlineButton("Back", { onDone(null) })
-    }
+        kind = if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line = line, onBack = { onDone(null) },
+        below = { if (step != null) SoundOff() },
+    ) { AndroidView({ view }, Modifier.fillMaxSize()) }
     LaunchedEffect(autoShot) { if (autoShot > 0) take() }
 }
 
@@ -484,6 +485,9 @@ internal fun handOn(watch: StepWatch, shotAt: Long, nowMs: Long, photo: String, 
 
 /** b136: before the step once more, after a pass that did not hold. */
 private const val ONCE_MORE = "Once more. "
+
+/** Before the first frame, and at the own check-in until a face came into view. */
+private const val LOOK_AT_CAMERA = "Look at the camera."
 
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera."
 

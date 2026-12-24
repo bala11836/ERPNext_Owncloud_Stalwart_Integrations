@@ -868,6 +868,21 @@ class AttendanceTest {
         }
     }
 
+    /** The round scan's picture: the lean reaches 1 exactly where the turn passes, from the person's own straight start. */
+    @Test
+    fun o30_theLeanDrawnIsTheTurnJudged() {
+        for ((cue, side) in listOf(Cue.TURN_LEFT to 1.0, Cue.TURN_RIGHT to -1.0)) for (own in listOf(0.45, 0.5, 0.55)) {
+            val f = Frames(CueJudge(cue))
+            assertEquals("before the start: from the middle", (own - 0.5) / CueJudge.TURN_GOAL, f.judge.lean(own), 1e-9)
+            repeat(CueJudge.START_FRAMES) { f.next(turn = own) }
+            assertEquals(0.0, f.judge.lean(own), 1e-9)
+            assertEquals(side / 2, f.judge.lean(own + side * CueJudge.TURN_GOAL / 2), 1e-9)
+            assertFalse(f.next(turn = own + side * (CueJudge.TURN_GOAL - 0.001)))
+            assertTrue(f.next(turn = own + side * (CueJudge.TURN_GOAL + 0.001)))
+            assertTrue("asking the lean changes nothing", f.held())
+        }
+    }
+
     @Test
     fun o30_aStepCountsOnlyWhenSeenAfterAStraightStart() {
         // A blink: eyes closed, then open again.

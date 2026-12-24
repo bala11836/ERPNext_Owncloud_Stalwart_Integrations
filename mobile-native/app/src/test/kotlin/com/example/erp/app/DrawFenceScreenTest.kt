@@ -6,8 +6,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -110,6 +115,9 @@ class DrawFenceScreenTest {
     private var hold = false
     private var open: () -> Unit = {}
 
+    /** One more: the page starts anew, as after the app was stopped. */
+    private var starts by mutableIntStateOf(0)
+
     /** Which sign-in this is (null: nobody's), and the lock a sign-out's wipe takes. */
     @Volatile
     private var signIn: Int? = 1
@@ -199,7 +207,7 @@ class DrawFenceScreenTest {
     }
 
     private fun show(map: FenceMap?, palette: Palette = Palettes.LIGHT, mayDecide: Boolean = false, approveSigned: Boolean = false) = compose.setContent {
-        ErpTheme(palette) { DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = mayDecide, approveSigned = approveSigned, map = map, onWalk = { walked++ }, onBack = {}) }
+        ErpTheme(palette) { key(starts) { DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = mayDecide, approveSigned = approveSigned, map = map, onWalk = { walked++ }, onBack = {}) } }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -374,6 +382,32 @@ class DrawFenceScreenTest {
         assertEquals(listOf("Yard", "Agreed on site"), listOf(one.args["label"], one.args["reason"]))
         assertEquals(listOf("Yard", "Agreed on site"), listOf(doc.getString("label"), doc.getString("reason")))
         assertTrue("\"Yard\"" in questions.single() && questions.single().endsWith("Why: Agreed on site"))
+    }
+
+    // The review of 38cceb64a: the kept copy and the page after a new start show what was signed, not the changed fields.
+    @Test
+    fun afterANewStartThePageShowsWhatWasSigned() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        drawAndClose(mayDecide = true, approveSigned = true)
+        type("Name of the zone", "Yard")
+        type("Why?", "Agreed on site")
+        hold = true
+        tap("Save with your fingerprint")
+        type("Name of the zone", "Other ")
+        type("Why?", "Something else ")
+        tap("Drag corner 1")
+        compose.runOnUiThread { open() }
+        shown("No answer yet. The fence is kept on this phone and is sent by itself.")
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_label_taken"))
+        server.sendDrawn()
+        compose.runOnUiThread { starts++ }
+        shown("This site already has a zone with this name.")
+        val fields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config[SemanticsProperties.EditableText].text }
+        assertEquals(listOf("Yard", "Agreed on site"), fields)
+        tap("Save with your fingerprint")
+        compose.runOnUiThread { open() }
+        shown("Saved.")
+        assertEquals("the signed corners", proposals()[0].args["points"], proposals().last().args["points"])
     }
 
     /** #225: without a reason, for a person who may not approve, and on an older server: today's signature and question. */

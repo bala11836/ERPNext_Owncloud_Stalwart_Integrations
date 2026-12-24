@@ -1357,6 +1357,24 @@ class Drawn(Faked):
                 self.draw(reason=WHY)
         self.assertEqual((self.log.response['code'], World.zones), ('signature_invalid', {}))
 
+    def test_another_person_s_key_signs_nothing_for_this_one(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        import base64
+        self.real_guard()
+        keys = {ADMIN: self.key, PM: ec.generate_private_key(ec.SECP256R1())}
+        session = self.walked(zone='Portal')
+        with mock.patch.object(self.walk, 'phone_key_spki', lambda user: base64.b64encode(keys[user].public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()):
+            self.key = keys[PM]
+            for named in (ADMIN, PM):
+                with self.subTest(named=named):
+                    self.refused(self.drawing(user=named), 'signature_invalid')
+                    self.refused(self.closing(session, user=named), 'signature_invalid')
+                    self.assertEqual((World.sessions[session].status, World.zones), ('Open', {}))
+            self.key = keys[ADMIN]
+            self.assertEqual(self.drawing()['status'], 'Approved', 'the person\'s own key counts')
+
     def test_a_drawing_s_statement_must_match_what_was_sent(self):
         self.real_guard()
         other = json.dumps(corners(lat=17.4451))
@@ -1554,6 +1572,7 @@ class Drawn(Faked):
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
                 if isinstance(node, ast.Call) and any(k.arg == 'by_statement' for k in node.keywords):
                     passed.setdefault(getattr(node.func, 'attr', getattr(node.func, 'id', None)), set()).add(path.name)
+                self.assertNotEqual(getattr(node, 'value', None), 'by_statement', f'{path.name}: never through **')
         self.assertEqual(passed, {'guard': {'site_zones.py'}, '_guard': {'site_zones.py'}, '_may_approve_now': {'site_zones.py'},
                                   'add_zone': {'site_zones.py', 'site_boundary_service.py'},
                                   '_close_zone': {'site_boundary_service.py'}})
@@ -1562,8 +1581,11 @@ class Drawn(Faked):
             with self.subTest(value=value), self.assertRaises(self.frappe.ValidationError):
                 guard.guard('approve', by_statement=value)
         for action in ('verify', 'pay'):
-            with self.subTest(action=action), self.assertRaises(self.frappe.ValidationError):
-                guard.guard(action, by_statement=True)
+            with self.subTest(action=action):
+                self.fresh()
+                with self.assertRaises(self.frappe.ValidationError):
+                    guard.guard(action, by_statement=True)
+                self.assertEqual(self.log.response['code'], 'signature_needed')
         with self.assertRaises(TypeError):
             guard.guard('approve', None, None, None, True, True)
         guard.guard('approve', by_statement=True)

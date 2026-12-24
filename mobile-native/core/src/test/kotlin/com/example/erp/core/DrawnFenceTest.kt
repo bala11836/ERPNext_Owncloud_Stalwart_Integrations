@@ -293,8 +293,8 @@ class DrawnFenceTest {
             "delegation do not incur any liability for any use of the Copernicus WorldDEM-30"
         val today = "$sentinel; $buildings; $relief"
         assertEquals("Copernicus Sentinel 2026, Microsoft buildings, Copernicus WorldDEM-30 relief", DrawnFence.shortCredit(today))
-        val streets = "Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)"
-        val heights = "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset 2023 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
+        val streets = "Roads, water and green areas: © OpenStreetMap contributors (ODbL, licence-link)"
+        val heights = "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset 2023 (CC BY 4.0, licence-link)"
         assertEquals(
             "Copernicus Sentinel 2026, © OpenStreetMap contributors, Microsoft buildings, Google building heights, Copernicus WorldDEM-30 relief",
             DrawnFence.shortCredit("$sentinel; $streets; $buildings; $heights; $relief"),
@@ -302,7 +302,7 @@ class DrawnFenceTest {
         for (
             other in listOf(
                 "Contains modified Copernicus Sentinel data", "Another picture", "", "$sentinel, processed", buildings, "$sentinel; ", "$today; Another source",
-                "Another source; $today", "$sentinel; Another source; $relief", today.replace("Permissive 2.0", "Permissive 3.0"), today.replace("; all rights reserved", ""),
+                "Another source; $today", "$sentinel; Another source; $relief", "$sentinel; ${streets.replace("licence-link", "link; Another source")}", today.replace("Permissive 2.0", "Permissive 3.0"), today.replace("; all rights reserved", ""),
             )
         ) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
     }

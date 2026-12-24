@@ -343,11 +343,11 @@ object DrawnFence {
                     "delegation do not incur any liability for any use of the Copernicus WorldDEM-30",
             ),
         ),
-        // From the map-maker's own, separate change.
-        Source("© OpenStreetMap contributors", Regex.fromLiteral("Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)")),
+        // From the map-maker's own, separate change; the licence's link may be any (this source names no host).
+        Source("© OpenStreetMap contributors", Regex("Roads, water and green areas: © OpenStreetMap contributors \\(ODbL, [^\\s;()]+\\)")),
         Source(
             "Google building heights",
-            Regex("Building heights: adapted from Google Open Buildings 2\\.5D Temporal Dataset \\d{4} \\(CC BY 4\\.0, https://creativecommons\\.org/licenses/by/4\\.0/\\)"),
+            Regex("Building heights: adapted from Google Open Buildings 2\\.5D Temporal Dataset \\d{4} \\(CC BY 4\\.0, [^\\s;()]+\\)"),
         ),
     )
 

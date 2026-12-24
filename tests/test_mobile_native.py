@@ -1315,8 +1315,10 @@ class MobileNativeTests(unittest.TestCase):
                       '                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },\n'
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n', frame)
-        # P334: the maker's battery card is the frame's own, handed in the same call.
-        self.assertIn('notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,\n                    )', frame)
+        # P334: the maker's battery card is the frame's own, handed in the same call. P382: the alerts line wins its place.
+        self.assertIn('notice = if (cannotRing != null) ({ AlertLine(cannotRing, state.alerts, alertActions) })\n'
+                      '                        else if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,\n                    )', frame)
+        self.assertIn('val cannotRing = alertLine(state.alerts)', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
         self.assertIn('val toComputer = if (Tool.COMPUTER in tools) ({ open(Tool.COMPUTER) }) else null', frame)
@@ -1682,13 +1684,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.setFullScreenIntent(page, true)', center)
         # "Over other apps" is used for one thing: opening the app's own full page for a ringing alert, where the
         # person allowed it and the phone is in use. No window is ever drawn over another app.
-        self.assertIn('if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }', center)
+        self.assertIn('if (page && onTop(context) == true && inUse(context) && (alert.test || pageDue(context))) runCatching { context.startActivity(page(context, alert)) }', center)
         self.assertEqual(center.count('context.startActivity('), 1)
         for name, text in ((p.name, p.read_text(encoding='utf-8')) for p in KOTLIN.glob('*.kt')):
             self.assertNotRegex(text, r'TYPE_APPLICATION_OVERLAY|TYPE_SYSTEM_ALERT|WindowManager\)?\.addView|\.addView\(', name)
         # While the app is open and unlocked nothing is put over it, and the list entry makes no sound.
         self.assertIn('val inside = inApp?.takeIf { Session.isOpen }', center)
-        self.assertIn('manager.notify(alert.slot.id, entry(context, alert).setSilent(true).build())', center)
+        self.assertIn('manager.notify(entryId(alert), entry(context, alert).setSilent(true).build())', center)
+        # P382: the phone's own test has its own entries and stops only its own ring.
+        self.assertIn('private fun entryId(alert: AlertAction.Show) = if (alert.test) TEST_ENTRY_ID else alert.slot.id', center)
         # Looking at a place removes that place's alert only; approvals go by a decision alone.
         frame_text = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertEqual(sorted(re.findall(r'alertActions\.seen\("(\w+)"\)', frame_text)), ['chat', 'mail', 'notice'])
@@ -2476,7 +2480,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
         # P334: Android's battery pop-up only pauses the app, so the return is seen here; asked only of a signed-in person.
         self.assertIn('Session.front() // first: what follows asks whether the app is open\n        battery.back()\n', main.split('override fun onResume()')[1].split('\n    }\n')[0])
-        self.assertIn('battery = if (now is Door.In) battery.step(alerts) else null,', main)
+        self.assertIn('battery = if (now is Door.In && !alertAsk.inFront) battery.step(alerts) else null,', main)
+        # P382: the app's page about alerts too, asked only of a signed-in person; it opens the phone's question itself.
+        self.assertIn('askAlerts = now is Door.In && alertAsk.pageDue(alerts),', main)
+        self.assertEqual(main.count('Manifest.permission.POST_NOTIFICATIONS'), 1)
         self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
 
     def test_the_apps_own_connections_trust_only_the_four_roots(self):

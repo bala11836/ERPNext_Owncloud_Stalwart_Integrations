@@ -2788,7 +2788,7 @@ class MobileNativeTests(unittest.TestCase):
         # (KeptCopies.around); the busy hold goes with every wipe; attendance and the outbox never pass a lane.
         lanes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lanes.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (L\d+) ', lanes, re.M)), key=lambda r: int(r[1:]))
-        self.assertEqual(rows, [f'L{n}' for n in range(1, 12)])
+        self.assertEqual(rows, [f'L{n}' for n in range(1, 13)])
         tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/LanesTest.kt').read_text(encoding='utf-8')
         for row in rows:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
@@ -3004,7 +3004,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn(never, release)
         update = (KOTLIN / 'AppUpdate.kt').read_text(encoding='utf-8')
         steps = update[update.index('private fun steps('):update.index('private fun fetch(')]
-        order = [steps.index(part) for part in ('SelfUpdate.problem(phone.read(app, file), phone.installed(app), sum(), offer)', 'phone.stage(app, file)', 'if (given != offer.sha256)', 'phone.commit(app, id)')]
+        order = [steps.index(part) for part in ('SelfUpdate.problem(sum(), offer, phone.installed(app)) { phone.read(app, file) }', 'phone.stage(app, file)', 'if (given != offer.sha256)', 'phone.commit(app, id)')]
         self.assertEqual(order, sorted(order))
         self.assertEqual(update.count('phone.commit('), 1)
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', update)
@@ -3016,6 +3016,7 @@ class MobileNativeTests(unittest.TestCase):
         card = (KOTLIN / 'UpdateCard.kt').read_text(encoding='utf-8')
         self.assertNotIn('open(', card[card.index('fun goOn()'):card.index('companion object')])
         self.assertNotIn('startActivity', card)
+        self.assertIn('{ check(AppUpdate.wipe(app)) }', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe(): Boolean {')[1].split('\n    }\n')[0])
         self.assertIn('<receiver android:name=".UpdateReceiver" android:exported="false">', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
 
     def test_no_picture_looks_like_a_button_or_a_sensor(self):

@@ -1380,6 +1380,8 @@ class Account(
  *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
  * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
  *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
+     * 18. the app's own update (P384, `AppUpdate.wipe`): a download on its way stops; its folder (`noBackupFilesDir/update`)
+     *     goes, and its entries beside the display settings: the release asked for, its size, the day of "Later", "updated".
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
      * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
@@ -1460,6 +1462,7 @@ class Account(
             },
             // P298: the kept site maps and their open copies (`Safe.wipe` does it too); false when a file stays.
             { check(ServerSiteMaps.wipe(app)) },
+            { check(AppUpdate.wipe(app)) }, // P384, item 18
             // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
             // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
             // The file keeps its time, from which [finishWipe] counts [ERASE_AFTER_MS]: else each failed start began the day anew.

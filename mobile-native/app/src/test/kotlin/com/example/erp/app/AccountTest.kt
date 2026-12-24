@@ -2486,6 +2486,21 @@ class AccountTest {
         assertFalse(java.io.File(app.noBackupFilesDir, "crash-report.txt").exists())
     }
 
+    /** P384, item 18 of the wipe, and U37: a left-over goes with a start answer that offers nothing, and everything at sign-out. */
+    @Test
+    fun updateALeftOverGoesWithoutAnOfferAndEverythingOfItAtSignOut() = Pretend().use { server ->
+        val left = java.io.File(app.noBackupFilesDir, "update/${"a".repeat(64)}.apk")
+        fun leave() { left.parentFile!!.mkdirs(); left.writeText("part") }
+        leave()
+        val account = signedInAndOpen(server)
+        until("the left-over is gone") { account.door is Door.In && !left.parentFile!!.exists() }
+        leave()
+        displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).commit()
+        account.signOut()
+        assertFalse(left.parentFile!!.exists())
+        for (entry in listOf("update-wanted", AppUpdate.DONE, UpdateDesk.LATER)) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
     /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */
     @Test
     fun crashAReportThatCouldNotGoIsKeptAndOneRefusedForGoodGoes() = Pretend().use { server ->

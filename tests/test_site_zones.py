@@ -1396,6 +1396,7 @@ class Drawn(Faked):
         times = (dict(signed_at='2026-12-10T08:57:59'), dict(signed_at='2026-12-10T09:02:01'),
                  dict(signed_at='2026-12-10T08:59:00', clock_offset_s=-3600), dict(signed_at=None), dict(signed_at='soon'),
                  dict(signed_at=1765357140), dict(clock_offset_s='x'), dict(clock_offset_s=86401), dict(clock_offset_s=True),
+                 dict(clock_offset_s=10 ** 400),
                  dict(signed_at='9999-12-31T23:59:59', clock_offset_s=86400), dict(signed_at='0001-01-01T00:00:00',
                                                                                   clock_offset_s=-86400))
         with mock.patch.object(guard, 'guard', side_effect=AssertionError('the guard was asked')):

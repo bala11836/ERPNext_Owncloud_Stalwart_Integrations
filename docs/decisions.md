@@ -19,6 +19,13 @@ discussion that led to a decision is not repeated here.
   question 2: A), so Android asks at every update.
 - **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how many
   entries wait and decides.
+- **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download.
+- **A test build and a release** never offer each other, and no phone goes back to an older release.
+- **Open, for the owner, before `private_network` is switched on together with `private_network_fallback` "no":** a phone
+  that has not joined then has every other address of the server held, `/app-download/app.apk` too, so the update cannot be
+  downloaded; where the update is required, that person is locked out of the app. That hold is a security rule and is not
+  changed here. Proposal: exempt exactly that one path; the file is public and the request carries no sign-in token. Until
+  it is decided, the two settings are not used together.
 - **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
 - **Where:** `mobile-native` `core` `SelfUpdate.kt`, `app` `AppUpdate.kt` and `UpdateCard.kt`; no server change.
 

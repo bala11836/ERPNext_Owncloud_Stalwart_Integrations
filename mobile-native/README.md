@@ -617,7 +617,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     the outbox cannot be read: then the last count seen, or the number of send copies if that is more.
   - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
     nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.
-  - **Limits:** with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
+  - **One big file at a time** (lane 4): the update gives the place up at the next megabyte when another file waits, and goes
+    on from there; while it waits itself, its row and "Stop" stay. A sign-out or another wipe ends it and deletes its folder.
+  - **Limits:** `private_network` on without its fallback also holds this download until the phone has joined (open for the
+    owner, decision P384); with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
     release to offer asks the server again only after it was closed and unlocked.
   - **Never tried on a phone:** the install itself, Android 9 to 12 reading the file's certificates, the makers' own
     installers, a phone that closes the app when "Allow from this source" is switched on.
@@ -1763,7 +1766,7 @@ cb0); one signed check-in makes 4 (step, check-in, then the start answer and the
 when the signal returns are sent one at a time. Verify my number and a sign-up's waiting screen ask again only while
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
-**The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
+**The lanes and the busy hold** (core `Lanes`, b58; path table L1-L12): attendance and the outbox (lane 1) pass no
 lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
 in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the

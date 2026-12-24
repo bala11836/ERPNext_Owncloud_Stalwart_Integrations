@@ -252,7 +252,11 @@ For the first 3 months the release app sends the app team a report of its own st
   is in view, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10
   minutes and the same sentence not twice in an hour. A request has its own 10 minutes; the pause after a failed sending and
   the server's limits per phone are shared. On the phone such a report never pushes out another one. The picture is drawn
-  from the app's own views, as for a request: pages that forbid screenshots ARE in it, only the key fields are blacked out.
+  from the app's own views, as for a request: faces and mail ARE in it, only the key fields are blacked out. It goes
+  without a picture where pay, bank details or a document's amounts show or may show (payslips, pay, approvals, whole
+  documents, card lists, money on Cockpit or in Inbox, opened files; the mark `NoErrorPicture`), where the page is not
+  known, and when the page with the error was left before the drawing. A request has its picture there too. When the two
+  limits cannot be kept on the phone, nothing is sent.
   The sentence is only in the picture; the phone keeps a keyed hash of it for that hour. A red state (a rejected leave,
   alerts blocked) sends none.
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the

@@ -763,6 +763,7 @@ private fun InboxRow(
     val back = !Approvals.counted(row)
     // The money at the right of the first line, from the typed field only (a title cannot pose as it: it is drawn apart).
     val right = other.figure(row)
+    if (right != null) NoErrorPicture() // the amount of a claim, an advance, a salary
     val pills = listOfNotNull(
         sent?.let { Triple(StatusKind.INFO, R.drawable.ic_computer, Approvals.FROM_COMPUTER) },
         // PP3: its version moved on since its page was last shown on this phone (said again on that page).

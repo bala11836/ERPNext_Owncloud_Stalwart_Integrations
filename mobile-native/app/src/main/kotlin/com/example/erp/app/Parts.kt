@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,6 +69,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.job
 
 /** The shared building blocks. Screens are made only from these, so every screen keeps the same rules. */
 
@@ -114,16 +117,29 @@ fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style:
 /**
  * P388: a red error sentence the person got ([Notice], [ActionMessage], [MissingRead], a [Status] that says so): a test
  * version reports it by itself ([PhoneReports.onError]), once it was drawn with at least half of it in view: one scrolled
- * away is not in the picture, so it waits until the person scrolls to it.
+ * away is not in the picture, so it waits until the person scrolls to it. The effect lives as long as the sentence is in
+ * view, so the report knows whether it still is when its picture is drawn.
  */
 internal fun Modifier.reportError(kind: StatusKind, text: String): Modifier = if (kind != StatusKind.BAD) this else composed {
     val context = LocalContext.current
     var inView by remember { mutableStateOf(false) }
     if (inView) LaunchedEffect(text) {
         repeat(2) { withFrameNanos {} } // the second frame begins after the first was drawn
-        PhoneReports.onError(context, text)
+        val shown = coroutineContext.job
+        PhoneReports.onError(context, text) { shown.isActive }
+        awaitCancellation()
     }
     onGloballyPositioned { inView = it.boundsInWindow().height >= it.size.height / 2f }
+}
+
+/**
+ * P388 (the owner's review of #562): stands in every page or part that shows pay, bank details or a document's amounts, or
+ * may do so: while it is on the screen, a report the app takes by itself goes without a picture. One asked for is as before.
+ */
+@Composable
+internal fun NoErrorPicture() = DisposableEffect(Unit) {
+    PhoneReports.payShown.incrementAndGet()
+    onDispose { PhoneReports.payShown.decrementAndGet() }
 }
 
 /** The tinted square an icon sits in at the left of a row or a card (the design's 44 dp tile, its glyph 22 dp). */

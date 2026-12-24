@@ -87,6 +87,7 @@ class PhoneReportsTest {
         File(app.noBackupFilesDir, "phone-report-last-errors.txt").delete()
         File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
         Account.reportsContact = "A Person, 00000 00000"
+        Crashes.at(app, "INBOX")
         number = 1
         fakeLock.during = {}
         fakeLock.refuses = false
@@ -99,6 +100,7 @@ class PhoneReportsTest {
     @After
     fun after() {
         clean()
+        Crashes.at(app, null)
         PhoneReports.signIn = signInBefore
         PhoneReports.lock = lockBefore
         PhoneReports.logOf = logBefore
@@ -322,8 +324,8 @@ class PhoneReportsTest {
     private fun threadsDone() = waitFor { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
 
     /** P388: [PhoneReports.onError] and its thread's end. */
-    private fun error(sentence: String, version: String = "1.0.0-test") {
-        PhoneReports.onError(app, sentence, version)
+    private fun error(sentence: String, version: String = "1.0.0-test", here: () -> Boolean = { true }) {
+        PhoneReports.onError(app, sentence, version, here)
         threadsDone()
     }
 
@@ -391,7 +393,7 @@ class PhoneReportsTest {
             calls.clear()
             val together = java.util.concurrent.CyclicBarrier(6)
             PhoneReports.signIn = { _, _ -> together.await(10, TimeUnit.SECONDS); me() }
-            repeat(6) { PhoneReports.onError(app, "Error $it.", "1.0.0-test") }
+            repeat(6) { PhoneReports.onError(app, "Error $it.", "1.0.0-test") { true } }
             threadsDone()
             assertEquals("round $round", 1, calls.size)
         }
@@ -420,7 +422,7 @@ class PhoneReportsTest {
         try {
             PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
             waitFor { synchronized(calls) { calls.size } == 1 }
-            PhoneReports.onError(app, "One.", "1.0.0-test")
+            PhoneReports.onError(app, "One.", "1.0.0-test") { true }
             waitFor { PhoneReports.kept(app).size == 2 }
             assertEquals("taken while the upload is held", 2, PhoneReports.kept(app).size)
         } finally {
@@ -435,13 +437,83 @@ class PhoneReportsTest {
     fun p388_aLatePictureIsNoReportAndSpendsNoLimit() {
         val late = CountDownLatch(1)
         PhoneReports.signIn = { _, _ -> late.await(10, TimeUnit.SECONDS); me() }
-        PhoneReports.onError(app, "One.", "1.0.0-test")
+        PhoneReports.onError(app, "One.", "1.0.0-test") { true }
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(PhoneReports.ERROR_FRESH_MS + 1))
         late.countDown()
         threadsDone()
         assertTrue(calls.isEmpty() && PhoneReports.kept(app).isEmpty())
         error("One.")
         assertEquals("the same sentence is free", 1, calls.size)
+    }
+
+    /** The owner's review of #562: where pay may show, and where the page is not known, a report by itself has no picture; one asked for has. */
+    @Test
+    fun p388_noPictureOfPayByItself() = drawnScreen {
+        fun last() = calls.last().second
+        PhoneReports.payShown.incrementAndGet()
+        try {
+            error("One.")
+            assertEquals("the report goes all the same", 1, calls.size)
+            assertEquals(listOf("0", "private_screen", null, "INBOX"), listOf("screen_captured", "screen_note", "screenshot", "screen").map { last()[it] })
+            assertTrue("with its log", "failed" in last()["log"]!!)
+            PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
+            waitFor { synchronized(calls) { calls.size } == 2 }
+            assertEquals("asked for: as before", "QUJD", last()["screenshot"])
+        } finally {
+            PhoneReports.payShown.decrementAndGet()
+        }
+        clean()
+        Crashes.at(app, null)
+        error("One.")
+        assertEquals(3, calls.size)
+        assertEquals("the page is not known", listOf("private_screen", null), listOf("screen_note", "screenshot").map { last()[it] })
+        clean()
+        error("One.")
+        assertEquals("QUJD", last()["screenshot"])
+    }
+
+    /** The same review: the picture is of the page where the error stood; when that is left before the drawing, the report goes without one. */
+    @Test
+    fun p388_noPictureOnceThePageWasLeft() = drawnScreen {
+        error("One.") { false }
+        assertEquals(listOf("0", "not_open", null, "INBOX"), listOf("screen_captured", "screen_note", "screenshot", "screen").map { calls.single().second[it] })
+        clean()
+        val held = CountDownLatch(1)
+        PhoneReports.signIn = { _, _ -> held.await(10, TimeUnit.SECONDS); me() }
+        PhoneReports.onError(app, "One.", "1.0.0-test") { true }
+        Crashes.at(app, "MORE.HR")
+        held.countDown()
+        threadsDone()
+        assertEquals("another place of the app", listOf("not_open", null, "INBOX"), listOf("screen_note", "screenshot", "screen").map { calls.last().second[it] })
+        assertEquals(2, calls.size)
+    }
+
+    /** The same review: a file of the limits that cannot be written, or read, lets nothing go. */
+    @Test
+    fun p388_noReportWithoutItsLimits() {
+        val limits = File(app.noBackupFilesDir, "phone-report-last-errors.txt")
+        PhoneReports.writeFile = { file, bytes -> if (file.name == limits.name) throw java.io.IOException("no space") else file.writeBytes(bytes) }
+        error("One.")
+        error("Two.")
+        assertTrue("not written", calls.isEmpty() && PhoneReports.kept(app).isEmpty())
+        PhoneReports.writeFile = { file, bytes -> if (file.name != limits.name) file.writeBytes(bytes) }
+        limits.mkdirs() // there, and no line of it can be read
+        error("One.")
+        assertTrue("not read", calls.isEmpty() && PhoneReports.kept(app).isEmpty())
+        clean()
+        error("One.")
+        assertEquals(1, calls.size)
+    }
+
+    /** With a picture to draw. */
+    private fun drawnScreen(test: () -> Unit) {
+        val screens = PhoneReports.screenNow
+        PhoneReports.screenNow = { PhoneReports.Shot("INBOX", "QUJD", null) }
+        try {
+            test()
+        } finally {
+            PhoneReports.screenNow = screens
+        }
     }
 
     /** P388 (the same review): among the 5 kept, one taken by itself goes first; it never pushes another one out. */

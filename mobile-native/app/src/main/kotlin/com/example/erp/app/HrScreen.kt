@@ -454,6 +454,7 @@ internal fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?
 
 @Composable
 private fun PayslipsView(facts: HrFacts, onBack: () -> Unit) = HrPage {
+    NoErrorPicture()
     TopBar(onBack = onBack)
     Text("Payslips", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     // Shown amounts live only while this page is open.

@@ -178,6 +178,7 @@ fun CockpitFigures(
  */
 @Composable
 internal fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onOpen: () -> Unit) {
+    if (card.money && figure is Part.Shown) NoErrorPicture() // the admin chooses the card: its money may be pay
     val (count, pill) = when (figure) {
         null -> "Reading…" to null
         is Part.Shown -> Cockpit.shown(card, figure.value) to null

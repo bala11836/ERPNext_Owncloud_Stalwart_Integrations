@@ -5673,7 +5673,7 @@ class AccountTest {
             oneAccount.set(null, account)
             Account.reportsContact = CONTACT
             fun sentAfter(sentence: String): Int {
-                PhoneReports.onError(app, sentence, "1.0.0-test")
+                PhoneReports.onError(app, sentence, "1.0.0-test") { true }
                 until("its report ends") { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
                 return sentReports(server).size
             }

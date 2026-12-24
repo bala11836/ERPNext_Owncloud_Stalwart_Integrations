@@ -80,7 +80,7 @@ object PhoneReports {
     /** P388: at most one report by an error sentence in this time, not counted with the pushes. */
     const val ERROR_GAP_MS = 10L * 60 * 1000
 
-    /** P388: a picture later than this after the sentence was drawn could be of another page: then no report. */
+    /** P388: a picture later than this after the sentence was drawn is no longer of that moment: then no report. */
     const val ERROR_FRESH_MS = 3_000L
 
     /** P388: the same sentence makes no second report in this time. */
@@ -96,6 +96,7 @@ object PhoneReports {
     const val BUSY = "busy"
     const val TOO_LARGE = "too_large"
     const val FAILED = "failed"
+    const val PRIVATE = "private_screen"
 
     /**
      * The person signed in now, read once: a keyed hash of the account (never sent), the sign-in's number [made], how to
@@ -140,6 +141,9 @@ object PhoneReports {
     /** One error sentence at a time ([errorShot]). */
     private val errors = Any()
 
+    /** P388: how many parts on the screen now show pay, bank details or amounts, or may do so ([NoErrorPicture]). */
+    internal val payShown = java.util.concurrent.atomic.AtomicInteger()
+
     /** The screen part, its only two uses (P331: removed after the first 3 months, with ScreenCapture.kt). */
     private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part
     internal var screenNow: () -> Shot = ScreenCapture::capture // screen part
@@ -165,16 +169,29 @@ object PhoneReports {
     /**
      * P388 (the owner and the MD, #225, 24 Dec 2026): a red error [sentence] is on the screen: the report a push asks for,
      * by itself. Only in a test version; the sentence goes nowhere but into the picture ([errorShot] keeps a keyed hash).
+     * [here]: the sentence is still on the screen (asked on the main thread). Called on the main thread.
      */
-    internal fun onError(context: Context, sentence: String, version: String = BuildConfig.VERSION_NAME) {
+    internal fun onError(context: Context, sentence: String, version: String = BuildConfig.VERSION_NAME, here: () -> Boolean) {
         if ("-test" !in version || Account.reportsContact.isEmpty()) return // no contact: this build sends no reports
         val seen = SystemClock.elapsedRealtime()
-        report(context, auto = true) { app, e -> errorShot(app, sentence, e) { shotSoon(seen) } }
+        val page = Crashes.screenNow
+        report(context, auto = true) { app, e -> errorShot(app, sentence, e) { shotSoon(seen, page, here) } }
     }
 
-    /** The screen now, or null (no picture) when that is later than [ERROR_FRESH_MS] after [seen], asked right before the drawing. */
-    private fun shotSoon(seen: Long): Shot? {
-        val drawing = FutureTask<Shot?> { if (SystemClock.elapsedRealtime() - seen > ERROR_FRESH_MS) null else screenNow() }
+    /**
+     * The screen for a report the app takes by itself; null (no report) later than [ERROR_FRESH_MS] after [seen]. Without
+     * its picture (the owner's review of #562): where pay may show ([payShown]) or the [page] is not known, and when the
+     * sentence or its page is no longer the one on the screen. All asked in the one main-thread step that draws.
+     */
+    private fun shotSoon(seen: Long, page: String?, here: () -> Boolean): Shot? {
+        val drawing = FutureTask<Shot?> {
+            when {
+                SystemClock.elapsedRealtime() - seen > ERROR_FRESH_MS -> null
+                page == null || payShown.get() > 0 -> Shot(page, null, PRIVATE)
+                !here() || Crashes.screenNow != page -> Shot(page, null, NOT_OPEN)
+                else -> screenNow()
+            }
+        }
         Handler(Looper.getMainLooper()).post(drawing)
         return try {
             drawing.get(ERROR_FRESH_MS, TimeUnit.MILLISECONDS)
@@ -283,11 +300,12 @@ object PhoneReports {
 
     internal fun epochNow() = epoch.get()
 
-    /** [file] written unless a [forget] came since [e]; one that came meanwhile has it deleted again. */
-    internal fun write(file: File, e: Int, bytes: ByteArray) {
-        if (moved(e)) return
-        runCatching { writeFile(file, bytes) }
+    /** [file] written unless a [forget] came since [e]; one that came meanwhile has it deleted again. False: not written. */
+    internal fun write(file: File, e: Int, bytes: ByteArray): Boolean {
+        if (moved(e)) return false
+        val written = runCatching { writeFile(file, bytes) }.isSuccess
         if (moved(e)) file.delete()
+        return written && !moved(e)
     }
 
     /** At most one report by push in [PUSH_GAP_MS] (by the phone's clock; a clock set back opens it). */
@@ -304,18 +322,19 @@ object PhoneReports {
      * P388: the screen ([draw]) for a report by an error sentence: at most one in [ERROR_GAP_MS], and none for the same
      * sentence in [SAME_ERROR_MS] (by the phone's clock, as [pushAllowed], read once it is this one's turn); else null. No
      * picture in time: the limits are not spent. Kept for that hour: each report's time and its sentence's keyed hash.
+     * The file of the limits cannot be read or written: null too, so nothing goes without a limit.
      */
     internal fun errorShot(context: Context, sentence: String, e: Int = epoch.get(), clock: () -> Long = System::currentTimeMillis, draw: () -> Shot?): Shot? = synchronized(errors) {
         val now = clock()
         val file = File(context.noBackupFilesDir, LAST_ERRORS)
-        val recent = runCatching { file.readLines() }.getOrDefault(emptyList()).filter { line ->
+        val lines = if (file.exists()) runCatching { file.readLines() }.getOrNull() ?: return null else emptyList()
+        val recent = lines.filter { line ->
             line.substringBefore(' ').toLongOrNull()?.let { now in it until it + SAME_ERROR_MS } == true
         }
         val hash = hashOf(context, sentence, e)
         if (recent.any { now < it.substringBefore(' ').toLong() + ERROR_GAP_MS || it.substringAfter(' ') == hash }) return null
         val shot = draw() ?: return null
-        write(file, e, (recent + "$now $hash").joinToString("\n").toByteArray())
-        shot.takeIf { !moved(e) }
+        shot.takeIf { write(file, e, (recent + "$now $hash").joinToString("\n").toByteArray()) }
     }
 
     /** Whose ends the phone's exit record may report: [cut] the newest end read, [owner] the person, [start] their first cut. */

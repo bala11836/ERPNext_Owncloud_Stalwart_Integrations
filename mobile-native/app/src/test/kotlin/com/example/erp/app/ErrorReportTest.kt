@@ -47,6 +47,7 @@ class ErrorReportTest {
     private val asked = AtomicInteger()
     private val signInBefore = PhoneReports.signIn
     private val contactBefore = Account.reportsContact
+    private var page by mutableIntStateOf(0)
 
     @Before
     fun play() {
@@ -152,6 +153,59 @@ class ErrorReportTest {
             PhoneReports.forget(RuntimeEnvironment.getApplication())
             PhoneReports.lock = lockBefore
         }
+    }
+
+    /** The owner's review of #562: the page with the error is left, for one with pay, before the picture is drawn: the report has none. */
+    @Test
+    fun aPageLeftBeforeThePictureIsNotInIt() {
+        val sent = java.util.Collections.synchronizedList(mutableListOf<Map<String, String?>>())
+        val transport = Transport { _, args, _ -> sent += args; Reply.Answer(200) }
+        val (lockBefore, screenBefore) = PhoneReports.lock to PhoneReports.screenNow
+        PhoneReports.lock = PlayedReportLock()
+        PhoneReports.screenNow = { PhoneReports.Shot("MORE.HR", "QUJD", null) }
+        Crashes.at(RuntimeEnvironment.getApplication(), "MORE.HR")
+        /** An error on a page, that is left ([leave]) before the picture, or stays; the note and the picture sent. */
+        fun after(leave: Int?): List<String?> {
+            PhoneReports.forget(RuntimeEnvironment.getApplication())
+            page = 0
+            compose.waitForIdle()
+            val held = java.util.concurrent.CountDownLatch(1)
+            PhoneReports.signIn = { _, _ -> held.await(10, java.util.concurrent.TimeUnit.SECONDS); PhoneReports.SignedIn("a", 1, { 1 }, transport) }
+            page = 1
+            compose.waitForIdle()
+            if (leave != null) page = leave
+            compose.waitForIdle()
+            held.countDown()
+            reports()
+            return sent.last().let { listOf(it["screen_note"], it["screenshot"]) }
+        }
+        try {
+            compose.setContent { Column { if (page == 1) Notice(StatusKind.BAD, "One.") else Text("Page $page"); if (page == 3) NoErrorPicture() } }
+            assertEquals("it stays", listOf(null, "QUJD"), after(null))
+            assertEquals("another page of the same place", listOf("not_open", null), after(2))
+            assertEquals("a page with pay", listOf("private_screen", null), after(3))
+            assertEquals(3, sent.size)
+            page = 0
+            compose.waitForIdle()
+            assertEquals("the mark goes with its page", 0, PhoneReports.payShown.get())
+        } finally {
+            PhoneReports.forget(RuntimeEnvironment.getApplication())
+            Crashes.at(RuntimeEnvironment.getApplication(), null)
+            PhoneReports.lock = lockBefore
+            PhoneReports.screenNow = screenBefore
+        }
+    }
+
+    /** A Cockpit card with money may be pay; a count is not. */
+    @Test
+    fun aMoneyFigureIsNoPageForAPicture() {
+        var money by mutableStateOf(false)
+        compose.setContent { Figure(NumberCard("c", "Card", "INR", money, "Sum", Cockpit.GET_RESULT, emptyMap(), "User", emptyList<Any?>()), Part.Shown(java.math.BigDecimal("5")), null) {} }
+        compose.waitForIdle()
+        assertEquals(0, PhoneReports.payShown.get())
+        money = true
+        compose.waitForIdle()
+        assertEquals(1, PhoneReports.payShown.get())
     }
 
     /** The errors drawn as a plain red line say so themselves ("The team could not be loaded."). */

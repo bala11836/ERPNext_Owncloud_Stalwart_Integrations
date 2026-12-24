@@ -763,6 +763,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
 @Composable
 private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(onBack, "Payslips") {
     KeepOffScreenshots()
+    NoErrorPicture()
     var version by remember { mutableIntStateOf(0) }
     var slips by remember { mutableStateOf<Part<List<Slip>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }
@@ -800,6 +801,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
 @Composable
 private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay and bank details") {
     KeepOffScreenshots()
+    NoErrorPicture()
     var version by remember { mutableIntStateOf(0) }
     var pay by remember { mutableStateOf<Part<List<PayRecord>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }

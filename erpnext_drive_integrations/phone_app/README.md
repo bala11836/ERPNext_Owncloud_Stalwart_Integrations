@@ -461,6 +461,10 @@ every value text or null, at most 2.5 MB in all.
 | `log_cut` | `1` or `0` |
 | `exits` | a JSON array as text, at most 10 objects with only `at`, `reason`, `status`, `importance`, `pid`, `pss_kb`, `rss_kb`, `description` (redacted again), or null |
 
+A test version of the app also sends a report by itself at a red error sentence (P388). It comes with the kind `request`;
+without its picture where pay or a document's amounts may show (`private_screen`), or when the page with the error was
+left before the drawing (`not_open`).
+
 Any other field: `report_field_not_allowed`. While `phone_report_screens` is no the picture is dropped, the log is
 kept and the answer says `screen_kept: false` (`screen_note` stored as `server_off`).
 

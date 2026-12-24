@@ -533,6 +533,21 @@ class ServerApprovalsTest {
         }
     }
 
+    /** P388 (the owner's review of #562): an approval, its whole document and a list row with an amount are in no picture the app takes by itself. */
+    @Test
+    fun p388_approvalsWithAmountsAreInNoPictureTakenByItself() {
+        openItem()
+        assertEquals("the approval", 1, PhoneReports.payShown.get())
+        tap("Show the whole document")
+        waitFor("Back to the approval")
+        assertEquals("its document, over it", 2, PhoneReports.payShown.get())
+        tap("Back to the approval")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        waitFor("Title of payment · From A. Example")
+        compose.waitForIdle()
+        assertEquals("the two rows with an amount", 2, PhoneReports.payShown.get())
+    }
+
     /** R11, D7 (DF19, Opus recheck): a large attachment on mobile data is asked about first; Cancel fetches nothing. */
     @Test
     fun r11_aLargeAttachmentOnMobileDataIsAskedAboutFirst() {

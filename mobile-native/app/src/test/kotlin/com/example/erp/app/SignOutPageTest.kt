@@ -91,7 +91,8 @@ class SignOutPageTest {
         val face = File(app.noBackupFilesDir, "own-face/own.sealed")
         // A copy without its times is one that goes at once, whatever the clock says.
         fun left() { face.parentFile!!.mkdirs(); face.writeText("x") }
-        fun gone() { val end = System.currentTimeMillis() + 5_000; while (face.exists() && System.currentTimeMillis() < end) Thread.sleep(10); assertFalse(face.exists()) }
+        // The folder too: the app deletes it just after the file, and a copy written in between would lose its folder.
+        fun gone() { val end = System.currentTimeMillis() + 5_000; while (face.parentFile!!.exists() && System.currentTimeMillis() < end) Thread.sleep(10); assertFalse(face.parentFile!!.exists()) }
         left()
         screen!!.pause().resume()
         gone()

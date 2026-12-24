@@ -303,7 +303,7 @@ class ComputerChangeScreenTest {
         assertEquals("the open page: one ID and one signature", 1 to 1, saves().map { it.id }.toSet().size to headers.toSet().size)
         assertEquals("the first signature is used up", null, decisions.armedFor())
         onScreen = false
-        compose.waitUntil(WAIT_MS) { AdminListIds.isEmpty() }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("No answer yet.", substring = true).fetchSemanticsNodes().isEmpty() }
         onScreen = true
         scan()
         tap("Confirm with fingerprint")

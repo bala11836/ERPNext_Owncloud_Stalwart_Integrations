@@ -159,6 +159,18 @@ discussion that led to a decision is not repeated here.
   the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
 - **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
   "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **With a decision per worker (P315, #457):** each worker is told by the decision chosen for that worker: a rejection the
+  server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
+  entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
+  1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
+  every entry was decided as you chose. ..." (agreed: owner, 24 December 2026, "1-9, go as recommended"). On the page itself the line about
+  workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
+  chose" for both kinds together (agreed: owner, 24 December 2026, "1-9, go as recommended"); for approvals only it is unchanged.
+- **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
+  a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
+  not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its
+  first answer. A kept step belongs to the phone's outbox with its request ID: signed again after it ended, it is a new
+  request.
 - **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
   sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
@@ -14796,7 +14808,9 @@ check themselves in keep their existing workflows.
   (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
   the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
   gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
-  field names. A batch Reject and the single `review` are unchanged.
+  field names. A batch Reject and the single `review` are unchanged. **Added (owner "go", 22 December 2026, #225; built with
+  P315):** a hand-mark photo with "No clear face" is such a warning too, so a batch approval of it is refused from any
+  caller, an older app included.
 - **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
   same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
   review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and

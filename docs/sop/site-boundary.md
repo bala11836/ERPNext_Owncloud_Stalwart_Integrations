@@ -68,9 +68,10 @@ boundary changes.
    then add one cron line per site, every five days. When there is no newer clear picture (the monsoon) it says so
    and the server keeps the last map.
 4. Open the draw page for the site in the app and check that the map shows the right place. If the tool refuses a
-   picture (its checksum does not match), run it again later; the old map stays meanwhile.
+   picture (its checksum does not match), run it again later; the old map stays meanwhile. If it says "the map goes
+   without" roads or heights, their source did not answer: the next run adds them.
 - The map-maker sends each site's area (a box around it) to Earth Search on AWS and fetches the pictures from AWS S3
-  and Microsoft Azure. No person's location is sent.
+  and Microsoft Azure, the roads from Protomaps (Cloudflare) and the heights from Google Cloud. No person's location is sent.
 
 ## Checking it (the project manager)
 - Look at the boundary on the map in the app or the website. If it is wrong, tell the admin.

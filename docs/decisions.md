@@ -673,6 +673,16 @@ discussion that led to a decision is not repeated here.
   endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
   in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **Added (proposed 24 December 2026, after the first phone test; the owner and the MD to agree):** the map file also carries
+  roads, water and green areas from OpenStreetMap (ODbL; cut out of Protomaps' daily vector file by range requests, read
+  with the standard library) and building heights from Google Open Buildings 2.5D Temporal 2023 (CC BY 4.0), so the
+  phone can draw a sharp map with 3D buildings: 0 of 2,235 Microsoft outlines at the test site had a height. A height
+  is the median of Google's points inside the outline, or missing, never guessed; the file's `heights_source` says so. These parts are extras:
+  a source that fails leaves its part out and never stops the map. This changes "no Google": it meant Google Maps, whose
+  terms forbid tracing; this is an open dataset, but Google Cloud and Cloudflare now also see which area is asked for.
+  OpenStreetMap's own building heights are not put on Microsoft's outlines: mixing the two in one layer would put it
+  under the share-alike ODbL. Set aside: the Overpass service (one shared public server, and it lacks the sea),
+  Overture's roads (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
 - **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
   it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,

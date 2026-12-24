@@ -1917,6 +1917,45 @@
       "not_watched": "open data read at each run; the index address names the release and is moved by hand when a new one is out"
     },
     {
+      "name": "OpenStreetMap",
+      "repo": "https://www.openstreetmap.org/copyright",
+      "licence": "ODbL-1.0 (read 24 December 2026): free, also for business; credit OpenStreetMap with the licence; a changed database that is given to the public stays under the ODbL",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "note": "roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
+      "not_watched": "open data read at each run"
+    },
+    {
+      "name": "Protomaps basemap (daily vector file)",
+      "repo": "https://github.com/protomaps/basemaps",
+      "licence": "BSD-3-Clause (code); the file is a Produced Work of OpenStreetMap under the ODbL (https://docs.protomaps.com/basemaps/downloads, read 24 December 2026)",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://build.protomaps.com"
+      ],
+      "note": "the OpenStreetMap data comes out of its newest daily file (basemap version 4, zoom 15), only the parts of the box, read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications. No account. Its makers discourage linking apps to the daily files; we read a few parts per site and run, as their own `pmtiles extract` does; with many sites, keep a copy of India's part",
+      "not_watched": "open data read at each run; the tool uses only files of basemap version 4 and says so when there is none"
+    },
+    {
+      "name": "Google Open Buildings 2.5D Temporal Dataset",
+      "repo": "https://sites.research.google/gr/open-buildings/temporal/",
+      "licence": "CC-BY-4.0 (or ODbL-1.0, the user's choice; we use CC BY 4.0; read 24 December 2026)",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://arxiv.org/abs/2310.11622"
+      ],
+      "note": "building heights (year 2023, capped at 100 m), measured inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
+      "not_watched": "open data read at each run; the newest year in the bucket is used"
+    },
+    {
       "name": "Overture Maps buildings",
       "repo": "https://github.com/OvertureMaps/data",
       "licence": "ODbL-1.0 (buildings theme)",

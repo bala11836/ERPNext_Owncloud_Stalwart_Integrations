@@ -10,7 +10,33 @@ What is in the file (one PMTiles v3 file, a few MB for a box of 2 km x 2 km, zoo
 - the ground's **relief** from the **Copernicus DEM GLO-30** (30 m), shaded into the picture (`--hillshade`, 0 = off);
 - the **building outlines** of the box from **Microsoft Global ML Building Footprints** (heights where measured), in
   the file's metadata (`buildings`, GeoJSON) for grey 3D blocks in the app. They end with the pictures they were made
-  from (2018 to 2023 for most of India): a new site is not in them.
+  from (2018 to 2023 for most of India): a new site is not in them, and a few places have none at all;
+- **building heights** (`height_m`) where Microsoft has none: from **Google Open Buildings 2.5D Temporal**, the newest
+  year (2023). See "Heights" below. An outline without a trustworthy height gets none; the file never carries a guess;
+- **roads, water and green areas** from **OpenStreetMap**, cut out of Protomaps' daily vector file, so the app can draw a
+  sharp map: `roads` (lines, `class` major, minor or path; roads in tunnels and railways left out), `water` and `green`
+  (polygons), cut to the box. A road that crosses the edge of a source tile (about 1 km) comes as two lines that meet.
+
+A run takes three to four minutes, most of it the Sentinel-2 download.
+
+Roads, water, green areas and measured heights are extras: when their source does not answer or cannot be read, the map
+is made without that part, the tool says so, and with `--state-dir` it does not count the scene as done, so the next
+run makes the map again. To add them to a map the server already has before a newer scene comes, run once without
+`--state-dir`.
+
+## Heights
+
+Each outline gets the **median** of Google's heights (points of 1 m) inside it, counting only points Google too sees as
+building (confidence 0.3 or more); less than half of the outline seen, or under 2 m: no height. The median, because the
+edge of an outline takes in the street or a taller neighbour, which moves a mean or a highest value.
+
+Google's picture and Microsoft's outlines lie some 5 to 10 m apart, so before measuring, the tool finds the one move (up
+to 18 m each way, in steps of 2 m) that puts all outlines best on Google's buildings, and prints it. Only the measuring
+uses it: the outlines in the file stay where Microsoft has them. With fewer than 30 outlines it does not move them.
+
+What to expect: Google states a mean error of 1.5 m (measured in North America, Europe and Japan, not in India), a real
+sharpness of about 4 m, and a cap of 100 m: a taller tower shows as about 100 m at most. Where Microsoft drew a tower and
+its low neighbours as one outline, the whole outline gets the height most of it has, so the tower looks too low.
 
 When no scene is newer and clear enough (the monsoon), the tool stops and the server keeps the map it has.
 
@@ -37,9 +63,16 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
 - A building part is read up to its listed size (the index rounds it to one decimal) and unpacked line by line, to at
   most 20 times that. More, a part over 512 MB, one without a listed size, or a part or index (64 MB at most) that arrives
   cut off or cannot be read: no map is made, the server keeps its map.
+- The OpenStreetMap file (140 GB, all the world) is never downloaded: the tool asks for the parts it needs (at most 64
+  tiles and their directories), each at most 4 MB (32 MB unpacked) and refused unless the server answers exactly the part
+  asked for, of a file of the size its list gives. Its published checksum is of the whole file, so a part cannot be
+  checked against it.
+- Google's lists of height files are checked against the size and MD5 the bucket publishes. Of the height files (hundreds
+  of MB each) only the parts under the outlines are read, by HTTPS range requests through GDAL, as for the relief.
 - Every address of a picture or of buildings must be https; any other is refused.
 - The file's details (credits and building outlines) are measured before the upload: the server takes at most 8 MB of
-  them (about 32,000 buildings). Over that, the map goes without buildings and the tool says so.
+  them. Over that, the map goes without green areas, then without water, path roads, buildings and at last the other
+  roads, until it fits, and the tool says so.
 - The Earth Search answer itself is read over HTTPS; it carries the picture's checksum.
 
 ## The upload token
@@ -78,5 +111,13 @@ the gateway's redirect, which would carry the token to the sign-in page).
   under COPERNICUS by the European Union and ESA; all rights reserved", with the licence's sentence that the
   organisations in charge of the Copernicus programme do not incur any liability for any use of it (licence, article 6).
 - "Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)".
+- "Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)", as
+  https://osmfoundation.org/wiki/Licence/Attribution_Guidelines asks: the name, the licence and the link.
+- "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset <year> (CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/)": the maker, the licence and that we changed it (CC BY 4.0, section
+  3(a)); the licence is on https://sites.research.google/gr/open-buildings/temporal/ .
 
-Tests: `python tests/test_site_map_maker.py` (offline, standard library and Pillow only).
+Only what is really in the file is credited; all together are about 710 characters (the server takes 2,000).
+
+Tests: `python tests/test_site_map_maker.py` (offline, standard library and Pillow; one test of the height measuring
+runs only where rasterio is installed).

@@ -9,7 +9,8 @@ already has is chosen, if "nothing newer" does not keep the current map (no uplo
 wrong, if the Copernicus sentence with the scene's year or the building and ground credits are missing, if buildings
 outside the box or unmeasured heights get in, if the upload sends the token anywhere but its header, goes over plain
 http to another machine, or takes the token from the command line, if a zoom above 16 is accepted, or if a picture that
-does not match its published checksum is used.
+does not match its published checksum is used. Roads, water, green areas and measured heights: see Streets, Heights and
+Extras.
 """
 import contextlib
 import gzip
@@ -284,6 +285,8 @@ class Buildings(unittest.TestCase):
                     mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
                     mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
                     mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
+                    mock.patch.object(m, 'fetch_streets', return_value={}), \
+                    mock.patch.object(m, 'measured_heights', return_value=('2023', {})), \
                     mock.patch.object(m, 'fetch_buildings', return_value=buildings), contextlib.redirect_stdout(out):
                 path = Path(folder) / 'map.pmtiles'
                 args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--no-upload', '--out', str(path)])
@@ -387,6 +390,324 @@ class Buildings(unittest.TestCase):
         for what, bomb in (('one line', b' ' * 30_000_000), ('many lines', b'\n' * 30_000_000)):
             with self.subTest(what=what), self.assertRaisesRegex(m.Refused, 'unpacks to far more'):
                 fetched(io.BytesIO(gzip.compress(bomb)), '60KB')
+
+
+def varint_bytes(*values):
+    return b''.join(m.varint(v) for v in values)
+
+
+def field(number, value):
+    """One protobuf field: a number, or bytes with their length."""
+    return m.varint(number << 3) + m.varint(value) if isinstance(value, int) else \
+        m.varint(number << 3 | 2) + m.varint(len(value)) + value
+
+
+def feature(shape, parts, tags=()):
+    """One vector tile feature from its points (rings are given without their closing point)."""
+    commands, x, y = [], 0, 0
+    for part in parts:
+        for i, (px, py) in enumerate(part):
+            if i < 2:
+                commands.append(1 << 3 | 1 if i == 0 else (len(part) - 1) << 3 | 2)
+            commands += [(d << 1) ^ (d >> 31) for d in (px - x, py - y)]
+            x, y = px, py
+        if shape == 3:
+            commands.append(1 << 3 | 7)
+    return field(2, varint_bytes(*tags)) + field(3, shape) + field(4, varint_bytes(*commands))
+
+
+def layer(name, features, keys=(), values=()):
+    return field(3, field(1, name.encode()) + b''.join(field(2, f) for f in features)
+                 + b''.join(field(3, k.encode()) for k in keys)
+                 + b''.join(field(4, field(1, v.encode()) if isinstance(v, str) else field(7, int(v))) for v in values)
+                 + field(5, 4096) + field(15, 2))
+
+
+STREET_KEYS, STREET_VALUES = ('kind', 'is_tunnel'), ('highway', 'minor_road', 'path', 'rail', 'park', 'residential', True)
+TILE = (15, *m.tile_xy(78.4, 17.4, 15))  # the tile under the box's centre; the box covers more than all of it
+CITY = (layer('roads', [feature(2, [[(100, 100), (200, 100), (200, 5000)]], (0, 0)),  # leaves the tile
+                        feature(2, [[(0, 0), (50, 50)]], (0, 1)), feature(2, [[(0, 9), (50, 9)]], (0, 2)),
+                        feature(2, [[(0, 0), (50, 50)]], (0, 3)),  # rail
+                        feature(2, [[(0, 0), (50, 50)]], (0, 0, 1, 6))],  # in a tunnel
+              STREET_KEYS, STREET_VALUES)
+        + layer('water', [feature(3, [[(0, 0), (1000, 0), (1000, 1000), (0, 1000)],
+                                      [(200, 200), (200, 400), (400, 400), (400, 200)]]),  # a hole: the other way round
+                          feature(2, [[(0, 0), (9, 9)]])])  # a stream: a line
+        + layer('landuse', [feature(3, [[(0, 0), (90, 0), (90, 90)]], (0, 4)), feature(3, [[(0, 0), (90, 0), (90, 90)]], (0, 5))],
+                STREET_KEYS, STREET_VALUES))
+
+
+def world_file(tiles, leaf=False):
+    """A small PMTiles file of vector tiles as Protomaps' daily one: gzip tiles, its root one entry to a leaf or not."""
+    data, entries = bytearray(), []
+    for tile_id, body in sorted((m.zxy_to_tileid(*k), gzip.compress(v)) for k, v in tiles.items()):
+        entries.append((tile_id, len(data), len(body)))
+        data += body
+    root, leaves = m.directory(entries), b''
+    if leaf:
+        leaves = root
+        root = gzip.compress(varint_bytes(1, entries[0][0], 0, len(leaves), 1))
+    head = 16384
+    return (struct.pack('<7sB11QBBBB', b'PMTiles', 3, 127, len(root), 0, 0, head, len(leaves), head + len(leaves), len(data),
+                        0, 0, 0, 1, 2, 2, 1).ljust(127, b'\0') + root).ljust(head, b'\0') + leaves + bytes(data)
+
+
+class Ranged(io.BytesIO):
+    length = 0
+
+    def __init__(self, body, headers=()):
+        super().__init__(body)
+        self.headers = dict(headers)
+
+
+def serving(files, asked=None):
+    """FETCHER.open for these addresses; a range request gets its part, as a real server answers."""
+    def opened(request, timeout=None):
+        url = request if isinstance(request, str) else request.full_url
+        if asked is not None:
+            asked.append(url)
+        body = files[url.split('?')[0]]
+        part = None if isinstance(request, str) else request.get_header('Range')
+        if not part:
+            return Ranged(body)
+        a, b = (int(v) for v in part.removeprefix('bytes=').split('-'))
+        return Ranged(body[a:b + 1], {'Content-Range': f'bytes {a}-{b}/{len(body)}'})
+    return mock.patch.object(m.FETCHER, 'open', side_effect=opened)
+
+
+class Streets(unittest.TestCase):
+    """Roads, water and green areas (OpenStreetMap, Protomaps' daily file). These fail if one is cut wrongly at the box,
+    gets the wrong class, or if a wrong or endless answer is taken for "no roads here"."""
+
+    def files(self, world):
+        name = '20261223.pmtiles'
+        builds = [{'key': '20261224.pmtiles', 'size': 5, 'version': '5.0.0'}, {'key': name, 'size': len(world), 'version': '4.15.2'},
+                  {'key': '20261222.pmtiles', 'size': 5, 'version': '4.15.2'}, {'key': '../x.pmtiles', 'size': 5, 'version': '4.1.0'}]
+        return {m.BASEMAP_BUILDS: json.dumps(builds).encode(), m.BASEMAP + name: world}
+
+    def test_the_box_s_roads_water_and_green_areas(self):
+        for leaf in (False, True):
+            with self.subTest(leaf=leaf), serving(self.files(world_file({TILE: CITY}, leaf))):
+                got = m.fetch_streets(BOX)
+            self.assertIn('20261223.pmtiles', got['streets_source'], 'the newest one whose layers are known')
+            roads = got['roads']['features']
+            self.assertEqual([r['properties'] for r in roads], [{'class': 'major'}, {'class': 'minor'}, {'class': 'path'}],
+                             'no rail, no road in a tunnel')
+            self.assertEqual({r['geometry']['type'] for r in roads}, {'LineString'})
+            w, south, e, north = (v / m.WORLD * 180 for v in m.tile_bounds(*TILE))
+            self.assertEqual(len(roads[0]['geometry']['coordinates']), 3)
+            self.assertAlmostEqual(roads[0]['geometry']['coordinates'][0][0], w + (e - w) * 100 / 4096, places=6)
+            z, x, y = TILE
+            self.assertEqual(m.tile_xy(roads[0]['geometry']['coordinates'][-1][0],
+                                       roads[0]['geometry']['coordinates'][-1][1] + 1e-5, 15), (x, y), 'cut at the tile')
+            (water,), (green,) = got['water']['features'], got['green']['features']
+            outer, hole = water['geometry']['coordinates']
+            turn = lambda ring: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))  # noqa: E731
+            shift = lambda ring: [(p[0] - outer[0][0], p[1] - outer[0][1]) for p in ring]  # noqa: E731
+            self.assertGreater(turn(shift(outer)), 0, 'GeoJSON: the outer ring counterclockwise')
+            self.assertLess(turn(shift(hole)), 0)
+            self.assertEqual((outer[0], len(outer), len(hole)), (outer[-1], 5, 5))
+            self.assertEqual(green['geometry']['type'], 'Polygon')
+            for shape in (roads[0]['geometry']['coordinates'], outer):
+                self.assertTrue(all(v == round(v, 6) for p in shape for v in p))
+
+    def test_lines_and_rings_are_cut_to_the_box(self):
+        rect = (0, 0, 10, 10)
+        self.assertEqual(m.clip_line([(-5, 5), (5, 5), (5, 15), (8, 15), (8, 5)], rect),
+                         [[(0, 5), (5, 5), (5, 10)], [(8, 10), (8, 5)]], 'out and in again: two pieces')
+        self.assertEqual(m.clip_line([(-5, 5), (-1, 9), (5, 20)], rect), [])
+        ring = m.clip_ring([(-5, -5), (5, -5), (5, 5), (-5, 5), (-5, -5)], rect)
+        self.assertEqual((set(ring), ring[0]), ({(0, 0), (5, 0), (5, 5), (0, 5)}, ring[-1]))
+        self.assertEqual(m.clip_ring([(20, 20), (30, 20), (30, 30), (20, 20)], rect), [])
+        small = m.streets_of({TILE: CITY}, (78.3, 17.3, 78.35, 17.35))  # a box elsewhere
+        self.assertEqual([len(small[k]['features']) for k in m.STREETS], [0, 0, 0])
+
+    def test_a_large_box_is_read_coarser(self):
+        asked = []
+        with serving(self.files(world_file({TILE: CITY})), asked):
+            m.fetch_streets(m.bbox_from_center(17.4, 78.4, 20))
+        self.assertLessEqual(len(asked), m.BASEMAP_TILES + 3)
+
+    def test_a_wrong_answer_is_refused_never_no_roads(self):
+        world = world_file({TILE: CITY})
+        url = m.BASEMAP + '20261223.pmtiles'
+        good = self.files(world)
+        for why, files in (('another page', {**good, url: b'<html>'.ljust(20000)}), ('no known file', {**good, m.BASEMAP_BUILDS: b'[]'}),
+                           ('changed meanwhile', {**good, url: world + b'x'}),
+                           ('not vector tiles', {**good, url: world[:99] + b'\x03' + world[100:]})):
+            with self.subTest(why=why), serving(files), self.assertRaises(m.Refused):
+                m.fetch_streets(BOX)
+        whole_file = lambda request, timeout=None: Ranged(world)  # noqa: E731  a server that ignores the range
+        with mock.patch.object(m.FETCHER, 'open', whole_file), self.assertRaises(m.Refused):
+            m.ranged(url, 0, 10, len(world), 'a tile')
+        never = mock.Mock(side_effect=AssertionError('nothing is asked for'))
+        with mock.patch.object(m.FETCHER, 'open', never):
+            for at, length in ((0, m.MAX_PIECE + 1), (0, 0)):
+                with self.assertRaises(m.Refused):
+                    m.ranged(url, at, length, 1 << 40, 'a tile')
+            with self.assertRaises(m.Refused):
+                m.ranged('http://example.org/x', 0, 10, 100, 'a tile')
+        with mock.patch.object(m, 'MAX_PIECE_UNPACKED', 1000), self.assertRaises(m.Refused):
+            m.unpacked(gzip.compress(b' ' * 100_000), 'a tile')
+        with self.assertRaises((ValueError, IndexError)):
+            list(m.tile_features(CITY[:-3]))
+
+
+def height_list(**changes):
+    return {'uriPrefix': f'gs://{m.HEIGHTS_BUCKET}/v1/geotiffs/3a',
+            'bands': [{'id': 'building_fractional_count'}, {'id': 'building_height'}, {'id': 'building_presence'}],
+            'tilesets': [{'sources': [{'uris': [f'0b_2023_06_30/tile_{i}.tif'], 'dimensions': {'width': 100, 'height': 100},
+                                       'affineTransform': {'scaleX': 0.5, 'scaleY': -0.5, 'translateX': 1000.0 + 50 * i,
+                                                           'translateY': 2000.0}} for i in range(3)]}], **changes}
+
+
+class Heights(unittest.TestCase):
+    """Heights measured by Google (Open Buildings 2.5D Temporal). These fail if a height is made up where Google saw no
+    building, if one building's edge or neighbour decides it, or if another year, zone or place is read."""
+
+    def test_a_height_is_the_middle_of_what_google_saw_or_unknown(self):
+        self.assertEqual(m.roof_height([9.0, 9.2, 9.1, 60.0, 9.3, 0.0], [0.9, 0.8, 0.7, 0.6, 0.5, 0.1]), 9.2)
+        for heights, seen in (([], []), ([9.0] * 4, [0.9, 0.1, 0.1, 0.1]), ([1.0] * 4, [0.9] * 4), ([1e30] * 4, [0.9] * 4), ([-99.0] * 4, [-99.0] * 4)):
+            with self.subTest(heights=heights):
+                self.assertIsNone(m.roof_height(heights, seen))
+
+    def test_the_lists_of_the_newest_year_and_the_box_s_zone(self):
+        name = 'v1/manifests/{}_EPSG_{}_{}_06_30.json'.format
+        names = [{'name': n} for n in (name('3b', 32643, 2022), name('3b', 32643, 2023), name('39', 32644, 2023),
+                                       name('1f', 32733, 2023), 'v1/manifests/', 'v1/manifests/x.json')]
+        year, lists = m.height_manifests(names, BOX)  # 78.4 E: half a degree from the edge of zones 43 and 44
+        self.assertEqual((year, [zone for zone, _ in lists]), ('2023', ['EPSG:32643', 'EPSG:32644']))
+        self.assertEqual([zone for zone, _ in m.height_manifests(names, m.bbox_from_center(17.4, 80.4))[1]], ['EPSG:32644'])
+        self.assertEqual(m.height_manifests(names, m.bbox_from_center(50, 10)), (None, []), 'not covered')
+
+    def test_only_the_bucket_s_own_files_that_touch_the_box(self):
+        self.assertEqual(m.height_tiles(height_list(), (1010, 1960, 1060, 1990)),
+                         [m.HEIGHTS_FILES + f'v1/geotiffs/3a0b_2023_06_30/tile_{i}.tif' for i in (0, 1)])
+        self.assertEqual(m.height_tiles(height_list(), (1010, 2001, 1060, 2100)), [])
+        elsewhere = height_list()
+        elsewhere['tilesets'][0]['sources'][0]['uris'] = ['../../other/x.tif']
+        for wrong in (height_list(uriPrefix='gs://other-bucket/v1/3a'), height_list(bands=[{'id': 'building_height'}]), elsewhere):
+            with self.assertRaises(m.Refused):
+                m.height_tiles(wrong, (1010, 1960, 1060, 1990))
+
+    def test_a_list_is_checked_against_its_published_checksum(self):
+        import base64
+        import hashlib
+        body = json.dumps(height_list()).encode()
+        item = {'name': 'v1/manifests/3b_EPSG_32643_2023_06_30.json', 'size': str(len(body)),
+                'md5Hash': base64.b64encode(hashlib.md5(body).digest()).decode()}
+        files = {m.HEIGHTS_LIST: json.dumps({'items': [item]}).encode(), m.HEIGHTS_FILES + item['name']: body}
+        with serving(files):
+            self.assertEqual(m.fetch_height_lists(BOX), ('2023', [('EPSG:32643', height_list())]))
+        for changed in (body[:-1] + b' ', body + b' '):
+            with serving({**files, m.HEIGHTS_FILES + item['name']: changed}), self.assertRaises(m.Refused):
+                m.fetch_height_lists(BOX)
+
+    @unittest.skipUnless(importlib.util.find_spec('rasterio'), 'needs rasterio (tools/site_map/requirements.txt)')
+    def test_outlines_beside_google_s_picture_are_moved_onto_it(self):
+        import numpy as np
+        import rasterio
+        from rasterio.warp import transform
+        heights, seen, features = np.zeros((2000, 2000), 'float32'), np.zeros((2000, 2000), 'float32'), []
+        for i in range(40):  # 40 buildings of 20 m x 20 m, 5 m to 44 m high, each outline 6 m west and 8 m north of it
+            row, col = 200 + 200 * (i // 8), 200 + 200 * (i % 8)
+            heights[row:row + 40, col:col + 40], seen[row:row + 40, col:col + 40] = 5 + i, 0.8
+            x, y = 200000 + col / 2 - 6, 2000000 - row / 2 + 8
+            lons, lats = transform('EPSG:32644', 'EPSG:4326', [x, x + 20, x + 20, x, x], [y, y, y - 20, y - 20, y])
+            features.append({'type': 'Feature', 'properties': {}, 'geometry': {
+                'type': 'Polygon', 'coordinates': [[list(p) for p in zip(lons, lats)]]}})
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'heights.tif')
+            with rasterio.open(path, 'w', driver='GTiff', width=2000, height=2000, count=3, dtype='float32', nodata=-99.0,
+                               crs='EPSG:32644', transform=rasterio.Affine(0.5, 0, 200000, 0, -0.5, 2000000)) as out:
+                out.write(np.stack([seen, heights, seen]))
+                out.build_overviews([4, 2])
+            with mock.patch.object(m, 'fetch_height_lists', return_value=('2023', [('EPSG:32644', {})])), \
+                    mock.patch.object(m, 'height_tiles', return_value=[path]), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(m.measured_heights(features, BOX), ('2023', {i: 5.0 + i for i in range(40)}))
+                with mock.patch.object(m, 'SHIFT_OUTLINES', 41):  # too few to move them: unknown, not a wrong height
+                    self.assertEqual(m.measured_heights(features, BOX), ('2023', {}))
+
+
+class Extras(unittest.TestCase):
+    """The parts a map can do without: dropped in the agreed order when too large, left out when their source fails."""
+
+    def setUp(self):
+        self.scene = stac()[1]
+        self.streets = {**m.streets_of({TILE: CITY}, BOX), 'streets_source': 'OpenStreetMap'}
+        self.buildings = m.clip_buildings((FIXTURES / 'buildings.geojsonl').read_text(encoding='utf-8').splitlines(), BOX)
+
+    def test_dropped_in_order_each_with_its_credit(self):
+        def fitted(limit):
+            with mock.patch.object(m, 'MAX_DETAILS', limit), contextlib.redirect_stdout(io.StringIO()) as said:
+                meta = m.fitted_metadata(self.scene, self.buildings, None, True, self.streets, '2023')
+            classes = {f['properties']['class'] for f in meta.get('roads', {}).get('features', [])}
+            return meta, ('green' in meta, 'water' in meta, 'path' in classes, bool(meta['buildings']['features']),
+                          'major' in classes), said.getvalue()
+
+        states, limit = [], 1 << 20
+        while True:
+            try:
+                meta, state, said = fitted(limit)
+            except m.Refused:
+                break
+            states.append((state, meta['attribution'], said))
+            limit = len(m.details_bytes(meta))  # one byte too few for this one
+        self.assertEqual([s for s, _, _ in states], [(True,) * 5, (False, True, True, True, True), (False, False, True, True, True),
+                                                     (False, False, False, True, True), (False,) * 4 + (True,), (False,) * 5])
+        self.assertEqual(states[0][2], '')
+        self.assertIn('without green areas', states[1][2])
+        self.assertIn('without path roads', states[3][2])
+        for state, credit, _ in states:
+            self.assertEqual('OpenStreetMap' in credit, state[4])
+            self.assertEqual(('Google' in credit, 'Microsoft' in credit), (state[3], state[3]))
+
+    def test_the_credits_stay_under_the_server_s_limit(self):
+        server = (ROOT / 'erpnext_drive_integrations/custom_hr/site_map.py').read_text(encoding='utf-8')
+        self.assertIn('len(credit) > 2000', server)
+        credit = m.attribution('2026', True, True, True, '2023')
+        self.assertLessEqual(len(credit), 2000)
+        for words in ('Contains modified Copernicus Sentinel data 2026', '© OpenStreetMap contributors (ODbL, '
+                      'https://www.openstreetmap.org/copyright)', 'Google Open Buildings 2.5D Temporal Dataset 2023',
+                      'CC BY 4.0, https://creativecommons.org/licenses/by/4.0/'):
+            self.assertIn(words, credit)
+
+    def made(self, streets, heights):
+        """make() with these two sources: the file's details, what was said, and whether the scene was kept as done."""
+        args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org'])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(m, 'stac_search', return_value=stac()), \
+                mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
+                mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
+                mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
+                mock.patch.object(m, 'fetch_buildings', return_value=self.buildings), \
+                mock.patch.object(m, 'fetch_streets', **streets), mock.patch.object(m, 'measured_heights', **heights), \
+                mock.patch.object(m, 'read_token', return_value=TOKEN), \
+                mock.patch.object(m, 'upload', return_value={'version': 1}) as sent, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            args.state_dir = folder
+            self.assertEqual(m.make(args), 0)
+            return read_pmtiles(sent.call_args.args[2])['metadata'], said.getvalue(), bool(os.listdir(folder))
+
+    def test_a_height_of_the_outlines_own_stays_and_the_others_are_measured(self):
+        meta, said, kept = self.made({'return_value': self.streets}, {'return_value': ('2023', {1: 12.5})})
+        self.assertEqual([f['properties'] for f in meta['buildings']['features']], [{'height_m': 7.2}, {}, {'height_m': 12.5}])
+        self.assertIn('2023', meta['heights_source'])
+        self.assertIn('3 buildings (2 with a height), 3 roads, 1 water and 1 green areas', said)
+        self.assertTrue(kept)
+
+    def test_a_source_that_fails_leaves_its_part_out_and_never_stops_the_map(self):
+        for error in (m.Refused('a tile arrived cut off; the server keeps its current map'), OSError('timed out'),
+                      http.client.IncompleteRead(b''), KeyError('x'), IndexError()):
+            with self.subTest(error=error):
+                meta, said, kept = self.made({'side_effect': error}, {'side_effect': error})
+                self.assertFalse({'roads', 'water', 'green', 'heights_source', 'streets_source'} & set(meta))
+                self.assertEqual(len(meta['buildings']['features']), 3)
+                self.assertNotIn('OpenStreetMap', meta['attribution'])
+                self.assertNotIn('Google', meta['attribution'])
+                self.assertIn('the map goes without roads, water and green areas: ', said)
+                self.assertIn('the map goes without measured building heights: ', said)
+                self.assertNotIn('the server keeps', said)
+                self.assertFalse(kept, 'the next run makes this scene\'s map again')
 
 
 class File(unittest.TestCase):

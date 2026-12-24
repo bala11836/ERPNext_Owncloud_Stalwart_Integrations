@@ -169,7 +169,7 @@ object MyHr {
     fun month(month: YearMonth): String = MONTH.format(month)
 
     /** The half day: the one day itself, or the day the person chose. */
-    internal fun halfDayOf(form: LeaveForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
+    fun halfDayOf(form: LeaveForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
 
     /**
      * How many leave days the form asks for: every day from the first to the last, without holidays (unless the
@@ -231,6 +231,13 @@ object MyHr {
 
     /** "02-Dec-26", or "02-Dec-26 to 04-Dec-26". */
     fun span(from: LocalDate, to: LocalDate): String = if (from == to) Format.date(from) else "${Format.date(from)} to ${Format.date(to)}"
+
+    /**
+     * What the fingerprint is asked for names the [half] day too (owner, 24 December 2026): "02-Dec-26 to 04-Dec-26, half
+     * day 03-Dec-26"; leave of one day has its date already: "02-Dec-26, half day". Null: no half day.
+     */
+    fun span(from: LocalDate, to: LocalDate, half: LocalDate?): String =
+        span(from, to) + if (half == null) "" else if (from == to) ", half day" else ", half day ${Format.date(half)}"
 
     /** Only the person's own open request may be cancelled; everything else is the leave approver's or HR's. */
     fun canCancel(request: LeaveRequest, me: String): Boolean = request.employee == me && request.state == LeaveState.OPEN

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.erp.core.DayWords
 import com.example.erp.core.DocList
 import com.example.erp.core.DocLists
 import com.example.erp.core.Format
@@ -371,19 +372,18 @@ private fun HrJobPage(
                 }
                 val from = form.from ?: today
                 val to = form.to ?: today
-                Stepper("First day", Format.date(from), "First day earlier", "First day later", { form = form.copy(from = from.minusDays(1)) }, { form = form.copy(from = from.plusDays(1)) })
-                Stepper("Last day", Format.date(to), "Last day earlier", "Last day later", { form = form.copy(to = to.minusDays(1)) }, { form = form.copy(to = to.plusDays(1)) })
+                // P314: HR also records leave that has already started, so no day is blocked here.
+                DaysPick(from, to, today, DayWords.dueChips(today).take(2), { true }, null, emptyList(), { a, b ->
+                    form = form.copy(from = a, to = b)
+                }, "First day" to "Last day")
                 SwitchRow("Half day", "One of the days is half a day.", form.halfDay, { form = form.copy(halfDay = it, halfDayDate = if (it) from else null) })
-                if (form.halfDay && from != to) {
-                    val half = form.halfDayDate ?: from
-                    Stepper("The half day", Format.date(half), "Half day earlier", "Half day later", { form = form.copy(halfDayDate = half.minusDays(1)) }, { form = form.copy(halfDayDate = half.plusDays(1)) })
-                }
+                if (form.halfDay && from != to) HalfDayPick(from, to, form.halfDayDate ?: from, today, { form = form.copy(halfDayDate = it) })
                 ReasonField(form.reason, { form = form.copy(reason = it.take(MyHr.MAX_REASON)) }, "The leave's reason (optional)")
                 Text("Their leave approver decides it, as any leave request.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 HrReason(reason) { reason = it }
                 MainButton("Ask with your fingerprint", {
                     val args = HrWrites.leaveArgs(contact.employee, form, reason)
-                    submit(change(HrWrites.LEAVE_APPLY, "Leave for someone", args, "Ask for ${form.type} for $who, ${MyHr.span(from, to)}."), HrWrites.leaveProblem(form, reason))
+                    submit(change(HrWrites.LEAVE_APPLY, "Leave for someone", args, "Ask for ${form.type} for $who, ${MyHr.span(from, to, MyHr.halfDayOf(form).takeIf { form.halfDay })}."), HrWrites.leaveProblem(form, reason))
                 })
             }
         }
@@ -392,7 +392,7 @@ private fun HrJobPage(
             var day by remember { mutableStateOf(today) }
             var status by remember { mutableStateOf<String?>(null) }
             page("Mark a day for $who", HrWrites.MARK, { it["employee"] == contact.employee }) { submit ->
-                Stepper("Day", Format.date(day), "Day earlier", "Day later", { day = day.minusDays(1) }, { if (day.isBefore(today)) day = day.plusDays(1) })
+                DayPick("Day", day, today, DayWords.markChips(today), { !it.isAfter(today) }, DayWords.MARK_NOT_FUTURE, { day = it })
                 SectionHeader("Status")
                 for (each in HrWrites.STATUSES) Choice(each, status == each, { status = each })
                 Text(HrWrites.FIELD_WORKERS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -445,8 +445,7 @@ private fun HrJobPage(
                 }
                 val from = form.from ?: today
                 val to = form.to ?: today
-                Stepper("Period from", Format.date(from), "Period starts earlier", "Period starts later", { form = form.copy(from = from.minusDays(1)) }, { form = form.copy(from = from.plusDays(1)) })
-                Stepper("Period to", Format.date(to), "Period ends earlier", "Period ends later", { form = form.copy(to = to.minusDays(1)) }, { form = form.copy(to = to.plusDays(1)) })
+                DaysPick(from, to, today, emptyList(), { true }, null, emptyList(), { a, b -> form = form.copy(from = a, to = b) }, "Period from" to "Period to")
                 Field("Days to give (whole or half days)", form.days, { form = form.copy(days = it.take(6)) })
                 Text("The company system checks the kind's own limits and any days already given for this period.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 HrReason(reason) { reason = it }

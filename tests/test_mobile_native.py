@@ -1005,7 +1005,10 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137)
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'DecisionReminder.kt', 'MainActivity.kt', 'PhoneLock.kt', 'PrivateLink.kt', 'RingActivity.kt', 'Safe.kt', 'SendSafe.kt', 'SignUp.kt'])  # SendSafe: the wrapped key and sealed values only (BG-1); PrivateLink: one yes/no, the hold rule (b108); DecisionReminder: window end times only (b137); RingActivity (b132): reads the display settings' Outdoor switch only, writes nothing
+        self.assertEqual(kotlin['RingActivity.kt'].count('getSharedPreferences('), 1)
+        self.assertIn('getSharedPreferences("display", MODE_PRIVATE).getBoolean("outdoor-forced", false)', kotlin['RingActivity.kt'])
+        self.assertNotIn('.edit', kotlin['RingActivity.kt'])
         # b137: the reminder keeps only the waiting decisions' window ends, and those reminded of (times), never content.
         reminder = kotlin['DecisionReminder.kt']
         self.assertEqual(sorted(set(re.findall(r'put(\w+)\(', reminder))), ['String'])
@@ -1597,7 +1600,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index('if (!signed) {'), decide.index('send(decision, again)'))
         self.assertEqual(screen.count('server.decide('), 1)
         self.assertEqual(re.findall(r'\bsend\(decision, again(?: = false)?\)', screen), ['send(decision, again)', 'send(decision, again = false)'])
-        self.assertIn('if (words.busy && !words.kept) {\n                    AutoRecover(!sending) { send(decision, again = false) }', screen)
+        self.assertIn('if (words.busy && !words.kept) {\n                AutoRecover(!sending) { send(decision, again = false) }', screen)
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for Try again; a lost answer asks request_status first.
         sending = screen.split('fun send(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
@@ -1633,13 +1636,29 @@ class MobileNativeTests(unittest.TestCase):
         # A test build's reminder waits minutes, and its button says so (walk F8): AlertCenter's own remindShort().
         remind = 'remindShort()'
         self.assertEqual(re.findall(r'\.addAction\(0, ("[\w ]+"|[\w.]+\([\w.]*\)), (\w+)\(', center),
-                         [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), (remind, 'tap'), ('"Open"', 'open'), (remind, 'tap'),
+                         [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), ('"Open"', 'open'), (remind, 'tap'),
                           ('"Open"', 'open'), ('"Stop"', 'tap')])
         self.assertEqual(center.count('.addAction('), 9)
-        # A real build offers no reminder yet (handbook 4.13; cleanup 2.27a, 2.33c): its banner and page say "Stop".
+        # b132 (review of 628e1cdd): a thing whose two reminders rang gets "Stop" on every banner, and its "Remind" sets nothing.
+        self.assertIn('val remind = remindOffered() && (if (alert.item == null) listMayRemind(context) else mayRemind(context, alert.item))', center)
+        self.assertIn('.addAction(0, if (remind) remindShort() else "Stop", tap(if (remind) ACTION_REMIND else ACTION_STOP))', center)
+        self.assertIn('if (!com.example.erp.core.Snoozes.mayRemind(snoozed(context)[item], now)) return false', center)
+        self.assertIn('if (com.example.erp.core.Snoozes.spent(one, now)) return', center)
+        # The list's reminder has the same cap of two for the same set of waiting things.
+        self.assertIn('listTimes(context, waiting) >= com.example.erp.core.Snoozes.MAX_TIMES -> stopReminding(context, forget = false)', center)
+        self.assertIn('if (listTimes(context, state(context)) >= com.example.erp.core.Snoozes.MAX_TIMES) return false', center)
+        self.assertIn('if (!may || !AlertCenter.remindLater(this, slot, asked = true, item = item, about = about)) return stop()', (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8'))
+        # A button's look never comes from its words: the server's `intents` or one outlined look for all.
+        screen = (KOTLIN / 'ServerApprovals.kt').read_text(encoding='utf-8')
+        self.assertNotIn('startsWith("Reject"', screen)
+        self.assertIn('when (item.intents[action]) {', screen)
+        # b132 (MD, 18 Dec 2026): reminders in real builds too, at most two per thing; a build without them says "Stop".
         self.assertIn('fun remindOffered(): Boolean = offerRemind', center)
-        self.assertIn('internal var offerRemind = BuildConfig.DEBUG', center)
-        self.assertIn('remindOffered() -> builder.addAction(0, "Open"', center)
+        self.assertIn('internal var offerRemind = true', center)
+        rules_snooze = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        self.assertIn('const val MAX_TIMES = 2', rules_snooze)
+        self.assertIn('val again = com.example.erp.core.Snoozes.rang(one, com.example.erp.core.Snoozes.inDay(now + remindMs()))', center)
+        self.assertIn('remind -> builder.addAction(0, "Open"', center)
         # The reminder's button is the rules' own sentence with the set hours: "Remind in 2 hours" by default.
         self.assertIn('fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"', rules)
         self.assertIn('private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"', rules)
@@ -1650,7 +1669,8 @@ class MobileNativeTests(unittest.TestCase):
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
-        self.assertEqual(re.findall(r'remindMs\(([^)]*)\)', center.split('fun remindMs(')[1]), ['', ''])
+        # Every wait uses the set hours: the list's reminder twice, and b129's reminder of one thing (set, then set again).
+        self.assertEqual(re.findall(r'remindMs\(([^)]*)\)', center.split('fun remindMs(')[1]), ['', '', '', ''])
         self.assertNotRegex(center, r'setExact|setAlarmClock|SCHEDULE_EXACT_ALARM')
         self.assertIn('.setFullScreenIntent(page, true)', center)
         # "Over other apps" is used for one thing: opening the app's own full page for a ringing alert, where the
@@ -2985,6 +3005,30 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport)', account)
         self.assertIn('http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id())', account)
         self.assertIn('private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")', rules)
+
+    def test_no_picture_looks_like_a_button_or_a_sensor(self):
+        # P386 (MD and owner, 24 December 2026): people tapped a large fingerprint drawing instead of the button. A picture
+        # that is not a button is 48 dp at most, a fingerprint stands only small beside words, and no page sends the
+        # finger to a sensor before Android's own box is open.
+        sentences = []
+        for path in sorted(KOTLIN.parent.rglob('*.kt')):
+            for line in path.read_text(encoding='utf-8').splitlines():
+                for size in re.findall(r'\bIcon\(.*?\bsize\((\d+)\.dp\)', line):
+                    self.assertLessEqual(int(size), 24 if 'ic_fingerprint' in line else 48, f'{path.name}: {line.strip()}')
+                if re.search(r'"[^"]*[Tt]ouch the (fingerprint )?sensor', line):
+                    sentences.append(path.name)
+        # AppKey's one stands inside Android's box.
+        self.assertEqual(sentences, ['AppKey.kt'])
+        welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
+        self.assertNotIn('FingerprintMark', welcome)
+        self.assertNotIn('KeyMark', welcome)
+        self.assertEqual(re.findall(r'PageMark\(R\.drawable\.(\w+)', welcome), ['ic_key'] * 5)
+        # "No key was made" names the button of the page it stands on: the access request's own, and the invitation's.
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey(SignupDesk.notMade(CONFIRM_AND_SEND))', activity)
+        self.assertEqual(activity.count('withLockKey(SignupDesk.NOT_MADE)'), 1)
+        self.assertEqual(welcome.count('MainButton("Make my key"'), 2, 'the steps name this button')
+        self.assertEqual(welcome.count('MainButton("Open with fingerprint"'), 1)
 
 
 if __name__ == '__main__':

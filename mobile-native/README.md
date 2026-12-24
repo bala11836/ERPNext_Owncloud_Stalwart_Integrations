@@ -1359,7 +1359,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   apps (permission `SYSTEM_ALERT_WINDOW`, their own switch, offered on the Alerts screen) the same full page opens
   then too: only for an approval the phone did not know yet or a reminder the person asked for, never during a
   call, at most once a minute. The app draws nothing over other apps. Phones without that setting keep the banner.
-  "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default), rings at every hour of the day and repeats until nothing waits;
+  "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default). One thing is reminded of at most twice (P320): the first rings when asked, the
+  second, set by itself, only from 07:00 to 21:00; then it stays under "Needs you now" as overdue. The list's own reminder (several things) is held the same way: twice for the same waiting things, the second by day;
   it is kept by the phone's alarm service and set again after a restart (permission `RECEIVE_BOOT_COMPLETED`). Rejected items and chat messages use the normal sound, mail and notices
   none; each kind has the phone's own switch. An alert
   decides nothing: a tap opens the app behind its fingerprint lock (asked again after 3 minutes away, by default) and shows the place. A lost key
@@ -1378,9 +1379,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   entry, the in-app line, the full page) says "Open this on the web for now." with "Open the web" (the server in the
   phone's browser) and "OK", instead of opening nothing; a place this person's roles or modules hide says "This is
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
-  The tests arrive through the phone's alarm service, so they also come when the app was closed. The phone cannot ask
-  "what waits for me" before a reminder rings again, so "Remind me" stays in test builds: a real build's full page and
-  banner offer "Open" and "Stop" (stop the ringing; the alert stays in the list), and the server's own reminders come.
+  The tests arrive through the phone's alarm service, so they also come when the app was closed. "Remind me" is in every
+  build (P320); after the second reminder the full page and the banner offer "Stop" in its place (stop the ringing; the
+  alert stays in the list). The server's own reminders come besides.
   **Where each kind of signal leads (b11):** `approval`, `verify` and `returned` with one thing waiting open that item
   in Inbox by its mark (an attendance entry opens on the phone, "Returned before 1 December" says HR closes
   it, other kinds say in plain words that they stay in the list until the app can open them; never the web, b114); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a

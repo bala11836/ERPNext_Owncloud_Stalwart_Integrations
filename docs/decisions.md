@@ -15552,3 +15552,43 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### The fingerprint picture is not a button: it goes, and the pages say what happens next — P386 (24 December 2026)
+
+- **Decided:** the MD, 24 December 2026, after testers tapped the large fingerprint picture instead of the button; agreed:
+  owner, 24 December 2026 (#225, 8032846936): both tables of 8032558192; the computer sign-in page's two sentences
+  (8033295542).
+- **Now:** "Make your sign-in key", "Make your key" and "Welcome back" have no picture. They name the button to tap and say
+  that the phone's own fingerprint box opens then. With an invitation the box opens twice (the key, then the sign-in), so
+  that page does not say "once". "No key was made" names the button of the page it stands on. "Sign in on a computer" speaks of the box too.
+- **Other pictures:** the key on five pages (72 dp on a filled square) and the one on the ringing page (96 dp) are 32 dp
+  without a square; the ringing page shows a bell.
+- **Not changed:** the keys, the lock and its times, when Android's box opens, the words inside that box, every button.
+- **Where:** `mobile-native` `WelcomeScreen.kt`, `Parts.kt` (`PageMark`), `RingActivity.kt`, `SignUp.kt` (`notMade`),
+  `MainActivity.kt`, `hybrid/ComputerSignInScreen.kt`; guide `docs/guides/phone-app.md`; tests in `ScreensTest` and
+  `test_no_picture_looks_like_a_button_or_a_sensor`. AI-assisted by Claude Code.
+
+### One calendar for every date in the phone app (P314, 20 December 2026)
+
+- **Decided:** the owner, 20 December 2026, on #225: "agree" to one calendar for every date, then "go" on its texts as
+  written.
+- **Why:** a date was moved one day at a time with two buttons, so a leave three weeks ahead took 21 taps, and nothing
+  showed the weekday, a holiday or a day already asked for.
+- **What:** a few one-tap choices ("Today", "Tomorrow", ...), then "Pick a day": a month calendar in a full-height sheet.
+  For several days the first and the last are tapped. Used for leave (one's own and by HR for someone), the half day,
+  the days of HR's requests for other people, the day HR marks, the period of leave days given, the end of a delegation
+  and a task's due date (new, moved, from chat). My HR's months are a row of months to tap. A day the
+  page knows cannot be asked for cannot be tapped: a lock, a strike-through and a sentence say why. The server's own
+  checks are unchanged; days before today in one's own leave stay open, because the server does not tell the app whether
+  HR allows them, and are refused there when it does not.
+- **Our own grid, no library:** Material 3's date picker cut off the Sunday column and its header at double text size on
+  a 320 dp wide phone. Ours keeps each day at least 48 dp each way; below 336 dp of width a week stands in two rows.
+- **Half day:** picking new dates never moves the half day by itself; if it falls outside, the existing sentence asks
+  for it.
+- **The words of a day** (owner, 24 December 2026, #225, 8034123876): "Thu 25-Dec", the same way as every other date in
+  the app (P363). What the fingerprint is asked for names the half day's date, for one's own leave and for HR's requests
+  for others: "..., half day 23-Dec-26"; leave of one day: "02-Dec-26, half day". A day also says aloud that it is
+  chosen, its holiday or request, and why it cannot be picked.
+- **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
+  `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
+  `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.

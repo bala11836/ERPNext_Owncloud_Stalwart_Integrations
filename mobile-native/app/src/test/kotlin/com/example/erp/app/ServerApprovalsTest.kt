@@ -251,7 +251,7 @@ class ServerApprovalsTest {
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
         // GitHub's log prints one line number and no message: the caller's, not this helper's.
-        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap", "shownInListReadAgain") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -263,6 +263,9 @@ class ServerApprovalsTest {
     }
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+
+    /** [text] in Inbox's list just after a decision: the list is read again beside it, and its new rows push [text] out of view between the scroll and the look; so both again until then. */
+    private fun shownInListReadAgain(text: String) = until("$text, in view") { runCatching { shown(text) }.isSuccess }
 
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
@@ -1361,7 +1364,7 @@ class ServerApprovalsTest {
         tap("Back to the list")
         waitFor("Done today")
         // No `intents` from the server: the action's own name and a neutral mark, never a tick read from the label.
-        shown("Approve: done ")
+        shownInListReadAgain("Approve: done ")
         absent("Reject with your fingerprint")
     }
 
@@ -1376,7 +1379,7 @@ class ServerApprovalsTest {
         waitSent(1)
         tap("Back to the list")
         waitFor("Done today")
-        shown("Decline: done ")
+        shownInListReadAgain("Decline: done ")
         assertEquals(false, InboxIds.doneToday(java.time.LocalDateTime.now()).single().ok)
     }
 

@@ -33,9 +33,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** P388 (#225, 24 Dec 2026): which red sentences on the screen ask for a report ([reportError]), and how often. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // one test takes the picture: the icons are drawn into it
 @Config(sdk = [35])
 class ErrorReportTest {
     @get:Rule

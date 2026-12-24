@@ -249,7 +249,7 @@ tasks.register("checkProductionGuard") {
         val testSite = phoneTest + mapOf(
             "erpServer" to web("test.example.com"), "erpTestServer" to web("TEST.example.com:443/x"), "erpSignInHost" to "test-sso.example.com",
             "erpChatServer" to web("test-chat.example.com"), "erpChatIssuer" to web("test-chat-sso.example.com/a/"), "erpChatAlertsUrl" to web("alerts:5000/b", "http"),
-            "erpMailSession" to web("test-mail.example.com/c"), "erpTestHosts" to "test-sso.example.com, Test-Chat.example.com. test-chat-sso.example.com,alerts test-mail.example.com",
+            "erpMailSession" to web("test-mail.example.com/c"), "erpTestHosts" to "test-sso.example.com, Test-Chat.example.com. test-chat-sso.example.com,alerts test-mail.example.com a_b.example.com", // the last is no host (null): an address without one stays refused
         )
         check(testBuildProblem(true) { testSite[it].orEmpty() } == null) { "Test build guard: every address of the test site is accepted" }
         check(testBuildProblem(true) { (testSite + ("erpAppLinkHost" to "test.example.com"))[it].orEmpty() } == null) { "Test build guard: the test site as link host is accepted" }

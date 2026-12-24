@@ -687,7 +687,8 @@ discussion that led to a decision is not repeated here.
   outline cannot be clearly matched to Google's picture (rows of equal houses, under 30 outlines). Known limit: one move is
   used for all outlines; when 10 to 35 % of them lie 6 to 16 m differently from the rest, about 8 % of the heights were
   wrong in a simulation (605 of 7,832); not checked whether real outlines do this. OpenStreetMap's own building heights are
-  not put on Microsoft's outlines: mixing the two in one layer would put it under the share-alike ODbL.
+  not put on Microsoft's outlines: mixing the two in one layer would put it under the share-alike ODbL (our own choice, not
+  part of the owner's answer).
 - **Set aside for the roads:** the Overpass service (one shared public server, and it lacks the sea), Overture's roads
   (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
 - **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so

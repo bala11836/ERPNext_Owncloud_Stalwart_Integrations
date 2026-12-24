@@ -1924,7 +1924,7 @@
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
       "status": "adopted",
-      "note": "agreed: owner, 24 December 2026 (#225, 8029228636); roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
+      "note": "agreed: owner, 24 December 2026 (#225, 8029228636); roads, water and green areas of the box, in the file's metadata; our own choice, not part of the owner's answer: never mixed with another source inside one layer, because of the ODbL (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
       "not_watched": "open data, read from our own regional copy, renewed by hand about every three months"
     },
     {

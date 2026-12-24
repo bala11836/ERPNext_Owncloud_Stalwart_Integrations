@@ -125,6 +125,28 @@ class PaletteTest {
             assertTrue("${look.name}: the notice on the scrim", Contrast.ratio(look.surface, scrim) >= 3.0 || Contrast.ratio(look.line, scrim) >= 3.0)
             // An Inbox row's tile in the warning colours (what came back): the glyph on the tile.
             assertTrue("${look.name}: the warning glyph on its tile", Contrast.ratio(look.warn, look.warnSoft) >= strong)
+            // b132, the designer's Inbox and ring page (E1, E2, E4, H7). A pill's edge on its tint (3:1); its icon is its ink
+            // (tested above). The kind word and its icon in the accent on the page and on a card; the muted group heading.
+            for ((ink, tint) in listOf(look.ok to look.okSoft, look.warn to look.warnSoft, look.bad to look.badSoft, look.accent to look.soft)) {
+                assertTrue("${look.name}: a pill's edge on its tint", Contrast.ratio(ink, tint) >= 3.0)
+            }
+            assertTrue("${look.name}: the kind word on the page", Contrast.ratio(look.accent, look.ground) >= strong)
+            assertTrue("${look.name}: the muted heading on the page", Contrast.ratio(look.muted, look.ground) >= strong)
+            // The amount block: the figure ("Amount: X") on the highlight, its edge on the page.
+            assertTrue("${look.name}: the amount on its block", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: the amount block's edge", Contrast.ratio(look.line, look.ground) >= 3.0)
+            // The quiet "Remind me later" button: the ink as its words, the line as its edge, on the bar's surface.
+            assertTrue("${look.name}: the quiet button's words", Contrast.ratio(look.text, look.surface) >= strong)
+            assertTrue("${look.name}: the quiet button's edge", Contrast.ratio(look.line, look.surface) >= 3.0)
+            // B6: "Needed before you can decide." in muted ink under the tick row, on the bar's surface.
+            assertTrue("${look.name}: the tick row's second line", Contrast.ratio(look.muted, look.surface) >= strong)
+            // The ring page: the emblem and the confirmation pill (the chip colours) on both ends of the gradient; the
+            // outlined button's edge (the muted vault ink) and its words on the gradient; the page's rim.
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) {
+                assertTrue("${look.name}: the ring page's emblem on the vault", Contrast.ratio(look.vaultChip, vault) >= 3.0 || Contrast.ratio(look.onVaultChip, vault) >= 3.0)
+                assertTrue("${look.name}: the ring page's outlined button edge", Contrast.ratio(look.onVaultMuted, vault) >= 3.0)
+                assertTrue("${look.name}: the ring page's words", Contrast.ratio(look.onVault, vault) >= strong)
+            }
         }
     }
 

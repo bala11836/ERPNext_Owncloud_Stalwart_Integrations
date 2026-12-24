@@ -77,6 +77,7 @@ import com.example.erp.core.PlaceRead
 import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Why
+import com.example.erp.core.ZoneApproval
 import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
@@ -155,7 +156,7 @@ internal const val DRAW_NO_USER = "The app does not know who is signed in, so th
  * sent as a zone proposal. The signed proposal is kept sealed in the safe until an answer came, and a lost or busy
  * answer sends the same proposal again by itself (the same `drawing`, so never a second zone).
  */
-internal class DrawRun(private val server: ServerWalk, private val scope: CoroutineScope, val site: String) {
+internal class DrawRun(private val server: ServerWalk, private val scope: CoroutineScope, val site: String, private val label: String) {
     enum class Check { READING, NO_ANSWER, SIGNED_OUT, NOT_ON_SERVER, READY }
 
     var check by mutableStateOf(Check.READING)
@@ -261,27 +262,36 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
         drawing = drawing.close(limits).first
     }
 
-    /** One fingerprint, then the proposal goes; a name and a typed reason are checked first. */
-    fun signAndSend(activity: FragmentActivity?) {
+    /**
+     * One fingerprint, then the proposal goes; a name and a typed reason are checked first. [approves] (Z14): with a
+     * reason, that fingerprint approves the zone too. The name, the reason, the corners and the time are taken once,
+     * before the question: a field changed while it is open changes nothing that is asked, signed or sent.
+     */
+    fun signAndSend(activity: FragmentActivity?, approves: Boolean) {
         if (busy || fixed || !drawing.closed) return
         val zone = Zones.label(name).takeIf { it.isNotEmpty() } ?: return run { told = "Give the zone a name." }
-        Zones.optionalReasonProblem(reason)?.let { told = it; return }
+        val why = reason.trim()
+        Zones.optionalReasonProblem(why)?.let { told = it; return }
         val user = server.user() ?: return run { told = DRAW_NO_USER }
         told = null
         val id = UUID.randomUUID().toString()
-        val corners = drawing.corners
-        val typed = name
-        val why = reason
-        val signed = DrawnFence.signed(user, site, id, zone, corners, Attendance.serverTime(LocalDateTime.now(), 0))
+        val drawn = drawing
+        val corners = drawn.corners
+        val approval = if (approves && why.isNotEmpty()) ZoneApproval(zone, why, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), server.clockOffsetS()) else null
+        val signed = DrawnFence.signed(user, site, id, zone, corners, Attendance.serverTime(LocalDateTime.now(), 0), approval)
         keyAsking = true
-        server.signDrawn(activity, signed) { outcome ->
+        val answered: (KeyOutcome<ByteArray>) -> Unit = { outcome ->
             keyAsking = false
             when (outcome) {
                 is KeyOutcome.Done -> {
                     val signature = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(outcome.value)
                     proposal = DrawnFence.proposeArgs(site, zone, id, corners, signed, signature, why)
                     proposalId = id
-                    keep(corners, typed, why)
+                    // The page and the kept copy show what was signed.
+                    name = zone
+                    reason = why
+                    drawing = drawn
+                    keep(corners, zone, why)
                     send()
                 }
                 KeyOutcome.Cancelled -> told = "Not signed. Nothing was sent."
@@ -290,6 +300,8 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
                 else -> told = "Not signed. Nothing was sent."
             }
         }
+        if (approval == null) server.signDrawn(activity, signed, answered)
+        else server.signApproval(activity, true, approval.question(label, FenceShape.areaM2(corners)), signed, answered)
     }
 
     /** The app's recovery pass: what waits for an answer goes again. */
@@ -305,7 +317,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
         call({ server.proposeDrawn(args) }) { reply ->
             // The recovery pass is sending kept fences now: this one goes again by itself, never twice at once.
             if (reply == null) return@call run { failing = true }
-            if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) {
+            if (signedOutAnswer(reply)) {
                 // Kept: it goes again once signed in and this page is open.
                 told = Why.SIGNED_OUT.sentence
                 return@call
@@ -396,14 +408,15 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
  * No map on this phone, none on the server, or no drawn fences there: the plain sentence and [onWalk]. On a phone the map
  * fills the page (MD, 24 Dec 2026) and what is said and done stands in a dock under it, never over it: the corners, then,
  * once the shape is closed, its name and the signature. From 840 dp, and on a phone lying down, the dock stays at the left
- * (40 %) and the map at the right (60 %). [mayDecide]: a reason may put the zone in use at once.
+ * (40 %) and the map at the right (60 %). [mayDecide]: a reason may put the zone in use at once,
+ * with [approveSigned] (the server's `approve_signed`) by the one fingerprint that signs the drawing (Z14).
  */
 @Composable
-internal fun DrawFencePage(server: ServerWalk, site: String, label: String, place: PlaceReader, mayDecide: Boolean = false, map: FenceMap? = buildFenceMap(), onWalk: () -> Unit, onBack: () -> Unit) {
+internal fun DrawFencePage(server: ServerWalk, site: String, label: String, place: PlaceReader, mayDecide: Boolean = false, approveSigned: Boolean = false, map: FenceMap? = buildFenceMap(), onWalk: () -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val activity = LocalActivity.current as? FragmentActivity
     val context = LocalContext.current
-    val run = remember(site) { DrawRun(server, scope, site) }
+    val run = remember(site) { DrawRun(server, scope, site, label) }
     val maps = server.siteMaps
     val mapReady = remember(map) { map != null && maps != null && map.ready(context) }
     var got by remember(site) { mutableStateOf<SiteMapGot?>(null) }
@@ -450,7 +463,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     var askedWhere by remember { mutableStateOf(false) }
     val found = rememberHere(place, drawingNow, asks)
     if (!mapReady || run.check != DrawRun.Check.READY || ready == null || run.done != null) {
-        AdminPage(leave, title, test = TestPage.DRAW_FENCE) { DrawSteps(run, mapReady, got, mayDecide, activity, onWalk, onBack, null) }
+        AdminPage(leave, title, test = TestPage.DRAW_FENCE) { DrawSteps(run, mapReady, got, mayDecide, approveSigned, activity, onWalk, onBack, null) }
         return
     }
     KeepOffScreenshots(TestPage.DRAW_FENCE)
@@ -517,7 +530,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             }
         }
     }
-    val signing = @Composable { DrawSteps(run, true, got, mayDecide, activity, onWalk, onBack, here) }
+    val signing = @Composable { DrawSteps(run, true, got, mayDecide, approveSigned, activity, onWalk, onBack, here) }
     if (wide) {
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(0.4f).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -714,7 +727,7 @@ private fun DrawButtons(run: DrawRun, middle: MapMiddle) {
 
 /** The page without its map (waiting, not offered, saved), and the closed shape's name, reason and signature. [note]: the line about the phone's place. */
 @Composable
-private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, mayDecide: Boolean, activity: FragmentActivity?, onWalk: () -> Unit, onBack: () -> Unit, note: String?) {
+private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, mayDecide: Boolean, approveSigned: Boolean, activity: FragmentActivity?, onWalk: () -> Unit, onBack: () -> Unit, note: String?) {
     run.done?.let {
         Notice(StatusKind.OK, it)
         Status(StatusKind.INFO, DrawnFence.CONFIRM_ON_SITE)
@@ -761,7 +774,7 @@ private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, mayDeci
     Text(DrawnFence.ROUGH_OFF, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     if (run.busy) Status(StatusKind.WAIT, "Sending.")
     else {
-        MainButton("Save with your fingerprint", { run.signAndSend(activity) }, enabled = Zones.label(run.name).isNotEmpty() && !run.keyAsking)
+        MainButton("Save with your fingerprint", { run.signAndSend(activity, mayDecide && approveSigned) }, enabled = Zones.label(run.name).isNotEmpty() && !run.keyAsking)
         OutlineButton("Change the shape", run::undo, enabled = !run.keyAsking)
     }
 }

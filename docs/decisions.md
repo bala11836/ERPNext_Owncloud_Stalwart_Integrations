@@ -14352,7 +14352,7 @@ check themselves in keep their existing workflows.
 - **An earlier verifier at the review** (owner's agent, 23 December 2026, on #512) reads "You checked an earlier version
   of this entry, so you cannot approve or reject it yourself. Ask another project manager of the site to do it."
   "A different approver must review this verified record." does not fit somebody who is no longer the verifier. The
-  code stays `own_record`. The sentence is to be confirmed by the owner in the pull request. The
+  code stays `own_record`. The sentence is agreed (owner, 24 December 2026, #225). The
   phone app keeps its own words for this code.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that

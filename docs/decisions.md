@@ -15612,6 +15612,70 @@ check themselves in keep their existing workflows.
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
 
+### The phone test gets a release build of its own, and no numbered test build goes out without chat and mail (P387, 24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225 (8034123876, 8034256006, 8034338645), with the MD's yes: the next app for
+  the phone test is built like the real one: R8, not debuggable, its own name and icon, a number of its own that rises.
+- **Before:** the test phones had a debug build. It was larger, held made-up practice mails, and had been built without the
+  chat and mail settings: neither page could open, and nothing had stopped it.
+- **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
+  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, when
+  that server is not the test site's, and when `erpTestServer`, `erpTestHosts`, the app's ID or a sign-in, chat, mail or
+  alert setting is empty.
+- **Every other address must be the test site's too** (the owner's agent, 24 December 2026, #225, 8041561218): the sign-in,
+  the return link, chat, its sign-in, its alerts and mail. A host that is neither the test site's own nor in the private
+  list `erpTestHosts` stops the build, which names the setting and never the value. One production address left in the
+  private values would else have opened production's chat or mail in an app called TEST.
+- **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
+  builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
+  the real Mail while someone is signed in, both opened by the ERP's own fingerprint (P392), and never made-up ones: it has none. A production
+  release and a release without a number show neither, as before. The check of the finished file fails when one of the two
+  pages is missing from the phone test's release or is inside another release.
+- **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
+  release has another key, held by the owner's side alone, and the check of a signed production file now refuses "-test"
+  anywhere in the version, not only at its end.
+- **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
+  first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
+  before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
+  person without a chat name reads "Your chat name is not set yet. Ask the admin.", since P392 in a debug build too.
+- **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
+  receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
+- **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
+  `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
+  "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### One fingerprint opens the ERP, Chat and Mail, and no browser opens for them (P392, 24 December 2026)
+
+- **Decided:** the owner's yes, 24 December 2026, on #225, to the developer's proposal there, with the MD's yes.
+- **Before:** Chat and Mail each opened the phone's browser with a sign-in of its own, and a finger was asked for again.
+- **Now:** the person signs in to the app with one fingerprint. When the ERP's start answer has come and its tokens are kept,
+  the app signs in to Mail and then to Chat by itself, once, in the same session with the sign-in service. Later, "Sign in to
+  mail" and "Sign in to chat" do the same for one service with one fingerprint, and the question names it.
+- **Three sign-ins, not one token:** each has its own code, its own proof (PKCE S256) and its own client. The ERP's tokens go to
+  neither service, and neither service's tokens go to the ERP. No password and no registration call.
+- **The session's cookies** stay in memory only. They go when both rounds are done, after 60 seconds in any case, and at once
+  at the lock, a sign-out, a wipe and every ending of the ERP's sign-in; at most 10 minutes while the start answer is waited
+  for. A tapped sign-in has fresh ones of its own. A page of the chat service that asks for consent is answered once, only
+  when it shows this person's own chat name.
+- **A failed Chat or Mail sign-in changes nothing else:** the person stays signed in, the sign-in key and the ERP's tokens
+  stay, whatever the service answered and whatever became of the fingerprint question. New sentences: "Chat could not be
+  opened. Tap Sign in to chat to try again." and "Mail could not be opened. Tap Sign in to mail to try again."
+- **Taken away:** a chat name the server sends empty takes chat, and only chat, off the phone. A server without that field now
+  leaves it out, and that, no answer or a failure takes nothing. When the start answer lists no mailbox and mail is kept, the
+  mail server is asked, and only its clear answer takes mail off the phone. When the server ends the sign-in, Chat and Mail end
+  with it (see P389), the mail sign-in is revoked, best effort, and the unsent work stays as before.
+- **Phones already signed in** notice nothing: no question, no wipe, Chat and Mail as they were.
+- **No link into the app for Chat and Mail:** their returns are read inside the app, so their two verified links left the
+  manifest; the ERP's return and the invitation's stay. The check of the finished release now allows exactly these two.
+- **Not changed:** the certificate rules, the sign-in key, the lock and its times, the fingerprint questions of the ERP. A
+  production release still has neither Chat nor Mail.
+- **Known limits:** a chat or mail sign-in that needs a page the app does not know stops with the sentence above. A person
+  whose phone has no sign-in key of the app's own signs in to the ERP as before and reads that sentence for Chat and Mail.
+  When the chat service fails at a person's first chat sign-in, the app does not try again by itself: the same sentence.
+- **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
+  `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
+  `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.
+
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
 
 - **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again

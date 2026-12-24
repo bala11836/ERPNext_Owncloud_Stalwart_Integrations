@@ -21,7 +21,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 2. **The release key** ([app signing](../sop/app-signing.md), P228): the owner makes it once and keeps it in their
    password manager; its SHA-256 goes, before the pilot, into production's attestation setting and `assetlinks.json`
    in the same deploy. Release builds come from the private repository's build from `main`; the owner signs them on
-   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only.
+   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only; one of them is the phone
+   test's release build (P387): built like the real app, with TEST in its name and on its icon and the test certificate, and with
+   Chat and Mail, which a production release does not show yet. It is made with `gradle :app:checkReleaseContents
+   -PerpVersionCode=<number>` and the private values; `assembleRelease` alone skips the checks of the finished file.
 3. **The minimum version** (`mobile_minimum_app_version`), raised when a release needs it.
 4. **Phones that mark attendance:** [field phones](../sop/field-phones.md).
 5. **The test site:** the test client, made-up accounts per role and the debug key's fingerprint (private
@@ -29,8 +32,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 
 ## 3. The workflow
 
-1. The person installs the app and signs in once in the phone's browser through the sign-in service (passkey); the
-   app gets its token by PKCE S256 and returns through the verified link.
+1. The person installs the app and signs in once, inside the app, with the phone's own sign-in key and one fingerprint;
+   the app gets its token by PKCE S256. Where the build has Chat and Mail, the same fingerprint opens them: the app signs
+   in to each by itself, with its own code and client, and no browser opens (P392). If one fails, the person stays signed
+   in and taps "Sign in to chat" or "Sign in to mail".
 2. `bootstrap` tells the app who the person is, what they may do at each site, the server's version and clock, and
    the settings.
 3. The app works offline within its limits, keeps every save in an outbox with its request ID, and sends it again
@@ -126,7 +131,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
-- **Chat alerts** (P73; Chat is still a place of test builds only): the phone registers with the chat server when the
+- **Chat alerts** (P73; Chat is still a place of test builds and the phone test's release only): the phone registers with the chat server when the
   person opens Chat, and a message then shows "New message" or "New messages in 2 chats" with the normal sound, never a
   name, a room or a text, also on the locked screen; nothing is shown while Chat itself is on the screen. A tap opens the
   app (the fingerprint is asked if it is locked), then the room, if there is only one. The alert goes when Chat is opened

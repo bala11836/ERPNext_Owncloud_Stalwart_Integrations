@@ -63,6 +63,14 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 2. The phone writes a fixed sentence and rings. It opens the details only after the app lock, by asking the server
    "what waits for me" (`api.waiting`) as the signed-in person.
 3. **While it waits,** the person is reminded every 4 hours, only between 07:00 and 21:00.
+   On the phone (P320) the person may also tap **Remind me in 2 hours** (the hours are the setting `remind_hours`) on
+   the item's page in Inbox (its decision bar), the ring page and the alert banner. It decides nothing. Each item can
+   be put off **at most twice**: the first reminder rings when asked; the second, set by itself, keeps 07:00 to 21:00
+   (outside it, the next 07:00); after the second reminder has rung it stays under "Needs you now" as "Overdue: reminded
+   twice, still waiting" and only "Stop" is left. Inbox shows three groups: "Needs you now", "Reminding later" (with
+   "Rings again at 15:40" and "Decide now") and "Done today" (what this person decided on this phone today, kept in
+   memory only, cleared at sign-out and at midnight). The decision ("I have looked at everything above", then the
+   fingerprint buttons) sits in a fixed bar at the foot of the item's page.
 4. **When it is decided,** by anyone and anywhere, its records close and every phone that got it receives a
    content-free "remove" message. The hourly run closes what the events missed.
 5. **A notice** is kept on its record for the Inbox and is not sent anywhere. If it is still unread after 4 hours,
@@ -139,6 +147,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 
 - **One notification service, one trigger, one record per person and thing** (owner, 27 and 28 November 2026;
   decision "The notification service", P108).
+- **"Remind me in 2 hours" in real builds, at most 2 reminders per item** (MD, 18 December 2026; owner "go" on the
+  P320 texts, 21 December 2026). After the second, the item is overdue and cannot be put off again.
 - **Three kinds; only a decision rings** (owner, 29 November 2026; README of `notifications`, decision "The phone
   app has five places"). ~~Two kinds, decide and inform~~ (28 November 2026).
 - **Notices are read in the Inbox, not in a chat room** (owner, 29 November 2026). ~~Inform goes to the person's

@@ -104,7 +104,7 @@ class AlertAskTest {
                     ),
                     { _, done -> done(true, null) },
                     AlertActions(
-                        { fix -> if (fix == Fix.ALLOW) ask.button { questions++ } else fixes += fix }, {}, {}, {}, {}, {},
+                        { fix -> if (fix == Fix.ALLOW) ask.button { questions++ } else fixes += fix }, {}, {}, {}, { false }, {},
                         askBattery = { battery.ask { false } }, batteryCard = { battery.card(true) }, askAlerts = { allow -> ask.page(allow) { questions++ } },
                     ),
                     {}, {}, {}, goTo = goTo, goTool = if (goTo != null) Tool.ATTENDANCE else null, onWent = { goTo = null },

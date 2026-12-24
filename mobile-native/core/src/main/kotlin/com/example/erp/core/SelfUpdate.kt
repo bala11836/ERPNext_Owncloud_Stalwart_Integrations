@@ -2,9 +2,9 @@ package com.example.erp.core
 
 /*
  * P384 (the MD, 24 Dec 2026; the owner's yes the same day): the app updates itself from the company's own download page
- * (P143). This file is the part without a screen: when a release is offered, what each answer to the file request means,
- * and the checks before Android is asked. The sentences are not here: they wait for the owner's answer to the text table.
- * An update erases nothing; the app only ever deletes its own update folder.
+ * (P143). When a release is offered, what each answer to the file request means, the checks before Android is asked, and
+ * the sentences ([UpdateWords], the owner's agreed table word for word). An update erases nothing; the app only ever
+ * deletes its own update folder.
  *
  * Path table: every way in and out, each with a test (`core` SelfUpdateTest for the rules, `app` AppUpdateTest for the
  * same paths against a pretend server and a pretend phone).
@@ -25,7 +25,8 @@ package com.example.erp.core
  * | U8  | not enough free space ([spaceNeeded])                      | NO_ROOM with the bytes needed; nothing more is downloaded   |
  * | U9  | larger than [MAX_BYTES]                                    | TOO_BIG; the part deleted                                   |
  * | U10 | no signal, or the file cut short                           | tried again by itself ([RETRY_MS]) from where it stopped;   |
- * |     |                                                            | then LOST, the part kept                                    |
+ * |     |                                                            | (WAITING meanwhile); then LOST, the part kept, and it goes  |
+ * |     |                                                            | on by itself while the app is open ([BY_ITSELF])            |
  * | U11 | the app is closed or killed at any moment                  | the part stays; the next run goes on from it, and a whole   |
  * |     |                                                            | file is not downloaded again; old sessions are abandoned    |
  * | U12 | a redirect; 404; 429; any other refusal                    | REDIRECTED; GONE (part deleted); TOO_MANY; SERVER           |
@@ -48,17 +49,28 @@ package com.example.erp.core
  * | U26 | a late answer of an earlier session                        | ignored                                                     |
  * | U27 | installed (the app is replaced and restarted by Android)   | the update folder deleted, everything else untouched        |
  * | U28 | the person stops the download                              | OFFER; the part kept                                        |
+ * | U29 | "Later", or OK under a refused file                        | off the first page until the next day, never off This phone |
+ * |     |                                                            | (app UpdateCardTest, as U30 to U33)                         |
+ * | U30 | what the person began, the app in front again              | goes on by itself; not on mobile data without a yes, not    |
+ * |     |                                                            | without signal, not sooner than [restMs]; never what waits  |
+ * |     |                                                            | for the person's own tap                                    |
+ * | U31 | too old to go on, no release the app can check             | today's line, or that the new one is not ready; no button   |
+ * | U32 | Android's own window or settings page                      | opened by a tap only; one that does not open is FAILED      |
+ * | U33 | the first opening after an update of this app's own        | said once, until OK                                         |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */
 data class UpdateOffer(val version: String, val sha256: String, val required: Boolean = false)
+
+/** What a start answer says about updates: the release the app may install, today's line with the page's address, the address alone. */
+data class UpdateNews(val offer: UpdateOffer?, val line: String?, val address: String?)
 
 /** What Android reads from an app: its package name, versionCode and the SHA-256 (hex) of each signing certificate. */
 data class ApkFacts(val packageName: String, val versionCode: Long, val signers: Set<String>)
 
 /** Where the update stands. [keeps]: the downloaded file stays for the next try. */
 enum class UpdateStep(val keeps: Boolean = true) {
-    OFFER, ALLOW, ASK_DATA, DOWNLOADING, CHECKING, SENDING, UNSENT, HANDED, ASKED,
+    OFFER, ALLOW, ASK_DATA, DOWNLOADING, WAITING, CHECKING, SENDING, UNSENT, HANDED, ASKED,
     LOST, SERVER, TOO_MANY, REDIRECTED, UNSAFE, CLOCK, NO_ROOM, CANCELLED, BLOCKED, FAILED,
     GONE(false), TOO_BIG(false), DAMAGED(false), NOT_THE_RELEASE(false), UNREADABLE(false), OTHER_APP(false), OTHER_KEY(false), NOT_NEWER(false), NOT_FOR_PHONE(false),
 }
@@ -76,6 +88,29 @@ object SelfUpdate {
     /** U20: how long sending may take before the person is asked, and how often it is looked at. */
     const val SEND_WAIT_MS = 60_000L
     const val SEND_LOOK_MS = 1_000L
+
+    /** The steps after which the app goes on by itself while the person has not stopped it. */
+    val BY_ITSELF = setOf(
+        UpdateStep.OFFER, UpdateStep.ALLOW, UpdateStep.ASK_DATA, UpdateStep.LOST, UpdateStep.SERVER, UpdateStep.TOO_MANY,
+        UpdateStep.REDIRECTED, UpdateStep.TOO_BIG,
+    )
+
+    /** How long the app rests before it asks again by itself: a busy or failing server is left alone longer. */
+    fun restMs(step: UpdateStep): Long = when (step) {
+        UpdateStep.SERVER, UpdateStep.TOO_MANY, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG -> 600_000L
+        UpdateStep.LOST -> 180_000L
+        else -> 0L
+    }
+
+    fun news(answer: Map<String, Any?>, appVersion: String, server: String): UpdateNews {
+        fun text(name: String) = answer[name] as? String
+        val latest = text("latest_app_version")
+        val url = text("app_download_url")
+        return UpdateNews(
+            offer(appVersion, latest, text("latest_app_sha256"), text("minimum_app_version"), server),
+            SignIn.updateNotice(appVersion, latest, url, server), SignIn.downloadAddress(url, server),
+        )
+    }
 
     private val SHA256 = Regex("[0-9a-f]{64}")
     private val RANGE = Regex("bytes (\\d{1,15})-(\\d{1,15})/(\\d{1,15})")
@@ -121,4 +156,83 @@ object SelfUpdate {
         file.versionCode <= installed.versionCode -> UpdateStep.NOT_NEWER
         else -> null
     }
+}
+
+/** The buttons of the update's screens. */
+enum class UpdateTap(val label: String) {
+    NOW("Update now"), LATER("Later"), SETTING("Open the phone's setting"), STOP("Stop"), WIFI("Wait for Wi-Fi"),
+    MOBILE("Use mobile data"), GO_ON("Go on now"), AGAIN("Try again"), OK("OK"), WAIT("Wait"), ANDROID("Go on"),
+}
+
+/** One situation's sentences and buttons, the main button first. */
+data class UpdateSaid(val lines: List<String>, val taps: List<UpdateTap> = emptyList()) {
+    constructor(line: String, vararg taps: UpdateTap) : this(listOf(line), taps.toList())
+}
+
+/** The owner's agreed table (#225, 24 December 2026), word for word: a sentence changes only with a new yes. */
+object UpdateWords {
+    const val NOT_READY = "This version of the app is too old, and the new one is not ready yet. Please ask your admin."
+    const val UPDATED = "The app is updated. Your sign-in and your work are still here."
+    const val CANNOT_SWITCH = "If you cannot switch it on, ask your admin."
+    const val BROWSER = "Or download it in your phone's browser:"
+
+    private const val WORKS = " The app works as before."
+    private const val NOT_OURS = "so it was deleted. Nothing was changed. Please tell your admin."
+
+    private fun mb(bytes: Long) = bytes / 1_000_000
+    private fun mbUp(bytes: Long) = (bytes + 999_999) / 1_000_000
+
+    /**
+     * [done], [total], [waiting] as the step gives them. [settingOpened]: the person was at the phone's setting already.
+     * [again]: Android failed more than once; then the page's [address] is offered too.
+     */
+    fun said(
+        step: UpdateStep, done: Long = 0, total: Long = 0, waiting: Int = 0, required: Boolean = false,
+        settingOpened: Boolean = false, again: Boolean = false, address: String? = null,
+    ): UpdateSaid = when (step) {
+        UpdateStep.OFFER ->
+            if (required) UpdateSaid("This version of the app is too old. Update it to go on. Your sign-in and your work stay on this phone.", UpdateTap.NOW)
+            else UpdateSaid("A new version of the app is ready. The update keeps your sign-in and your work.", UpdateTap.NOW, UpdateTap.LATER)
+        UpdateStep.ALLOW -> UpdateSaid(
+            listOfNotNull(
+                "Your phone must allow this app to install its own updates. You do this once. In the page that opens, switch on \"Allow from this source\". Then come back here.",
+                CANNOT_SWITCH.takeIf { settingOpened },
+            ),
+            listOf(UpdateTap.SETTING, UpdateTap.LATER),
+        )
+        UpdateStep.DOWNLOADING -> UpdateSaid("Downloading the new version: ${mb(done)} of ${mbUp(total)} MB. You can go on working. Keep the app open.", UpdateTap.STOP)
+        UpdateStep.ASK_DATA -> UpdateSaid("You are on mobile data. The update still needs ${mbUp(total - done)} MB. Wait for Wi-Fi, or download it now.", UpdateTap.WIFI, UpdateTap.MOBILE)
+        UpdateStep.WAITING -> WAITING
+        // Nothing of the file's size is known before the first answer: no numbers to say.
+        UpdateStep.LOST ->
+            if (total <= 0) WAITING
+            else UpdateSaid("The download is not finished: ${mb(done)} of ${mbUp(total)} MB are here. It goes on by itself when the app is open and has signal.", UpdateTap.GO_ON)
+        UpdateStep.NO_ROOM -> UpdateSaid("The update needs ${mbUp(total)} MB of free space. Delete old videos, photos or apps, then tap Try again.", UpdateTap.AGAIN)
+        UpdateStep.TOO_MANY -> UpdateSaid("Many phones are updating now. The app tries again later by itself.")
+        UpdateStep.SERVER, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG -> UpdateSaid("The new version cannot be downloaded right now. The app tries again later by itself.")
+        UpdateStep.GONE -> UpdateSaid("This new version is not offered any more. Nothing was changed.", UpdateTap.OK)
+        UpdateStep.UNSAFE -> UpdateSaid(UNSAFE, UpdateTap.AGAIN)
+        UpdateStep.CLOCK -> UpdateSaid(CLOCK_WRONG, UpdateTap.AGAIN)
+        UpdateStep.CHECKING, UpdateStep.HANDED -> UpdateSaid("Checking the new version.")
+        UpdateStep.SENDING -> UpdateSaid("First sending your saved work: $waiting left.")
+        UpdateStep.UNSENT -> UpdateSaid(
+            if (waiting == 1) "1 entry is not sent yet. It stays on this phone and is sent after the update."
+            else "$waiting entries are not sent yet. They stay on this phone and are sent after the update.",
+            UpdateTap.NOW, UpdateTap.WAIT,
+        )
+        UpdateStep.ASKED -> UpdateSaid("Android asks you now. Tap Update (or Install). The app closes for a moment: open it again and use your fingerprint.", UpdateTap.ANDROID)
+        UpdateStep.CANCELLED -> UpdateSaid("The update was not installed." + if (required) "" else WORKS, UpdateTap.AGAIN, UpdateTap.LATER)
+        UpdateStep.BLOCKED -> UpdateSaid("This phone does not allow the update. Please tell your admin." + if (required) "" else WORKS, UpdateTap.AGAIN)
+        UpdateStep.FAILED -> UpdateSaid(
+            listOf("Android could not install the update. Nothing was changed.") + if (again && address != null) listOf(BROWSER, address) else emptyList(),
+            listOf(UpdateTap.AGAIN),
+        )
+        UpdateStep.DAMAGED -> UpdateSaid("The download was damaged and was deleted. Nothing was changed.", UpdateTap.AGAIN)
+        UpdateStep.NOT_THE_RELEASE -> UpdateSaid("The file is not the right new version, so it was deleted. Nothing was changed.", UpdateTap.AGAIN)
+        UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.UNREADABLE -> UpdateSaid("The file is not our app, $NOT_OURS", UpdateTap.OK)
+        UpdateStep.NOT_NEWER -> UpdateSaid("The file is not newer than your app, $NOT_OURS", UpdateTap.OK)
+        UpdateStep.NOT_FOR_PHONE -> UpdateSaid("The new version does not work on this phone. Please tell your admin.", UpdateTap.OK)
+    }
+
+    private val WAITING = UpdateSaid("Waiting for signal. The download goes on by itself.", UpdateTap.STOP)
 }

@@ -620,7 +620,7 @@ class ChatLinkTest {
     @Test
     fun p387ANumberedReleaseShowsTheRealChatAndMailAndNeverAStandIn() {
         val chat = link()
-        val box = MailLink(app, com.example.erp.core.MailSignInConfig("https://$signInHost", "office-mail", appHost, "/mail-signed-in", "https://$appHost/jmap"), null, running = { 1_000L }, user = { "pm@example.com" })
+        val box = MailLink(app, com.example.erp.core.MailSignInConfig("https://$signInHost", "office-mail", appHost, "/mail-signed-in", "https://$appHost/jmap"), HttpTransport("https://$appHost", signIn = "https://$signInHost"), running = { 1_000L }, user = { "pm@example.com" })
         val chatHere = ChatHere(chat, 0, start = { start(chat) }, open = { true })
         val mailHere = MailHere(box, 0, gate = { box.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = false) }, mailboxes = listOf("office@example.com"), open = { true })
         val real = androidx.compose.runtime.mutableStateOf(false)

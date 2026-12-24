@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 plugins {
@@ -792,7 +793,7 @@ tasks.register("checkReleaseContents") {
         // is asked: every class of the library (org.matrix, uniffi) is still in the file (proguard-rules.pro keeps them whole).
         val chatClasses = chatLibrary.get().flatMap { aar ->
             ZipFile(aar).use { zip ->
-                java.util.zip.ZipInputStream(zip.getInputStream(zip.getEntry("classes.jar"))).use { jar ->
+                ZipInputStream(zip.getInputStream(zip.getEntry("classes.jar"))).use { jar ->
                     generateSequence { jar.nextEntry }.map { it.name }.filter { it.endsWith(".class") }.map { it.removeSuffix(".class") }.toList()
                 }
             }

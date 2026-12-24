@@ -781,7 +781,8 @@ discussion that led to a decision is not repeated here.
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
 - **The credit on the map (agreed: owner, 24 December 2026 (#225, 8029228636)):** always on the map stands exactly "Contains
   modified Copernicus Sentinel data <year>", the year read from the file's credit; the whole credit, word for word, is under
-  "Map data". A credit without that sentence is shown whole. Until then API.md asked for the whole credit on the map at all
+  "Map data". On a map too low for that (small screens with large text) at least its first whole line stands there,
+  underlined, and a tap opens all of it: asked of the owner with P298, not agreed yet. A credit without that sentence is shown whole. Until then API.md asked for the whole credit on the map at all
   times: 464 characters on a real file, two thirds of the map on a phone.
 - **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
   the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;

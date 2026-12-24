@@ -762,6 +762,14 @@ class DrawFenceScreenTest {
         assertEquals(listOf("open SITE-A"), mapCalls)
     }
 
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun thePhotoDateStandsOnTheMapWhereThereIsRoom() {
+        show(StandIn(square))
+        shown("Photo from") // without a tap on "Map data"
+        assertEquals("the credit is not opened", 0, compose.onAllNodesWithText(MAP_SOURCES).fetchSemanticsNodes().size)
+    }
+
     /** A map file with one building (made-up places), as the server's map-maker writes it. */
     private fun withBuildings() = SiteMapGot.Ready(java.io.File("site.pmtiles"), siteMap, false, SiteShapes.read(SiteShapesTest.file(SiteShapesTest.ONE)))
 

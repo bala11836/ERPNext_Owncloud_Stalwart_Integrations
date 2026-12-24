@@ -1035,8 +1035,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   checks the shape at every corner as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit
   is always on a solid panel over the map, clear of the buttons and the cross: "Contains modified Copernicus Sentinel data <year>",
   read out of the file's credit; the whole credit is under "Map data", and on the map itself when it has no such sentence (owner,
-  24 December 2026). The photo's date is there while the
-  photo is shown. Then the zone's name, one fingerprint ("Sign the fence",
+  24 December 2026). On a map too low for that, at least its first whole line stands there, underlined, and a tap opens all of
+  it. While the photo is shown its date stands there too, or behind that tap where it would take the credit's room. Then the zone's name, one fingerprint ("Sign the fence",
   its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
   `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A typed reason lets
   the same fingerprint approve the zone, as for a walk (`DRAWN_ZONE_APPROVE`, `unformat-drawn-zone-approve-v1`). A drawn zone counts

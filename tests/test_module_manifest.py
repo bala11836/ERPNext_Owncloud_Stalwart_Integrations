@@ -56,6 +56,8 @@ def owners(path):
 
 
 APP = 'erpnext_drive_integrations'
+PAGE = ['What it does for a person', 'Entry files', 'Server functions', 'Records', 'Kept on the phone', 'Roles',
+        'Rules that must not be broken', 'What breaks if you change it']
 SHELL = 'the shell puts the modules together: it names their hooks and start functions'
 DESK_PAGE = 'the Desk page asks each application whether this person sees its entry'
 ALERT = "a problem is told to the admins in their alert inbox"
@@ -250,6 +252,32 @@ class ModuleManifestTests(unittest.TestCase):
                      'JOB = "erpnext_drive_integrations.team_tasks.rules.sweep"', 'JOB = "erpnext_drive_integrations.team_tasks.rules."'):
             self.assertEqual(crossings({cameras: line, rules: ''}), {('cameras', 'team-tasks'): {'cameras/api.py'}}, line)
         self.assertEqual(crossings({cameras: 'from erpnext_drive_integrations.portal import desk', desk: ''}), {}, 'a declared one')
+
+    def test_the_architecture_pages_name_only_what_is_there(self):
+        """docs/architecture (P390): links, files, functions and records on the pages exist; the module pages have the same headings."""
+        files = tracked_files()
+        records = {json.loads((ROOT / f).read_text(encoding='utf-8')).get('name') for f in files
+                   if re.fullmatch(rf'{APP}/\w+/doctype/(\w+)/\1\.json', f)}
+        wrong = []
+        for page in sorted((ROOT / 'docs/architecture').glob('*.md')):
+            text = page.read_text(encoding='utf-8')
+            wrong += [f'{page.name}: link {link}' for link in re.findall(r'\]\(([^)#]+)', text) if not (page.parent / link).exists()]
+            for name in re.findall(r'`([^`\n]+)`', text):
+                if re.fullmatch(r'[\w./-]+\.(py|kt|json|yaml|md)', name) and not any(f'/{f}'.endswith(f'/{name}') for f in files):
+                    wrong.append(f'{page.name}: file {name}')
+                call = re.fullmatch(r'(\w+)\.(\w+)\.(\w+)', name)
+                if call:
+                    source = ROOT / APP / call[1] / f'{call[2]}.py'
+                    if not source.is_file() or not re.search(rf'^def {call[3]}\(', source.read_text(encoding='utf-8'), re.M):
+                        wrong.append(f'{page.name}: function {name}')
+            if page.stem.isupper():
+                continue
+            parts = re.split(r'^## (.+)$', text, flags=re.M)
+            if [h for h in parts[1::2] if h != 'Tests'] != PAGE:
+                wrong.append(f'{page.name}: headings {parts[1::2]}')
+            kept = dict(zip(parts[1::2], parts[2::2])).get('Records', '')
+            wrong += [f'{page.name}: record {name}' for name in re.findall(r'`([^`]+)`', kept) if name not in records]
+        self.assertEqual(wrong, [])
 
 
 if __name__ == '__main__':

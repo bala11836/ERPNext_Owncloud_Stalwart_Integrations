@@ -7,6 +7,9 @@ AGENTS.md (owner, 1 December 2026).
 Each guide is written for roles, not names. Client identity, host names, addresses and people stay in the private
 companion. A pull request that changes a workflow's behaviour updates its guide in the same pull request.
 
+Where things are in the code, and what hangs on what, is on the [pages about the system](../architecture/INDEX.md). Where
+a page there and a guide disagree, the guide holds.
+
 ## How every guide is laid out
 
 1. **What it is for, and who uses it:** the roles involved.

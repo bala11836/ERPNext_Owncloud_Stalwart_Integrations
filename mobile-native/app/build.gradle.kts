@@ -84,6 +84,7 @@ val testSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCo
 
 /** P387: the release file for the phone test: a release with a test build's number, never a production release. */
 val testRelease = !production && testVersionCode != null
+require(!production || testVersionCode == null) { "erpVersionCode is for test builds only: never together with erpProduction" }
 
 /** A host as an address reader sees it: any letter case, a port, a path or a final dot ignored; null when it has none. */
 fun hostOf(address: String): String? = try {
@@ -147,13 +148,13 @@ qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { err
 fun testBuildProblem(numbered: Boolean, value: (String) -> String): String? {
     if (!numbered || value("erpServer").isEmpty()) return null
     val empty = listOf(
-        "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl", "erpChatAlertsApp",
+        "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl", "erpChatAlertsApp",
         "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
     ).filter { value(it).isEmpty() }
     return if (empty.isEmpty()) null else "A test build with its own number (erpVersionCode) goes to people's phones and needs these private settings, empty now: $empty"
 }
 
-testBuildProblem(testVersionCode != null && !production) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
+testBuildProblem(testVersionCode != null) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
 
 /**
  * Why this build must not be made, or null (P331; the owner, 22 Dec 2026): a build with a server ([server]) sends phone
@@ -223,7 +224,7 @@ tasks.register("checkProductionGuard") {
         }
         // P387: a numbered test build with a server and an empty chat, mail or alert value is refused, naming the setting only.
         val phoneTest = listOf(
-            "erpServer", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl",
+            "erpServer", "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl",
             "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
         ).associateWith { "set" }
         check(testBuildProblem(true) { phoneTest[it].orEmpty() } == null) { "Test build guard: complete values are enough" }
@@ -589,6 +590,8 @@ gradle.taskGraph.whenReady {
     }
     // P331: an app that is really made (test builds too), not the unit tests alone.
     if (allTasks.any { it.project == project && Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name) }) {
+        // P387: a numbered app goes to people's phones: without a server it reaches nothing (all private settings forgotten).
+        if (testVersionCode != null && providers.gradleProperty("erpServer").getOrElse("").isEmpty()) throw GradleException("A test build with its own number needs erpServer, empty now")
         reportsContactProblem(providers.gradleProperty("erpServer").getOrElse(""), providers.gradleProperty("erpReportsContact").getOrElse(""))?.let { throw GradleException(it) }
     }
 }
@@ -788,7 +791,10 @@ tasks.register("checkReleaseContents") {
         check(!sameContents(forged, apk)) { "checkSignedApk's comparison misses a changed entry whose CRC was kept" }
         // checkSignedApk's tools, tried on this unsigned APK: apksigner refuses it, aapt2 reads its version.
         check(runTool(tool(tools, "apksigner"), "verify", "--min-sdk-version", "$minSdk", apk.path).first != 0) { "apksigner accepts an unsigned APK: checkSignedApk cannot rely on it" }
-        check(badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
+        val badging = runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second
+        val label = Regex("""^application-label:'(.*)'""", RegexOption.MULTILINE).find(badging)?.groupValues?.get(1)
+        check(label != null && label.endsWith(" TEST") == (testNumber != null)) { "Only the phone test's release has TEST after its name (P387); this one is called ${label ?: "nothing"}" }
+        check(badgingVersion(badging) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
         val sample = "Signer #1 certificate SHA-256 digest: " + "ab".repeat(32) + "\nSigner (minSdkVersion=33) certificate SHA-256 digest: " + "CD".repeat(32) + "\n"
         check(signerDigests(sample) == setOf("ab".repeat(32), "cd".repeat(32))) { "checkSignedApk misreads apksigner's signer lines" }
         // Release plan section 1: MAJOR.MINOR.PATCH (each part two digits at most) and versionCode by the formula; "-test"

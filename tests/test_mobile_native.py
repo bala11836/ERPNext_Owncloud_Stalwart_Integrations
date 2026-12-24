@@ -2543,7 +2543,7 @@ class MobileNativeTests(unittest.TestCase):
         without it 10000 and 1.0.0-test. P387 (24 Dec 2026): a release that is not a production release takes it too;
         a production release keeps MAJOR*10000 + MINOR*100 + PATCH, untouched."""
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
-        # The property is read once, checked (digits only, above 10000, Android's ceiling) and used only for debug.
+        # The property is read once, checked (digits only, above 10000, Android's ceiling) and never used for a production release.
         self.assertEqual(build.count('erpVersionCode"'), 1)
         self.assertIn('val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->', build)
         self.assertIn('require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000)', build)
@@ -2551,7 +2551,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(uses, [
             'val testSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"',
             'val testRelease = !production && testVersionCode != null',
-            'testBuildProblem(testVersionCode != null && !production) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }',
+            'require(!production || testVersionCode == null) { "erpVersionCode is for test builds only: never together with erpProduction" }',
+            'testBuildProblem(testVersionCode != null) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }',
+            'if (testVersionCode != null && providers.gradleProperty("erpServer").getOrElse("").isEmpty()) throw GradleException("A test build with its own number needs erpServer, empty now")',
             'onVariants { variant -> if (variant.buildType == "debug" || testRelease) testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }',
             'val testNumber = testVersionCode.takeIf { testRelease }',
         ])
@@ -2567,7 +2569,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (testRelease) {', release)
         self.assertIn('if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res")', build)
         self.assertTrue((NATIVE / 'app/src/testRelease/res/drawable/ic_launcher_foreground.xml').is_file())
-        for name in ('erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):
+        for name in ('erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):
             self.assertIn(f'"{name}"', build.split('fun testBuildProblem(')[1].split('\n}\n')[0])
         self.assertIn('versionCode = 10000\n        versionName = "1.0.0"\n', build)
         self.assertIn('check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2])))', build)

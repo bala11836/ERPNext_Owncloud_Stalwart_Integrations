@@ -1621,7 +1621,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   `MAJOR*10000 + MINOR*100 + PATCH` (1.0.0 = 10000), never reused, never lowered; a way back is a new, higher number
   with the old code. Every build that is not a production release says `-test` after it (`1.0.0-test`): test builds
   always, a release built without `-PerpProduction=true` as well. A file whose version ends in `-test` is never
-  published; nor is one that says `-test.<number>`. `checkReleaseContents` checks that name and number agree.
+  published on production's download page; nor is one that says `-test.<number>`. `checkReleaseContents` checks that name and number agree.
   A test build may carry its own number (owner, 21 Dec 2026): `-PerpVersionCode=<digits, above 10000>` (the caller
   computes 100000000 + minutes since 1 Jan 2026 UTC) gives a debug build that `versionCode` and the name
   `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
@@ -1631,8 +1631,8 @@ Decided by Claude under the project rule "decide tooling yourself":
   number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It is
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
   release key, which only the key holder has, and `checkSignedApk` refuses every file whose version says `-test`.
-- **A test build with its own number** (debug or release) that has a server stops when a sign-in, chat, mail or alert setting
-  is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
+- **A test build with its own number** (debug or release) stops without a server, together with `-PerpProduction=true`, and
+  when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
   settings, and neither page could open. `checkProductionGuard` tries it with each of them empty.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).

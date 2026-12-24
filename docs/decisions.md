@@ -15503,13 +15503,14 @@ check themselves in keep their existing workflows.
 - **Before:** the test phones had a debug build. It was larger, held made-up practice mails, and had been built without the
   chat and mail settings: neither page could open, and nothing had stopped it.
 - **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
-  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number and a server stops when a sign-in,
-  chat, mail or alert setting is empty.
+  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, and when the
+  app's ID or a sign-in, chat, mail or alert setting is empty.
 - **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
   release has another key, held by the owner's side alone, and the check of a signed production file now refuses "-test"
   anywhere in the version, not only at its end.
 - **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
-  first and gets this build as an update.
+  first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
+  before the update.
 - **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
   receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
 - **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `checkReleaseContents`,

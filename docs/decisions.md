@@ -15771,7 +15771,7 @@ check themselves in keep their existing workflows.
   worker that day is one rule for recording and for cancelling a day. So who verified an earlier version of an entry of that day, or
   took a face capture of the worker that the project manager rejected, does not cancel it either. The closed exception of a cancel
   starts no notice to HR, and an older problem of the cancelled entry is no day to record, so it starts no new notice to HR. The
-  daily reminder of that problem, while it is open, stays until the project manager closes it. The worker's notice read in Frappe's
+  reminder of that problem, while it is open, stays until the project manager closes it. The worker's notice read in Frappe's
   own bell is read in the Inbox too.
 - **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
   presence rule sees no check-in. The SOP says to do it after the shift.

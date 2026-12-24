@@ -103,7 +103,7 @@ internal fun DocumentPage(
     val back = { if (!sending) onBack() }
     val held = heldDecision(setOf(ApprovalDocument.AMEND), name)
     // Once the outbox finished it, the page is read again and nothing said before stays (as ExceptionsScreen).
-    WhenHeldEnds(held) { said = null; again++ }
+    WhenHeldEnds(held, sending, kept = said?.second?.kept == true) { said = null; again++ }
     var askingFile by remember { mutableStateOf<DocFile?>(null) }
     BackHandler(onBack = back)
     LaunchedEffect(again) {

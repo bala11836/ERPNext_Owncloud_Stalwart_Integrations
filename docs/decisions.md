@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
+
+- **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
+  client becomes one more module in it, next to the phone app (`mobile-native`) and the thin client (`thinclient`).
+  Asked "Do you want to keep one repository with the Windows client as a module, and should I add the one-module
+  download tool to the list?", the owner answered "go" (24 December 2026). This keeps the owner's principle "Prefer one
+  modular repository so others can reuse a single module."
+- **Why:** the phone app and the server change their contract together, in one pull request that is tested as one;
+  the Windows client reuses the thin client's parts (LocalSend, the allowed-sites list, the sign-in) without a copy;
+  and one client-identity check, one public copy of the working agreements, one work list and one set of guides and
+  SOPs serve all parts. Picking one part already works: `modules.json` gives every file to exactly one module, with
+  its dependencies, tests and upstream licences (`tests/test_module_manifest.py`), and each module README says how to
+  reuse it on its own. The checks already run per part (the app build runs only when the app changes).
+- **Considered and set aside:** a public and a private repository for each of the phone app, the thin client and the
+  Windows client. **Revisit if** outside contributors work on one part only, one part's checks or releases hold the
+  others up, or one part needs another licence.
+- **Next (P375, built only on the owner's "build"):** a small tool that takes one module and the modules it depends
+  on out of `modules.json` as a download, so a single part can be taken without the rest.
+- **Where:** `README.md` (Modules); `modules.json`; no manual step: it keeps the repository as it is and changes no workflow. AI-assisted by Claude Code.
+
 ### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
 
 - **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
@@ -341,6 +361,40 @@ discussion that led to a decision is not repeated here.
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
 
+### Phone app: the reports' notice names the daily speed record and is shown once more (P336, owner and the MD, 23 December 2026)
+
+- **Decided:** the owner, #225, 23 December 2026 ("go as recommended", to each point; for this one): "yes to the sentence
+  'Once a day it also sends how fast the app worked: times, sizes and counts only.', and to showing the notice once more to
+  people who already tapped OK." The MD, the same day, to the sentence: "ok".
+- **The sentence as built, agreed word for word by both on 23 December 2026** (the MD: "I recommend yes, ok", #225,
+  comment 7988782154; the owner: "go as recommended", comment 7989826150; his condition: this change comes after the
+  one that brought the speed records, and `speed_record` stays off until it is in): "Once a day it also sends how fast
+  the app worked: which parts of the app you used, when, how long they took, how much data they used and if they
+  failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No
+  names of other people, no places and no amounts of money are in it." It replaces the one above and one between them
+  ("which parts of the app you used, when, and how long they took. No names of people and no amounts are in it."),
+  neither ever released. Why: they did not name every field that is sent (#225, comments 7988660185 and 7988716404).
+- **What:** the sentence is the second one of the notice of P331; nothing else in it changed. The phone keeps a second
+  yes beside the one of P331 (`speed-notice` beside `reports-notice`); the notice is due until that second one is there,
+  and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until
+  a sign-out. More's "Reporting on" line names the speed record only while it is on for the person (their OK and
+  `speed_record`); before, it looked at the OK alone, which nothing could give.
+- **Until the new OK:** no speed record is taken or sent, and nothing measured before it is recorded later: a call on
+  its way at the OK, or a queue item tapped before it, gives no record (`On.from`, `SpeedRecord.madeSince`; an item whose
+  time cannot be told gives none either).
+- **Our proposal, to be confirmed by the owner:** the phone reports of a person who had tapped OK before go on until the
+  new OK. They read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK
+  sends neither, as before.
+- **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The
+  setting is not changed here; its default is yes. The owner switches it off with no, or for one person with
+  `speed_record_people_off`. Switched to yes later, it begins without a new notice for everyone who tapped this OK.
+- **Alternatives:** holding the phone reports back too until the new OK (a crash in between would go unreported, with
+  nothing new to agree to about them); a version number in place of the second yes (a kept value to convert, for the same effect).
+- **Where:** `mobile-native/app/.../Account.kt` (`reportsNoticeDue`, `reportsNoticeRead`, `speedAllowed`),
+  `WelcomeScreen.kt`; guides [the phone app](guides/phone-app.md), [reports from phones](guides/test-phone-reports.md);
+  SOP `docs/sop/test-phone-reports.md`; tests `AccountTest`, `ScreensTest`, `SpeedTest`, `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.
+
 ### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
 
 - **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
@@ -356,7 +410,7 @@ discussion that led to a decision is not repeated here.
 - **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
   in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
   older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
-  file beside them (a keyed hash of the person, a day, a count) is not.
+  file beside them (a keyed hash of the person, a day, a count, when the recording began) is not.
 - **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
   itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
 - **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
@@ -364,9 +418,13 @@ discussion that led to a decision is not repeated here.
 - **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
   sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
   recorded, written or sent; the sign-out's one last try is for the reports alone.
-- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
-  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
-  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **On the wipe's path (23 December 2026):** `PhoneReports.forget` tries each deletion a second time. A speed record still
+  being written while the wipe empties the folder kept that folder from going, and the person would have read that the
+  sign-out is not finished. The reports' own files had the same gap. Two tries, no more: what then stays still counts as
+  not finished, and the wipe runs again at the next start, as before (P323).
+- **The notice, settled on 23 December 2026** (its own entry above): it was open here, because the notice of 22 December
+  did not name this record and an OK on it allows none (`Account.speedAllowed`). Since that change a person's own OK on
+  the new text, with `speed_record` yes for them (its default), is what switches the recording on.
 - **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
   never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
 - **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch

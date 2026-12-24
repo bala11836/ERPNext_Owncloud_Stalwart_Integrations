@@ -18,8 +18,8 @@ discussion that led to a decision is not repeated here.
   within `decision_signature_seconds`, once (a drawing by its request ID, a walk by its session). A suspended key, a day
   away, the key phone and today's check-in count as for every approval. Too late, or with a time that cannot be used,
   the zone is kept as `Proposed`.
-- **Release condition:** the app that knows this server's contract fingerprint must reach the phones before the server
-  is updated, or together with it. An older app stops recording crossings of the site's edge when it first gets a start
+- **Release condition:** the new app is installed **and opened** on the phones before the server is updated, or at the
+  latest together with it; it knows this server's contract fingerprint. An older app stops recording crossings of the site's edge when it first gets a start
   answer with the fingerprint it does not know, and records again only when the new app is installed **and opened**.
   Crossings in between are never recorded; times already kept on the phone are still sent.
 - **Not covered:** a circle (it already carries a signed decision), the corner way and the pages of an invited project

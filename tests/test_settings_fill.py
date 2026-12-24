@@ -354,7 +354,7 @@ class Fill(unittest.TestCase):
         self.assertEqual([row['ref_doctype'] for row in self.rows], ['Mail Check Settings'])
 
     def test_an_empty_text_that_set_a_whole_page_aside_no_longer_does(self):
-        """The one case where something that applies changes. A number of Notification Service Settings stored as empty
+        """The rare case where something that applies changes. A number of Notification Service Settings stored as empty
         text is read as 0, which is out of range, and then the page's defaults apply instead of all its saved values.
         Filled, the saved values apply again."""
         page = 'Notification Service Settings'

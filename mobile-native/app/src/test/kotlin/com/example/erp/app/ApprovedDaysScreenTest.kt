@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.ApprovedDays
 import com.example.erp.core.Attendance
+import com.example.erp.core.DayWords
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Format
 import com.example.erp.core.Palette
@@ -185,9 +186,14 @@ class ApprovedDaysScreenTest {
         shown("Worker 21")
         assertEquals("20", listed.last()["start"])
         val reads = listed.size
-        tap("Day later")
+        compose.openCalendar()
+        compose.assertBlocked(today.plusDays(1), open = today, today = today)
+        compose.closeCalendar()
         assertEquals("not past today", reads, listed.size)
-        tap("Day earlier")
+        val picked = today.minusDays(3)
+        compose.pickDays(today, picked)
+        compose.waitUntil(WAIT_MS) { listed.last()["day"] == picked.toString() && listed.last()["start"] == "0" }
+        tap(DayWords.YESTERDAY)
         compose.waitUntil(WAIT_MS) { listed.last()["day"] == today.minusDays(1).toString() && listed.last()["start"] == "0" }
         absent("Worker 21")
         compose.onNodeWithContentDescription("Back").performClick()

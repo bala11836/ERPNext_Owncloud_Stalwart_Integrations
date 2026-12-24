@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
+import com.example.erp.core.DayWords
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
 import com.example.erp.core.Holiday
@@ -505,7 +506,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
     fun send(sent: LeaveForm) {
         if (asking || sending || me == null || page != HrPage.FORM) return
         trouble = null
-        signed("Ask for ${Inbox.short(sent.type.orEmpty())}: ${MyHr.span(sent.from!!, sent.to!!)}") {
+        signed("Ask for ${Inbox.short(sent.type.orEmpty())}: ${MyHr.span(sent.from!!, sent.to!!, MyHr.halfDayOf(sent).takeIf { sent.halfDay })}") {
             sending = true
             val id = draft.requestId
             scope.launch {
@@ -699,7 +700,7 @@ private fun HomeParts(
 }
 
 /** R2: what HR shows when the admin switched asking for leave in the app off (B32). No other way is pointed to. */
-/** R3: how far back "Earlier month" goes when the months are read one by one. */
+/** R3: how far back the month chips go when the months are read one by one. */
 private const val EARLIEST_MONTHS = 24L
 
 /** R3: a server without `my_attendance`'s `month`: older check-ins than its newest 100; no other way is pointed to. */
@@ -731,8 +732,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
         }
     }
     // Only a month that exists is offered: no button at either end that does nothing.
-    if (at < months.lastIndex) OutlineButton("Earlier month", { at++ })
-    if (at > 0) OutlineButton("Later month", { at-- })
+    MonthChips(months, at.coerceIn(months.indices), today, { at = it })
     val month = if (!byMonth) HrRead.month(entries, shownMonth) else when (val got = read?.takeIf { it.first == shownMonth }?.second) {
         null -> return Status(StatusKind.WAIT, "Reading ${MyHr.month(shownMonth)}.")
         // A server without `month` (before P237): the newest 100 only, said as such.

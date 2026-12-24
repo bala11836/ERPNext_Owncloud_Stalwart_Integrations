@@ -18,7 +18,9 @@ class ApprovedDaysTest {
 
     @Test
     fun cd1TheServerHasThem() {
-        for (c in listOf("6b6a70fde74a", "5d0e217dae26")) assertTrue(c, ApprovedDays.server(c)) // P24's own, and merged with #457
+        // P24's own, merged with #457, and with one fingerprint for a new zone (dae1d1feaab7, which has no cancel).
+        for (c in listOf("6b6a70fde74a", "5d0e217dae26", "2e05b45a4edb")) assertTrue(c, ApprovedDays.server(c))
+        assertFalse(ApprovedDays.server("dae1d1feaab7"))
         assertFalse("#457 before P24", ApprovedDays.server("f23f9c9640d5"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(ApprovedDays.CONTRACTS))
         assertTrue("newer: tried, the server decides", ApprovedDays.server("ffffffffffff"))

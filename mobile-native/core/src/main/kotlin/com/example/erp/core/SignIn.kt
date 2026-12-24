@@ -79,7 +79,8 @@ import java.util.Base64
  * |     |                                                            | the phone; after a restart the phone's clock is a first check only: | |
  * |     |                                                            | too long by it shows nothing kept (Busy) until the start answer     | |
  * |     |                                                            | decides by the server's own time (offline, B46 shows nothing first);| |
- * |     |                                                            | every start answer counts as a use; any ending of a sign-in clears  | |
+ * |     |                                                            | every start answer is checked, only one an opening asked for counts | |
+ * |     |                                                            | as a use (not the open app's own); any ending of a sign-in clears | |
  * |     |                                                            | it, so signing in again: in                                         | |
  * | B46 | no start answer for `offline_lock_hours` (1 to 24)         | nothing kept is shown: Busy, then "Try again" (the sign-in stays).  | AccountTest b46 |
  * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |
@@ -527,6 +528,10 @@ object SignIn {
         "6b6a70fde74a",
         // 24 Dec 2026 (additive): 5d0e217dae26, P24 (6b6a70fde74a, and the shift on the worker's cancelled day) merged with P315 on P364, P349 and P298 (#457, f23f9c9640d5); both sides kept.
         "5d0e217dae26",
+        // 24 Dec 2026 (additive): dae1d1feaab7, one fingerprint for a new zone and its approval (#225) on f23f9c9640d5.
+        "dae1d1feaab7",
+        // 24 Dec 2026 (additive): 2e05b45a4edb, P24 (5d0e217dae26) merged with one fingerprint for a new zone and its approval (dae1d1feaab7); both sides kept.
+        "2e05b45a4edb",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

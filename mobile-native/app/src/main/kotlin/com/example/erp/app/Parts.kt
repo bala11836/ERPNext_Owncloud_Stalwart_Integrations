@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -115,10 +114,12 @@ fun IconTile(icon: Int, modifier: Modifier = Modifier, tint: Color = Look.Accent
 
 /** A short status word in a rounded tint, always with its mark, so it never depends on colour alone. */
 @Composable
-fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier) {
+fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier, icon: Int? = null) {
     Surface(modifier, shape = RoundedCornerShape(Look.Chip), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = kind.color()) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(kind.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            // b132: the designer's pills carry a line icon before the words in place of the mark; as large as the words.
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 16.sp.toDp() }))
+            else Text(kind.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Text(word, style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -283,24 +284,31 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
 @Composable
-fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true) {
+fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true, icon: Int? = null) {
     Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2)) {
+        // b132: the designer's icon before the words (the fingerprint on a decision), as large as the words.
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)
         if (forward) Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.padding(start = 10.dp))
     }
 }
 
-/** A second, quieter button. [danger] is for an action that takes something away; it never sits beside the main button. */
+/**
+ * A second, quieter button. [danger] is for an action that takes something away; it never sits beside the main button.
+ * b132: [icon] before the words; [quiet]: the look's line as its edge and the ink as its words (the designer's neutral
+ * "Remind me later"), 48 dp high.
+ */
 @Composable
-fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
-    val ink = if (danger) Look.Bad else Look.Accent
+fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: Int? = null, quiet: Boolean = false) {
+    val ink = if (danger) Look.Bad else if (quiet) Look.Ink else Look.Accent
     OutlinedButton(
         onClick,
-        modifier.fillMaxWidth().heightIn(min = Look.Touch),
+        modifier.fillMaxWidth().heightIn(min = if (quiet) Look.Tap else Look.Touch),
         shape = RoundedCornerShape(Look.Touch / 2),
-        border = BorderStroke(2.dp, ink),
+        border = BorderStroke(if (quiet) Look.LineWidth else 2.dp, if (quiet) Look.Line else ink),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
     ) {
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -334,14 +342,13 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), modifier, color = Look.Accent, style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp)
 }
 
-/** The large fingerprint mark in soft rings. A picture only: the phone shows its own fingerprint box. */
+/**
+ * A page's picture (P386): small and plain, never on a filled square, so nobody takes it for a button. A fingerprint is
+ * never drawn as a page's picture: Android's own box shows where the sensor is.
+ */
 @Composable
-fun FingerprintMark(modifier: Modifier = Modifier) {
-    Box(modifier.size(196.dp).background(Look.Soft.copy(alpha = 0.45f), CircleShape), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(150.dp).background(Look.Soft, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_fingerprint), contentDescription = null, modifier = Modifier.size(92.dp), tint = Look.Accent)
-        }
-    }
+fun PageMark(icon: Int, modifier: Modifier = Modifier) {
+    Icon(painterResource(icon), contentDescription = null, modifier = modifier.size(32.dp), tint = Look.Accent)
 }
 
 /** A setting with its explanation. The whole row is the switch, so it is easy to hit and is read out as one thing. */

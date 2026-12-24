@@ -10,9 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.erp.core.ApprovedDays
+import com.example.erp.core.DayWords
 import com.example.erp.core.EntryState
 import com.example.erp.core.Exceptions
-import com.example.erp.core.Format
 import com.example.erp.core.HrWrites
 import com.example.erp.core.ListRow
 import com.example.erp.core.Part
@@ -60,8 +60,7 @@ internal fun ApprovedDaysPage(server: ServerHrPeople, writes: ServerAdminLists, 
     AdminPage({ if (chosen != null) chosen = null else onLeave() }, ApprovedDays.TITLE) {
         Text(ApprovedDays.MEANS, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         Text(site.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-        // ponytail: day by day; the calendar page replaces these buttons once it is on this branch.
-        Stepper("Day", Format.date(day), "Day earlier", "Day later", { day = day.minusDays(1) }, { if (day.isBefore(today)) day = day.plusDays(1) })
+        DayPick("Day", day, today, DayWords.markChips(today), { !it.isAfter(today) }, DayWords.MARK_NOT_FUTURE, { day = it })
         PagedRows(days, R.drawable.ic_person, ApprovedDays.EMPTY, onOpen = { opened = it }, pill = StatusKind.OK to EntryState.APPROVED.word)
     }
 }

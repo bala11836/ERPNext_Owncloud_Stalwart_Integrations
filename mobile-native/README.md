@@ -78,6 +78,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
     P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
     unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
     (one try counted per door change, planned only in front, nothing runs while locked).
+  - `StartAgain` (24 Dec 2026): the open, unlocked app asks for the start answer by itself, so Chat, Mail and the kept
+    copies hidden by the offline hours (B46) come back without an unlock: when the network is back, at half of the hours,
+    and past them at Recovery's passes (`MainActivity.askStart`); before the hours by itself at most once in 5 minutes; never
+    while the network is known to be lost. From half of the hours on, with the network up and no answer, it asks every 5
+    minutes while it is in front. A failed question changes nothing on the screen; an answer works as at an
+    unlock, but is no use of the app (S34): it checks `key_unused_days` and does not renew them. An unlock's own question waits for one on its way and then goes (`OneAtATime`).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -1007,7 +1013,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
-  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
+  (W20), or the walk is cancelled. With a typed reason, a person who may approve zones signs the zone's approval with
+  the same fingerprint (`core` `ZoneApproval`, `AppKey` `BOUNDARY_APPROVE`; only where `zones` answers
+  `approve_signed`; #225): the question names the zone, the site, the area, the time and the whole reason, these go as
+  they were signed at every resend, and a new name asks for a new fingerprint. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
 - **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
@@ -1021,7 +1030,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
   the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
   its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
-  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
+  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A typed reason lets
+  the same fingerprint approve the zone, as for a walk (`DRAWN_ZONE_APPROVE`, `unformat-drawn-zone-approve-v1`). A drawn zone counts
   for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,
   `counts`); the server confirms it when its drawer or the project manager checks in inside it, or by a corner walk
   (`start` with `confirm`, not offered by the app yet).
@@ -1076,9 +1086,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Add a receiver phone" (`number_check_receiver_add`: the person's sign-in address, the SIM's number), "Switch off"
   and "Switch on again" (`number_check_receiver_remove`, `_add` with the row's own person), each with a reason of 5 to
   1,000 characters, signed with the fingerprint and sent once per request ID (since b113 a signed decision, `act` and
-  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer). The receiver's own part (S6 option A,
+  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer).
+  **While this version cannot hear number checks** (`ReceiversScreen` `hears` is false) the page says "This version of the
+  app cannot receive number checks.", shows a receiver that is on as "Switched on" (never "In use" or silent) and offers
+  only "Switch off". The receiver's own part (S6 option A,
   b88; `core` `NumberReceiver`, `app` `ReceiverScreen.kt`): "Receive number checks" under More, only while `bootstrap`
-  `granted` holds `number_receiver` and someone is signed in. On opening, the phone makes its own receiver key
+  `granted` holds `number_receiver` and someone is signed in. **In this version the page only says "This version of the
+  app cannot receive number checks.": the app hears no SMS** (Play Protect blocks an install from a web
+  page when the SMS permission is declared), so it makes no key there and never checks in (`ReceiverScreen` `hears` is
+  false; a check-in would tell the server that the phone works). What follows is
+  kept unused; a way without the permission is being looked at.
+  On opening, the phone makes its own receiver key
   (`number-receiver`: EC P-256 in StrongBox or the trusted environment, no fingerprint, so a locked phone can sign;
   apart from every other key) over the server's challenge, registers it with its attestation chain
   (`number_check_receiver_key_challenge`, `_register`), and checks in signed (`number_check_receiver_beat`:
@@ -1086,16 +1104,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in `NumberReceiverTest`), on the server's time, again every `every_s` while the page is open. A key the server does
   not know is made and registered again once by itself, a challenge that ran out is asked again once; a wrong clock, a
   phone that failed the check and no connection are said in plain words. The key goes at sign-out, a different person
-  and the lock's erase. The SMS side (`app` `ReceiverInbox.kt`, plan of 6 Dec sections 2-3): `RECEIVE_SMS` only (never
-  reading older messages, never sending, never the default SMS app), asked only on this page by a tap on "Allow
-  messages", with Android 13's restricted-settings steps while it is missing. The listener `SmsIn` is off in the
-  manifest, reachable only by the phone's telephony (`BROADCAST_SMS`, the action checked in code), switched on only by a
-  start answer that lists `number_receiver` and off by every other one, every wipe and sign-out. Each SMS is looked at
-  once in memory: only one that begins with the word, a space and a code (RV-S2) is kept, sealed in its own file of the
+  and the lock's erase. The SMS side (`app` `ReceiverInbox.kt`): nothing calls `heard` now. An SMS is looked at once in
+  memory: only one that begins with the word, a space and a code (RV-S2) is kept, sealed in its own file of the
   safe while the app is open (in memory while locked), at most 20, none older than 24 hours; every other message is
   dropped on the spot. Each is handed over (`number_check_receive`) signed by the receiver key under its own request ID,
   the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
-  check-in, while the app is open. The page says only how many wait. A sealed list that cannot be read is never replaced by the
+  check-in, while the app is open; messages an earlier version kept go at the next start answer. Every start answer
+  without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. A sealed list that cannot be read is never replaced by the
   next message: the page asks before it is removed, and new ones are sealed beside it until then (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
@@ -1336,7 +1351,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   apps (permission `SYSTEM_ALERT_WINDOW`, their own switch, offered on the Alerts screen) the same full page opens
   then too: only for an approval the phone did not know yet or a reminder the person asked for, never during a
   call, at most once a minute. The app draws nothing over other apps. Phones without that setting keep the banner.
-  "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default), rings at every hour of the day and repeats until nothing waits;
+  "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default). One thing is reminded of at most twice (P320): the first rings when asked, the
+  second, set by itself, only from 07:00 to 21:00; then it stays under "Needs you now" as overdue. The list's own reminder (several things) is held the same way: twice for the same waiting things, the second by day;
   it is kept by the phone's alarm service and set again after a restart (permission `RECEIVE_BOOT_COMPLETED`). Rejected items and chat messages use the normal sound, mail and notices
   none; each kind has the phone's own switch. An alert
   decides nothing: a tap opens the app behind its fingerprint lock (asked again after 3 minutes away, by default) and shows the place. A lost key
@@ -1355,9 +1371,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   entry, the in-app line, the full page) says "Open this on the web for now." with "Open the web" (the server in the
   phone's browser) and "OK", instead of opening nothing; a place this person's roles or modules hide says "This is
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
-  The tests arrive through the phone's alarm service, so they also come when the app was closed. The phone cannot ask
-  "what waits for me" before a reminder rings again, so "Remind me" stays in test builds: a real build's full page and
-  banner offer "Open" and "Stop" (stop the ringing; the alert stays in the list), and the server's own reminders come.
+  The tests arrive through the phone's alarm service, so they also come when the app was closed. "Remind me" is in every
+  build (P320); after the second reminder the full page and the banner offer "Stop" in its place (stop the ringing; the
+  alert stays in the list). The server's own reminders come besides.
   **Where each kind of signal leads (b11):** `approval`, `verify` and `returned` with one thing waiting open that item
   in Inbox by its mark (an attendance entry opens on the phone, "Returned before 1 December" says HR closes
   it, other kinds say in plain words that they stay in the list until the app can open them; never the web, b114); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
@@ -1675,7 +1691,9 @@ build already; the MASVS review is plan step 4).
 ### Permissions in the release
 
 The merged release manifest asks for exactly these (the app's own ID is written APP); `checkReleaseContents` fails
-when one is added or removed without its line here.
+when one is added or removed without its line here. No SMS or MMS permission, notification listener or accessibility
+service, also not from a library: Google Play Protect then blocks the install from the download page. The task
+`checkDebugInstallsFromTheWeb` / `checkReleaseInstallsFromTheWeb` stops the build before an APK or a bundle with one is written.
 
 | Permission | Why |
 |:--|:--|
@@ -1695,7 +1713,6 @@ when one is added or removed without its line here.
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
-| `android.permission.RECEIVE_SMS` | Only on a phone the admin made a number-check receiver, asked on its screen by a tap: the company's number-check messages are handed over; every other message stays on the phone |
 | `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
 | `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
 | `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |

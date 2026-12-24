@@ -518,7 +518,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('MessageDigest', reports)
         self.assertIn('const val REST_SHORT_MS = 15L * 60 * 1000', reports)
         self.assertIn('text.lowercase(java.util.Locale.ROOT).toByteArray()', reports)
-        self.assertIn('keep(context, who, report, e = e, still = still)', reports)
+        self.assertIn('keep(context, who, report, e = e, auto = auto, still = still)', reports)
         self.assertIn('if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return', reports)
         self.assertIn('readExits(app, me.who, e = e) { epoch.get() == e && me.now() == me.made }', reports)
         self.assertIn('e: Int = epoch.get(), still: () -> Boolean) {', reports)
@@ -528,6 +528,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val PUSH_GAP_MS = 10L * 60 * 1000', reports)
         self.assertIn('private val FINAL = setOf(400, 413, 417)', reports)
         self.assertIn('PhoneReports.ReportingNote()', main['AppFrame.kt'])
+        # P388 (the owner's review of #562): where pay, bank details or a document's amounts show, or may show, a report the
+        # app takes by itself has no picture. A new such page carries the mark too; none of these loses it.
+        self.assertEqual({n: main[n].count('NoErrorPicture()') for n in sorted(main) if 'NoErrorPicture()' in main[n] and n != 'Parts.kt'},
+                         {'ApprovalDocumentPage.kt': 1, 'CockpitCards.kt': 1, 'DocListPage.kt': 1, 'FileOpen.kt': 1, 'HrScreen.kt': 1,
+                          'ServerApprovals.kt': 1, 'ServerHr.kt': 2, 'ServerInbox.kt': 1})
         # The owner, 10:38Z: the parts that work as keys are blanked, always, no switch; marked by the screens themselves.
         self.assertIn('for (key in KeyFields.now()) canvas.drawRect(', screens)
         self.assertNotRegex(screens + reports, r'blankKeys|keyScreen')

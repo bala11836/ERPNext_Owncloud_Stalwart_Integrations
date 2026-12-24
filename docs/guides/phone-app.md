@@ -260,6 +260,18 @@ For the first 3 months the release app sends the app team a report of its own st
 - **When it sends:** after a crash or freeze, at the next start; and when the server sends a data message whose only
   field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
+- **By itself at an error, in test versions only** (P388; the owner and the MD, 24 December 2026): when a red error sentence
+  is in view, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10
+  minutes and the same sentence not twice in an hour. A request has its own 10 minutes. The server keeps and counts such a
+  report apart (kind `error`), and it neither pushes another one out nor makes one wait, there or on the phone. The picture is drawn
+  from the app's own views, as for a request: faces and mail ARE in it, only the key fields are blacked out. It goes
+  without a picture where pay, bank details or a document's amounts show or may show (payslips, pay, approvals, whole
+  documents, card lists, sums on Cockpit, amounts in Inbox, opened files; the mark `NoErrorPicture`), where the page is not
+  known, and when the page with the error was left before the drawing. An open mail, a chat room, a task's notes and the
+  rows "For my information" are in the picture (open, for the owner). A request has its picture there too. When the two
+  limits cannot be kept on the phone, nothing is sent.
+  The sentence is only in the picture; the phone keeps a keyed hash of it for that hour. A red state (a rejected leave,
+  alerts blocked) sends none.
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
   unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);

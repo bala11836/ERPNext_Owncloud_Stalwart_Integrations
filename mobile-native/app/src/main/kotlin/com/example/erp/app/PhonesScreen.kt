@@ -371,7 +371,7 @@ private fun PhonePage(
         val steps = AdminLists.steps(phone)
         val again = kept
         answer?.let { (kind, words) -> Notice(kind, words) }
-        blocked?.lines?.forEach { Status(if (it.ok) StatusKind.OK else StatusKind.BAD, it.words) }
+        blocked?.lines?.forEach { Status(if (it.ok) StatusKind.OK else StatusKind.BAD, it.words, report = true) }
         when {
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)

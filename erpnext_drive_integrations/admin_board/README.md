@@ -21,6 +21,14 @@ is assisted by AI agents (Claude Code).
 - `desk.py`: the Desk menu entry, only for those administrators.
 - `../www/admin-board.html`, `../www/admin_board.py`: the page (`/admin-board`), with no form and no script.
 - `../public/app-logos/admin.svg`: the gear.
+- The admin console (`/admin-console`), read only:
+  - `console.py`: `needs_you` (seven queues, each read on its own) and `job_map`; `jobs.py`: the eight groups, no Frappe.
+  - `console_settings.py`: `settings` and `impact` (what one new value would do; saves nothing); `setting_facts.py`: topic,
+    example and "when it counts" of each setting.
+  - `console_history.py`: `history`, put together from the settings versions, Frappe's change history, the computer changes
+    and the Activity Log. `scope` is all, setting, person or site; `next` is the `cursor` of the next page.
+  - `../www/admin-console.html`, `../www/admin_console.py`, `../public/admin_console/`: the page and its views.
+  - Refusal codes: those of `custom_hr/computer_changes.py`, and `scope_unknown`, `cursor_invalid`.
 
 ## Requirements
 
@@ -37,7 +45,8 @@ links are the inbox's `cloud_alerts.links`. The board shows the five newest open
 
 `tests/test_admin_board.py`: the counts and rows on plain data, and the real module on a fake site (who is refused
 before anything is read, device totals, a control server that is down, the gear shown to administrators only, and
-that the page has no form or script).
+that the page has no form or script). `tests/test_admin_console_*.py`: each call on a fake site, and the page's scripts in
+Node (skipped without Node).
 
 ## Reuse
 

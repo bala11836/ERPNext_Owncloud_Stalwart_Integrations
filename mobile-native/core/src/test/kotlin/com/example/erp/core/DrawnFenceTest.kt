@@ -279,6 +279,13 @@ class DrawnFenceTest {
         assertEquals("Contains modified Copernicus Sentinel data 2026", DrawnFence.siteMap(mapFields)!!.credit)
         assertEquals("Contains modified Copernicus Sentinel data 2025, processed", DrawnFence.credit("Contains modified Copernicus Sentinel data 2025, processed", "2026"))
         assertEquals("Contains modified Copernicus Sentinel data", DrawnFence.credit(null, null))
+        // On the map: one short line naming each source of the whole credit; never a source that is not in it.
+        val sentinel = "Contains modified Copernicus Sentinel data 2026"
+        assertEquals("Copernicus Sentinel 2026", DrawnFence.shortCredit(sentinel))
+        val buildings = "$sentinel; Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)"
+        assertEquals("Copernicus Sentinel 2026, Microsoft buildings", DrawnFence.shortCredit(buildings))
+        assertEquals("Copernicus Sentinel 2026, Microsoft buildings, © OpenStreetMap contributors", DrawnFence.shortCredit("$buildings; © OpenStreetMap contributors (ODbL)"))
+        for (other in listOf("Contains modified Copernicus Sentinel data", "Another picture", "")) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
     }
 
     @Test

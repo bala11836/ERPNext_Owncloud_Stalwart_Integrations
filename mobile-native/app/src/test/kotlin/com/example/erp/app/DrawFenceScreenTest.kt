@@ -512,9 +512,11 @@ class DrawFenceScreenTest {
     @Test
     fun theCreditAndThePhotoDateAreOnTheMap() {
         show(StandIn(square))
-        shown("Contains modified Copernicus Sentinel data 2026")
+        shown("Copernicus Sentinel 2026")
         shown("Photo from")
         tap("Map data")
+        shown("Contains modified Copernicus Sentinel data 2026")
+        shown("Copernicus Sentinel 2026")
         shown(MAP_SOURCES)
         shown(DrawnFence.ROUGH)
         tap("Map place 1")
@@ -582,7 +584,7 @@ class DrawFenceScreenTest {
         show(TouchMap)
         waitFor("Corners: 0")
         fun touch(text: String) = reach(compose.onAllNodesWithText(text, substring = true).onFirst()).performTouchInput { click() }.also { compose.waitForIdle() }
-        touch(siteMap.credit)
+        touch(DrawnFence.shortCredit(siteMap.credit))
         compose.onNodeWithText("Site A").performTouchInput { click() }
         touch("Map data")
         touch(MAP_BLOCKS.take(20))
@@ -593,6 +595,26 @@ class DrawFenceScreenTest {
         touch("Map data")
         compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), 4.dp.toPx())) }
         shown("Corners: 1")
+    }
+
+    /** With the long credit of a real file (464 characters covered two thirds of the map on a phone, 24 Dec 2026). */
+    @Test
+    @Config(qualifiers = "w384dp-h853dp")
+    fun theCreditIsASmallChipClearOfTheMapsButtons() {
+        val long = "Contains modified Copernicus Sentinel data 2026; Building footprints: Microsoft; " + "ground ".repeat(55)
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = long))
+        show(TouchMap)
+        shown("Copernicus Sentinel 2026, Microsoft buildings")
+        val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
+        val chip = compose.onNodeWithText("Copernicus Sentinel 2026, Microsoft buildings").fetchSemanticsNode().boundsInRoot
+        val strip = with(compose.density) { 76.dp.toPx() }
+        assertTrue("the chip takes ${map.bottom - chip.top} of ${map.height} px", map.bottom - chip.top < map.height / 3)
+        assertTrue("the buttons' strip stays free", chip.right <= map.right - strip)
+        tap("Map data")
+        shown(long.take(60))
+        shown(MAP_SOURCES)
+        shown(MAP_BLOCKS)
+        compose.onNodeWithText("Map data").assertIsDisplayed()
     }
 
     private fun roomForTheMap() {

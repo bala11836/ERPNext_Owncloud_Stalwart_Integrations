@@ -1012,8 +1012,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
   buildings, without names; each may be missing. A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
-  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
-  the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
+  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit, in
+  one short line naming each source, is always on a solid panel over the map, the whole of it under "Map data"; the photo's date is there while the
+  photo is shown. Then the zone's name, one fingerprint ("Sign the fence",
   its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
   `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
   for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,

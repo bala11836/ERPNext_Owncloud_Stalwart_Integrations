@@ -400,13 +400,14 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                 }
                 if (ready.fromCopy) Text("No signal: the map saved on this phone.", style = MaterialTheme.typography.bodySmall, color = Look.Ink)
             }
-            MapPanel(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
+            MapPanel(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = MAP_BUTTONS, bottom = 12.dp)) {
                 var sources by remember { mutableStateOf(false) }
-                // Words taller than the map scroll; the buttons under them always stay in reach.
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(DrawnFence.shortCredit(ready.map.credit), style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                // Words taller than the map scroll; the short credit and the buttons always stay.
+                if (sources) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(ready.map.credit, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
-                    if (sources) Text(MAP_SOURCES, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
-                    if (sources && ready.shapes?.buildings != null) Text(MAP_BLOCKS, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                    Text(MAP_SOURCES, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                    if (ready.shapes?.buildings != null) Text(MAP_BLOCKS, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PanelButton("Map data") { sources = !sources }

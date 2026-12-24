@@ -49,7 +49,8 @@ import kotlin.math.cos
  * |     |                                                            | size_bytes, sha256, credit; anything missing or damaged:   |
  * |     |                                                            | not ready ("The site map is not ready yet.")               |
  * | F18 | the picture's credit                                       | the server's `credit`; none: "Contains modified Copernicus |
- * |     |                                                            | Sentinel data <year of scene_date or made_at>"             |
+ * |     |                                                            | Sentinel data <year of scene_date or made_at>"; on the map |
+ * |     |                                                            | one short line, the whole text under "Map data"            |
  * | F19 | the margin and the after-drawing line                      | `drawn_zones` `margin_m` said in metres; after saving:     |
  * |     |                                                            | [CONFIRM_ON_SITE]                                          |
  * | F16 | a walked boundary's points                                 | the same checks as F4-F7 ([FenceShape.problem]); the walk  |
@@ -306,6 +307,17 @@ object DrawnFence {
     /** F18: the picture's credit, as the Copernicus licence asks; [day] the picture's date (or the map's). */
     fun credit(server: String?, day: String?): String = server?.trim()?.takeIf { it.isNotEmpty() }
         ?: ("Contains modified Copernicus Sentinel data" + (day?.trim()?.take(4)?.takeIf { y -> y.length == 4 && y.all(Char::isDigit) }?.let { " $it" } ?: ""))
+
+    /**
+     * F18: the credit in one short line for the map itself, naming each source; the whole [credit] stands under "Map data".
+     * A credit without the Sentinel line and its year is shown whole.
+     */
+    fun shortCredit(credit: String): String {
+        val year = Regex("Contains modified Copernicus Sentinel data (\\d{4})").find(credit)?.groupValues?.get(1) ?: return credit
+        return listOfNotNull(
+            "Copernicus Sentinel $year", "Microsoft buildings".takeIf { "Microsoft" in credit }, "© OpenStreetMap contributors".takeIf { "OpenStreetMap" in credit },
+        ).joinToString(", ")
+    }
 
     /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
     fun marginWords(limits: FenceShape.Limits): String? =

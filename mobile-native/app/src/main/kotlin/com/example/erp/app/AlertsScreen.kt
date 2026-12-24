@@ -63,6 +63,8 @@ class AlertActions(
     val askBattery: () -> Unit = {},
     /** P334: the battery card's two buttons: true opens this app's settings, false is "Not now". */
     val batteryCard: (settings: Boolean) -> Unit = {},
+    /** P382: the app's own page about alerts was answered: true leads to the phone's question, false is "Not now". */
+    val askAlerts: (allow: Boolean) -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -156,7 +158,7 @@ const val NO_ADDRESS = "This phone gets no alert address from Google. Alerts can
 
 /** Under the part whose button opened no settings page ([AlertsView.noPage]); any later button clears it. */
 @Composable
-private fun NoPage(view: AlertsView, part: Fix) {
+internal fun NoPage(view: AlertsView, part: Fix) {
     if (view.noPage == part) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
 }
 

@@ -129,14 +129,19 @@ class RingActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // P382: a real approval's page stays in front of the phone's own test, which rings on in its own entry.
+        if (!test && intent.getBooleanExtra(AlertCenter.TEST, false)) return
         setIntent(intent)
         read() // a newer alert replaces the page
     }
 
     private fun stop() {
-        AlertCenter.stopRing(this, slot)
+        silence()
         finish()
     }
+
+    /** P382: the phone's own test stops only its own ring, never a real approval's. */
+    private fun silence() = if (test) AlertCenter.stopTest(this) else AlertCenter.stopRing(this, slot)
 
     private fun remind() {
         // A test is not something to be reminded of; a real build offers no reminder yet (AlertCenter.remindOffered).
@@ -149,7 +154,7 @@ class RingActivity : ComponentActivity() {
     internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)
 
     private fun open(start: InboxJump.Start) {
-        AlertCenter.stopRing(this, slot)
+        silence()
         val keyguard = getSystemService(KeyguardManager::class.java)
         val go = {
             startActivity(openIntent(start))

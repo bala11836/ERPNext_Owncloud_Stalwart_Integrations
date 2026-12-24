@@ -363,7 +363,7 @@ class TheScript(unittest.TestCase):
         seen = self.last([('tab', 'people'), ('wait', 301)], listed=(LISTED, 'never'))
         self.assertEqual((seen['say'], seen['main']), (HIDDEN, 'Show again'))
         seen = self.last([('tab', 'people'), ('wait', 5)], listed=({'late': 3, 'then': LISTED}, PEOPLE))
-        self.assertIn('Search by name', seen['main'])
+        self.assertIn('Person <b>One</b>', seen['main'], 'the people stay')
         self.assertNotIn('Late after', seen['main'])
 
 

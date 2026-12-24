@@ -333,6 +333,7 @@ internal fun ReportsNotice(test: Boolean, contact: String, onOk: () -> Unit) = P
 
 internal val REPORTS_NOTICE = listOf(
     "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+    "Once a day it also sends how fast the app worked: which parts of the app you used, when, how long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it.", // P336, 23 Dec 2026: docs/decisions.md
     "Passwords, invitation links and codes are blacked out.",
     "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
     "The app never sends pictures of other apps.",

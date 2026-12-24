@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.example.erp.core.About
@@ -29,6 +32,7 @@ import com.example.erp.core.Slot
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -163,6 +167,7 @@ class ServerInboxTest {
                 "FAE-2" -> entry("FAE-2", "Worker Two", review = true, verifies = false, revision = revision)
                 "FAE-3" -> entry("FAE-3", "Worker Three", review = false, verifies = true, revision = 5)
                 "FAE-4" -> entry("FAE-4", "Worker Four", review = true, verifies = false, revision = 1)
+                "FAE-5" -> entry("FAE-5", "Worker Five", review = true, verifies = false, revision = 1)
                 "FAE-8" -> Reply.Answer(200, fields = entry("FAE-8", "PM Eight", review = false, verifies = false, revision = 6).fields +
                     mapOf("state" to "Approved", "checkout_outside_fence" to "1", "check_out_time" to "2026-12-01 18:00:00"))
                 "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
@@ -170,9 +175,9 @@ class ServerInboxTest {
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites, "contract" to bootContract))
             // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
-            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
+            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to (sheetRows ?: """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
                 "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
-                "location_missing": 0, "face_chosen_by": null}]"""))
+                "location_missing": 0, "face_chosen_by": null}]""")))
             com.example.erp.core.Exceptions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             com.example.erp.core.Exceptions.DETAIL -> Reply.Answer(200, fields = mapOf(
                 "name" to "FAX-7", "kind" to "Rejection", "opened_at" to "2026-12-02 09:00:00", "site" to "Site A", "entry" to "FAE-7", "employee_name" to "Worker Seven",
@@ -207,6 +212,337 @@ class ServerInboxTest {
             com.example.erp.core.Notices.ITEMS -> noticesReply ?: Reply.Answer(404)
             else -> Reply.Answer(404)
         }
+    }
+
+    /** The site's sheet with every warning field; null: the older server's one row. */
+    @Volatile
+    private var sheetRows: String? = null
+
+    /** Worker Two, ready at [revision], and Worker Four, who has a warning; [five]: Worker Five too, with one, to open for another reading. */
+    private fun readyAndWarned(revision: Int, without: String = "", five: Boolean = false) = listOfNotNull(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1), Triple("FAE-5", "Worker Five", 1).takeIf { five }).filter { it.first != without }.joinToString(",", "[", "]") { (name, worker, rev) ->
+        """{"name": "$name", "employee_name": "$worker", "site": "SITE-A", "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY",
+            "attendance_status": "Present", "revision": $rev, "can_review": true""" +
+            com.example.erp.core.SheetReview.WARNING_FIELDS.joinToString("") { """, "$it": ${if (name != "FAE-2" && it == "location_missing") 1 else 0}""" }.replace(""""face_chosen_by": 0""", """"face_chosen_by": null""").replace(""""hand_photo_check": 0""", """"hand_photo_check": null""") + "}"
+    }
+
+    /** S22: the sheet's list scrolled to its end, so its button may be used. */
+    private fun toEnd() {
+        val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction())
+        for (i in lists.fetchSemanticsNodes().indices) lists[i].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        compose.waitForIdle()
+    }
+
+    /** The sheet open, Worker Two rejected, Worker Four's own page opened; [meanwhile]; then Back to the sheet. */
+    private fun rejectThenOpenTheWarnedOne(meanwhile: () -> Unit = {}) {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[1]).performClick() // the warned one comes first
+        waitFor("Will be rejected")
+        tap("Open Worker Four")
+        waitFor("I have looked at everything above")
+        absent("Will be rejected")
+        meanwhile()
+        val reads = read.count { it.method == com.example.erp.core.SheetReview.APPROVALS }
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.SheetReview.APPROVALS } > reads }
+        waitFor("Look at these first")
+    }
+
+    /** S18: the sheet is off the screen while a worker's own page is open; the Reject chosen before is still there after it. */
+    @Test
+    fun s18_aRejectIsStillChosenAfterAnotherWorkersOwnPage() {
+        rejectThenOpenTheWarnedOne()
+        shown("Will be rejected")
+        absent("Will be approved")
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(1)
+        assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Reject"}]""", sent.single().args["names"])
+        assertEquals("Site A: reject 1 (Worker Two)", signed.single())
+    }
+
+    /** S18: the rejected entry changed meanwhile: said on its row, not approved in the step; rejected again it goes with its new revision. */
+    @Test
+    fun s18_aRejectedEntryThatChangedIsNeverApprovedInTheStep() {
+        rejectThenOpenTheWarnedOne { sheetRows = readyAndWarned(4) }
+        shown(Approvals.CHANGED)
+        absent("Will be approved")
+        absent("with your fingerprint")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        absent(Approvals.CHANGED)
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(1)
+        assertEquals("""[{"name":"FAE-2","revision":4,"decision":"Reject"}]""", sent.single().args["names"])
+    }
+
+    /** S20: someone else decided the rejected worker meanwhile: named with the sentence; nothing is left to send. */
+    @Test
+    fun s20_aRejectedWorkerDecidedBySomeoneElseIsNamed() {
+        rejectThenOpenTheWarnedOne { sheetRows = readyAndWarned(3, without = "FAE-2") }
+        shown("Worker Two")
+        shown(Approvals.CHANGED)
+        absent("with your fingerprint")
+    }
+
+    /** Worker Four rejected in the sheet, then approved on the own page, answered with [answer]; back on the sheet with [then], where the entry is gone. */
+    private fun rejectThenDecideOnTheOwnPage(answer: Reply, then: String = readyAndWarned(3, without = "FAE-4")) {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3, five = "FAE-5" in then)
+        answers += answer
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick() // the warned one
+        waitFor("Will be rejected")
+        tap("Open Worker Four")
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Back to the list")
+        sheetRows = then
+        tap("Back to the list")
+        waitFor("Ready to approve")
+    }
+
+    /** Another reading of the sheet, now with [rows]: Worker Five's own page opened and left. */
+    private fun readAgainWith(rows: String) {
+        tap("Open Worker Five")
+        waitFor("I have looked at everything above")
+        sheetRows = rows
+        val reads = read.count { it.method == com.example.erp.core.SheetReview.APPROVALS }
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.SheetReview.APPROVALS } > reads }
+        waitFor("Ready to approve")
+    }
+
+    /**
+     * S21 (the Opus review of f9a3780f): the approval kept on the phone, the worker still in the list: shown as kept, not
+     * rejected by the step; sent by the outbox and gone at the next reading, it is not called someone else's work.
+     */
+    @Test
+    fun s21_aWorkerWithAKeptDecisionStaysOutOfTheStep() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            // Another decision kept already: its line at the bottom takes room on this small screen.
+            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+            onSent = { if (it.method == Approvals.REVIEW) box.keepDecision(it.method, it.args, it.args["request_id"]!!, "eyJ1Ijoi.MEUCIQ") }
+            rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true), then = readyAndWarned(3, five = true))
+            shown("Worker Four")
+            shown(com.example.erp.core.SignedDecision.KEPT)
+            absent("Will be rejected")
+            absent("Open Worker Four")
+            absent(Approvals.CHANGED)
+            box.forget()
+            readAgainWith(readyAndWarned(3, without = "FAE-4", five = true))
+            absent("Worker Four")
+            absent(Approvals.CHANGED)
+            toEnd()
+            tap("Approve 1 with your fingerprint")
+            waitSent(2)
+            assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Approve"}]""", sent.last().args["names"])
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** S21: no clear answer and nothing kept, the worker still in the list: the Reject from before does not come back by itself. */
+    @Test
+    fun s21_aWorkerPerhapsDecidedIsNotRejectedByTheStep() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true), then = readyAndWarned(3, five = true))
+        shown("Open Worker Four")
+        absent("Will be rejected")
+        absent(Approvals.CHANGED)
+        shown("Approve 1 with your fingerprint")
+        readAgainWith(readyAndWarned(3, without = "FAE-4", five = true))
+        absent("Worker Four")
+        absent(Approvals.CHANGED)
+    }
+
+    /** S20: a lost answer that is not kept: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aLostAnswerOnTheOwnPageIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = false))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20, SD15: 0 hours: a lost answer comes as the phone's own `phone_not_kept`: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aDecisionThatMayNotBeKeptIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(com.example.erp.core.SignedDecision.onlyWithSignal(Reply.NoConnection("timeout", sent = true), 0))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20: `signature_used` says the decision is still being carried out: perhaps done, so the worker is not named. */
+    @Test
+    fun s20_aDecisionStillBeingCarriedOutIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(409, "Used", mapOf("code" to com.example.erp.core.SignedDecision.USED)))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** The sheet open and seen to its end; Worker Two, who has no warning, rejected on the page an alert opened, answered with [answer]; back on the sheet. */
+    private fun rejectTheCleanOneFromAnAlert(answer: Reply) {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3)
+        answers += answer
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Will be approved")
+        toEnd()
+        tapAlert(approve)
+        waitFor("I have looked at everything above")
+        tap("I have looked at everything above")
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Back to the list")
+        tap("Back to the list")
+        waitFor("Look at these first")
+        toEnd()
+        // Still listed: decided alone again or rejected again; the step has nothing to approve.
+        shown("Open Worker Two")
+        absent("Will be approved")
+        absent("with your fingerprint")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        // Undone, the worker is decided alone again, not approved.
+        tap("Undo")
+        compose.waitForIdle()
+        absent("Will be rejected")
+        absent("Will be approved")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(2)
+        assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Reject"}]""", sent.last().args["names"])
+    }
+
+    /** S21: rejected on an alert's page, never in the sheet; no answer came: the step does not approve the worker. */
+    @Test
+    fun s21_aCleanWorkerPerhapsRejectedFromAnAlertIsNotApprovedByTheStep() = rejectTheCleanOneFromAnAlert(Reply.NoConnection("timeout", sent = true))
+
+    /** S21, SD15: the same where the phone may not keep the decision. */
+    @Test
+    fun s21_aCleanWorkerRejectedFromAnAlertAndNotKeptIsNotApprovedByTheStep() =
+        rejectTheCleanOneFromAnAlert(com.example.erp.core.SignedDecision.onlyWithSignal(Reply.NoConnection("timeout", sent = true), 0))
+
+    /** Large text or a low screen, with the outbox's line at the bottom: a Reject can be undone, the end reached and the button used. */
+    private fun rejectUndoAndSend() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            assertTrue(box.keepDecision(Approvals.REVIEW, mapOf("name" to "FAE-9", "decision" to "Approve", "revision" to "1", "request_id" to "req-0"), "req-0", "eyJ1Ijoi.MEUCIQ"))
+            signedContract = "0d1b73eaf3e8"
+            sheetRows = readyAndWarned(3)
+            show()
+            goTo = Place.INBOX
+            compose.waitForIdle()
+            waitFor("Approve a site's attendance")
+            tap("Approve a site's attendance")
+            waitFor("Ready to approve")
+            shown("Saved on this phone, 1 waiting to send.")
+            reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+            waitFor(com.example.erp.core.SheetReview.REJECT_FINAL)
+            reach(compose.onNode(hasText("Undo") and hasClickAction())).assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            absent("Will be rejected")
+            reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+            waitFor("Will be rejected")
+            compose.onNode(hasText("Approve 1, reject 1, with your fingerprint") and hasClickAction()).assertIsNotEnabled()
+            toEnd()
+            reach(compose.onNode(hasText("Approve 1, reject 1, with your fingerprint") and hasClickAction())).assertIsDisplayed().assertIsEnabled().performClick()
+            waitSent(1)
+            assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Approve"},{"name":"FAE-4","revision":1,"decision":"Reject"}]""", sent.single().args["names"])
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun s22_theStepWorksOnALowPhoneAtDoubleFontSize() = rejectUndoAndSend()
+
+    @Test @Config(sdk = [35], qualifiers = "w360dp-h800dp", fontScale = 2.0f) fun s22_theStepWorksOnAPhoneAtDoubleFontSize() = rejectUndoAndSend()
+
+    @Test @Config(sdk = [35], qualifiers = "w915dp-h412dp-land") fun s22_theStepWorksOnAPhoneHeldSideways() = rejectUndoAndSend()
+
+    /** A normal phone keeps the designer's look: the headline and the bar stay in view, whatever the list shows. */
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp")
+    fun s16_onANormalPhoneTheHeadlineAndTheBarStayInView() {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3, five = true)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        for (scrolled in listOf(false, true)) {
+            if (scrolled) toEnd()
+            compose.onNodeWithText("Approve a site's attendance").assertIsDisplayed()
+            compose.onNode(hasText("Approve 1 with your fingerprint") and hasClickAction()).assertIsDisplayed()
+        }
+    }
+
+    /** S20: the sign-in had ended, nothing was saved: gone, the worker is named. */
+    @Test
+    fun s20_aDecisionWithoutASignInStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(401))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
+    }
+
+    /** S20: the person decided the rejected worker on the own page: the sheet does not call it someone else's. */
+    @Test
+    fun s20_aRejectedWorkerDecidedOnTheOwnPageIsNotNamed() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(200, fields = mapOf("name" to "FAE-4", "state" to "Approved", "revision" to "2")))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20: kept on the phone, it goes by itself: gone from the list may be the person's own work. */
+    @Test
+    fun s20_aDecisionKeptOnThePhoneIsNotCalledSomeoneElses() {
+        rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = true))
+        absent(Approvals.CHANGED)
+        absent("Worker Four")
+    }
+
+    /** S20 (the owner's agent, 22 December 2026): the decision on the own page was refused, so it settled nothing: gone, the worker is named. */
+    @Test
+    fun s20_aRefusedDecisionOnTheOwnPageStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "not_ready")))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
+    }
+
+    /** S20: refused as not safe, nothing left the phone: gone, the worker is named. */
+    @Test
+    fun s20_aDecisionThatNeverLeftThePhoneStillNamesTheWorker() {
+        rejectThenDecideOnTheOwnPage(Reply.Unsafe("certificate"))
+        shown("Worker Four")
+        shown(Approvals.CHANGED)
     }
 
     /** P325: `team_tasks.inbox.items`' answer; null: 404. */
@@ -250,8 +586,12 @@ class ServerInboxTest {
     /** The top of the row that carries [text], so the order of the rows can be checked. */
     private fun top(text: String) = compose.onNode(hasText(text, substring = true) and hasClickAction()).fetchSemanticsNode().positionInRoot.y
 
+    /** What the phone does as a decision is sent (the outbox keeping it). */
+    @Volatile
+    private var onSent: (Call) -> Unit = {}
+
     private val writer = Transport { method, args, _ ->
-        sent += Call(method, args)
+        sent += Call(method, args).also { onSent(it) }
         gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to args["name"], "state" to "Approved"))
     }
@@ -306,7 +646,7 @@ class ServerInboxTest {
 
     private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false, exceptions: Boolean = false) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         compose.setContent {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
@@ -330,6 +670,10 @@ class ServerInboxTest {
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+
+    /** P315: the signed-in server's contract (none: not known). */
+    @Volatile
+    private var signedContract: String? = null
 
     /** b125 (R9): a row returned before 1 December carries its state word, never "Needs fix"; the calm foot says nothing else waits, and reads again. */
     @Test
@@ -495,7 +839,7 @@ class ServerInboxTest {
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
     @Test
     fun t9_teamRequestsNoneOnlyForFrappesNoSuchCall() {
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         teamReply = Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.team_requests", frappe = true)
         assertEquals(emptyList<Any>(), server.teamRequests())
         teamReply = Reply.Answer(404, "Not found", frappe = true)
@@ -509,7 +853,7 @@ class ServerInboxTest {
     /** S4: "more may wait" only after a full answer read now; an unreadable or absent list resets it. */
     @Test
     fun s4_moreMayWaitIsResetWhenTheListIsNotReadFull() {
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
             """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
         }))
@@ -656,12 +1000,13 @@ class ServerInboxTest {
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
     @Test
     fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
+        signedContract = "0d1b73eaf3e8"
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
-        waitFor("Approve a whole sheet")
-        tap("Approve a whole sheet")
-        waitFor("Decide these one by one")
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Approve these on their own page")
         absent("Approve all")
         tap("Open Worker Two")
         waitFor("I have looked at everything above")
@@ -670,7 +1015,18 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
-    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a whole sheet". */
+    /** P315 (the owner's agent, 20 Dec 2026): a server before the one-step sheet, or one not read: each entry on its own page. */
+    @Test
+    fun p315_noOneStepSheetFromAnOlderServer() {
+        signedContract = "020a21ee72f5"
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to approve")
+        absent("Approve a site's attendance")
+    }
+
+    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a site's attendance". */
     @Test
     fun b80_noWholeSheetButtonWithoutAnAttendanceApproval() {
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
@@ -678,7 +1034,7 @@ class ServerInboxTest {
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Attendance to verify")
-        absent("Approve a whole sheet")
+        absent("Approve a site's attendance")
     }
 
     /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
@@ -1159,6 +1515,33 @@ class ServerInboxTest {
         waitFor("If the worker worked on 01-Dec, record it before payroll.")
         absent("Disk full")
         tap(com.example.erp.core.Notices.OPEN)
+        waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
+        compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
+    }
+
+    /** P325: the tap that opens the problem takes Inbox off the screen; the notice is marked read also when no IO thread was free until then. */
+    @Test
+    fun p325_aNoticeIsMarkedReadAlsoWhenInboxIsGoneBeforeTheCallBegins() {
+        noticesReply = Reply.Answer(200, fields = mapOf("inform" to """[{"key": "log/N1", "kind": "notice", "subject": "A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it before payroll.",
+            "doctype": "Field Attendance Exception", "name": "FAX-7", "reason": "supervisor_mistake", "at": "2026-12-02T09:00:00", "unread": true}]"""))
+        show(exceptions = true)
+        goTo = Place.INBOX
+        waitFor("If the worker worked on 01-Dec, record it before payroll.")
+        val threads = maxOf(64, Runtime.getRuntime().availableProcessors()) // all that Dispatchers.IO has
+        val busy = java.util.concurrent.CountDownLatch(threads)
+        val free = java.util.concurrent.CountDownLatch(1)
+        try {
+            repeat(threads) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { busy.countDown(); free.await(60, java.util.concurrent.TimeUnit.SECONDS) }
+            }
+            assertTrue("every IO thread is busy", busy.await(30, java.util.concurrent.TimeUnit.SECONDS))
+            tap(com.example.erp.core.Notices.OPEN)
+            waitFor("Reading the problem.") // the next page is there, and it cannot read yet either
+            absent(com.example.erp.core.Notices.HEADING)
+            assertTrue("not sent yet", sent.none { it.method == com.example.erp.core.Notices.READ })
+        } finally {
+            free.countDown()
+        }
         waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
     }

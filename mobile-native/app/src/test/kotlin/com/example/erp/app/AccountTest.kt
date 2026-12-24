@@ -338,6 +338,7 @@ class AccountTest {
         val address = account.begin()!!
         server.challenge = param(address, "code_challenge")
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        reportThreadDone()
     }
 
     /** A fingerprint match: the key is there and the app is open. */
@@ -348,6 +349,15 @@ class AccountTest {
     }
 
     private fun signedInAndOpen(server: Pretend, tracer: Tracer = Tracer()): Account = account(server, tracer = tracer).also { signIn(it, server); open(it) }
+
+    /**
+     * P331: the sign-in's own report thread has ended. It asks for the app's one account, which these tests keep apart from
+     * theirs: a late one made a second account, and with a sign-out's mark there that one wiped the phone in the middle of the test.
+     */
+    private fun reportThreadDone() = Thread.getAllStackTraces().keys.filter { it.name == "phone-report-start" }.forEach {
+        it.join(10_000)
+        assertFalse("the sign-in's report thread has ended", it.isAlive)
+    }
 
     /** The server ends the sign-in: it accepts no token and renews none. The next call finds out. */
     private fun serverEndsIt(server: Pretend, account: Account) {
@@ -5211,6 +5221,11 @@ class AccountTest {
         return account
     }
 
+    /** P331: the mark of a sign-out the app was closed in. */
+    private fun closedAtTheMark() {
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+    }
+
     private fun failedStarts() = plain(Account.WIPING)[Account.FAILED_STARTS]
 
     /** P323, the erase button: not after the sign-out nor 1 or 2 failed starts, after 3 and every one after it; a wipe that finishes ends it and the count. */
@@ -5364,7 +5379,7 @@ class AccountTest {
     fun p323_aSignOutClosedBeforeItsWipeIsCountedAndNotOfferedEarly() = Pretend().use { server ->
         fun closedInTheSignOut() {
             signedInAndOpen(server)
-            app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+            closedAtTheMark()
             Account.wipeStepFault = { if (it == 3) throw Broken() }
         }
         closedInTheSignOut()
@@ -5645,8 +5660,11 @@ class AccountTest {
     /** The [i]th report's ID, in the form [HttpTransport] takes for a tracking number (16 to 80; a real one is a UUID). */
     private fun reportId(i: Int) = "report-000000000$i"
 
-    /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
-    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
+    /**
+     * P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. The
+     * last sending has time enough for a slow computer; a test about the app's limit (5 s) sets its own [limitMs].
+     */
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { 60_000L }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
         if (read) noticeRead()
         val lockBefore = PhoneReports.lock
         val limitBefore = PhoneReports.lastSendMs
@@ -5670,7 +5688,7 @@ class AccountTest {
         }
     }
 
-    /** The person signed in has read the reports' notice, in a build that names whom to ask. */
+    /** The person signed in has read the reports' notice (its text before P336), in a build that names whom to ask. */
     private fun noticeRead() {
         Account.reportsContact = CONTACT
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
@@ -5742,6 +5760,7 @@ class AccountTest {
      */
     @Test
     fun p331_aSlowServerHoldsTheSignOutNoLongerThanTheLimit() = Pretend().use { server ->
+        assertEquals("the limit in the app, as decided on 22 December 2026", 5_000L, PhoneReports.lastSendMs())
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
         withReports(limitMs = { until("the report is at the server") { server.gateWaits.get() == 1 }; 1L }) { lock ->
@@ -5829,7 +5848,7 @@ class AccountTest {
         signedInAndOpen(server)
         val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
         val before = one.get(null)
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        closedAtTheMark()
         var failed = 0
         val failing = object : android.content.ContextWrapper(app) {
             override fun getApplicationContext(): Context = this
@@ -5865,7 +5884,7 @@ class AccountTest {
         signedInAndOpen(server)
         val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
         val before = one.get(null)
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        closedAtTheMark()
         val failing = object : android.content.ContextWrapper(app) {
             override fun getApplicationContext(): Context = this
             override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
@@ -5927,7 +5946,7 @@ class AccountTest {
         account.reportsNoticeRead()
         assertFalse(account.reportsNoticeDue(contact))
         Account.reportsContact = contact
-        assertFalse("P336: today's text does not name the speed records, so its OK allows none", Account.speedAllowed(app))
+        assertTrue("P336: the text names the speed records, so its OK allows them", Account.speedAllowed(app))
         Account.reportsContact = ""
         // The next start of the app, and the same person signing in again after the server ended the sign-in.
         val later = account(server)
@@ -5943,6 +5962,60 @@ class AccountTest {
         signIn(later, server)
         assertEquals("b@example.com", person(later.door))
         assertTrue(later.reportsNoticeDue(contact))
+    }
+
+    /**
+     * P336 (the owner and the MD, 23 Dec 2026): who tapped OK on the notice before it named the speed records sees it once
+     * more. Until then no speed is recorded; the reports, which that person read about, go on.
+     */
+    @Test
+    fun p336_anOkOnTheOldNoticeIsAskedOnceMore() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead() // as the app before kept it
+        assertTrue("shown once more", account.reportsNoticeDue())
+        assertFalse("no speed record before the new OK", Account.speedAllowed(app))
+        assertEquals("the reports go on", account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        account.reportsNoticeRead()
+        assertFalse("only once", account.reportsNoticeDue())
+        assertTrue(Account.speedAllowed(app))
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+    }
+
+    /** P336: the tap on OK itself begins the recording, only while the setting is yes; a call on its way at the tap is not in it. */
+    @Test
+    fun p336_theOkBeginsTheRecordingOnlyWhileTheSettingIsYes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val working = { Thread.getAllStackTraces().keys.any { it.name == "phone-report-start" } }
+        until("the start's own look ends") { !working() }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val settings = SettingsInUse.now
+        SpeedCatcher(app).use { speed ->
+            fun call() = Speed.begin("frappe.ping", java.util.UUID.randomUUID().toString())
+            fun rowsAfterTheOk(yes: Boolean): Int {
+                speed.noticed(false)
+                speed.start(record = false)
+                SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, yes)!!
+                val onItsWay = call()
+                account.reportsNoticeRead()
+                until("the OK's own work ends") { !working() }
+                Speed.ended(onItsWay)
+                Speed.ended(call())
+                Speed.flush(waitMs = 5_000)
+                return speed.files().sumOf { it.name.split("-")[1].toInt() }
+            }
+            try {
+                one.set(null, account)
+                assertEquals("the setting is no", 0, rowsAfterTheOk(false))
+                assertEquals("the call begun after the OK", 1, rowsAfterTheOk(true))
+            } finally {
+                until("nothing runs on") { !working() }
+                SettingsInUse.now = settings
+                one.set(null, before)
+            }
+        }
     }
 
     /**

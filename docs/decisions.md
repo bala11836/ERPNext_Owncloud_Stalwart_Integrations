@@ -4,6 +4,81 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
+
+- **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
+  client becomes one more module in it, next to the phone app (`mobile-native`) and the thin client (`thinclient`).
+  Asked "Do you want to keep one repository with the Windows client as a module, and should I add the one-module
+  download tool to the list?", the owner answered "go" (24 December 2026). This keeps the owner's principle "Prefer one
+  modular repository so others can reuse a single module."
+- **Why:** the phone app and the server change their contract together, in one pull request that is tested as one;
+  the Windows client reuses the thin client's parts (LocalSend, the allowed-sites list, the sign-in) without a copy;
+  and one client-identity check, one public copy of the working agreements, one work list and one set of guides and
+  SOPs serve all parts. Picking one part already works: `modules.json` gives every file to exactly one module, with
+  its dependencies, tests and upstream licences (`tests/test_module_manifest.py`), and each module README says how to
+  reuse it on its own. The checks already run per part (the app build runs only when the app changes).
+- **Considered and set aside:** a public and a private repository for each of the phone app, the thin client and the
+  Windows client. **Revisit if** outside contributors work on one part only, one part's checks or releases hold the
+  others up, or one part needs another licence.
+- **Next (P375, built only on the owner's "build"):** a small tool that takes one module and the modules it depends
+  on out of `modules.json` as a download, so a single part can be taken without the rest.
+- **Where:** `README.md` (Modules); `modules.json`; no manual step: it keeps the repository as it is and changes no workflow. AI-assisted by Claude Code.
+
+### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
+
+- **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
+  copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
+- **Why:** main had no kept copy of the jars yet, because a copy was saved only at the end of a green run. Besides, a
+  pull request whose run found no exact copy saved its own, 1.6 GB for Gradle's downloads (five of the seven copies
+  kept on 24 December were such ones). No other pull request can read it, while GitHub keeps 10 GB per repository and
+  removes the copies used least recently, so it can push main's copies out.
+- **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
+  the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
+  itself is retried as the jars' is.
+- **Not changed:** every checksum check, the keys, what is built and when.
+- **Cost and limits:** a pull request that changes the build files downloads the difference, and one that changes the
+  list of jars downloads all of them, in each of its runs until it is merged; it does not reuse its own earlier build
+  results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
+  copy of Gradle's downloads is saved only by the last one.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
+
+- **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the
+  company's signed settings set `lock.idle_minutes` to 120, its maximum. The session ends after `web.idle_minutes`
+  (60) without input, and both count the same idle time (`tclock.due`), so the screen never locks by itself; the
+  session ends first, as before. Win+L still locks, and unlocks with the person's passkey.
+- **Why:** on a thin client the passkey usually comes from the phone by scanning a QR code; the owner wants unlocking
+  without that until the company phone app can unlock in one tap (lock.phone_unlock, still off).
+- **Replaces, for now,** the 15-minute idle lock of 21-22 December 2026 (entry "the session lock, unlocked with the
+  person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
+  setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
+- **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
+
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
@@ -104,6 +179,18 @@ discussion that led to a decision is not repeated here.
   the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
 - **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
   "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **With a decision per worker (P315, #457):** each worker is told by the decision chosen for that worker: a rejection the
+  server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
+  entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
+  1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
+  every entry was decided as you chose. ..." (agreed: owner, 24 December 2026, "1-9, go as recommended"). On the page itself the line about
+  workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
+  chose" for both kinds together (agreed: owner, 24 December 2026, "1-9, go as recommended"); for approvals only it is unchanged.
+- **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
+  a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
+  not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its
+  first answer. A kept step belongs to the phone's outbox with its request ID: signed again after it ended, it is a new
+  request.
 - **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
   sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
@@ -200,6 +287,40 @@ discussion that led to a decision is not repeated here.
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
 
+### Phone app: the reports' notice names the daily speed record and is shown once more (P336, owner and the MD, 23 December 2026)
+
+- **Decided:** the owner, #225, 23 December 2026 ("go as recommended", to each point; for this one): "yes to the sentence
+  'Once a day it also sends how fast the app worked: times, sizes and counts only.', and to showing the notice once more to
+  people who already tapped OK." The MD, the same day, to the sentence: "ok".
+- **The sentence as built, agreed word for word by both on 23 December 2026** (the MD: "I recommend yes, ok", #225,
+  comment 7988782154; the owner: "go as recommended", comment 7989826150; his condition: this change comes after the
+  one that brought the speed records, and `speed_record` stays off until it is in): "Once a day it also sends how fast
+  the app worked: which parts of the app you used, when, how long they took, how much data they used and if they
+  failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No
+  names of other people, no places and no amounts of money are in it." It replaces the one above and one between them
+  ("which parts of the app you used, when, and how long they took. No names of people and no amounts are in it."),
+  neither ever released. Why: they did not name every field that is sent (#225, comments 7988660185 and 7988716404).
+- **What:** the sentence is the second one of the notice of P331; nothing else in it changed. The phone keeps a second
+  yes beside the one of P331 (`speed-notice` beside `reports-notice`); the notice is due until that second one is there,
+  and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until
+  a sign-out. More's "Reporting on" line names the speed record only while it is on for the person (their OK and
+  `speed_record`); before, it looked at the OK alone, which nothing could give.
+- **Until the new OK:** no speed record is taken or sent, and nothing measured before it is recorded later: a call on
+  its way at the OK, or a queue item tapped before it, gives no record (`On.from`, `SpeedRecord.madeSince`; an item whose
+  time cannot be told gives none either).
+- **Our proposal, to be confirmed by the owner:** the phone reports of a person who had tapped OK before go on until the
+  new OK. They read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK
+  sends neither, as before.
+- **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The
+  setting is not changed here; its default is yes. The owner switches it off with no, or for one person with
+  `speed_record_people_off`. Switched to yes later, it begins without a new notice for everyone who tapped this OK.
+- **Alternatives:** holding the phone reports back too until the new OK (a crash in between would go unreported, with
+  nothing new to agree to about them); a version number in place of the second yes (a kept value to convert, for the same effect).
+- **Where:** `mobile-native/app/.../Account.kt` (`reportsNoticeDue`, `reportsNoticeRead`, `speedAllowed`),
+  `WelcomeScreen.kt`; guides [the phone app](guides/phone-app.md), [reports from phones](guides/test-phone-reports.md);
+  SOP `docs/sop/test-phone-reports.md`; tests `AccountTest`, `ScreensTest`, `SpeedTest`, `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.
+
 ### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
 
 - **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
@@ -215,7 +336,7 @@ discussion that led to a decision is not repeated here.
 - **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
   in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
   older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
-  file beside them (a keyed hash of the person, a day, a count) is not.
+  file beside them (a keyed hash of the person, a day, a count, when the recording began) is not.
 - **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
   itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
 - **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
@@ -223,9 +344,13 @@ discussion that led to a decision is not repeated here.
 - **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
   sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
   recorded, written or sent; the sign-out's one last try is for the reports alone.
-- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
-  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
-  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **On the wipe's path (23 December 2026):** `PhoneReports.forget` tries each deletion a second time. A speed record still
+  being written while the wipe empties the folder kept that folder from going, and the person would have read that the
+  sign-out is not finished. The reports' own files had the same gap. Two tries, no more: what then stays still counts as
+  not finished, and the wipe runs again at the next start, as before (P323).
+- **The notice, settled on 23 December 2026** (its own entry above): it was open here, because the notice of 22 December
+  did not name this record and an OK on it allows none (`Account.speedAllowed`). Since that change a person's own OK on
+  the new text, with `speed_record` yes for them (its default), is what switches the recording on.
 - **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
   never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
 - **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
@@ -404,6 +529,57 @@ discussion that led to a decision is not repeated here.
   `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
   phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
@@ -14690,7 +14866,9 @@ check themselves in keep their existing workflows.
   (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
   the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
   gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
-  field names. A batch Reject and the single `review` are unchanged.
+  field names. A batch Reject and the single `review` are unchanged. **Added (owner "go", 22 December 2026, #225; built with
+  P315):** a hand-mark photo with "No clear face" is such a warning too, so a batch approval of it is refused from any
+  caller, an older app included.
 - **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
   same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
   review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and
@@ -15247,3 +15425,46 @@ check themselves in keep their existing workflows.
   `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,
   `MatrixChatTest`.
   AI-assisted by Claude Code.
+
+### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
+  at once when the app comes back to the front: "agreed". No new sentence, and the limit itself does not change.
+- **Before:** the wait of an open Chat or Mail page stands still while the phone sleeps, but the offline limit runs on.
+  When it ended then and the person came back before the app's own lock was due, the page could stay for the rest of its
+  wait, at most a minute.
+- **Now:** at the return the open page asks its gate before it is drawn again and hides when the limit has passed. A limit
+  that ends soon after the return is waited for anew. On opening a page nothing is added.
+- **No extra reading:** Mail does not read mail again at the return, and a reading under way is neither stopped nor
+  sent a second time. Chat does what it does every minute, once more: its look at the limit, and the word to the chat
+  library that the page is in front. When the limit has passed, Mail hides at the return also during a reading. When it
+  has not, the open mail and its place on the page stay.
+- **Which event:** `ON_START`. When the screen goes off, the system normally stops the page before it lets the phone
+  sleep, so a sleep is normally followed by `ON_START`; otherwise the old wait of at most a minute applies. `ON_START` also
+  comes before `ON_RESUME` (from reading Android's code; not measured on a phone).
+- **What can still be seen:** nothing old is expected, because the page is hidden before the first new picture is drawn. A
+  single picture of the old page cannot be ruled out on every phone.
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`OnReturn`, `ServerChatScreen`), `ServerMailScreen.kt`
+  (`ServerMailScreen`); guide `docs/guides/phone-app.md`; the eight tests that call `backInFront` in `ChatLinkTest`
+  and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
+
+- **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
+  repair in the next phone app build?": "yes". The repair as proposed there; two orders are tested on each page.
+- **Before:** the open Chat or Mail page asked its gate, then how long it is until the offline limit, and waited that
+  long, at most a minute. When the limit ended between the two, the answer was already "nothing to wait for", and the
+  page stayed as it was for up to one more minute.
+- **Now:** the page also asks how long before the gate (in Mail before the gate that follows the reading) and waits the
+  shorter of the two answers. A limit that ends before the gate's look is seen by the gate; one that ends after it was
+  already in the first answer. The page is asked again no later than before in any order, and the limit itself does not
+  change.
+- **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
+  already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
+  stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
+  stands still while the phone sleeps, but the offline limit runs on: closed by the entry of 24 December 2026, "Chat and
+  Mail look at the offline limit again when the app comes back to the front".
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
+  guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
+  `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

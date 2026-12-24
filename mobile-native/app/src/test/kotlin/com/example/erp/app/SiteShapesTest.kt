@@ -36,7 +36,7 @@ class SiteShapesTest {
         /** A PMTiles v3 file with [details] and no tiles; [at], [length] and [packing] as the header says them. */
         fun file(details: String, packed: ByteArray = gzip(details.toByteArray()), at: Long = 130, length: Long = packed.size.toLong(), packing: Byte = 2): ByteArray =
             ByteBuffer.allocate(130 + packed.size + 5).order(ByteOrder.LITTLE_ENDIAN)
-                .put("PMTiles".toByteArray()).put(3).putLong(24, at).putLong(32, length).put(97, packing).position(130).put(packed).array()
+                .put("PMTiles".toByteArray()).put(3).putLong(24, at).putLong(32, length).put(97, packing).also { it.position(130) }.put(packed).array()
     }
 
     private fun blocks(file: ByteArray) = JSONObject(SiteShapes.read(file)!!.buildings!!).features()

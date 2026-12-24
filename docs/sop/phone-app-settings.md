@@ -56,8 +56,10 @@ around a refusal for one person.
 ## After an update of the server
 
 An update may bring a new setting. Its box on a settings page that was saved before gets a value by itself, the one that
-applies already, so nobody fills it by hand and nothing works differently (one rare exception: if a number of Notification
-Service Settings was stored as an empty text, the values saved on that page count again, not its defaults). This holds for this page and eleven more of ours
+applies already, so nobody fills it by hand and nothing works differently. Two exceptions: in Outside Chat Settings an empty
+start of the working hours gets 9 and an empty number of messages that go along with a move gets 10 (both counted as 0
+before); and, rarely, if a number of Notification Service Settings was stored as an empty text, the values saved on that
+page count again, not its defaults. This holds for this page and eleven more of ours
 (which: `docs/decisions.md`, "An update leaves no settings box empty").
 
 1. A settings page left open in the browser during the update: load it again before you save.

@@ -4,9 +4,10 @@ Frappe writes a Single's defaults only when the page is first made, so a setting
 empty on a site that has the page. Our code reads empty as the default, but the Desk sends an empty number box as 0,
 and a page whose range does not hold 0 then refuses every save. `fill` writes into each such box the value that applies
 now, asked from the page's own reader. It is not always the default: an empty number that is read as 0 where 0 is
-allowed is 0 in force (`rekey_auto`), and some values follow another box. So nothing that applies changes, but for one
-rare case: a number of Notification Service Settings stored as empty text sets that whole page aside today (its defaults
-apply); once it is filled, the page's saved values apply again.
+allowed is 0 in force (`rekey_auto`), and some values follow another box. So nothing that applies changes, but for:
+* two numbers of Outside Chat Settings, which get their default instead of the 0 in force (`_outside_chat`);
+* one rare case: a number of Notification Service Settings stored as empty text sets that whole page aside today (its
+  defaults apply); once it is filled, the page's saved values apply again.
 
 Left alone: a box that holds anything, 0 and values out of range included; a setting without a default; a page that was
 never made (its Desk form shows all the defaults by itself, and one written row would end that).
@@ -61,8 +62,15 @@ def _file_links():
 
 
 def _outside_chat():
-    from erpnext_drive_integrations.outside_chat import service
-    return service.settings()
+    # Owner, 24 December 2026 (#225): empty, these two get their default and not the 0 that applies. But a start not
+    # before the saved end of the working hours would make the page refuse every save: then the 0 stays.
+    from erpnext_drive_integrations.outside_chat import rules, service
+    values = service.settings()
+    values['move_messages_max'] = rules.SETTING['move_messages_max']['default']
+    start = rules.SETTING['working_start_hour']['default']
+    if start < values['working_end_hour']:
+        values['working_start_hour'] = start
+    return values
 
 
 def _notifications():
@@ -92,7 +100,7 @@ def _file_tabs():
     return file_tabs.settings()
 
 
-# Each settings page and what applies on it now, {field: value}.
+# Each settings page and what an empty box of it gets, {field: value}: what applies now, but for `_outside_chat`.
 PAGES = {
     'Phone App Settings': _phone_app,
     'Field Approval Settings': _approvals,

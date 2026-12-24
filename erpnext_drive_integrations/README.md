@@ -41,7 +41,8 @@ Site config `cloud_features` (for example `{"field": false}`) disables a feature
 
 **New settings on a site that has the page already:** Frappe leaves them empty, and the Desk would send an empty number
 box as 0, for which the page refuses the save. After every install and migrate, `settings_fill.fill` stores what applies
-now in every empty box whose setting has a default, and says so in the page's version history. A new settings page
+now in every empty box whose setting has a default (two numbers of Outside Chat Settings get their default instead),
+and says so in the page's version history. A new settings page
 (Single) is added to its `PAGES`.
 
 ## Tests

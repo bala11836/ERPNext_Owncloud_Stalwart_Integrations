@@ -63,11 +63,17 @@ discussion that led to a decision is not repeated here.
 
 - **Decision:** after every install and migrate, each settings page of ours gets a value stored in every empty box whose
   setting has a default (`settings_fill.fill`). The value is the one that applies at that moment, asked from the page's own
-  reader, so nothing that applies changes, but for one rare case (below). A box that holds anything stays as it is, 0 and
-  values out of range included. A setting without a default stays empty.
+  reader, so nothing that applies changes, but for two numbers and one rare case (below). A box that holds anything
+  stays as it is, 0 and values out of range included. A setting without a default stays empty.
 - **Wider than the one page that was reported:** eleven further pages of ours can have the same fault, so the step covers
   twelve: Phone App, Field Approval, Field Attendance Exception, Phone Sign-up, App Crash, File Link, Outside Chat,
   Notification Service, Native Sign-in, Mail Check, Desk Web and Desk File Tab Settings.
+- **Two numbers get their default (owner, 24 December 2026, #225, 8016835840):** empty, `working_start_hour` and
+  `move_messages_max` of Outside Chat Settings apply as 0 (working hours from midnight, no messages moved), which nobody
+  chose. They get 9 and 10. A 0 that is stored stays, because it may be a choice. If the saved working hours end at 9 or
+  before, the start stays 0: with 9 the page would refuse every save.
+- **Three switches stay off (owner, the same answer):** `rekey_auto`, `erp_mail_print_as_link` and `notice_mail`, although
+  their default is on. `notice_mail` is decided later, with #512.
 - **The rare case:** a number of Notification Service Settings stored as empty text is read as 0, which is out of range,
   and then the page's defaults apply instead of everything saved there. Once it is filled, the saved values apply again.
 - **Why:** Frappe writes a page's defaults only when the page is first made. A setting that comes with an update is stored

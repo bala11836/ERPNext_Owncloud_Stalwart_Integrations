@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 APP = 'erpnext_drive_integrations'
 PHONE = 'Phone App Settings'
+OUTSIDE = 'Outside Chat Settings'
 # These two have a step of their own (custom_hr.face_settings.materialise, thinclient_sessions.setup.store_defaults).
 OWN_STEP = {'Field Face Settings', 'Thin Client Profile Settings'}
 # Nothing to fill: no default at all, or only a tick box whose default is off (empty is off already, and saves).
@@ -133,7 +134,13 @@ class Fill(unittest.TestCase):
         return json.loads(row['data'])
 
     def in_force(self):
-        return {doctype: reader() for doctype, reader in self.fill.PAGES.items()}
+        service = importlib.import_module(APP + '.outside_chat.service')
+        return {**{doctype: reader() for doctype, reader in self.fill.PAGES.items()}, OUTSIDE: service.settings()}
+
+    def after_the_fill(self, before):
+        """The same applies as before, but for the two numbers the owner chose (24 December 2026)."""
+        self.assertEqual((before[OUTSIDE]['working_start_hour'], before[OUTSIDE]['move_messages_max']), (0, 0))
+        return {**before, OUTSIDE: {**before[OUTSIDE], 'working_start_hour': 9, 'move_messages_max': 10}}
 
     def empty(self, doctype):
         return [f.fieldname for f in PAGES[doctype] if f.default not in (None, '')
@@ -152,7 +159,7 @@ class Fill(unittest.TestCase):
             known = set() if doctype in NOTHING_TO_FILL else set(self.fill.PAGES[doctype]())
             self.assertEqual(wanted - known, set(), doctype)
 
-    def test_no_box_is_empty_after_an_update_and_nothing_that_applies_changes(self):
+    def test_no_box_is_empty_after_an_update_and_only_the_two_chosen_numbers_change(self):
         for name in self.fill.PAGES:
             self.singles[name] = {'modified': '2026-12-01 09:00:00'}  # a page made before any of today's settings
         before = self.in_force()
@@ -160,7 +167,7 @@ class Fill(unittest.TestCase):
         self.assertEqual(self.logged, [], 'nothing in the Error Log when nothing is wrong')
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
-        self.assertEqual(self.in_force(), before)
+        self.assertEqual(self.in_force(), self.after_the_fill(before))
         done = len(self.writes), len(self.rows)
         self.fill.fill()  # the next update: nothing to do, the page's "modified" stays
         self.assertEqual((len(self.writes), len(self.rows)), done)
@@ -196,6 +203,37 @@ class Fill(unittest.TestCase):
         stored = self.singles['Phone Sign-up Settings']
         self.assertEqual(stored['rekey_auto'], '0')
         self.assertEqual(stored['rekey_auto_match_percent'], '70', 'never below the re-key line, or the page refuses')
+
+    def test_two_outside_chat_numbers_get_their_default(self):
+        """Owner, 24 December 2026 (#225): 9 and 10, not the 0 that applies while the box is empty."""
+        def filled(**stored):
+            self.singles, self.rows = {OUTSIDE: {'front_desk_wait_minutes': '30', **stored}}, []
+            self.fill.fill()
+            page = self.singles[OUTSIDE]
+            # What stands there is what applies, so the page itself accepts it (working hours end after they start).
+            applies = self.in_force()[OUTSIDE]
+            for key in ('working_start_hour', 'working_end_hour', 'move_messages_max'):
+                self.assertEqual(str(applies[key]), page[key], key)
+            return page['working_start_hour'], page['move_messages_max'], self.trace(OUTSIDE)['updater_reference']['label']
+        self.assertEqual(filled(), ('9', '10', 'by an update'))
+        self.assertEqual(filled(working_start_hour='', move_messages_max=''), ('9', '10', 'by an update'))
+        self.assertEqual(filled(working_end_hour='10'), ('9', '10', 'by an update'))
+        # A 0 that is stored may be somebody's choice: it stays.
+        self.assertEqual(filled(working_start_hour='0', move_messages_max='0'), ('0', '0', 'by an update'))
+        self.assertEqual(filled(working_start_hour='0'), ('0', '10', 'by an update'))
+        # Saved hours that end at 9 or before: with 9 the page would refuse every save and 9 to 18 would apply.
+        for end in ('8', '9'):
+            self.assertEqual(filled(working_end_hour=end), (
+                '0', '10', 'by an update (not the default, because something else applied: '
+                'Working hours start (hour of the day))'))
+
+    def test_the_three_switches_stay_off(self):
+        """Owner, 24 December 2026 (#225): kept off, although their default is on."""
+        switches = {'Phone Sign-up Settings': 'rekey_auto', 'File Link Settings': 'erp_mail_print_as_link',
+                    'Notification Service Settings': 'notice_mail'}
+        self.singles = {name: {'modified': '2026-12-01 09:00:00'} for name in switches}
+        self.fill.fill()
+        self.assertEqual({name: self.singles[name][key] for name, key in switches.items()}, dict.fromkeys(switches, '0'))
 
     def test_a_page_never_made_is_left_to_frappe(self):
         """Such a page loads every default by itself. One written row would end that, and untick its tick boxes."""
@@ -290,7 +328,6 @@ class Fill(unittest.TestCase):
         fields = {name: {f.fieldname: f.label for f in PAGES[name]} for name in PAGES}
         other = {
             'Phone Sign-up Settings': ['rekey_auto'], 'File Link Settings': ['erp_mail_print_as_link'],
-            'Outside Chat Settings': ['working_start_hour', 'move_messages_max'],
             'Notification Service Settings': ['notice_mail', 'mail_alerts', 'mail_quiet_at_night']}
         for name, label in said.items():
             self.assertEqual(label, 'by an update' + (
@@ -336,7 +373,7 @@ class Fill(unittest.TestCase):
         self.assertEqual([title for title in self.logged if 'not filled' in title], [])
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
-        self.assertEqual(self.in_force(), before)
+        self.assertEqual(self.in_force(), self.after_the_fill(before))
 
     def test_it_runs_last_at_every_migrate_and_at_install(self):
         """Last: a step before it may write the first row of a page, or a setting (the stamp of #391, the locale)."""

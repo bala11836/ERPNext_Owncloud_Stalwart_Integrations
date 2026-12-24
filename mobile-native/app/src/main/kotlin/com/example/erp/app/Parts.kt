@@ -560,7 +560,7 @@ fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            if (pill != null) Pill(pill.first, pill.second, (if (report) Modifier.reportError(pill.first, "$title: ${pill.second}") else Modifier).padding(top = 4.dp))
+            if (pill != null) Pill(pill.first, pill.second, (if (report) Modifier.reportError(pill.first, pill.second) else Modifier).padding(top = 4.dp))
             if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
         if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)

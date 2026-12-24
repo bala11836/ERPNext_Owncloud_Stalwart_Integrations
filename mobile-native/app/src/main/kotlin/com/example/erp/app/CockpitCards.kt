@@ -177,7 +177,7 @@ fun CockpitFigures(
  * keeps the words and is no button. 64 dp or more, the whole row one tap.
  */
 @Composable
-private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onOpen: () -> Unit) {
+internal fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onOpen: () -> Unit) {
     val (count, pill) = when (figure) {
         null -> "Reading…" to null
         is Part.Shown -> Cockpit.shown(card, figure.value) to null
@@ -227,7 +227,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(count, style = bold)
                 Text(words, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                if (pill != null) Pill(pill.first, pill.second, Modifier.reportError(pill.first, words)) // P388: not read
+                if (pill != null) Pill(pill.first, pill.second, Modifier.reportError(pill.first, why.trim())) // P388: the reason only, so one fault of all cards is one report
             }
             if (goes) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, Modifier.size(24.dp), tint = Look.Muted)
         }

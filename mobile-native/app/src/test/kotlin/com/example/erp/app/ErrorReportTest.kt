@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import android.os.Looper
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -7,13 +8,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Cockpit
+import com.example.erp.core.NumberCard
+import com.example.erp.core.Part
+import com.example.erp.core.Reply
+import com.example.erp.core.Transport
 import com.example.erp.core.Why
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,6 +30,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** P388 (#225, 24 Dec 2026): which red sentences on the screen ask for a report ([reportError]), and how often. */
@@ -52,7 +62,10 @@ class ErrorReportTest {
     private fun reports(): Int {
         compose.waitForIdle()
         val until = System.currentTimeMillis() + 10_000
-        while (Thread.getAllStackTraces().keys.any { it.name == "phone-report" } && System.currentTimeMillis() < until) Thread.sleep(10)
+        while (Thread.getAllStackTraces().keys.any { it.name == "phone-report" } && System.currentTimeMillis() < until) {
+            shadowOf(Looper.getMainLooper()).idle() // the picture is drawn there
+            Thread.sleep(10)
+        }
         return asked.get()
     }
 
@@ -103,6 +116,40 @@ class ErrorReportTest {
     fun aRowThatCouldNotBeRead() {
         compose.setContent { Column { GroupRow(R.drawable.ic_trace, "One", "", pill = StatusKind.BAD to "Not read", report = true, onClick = {}); GroupRow(R.drawable.ic_trace, "Two", "", pill = StatusKind.BAD to "Rejected", onClick = {}) } }
         assertEquals(1, reports())
+    }
+
+    /** One fault of the server fails every card and queue: the same words for the hour's rule, never a card's own name. */
+    @Test
+    fun oneFaultOfAllCardsAndQueuesIsOneSentence() {
+        var shown by mutableIntStateOf(0)
+        val told = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "phone-report-last-errors.txt")
+        fun kept(row: Int): Set<String> {
+            told.delete()
+            shown = row
+            reports()
+            return told.takeIf { it.exists() }?.readLines().orEmpty().map { it.substringAfter(' ') }.toSet()
+        }
+        val transport = Transport { _, _, _ -> Reply.NoConnection("no signal") }
+        PhoneReports.signIn = { _, _ -> PhoneReports.SignedIn("a", 1, { 1 }, transport) }
+        val lockBefore = PhoneReports.lock
+        PhoneReports.lock = PlayedReportLock()
+        try {
+            compose.setContent {
+                key(shown) {
+                    if (shown in 1..2) GroupRow(R.drawable.ic_trace, "Queue $shown", "", pill = StatusKind.BAD to "Not read", report = true, onClick = {})
+                    if (shown > 2) Figure(NumberCard("card$shown", "Card $shown", null, false, "Count", Cockpit.GET_RESULT, emptyMap(), "User", emptyList<Any?>()), Part.Missing(Why.SERVER_FAILED), null) {}
+                }
+            }
+            val queue = kept(1)
+            assertEquals(1, queue.size)
+            assertEquals("another queue, the same words", queue, kept(2))
+            val card = kept(3)
+            assertEquals(1, card.size)
+            assertEquals("another card, the same words", card, kept(4))
+        } finally {
+            PhoneReports.forget(RuntimeEnvironment.getApplication())
+            PhoneReports.lock = lockBefore
+        }
     }
 
     /** The errors drawn as a plain red line say so themselves ("The team could not be loaded."). */

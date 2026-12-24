@@ -281,10 +281,16 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
+/**
+ * The one main button of a screen. [forward] adds the arrow of a step that leads on. While it waits its words stay readable
+ * (never faded), on a pale ground with an edge.
+ */
 @Composable
 fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2)) {
+    Button(
+        onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2),
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = Look.Soft, disabledContentColor = Look.Ink), border = if (enabled) null else BorderStroke(Look.LineWidth, Look.Line),
+    ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         if (forward) Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.padding(start = 10.dp))
     }

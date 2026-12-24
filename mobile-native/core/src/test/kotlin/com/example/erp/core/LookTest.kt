@@ -198,6 +198,9 @@ class PaletteTest {
                 Triple("Undo, Move and Cancel", look.accent, look.surface),
                 Triple("a notice in the dock", look.text, look.warnSoft),
             )) assertTrue("${look.name}: $what", Contrast.ratio(ink, ground) >= strong)
+            // While they wait (the app's one MainButton, never faded): the text's colour on the pale ground, with an edge.
+            assertTrue("${look.name}: Add corner and Done, waiting", Contrast.ratio(look.text, look.soft) >= strong)
+            for ((where, under) in listOf("the dock" to look.surface, "a page" to look.ground)) assertTrue("${look.name}: a waiting button's edge on $where", Contrast.ratio(look.line, under) >= 3.0)
             assertTrue("${look.name}: Add corner and Done", Contrast.ratio(look.onAccent, look.accent) >= strong)
             for ((what, edge) in listOf("a panel's edge and the dock's line" to look.line, "Add corner and Done" to look.accent, "Undo with nothing to undo" to look.muted)) {
                 assertTrue("${look.name}: $what on a panel", Contrast.ratio(edge, look.surface) >= 3.0)

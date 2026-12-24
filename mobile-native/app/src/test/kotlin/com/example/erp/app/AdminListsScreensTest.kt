@@ -677,7 +677,7 @@ class AdminListsScreensTest {
                     Palettes.LIGHT, testBuild = false, emptyList(), phoneCheck, "Test Phone", "0.1.0", true, true, false, lux = 24f,
                     adminLists = if (Access.adminLists(who)) server else null,
                 )
-                AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {})
             }
         }
         compose.onNode(hasText("More") and isSelectable()).performClick()

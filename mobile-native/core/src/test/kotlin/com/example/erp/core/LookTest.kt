@@ -16,6 +16,36 @@ class PaletteTest {
         assertEquals(Contrast.ratio(0x0D3B2E, 0xFFFFFF), Contrast.ratio(0xFFFFFF, 0x0D3B2E), 0.0)
     }
 
+    /**
+     * P314: the month grid's own pairs. A chosen day (words on the accent), today's ring and a chosen day's fill on the
+     * card and inside a range, the range's days (words on the highlight, its lines on it), a struck-through day (muted).
+     */
+    @Test
+    fun calendarPairs() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            assertTrue("${look.name}: a chosen day's number", Contrast.ratio(look.onAccent, look.accent) >= strong)
+            assertTrue("${look.name}: a chosen day on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
+            assertTrue("${look.name}: accent words (Today, the month title) on the card", Contrast.ratio(look.accent, look.surface) >= strong)
+            assertTrue("${look.name}: accent words in the summary block", Contrast.ratio(look.accent, look.soft) >= strong)
+            assertTrue("${look.name}: muted words in the summary block", Contrast.ratio(look.muted, look.soft) >= strong)
+            assertTrue("${look.name}: today's ring on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
+            assertTrue("${look.name}: today's ring inside a range", Contrast.ratio(look.accent, look.soft) >= 3.0)
+            assertTrue("${look.name}: a day inside a range", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: a range's lines", Contrast.ratio(look.line, look.soft) >= 3.0)
+            assertTrue("${look.name}: a day", Contrast.ratio(look.text, look.surface) >= strong)
+            assertTrue("${look.name}: a struck-through day and the weekday names", Contrast.ratio(look.muted, look.surface) >= strong)
+            assertTrue("${look.name}: a blocked day's number on its tile", Contrast.ratio(look.muted, look.track) >= strong)
+            assertTrue("${look.name}: a blocked day's dashed edge", Contrast.ratio(look.line, look.track) >= 3.0)
+            assertTrue("${look.name}: the month buttons' arrows", Contrast.ratio(look.text, look.track) >= strong)
+            assertTrue("${look.name}: a holiday mark on its badge", Contrast.ratio(look.warn, look.warnSoft) >= strong)
+            assertTrue("${look.name}: an earlier request's mark on its badge", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: the summary and month card edges on the sheet", Contrast.ratio(look.line, look.ground) >= 3.0)
+            assertTrue("${look.name}: the footer's top edge", Contrast.ratio(look.line, look.navSurface) >= 3.0)
+            assertTrue("${look.name}: the Outdoor rails and ring (black ink) on the highlight", look != Palettes.OUTDOOR || Contrast.ratio(look.text, look.soft) >= 3.0)
+        }
+    }
+
     /** Every text and status colour against every background it can sit on, in every look. */
     @Test
     fun everyLookIsReadable() {
@@ -95,6 +125,28 @@ class PaletteTest {
             assertTrue("${look.name}: the notice on the scrim", Contrast.ratio(look.surface, scrim) >= 3.0 || Contrast.ratio(look.line, scrim) >= 3.0)
             // An Inbox row's tile in the warning colours (what came back): the glyph on the tile.
             assertTrue("${look.name}: the warning glyph on its tile", Contrast.ratio(look.warn, look.warnSoft) >= strong)
+            // b132, the designer's Inbox and ring page (E1, E2, E4, H7). A pill's edge on its tint (3:1); its icon is its ink
+            // (tested above). The kind word and its icon in the accent on the page and on a card; the muted group heading.
+            for ((ink, tint) in listOf(look.ok to look.okSoft, look.warn to look.warnSoft, look.bad to look.badSoft, look.accent to look.soft)) {
+                assertTrue("${look.name}: a pill's edge on its tint", Contrast.ratio(ink, tint) >= 3.0)
+            }
+            assertTrue("${look.name}: the kind word on the page", Contrast.ratio(look.accent, look.ground) >= strong)
+            assertTrue("${look.name}: the muted heading on the page", Contrast.ratio(look.muted, look.ground) >= strong)
+            // The amount block: the figure ("Amount: X") on the highlight, its edge on the page.
+            assertTrue("${look.name}: the amount on its block", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: the amount block's edge", Contrast.ratio(look.line, look.ground) >= 3.0)
+            // The quiet "Remind me later" button: the ink as its words, the line as its edge, on the bar's surface.
+            assertTrue("${look.name}: the quiet button's words", Contrast.ratio(look.text, look.surface) >= strong)
+            assertTrue("${look.name}: the quiet button's edge", Contrast.ratio(look.line, look.surface) >= 3.0)
+            // B6: "Needed before you can decide." in muted ink under the tick row, on the bar's surface.
+            assertTrue("${look.name}: the tick row's second line", Contrast.ratio(look.muted, look.surface) >= strong)
+            // The ring page: the emblem and the confirmation pill (the chip colours) on both ends of the gradient; the
+            // outlined button's edge (the muted vault ink) and its words on the gradient; the page's rim.
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) {
+                assertTrue("${look.name}: the ring page's emblem on the vault", Contrast.ratio(look.vaultChip, vault) >= 3.0 || Contrast.ratio(look.onVaultChip, vault) >= 3.0)
+                assertTrue("${look.name}: the ring page's outlined button edge", Contrast.ratio(look.onVaultMuted, vault) >= 3.0)
+                assertTrue("${look.name}: the ring page's words", Contrast.ratio(look.onVault, vault) >= strong)
+            }
         }
     }
 

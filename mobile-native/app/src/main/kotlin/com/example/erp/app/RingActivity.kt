@@ -21,12 +21,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
+import com.example.erp.core.Snoozes
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,7 +48,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Alerts
@@ -60,6 +71,9 @@ class RingActivity : ComponentActivity() {
     private var about: com.example.erp.core.About? = null
     private var test by mutableStateOf(false)
 
+    /** b132: after "Remind me": the line "Will ring again at 15:40" shown for three seconds, then the page closes. */
+    private var ringsAgain by mutableStateOf<String?>(null)
+
     /**
      * The page can appear over what the person is doing. A tap that was on its way to the other app is not taken as
      * a choice: the buttons answer only after the page has been there for a moment.
@@ -74,6 +88,7 @@ class RingActivity : ComponentActivity() {
         item = intent.getStringExtra(AlertCenter.ITEM)
         about = com.example.erp.core.About.of(intent.getStringExtra(AlertCenter.ABOUT))
         test = intent.getBooleanExtra(AlertCenter.TEST, false)
+        ringsAgain = null
         shownAt = SystemClock.elapsedRealtime()
         // The page ends with the ringing, so a phone in a pocket does not stay lit. The quiet entry stays in the list.
         timer.removeCallbacks(end)
@@ -92,6 +107,7 @@ class RingActivity : ComponentActivity() {
     companion object {
         private const val UNLOCK_MS = 120_000L
         private const val SETTLE_MS = 700L
+        private const val CONFIRM_MS = 3_000L
         private var showing = WeakReference<RingActivity>(null)
 
         /** The alert of [slot] is gone (decided elsewhere; null: every alert, as after a lost key): its page goes too. */
@@ -111,16 +127,20 @@ class RingActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // for the 30 seconds of ringing only: see read()
         showing = WeakReference(this)
         read()
+        // b132: the Outdoor look the person switched on by hand holds here too (the light sensor is not read on the lock screen).
+        val outdoor = getSharedPreferences("display", MODE_PRIVATE).getBoolean("outdoor-forced", false)
         setContent {
             // P317: the text size picked on Display, as in the app itself.
             val textSize = keptTextSize(this)
-            ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = false), textSize) {
+            ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = outdoor), textSize) {
                 BackHandler(onBack = ::stop) // Back only stops the ringing; the alert stays in the list
-                Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                Box(Modifier.fillMaxSize().background(Look.VaultBottom)) {
                     RingPage(
                         // The shortcuts belong to the stand-in only; the real Inbox opens the thing at its detail view.
                         words, oneThing = item != null && AlertCenter.standInShortcuts(), test = test, onOpen = { if (settled()) open(InboxJump.Start.ITEM) }, onReject = { if (settled()) open(InboxJump.Start.REJECT) },
-                        onDelegate = { if (settled()) open(InboxJump.Start.DELEGATE) }, onRemind = { if (settled()) remind() },
+                        onDelegate = { if (settled()) open(InboxJump.Start.DELEGATE) }, onRemind = { if (settled()) remind() }, ringsAgain = ringsAgain,
+                        // b132 (review): a thing whose two reminders rang reads "Stop", not a third "Remind me".
+                        remind = AlertCenter.remindOffered() && (if (item == null) AlertCenter.listMayRemind(this@RingActivity) else AlertCenter.mayRemind(this@RingActivity, item)),
                     )
                 }
             }
@@ -139,10 +159,18 @@ class RingActivity : ComponentActivity() {
     }
 
     private fun remind() {
-        // A test is not something to be reminded of; a real build offers no reminder yet (AlertCenter.remindOffered).
-        if (test || !AlertCenter.remindOffered()) return stop()
-        AlertCenter.remindLater(this, slot, asked = true)
-        finish()
+        // A test is not something to be reminded of; where reminders are switched off the button only stops the ringing.
+        if (test || !AlertCenter.remindOffered() || ringsAgain != null) return stop()
+        // b129: one thing rang: it is reminded of on its own, and its reminder opens it; several: the list's reminder.
+        // b132: a thing that had its two reminders is not reminded of again (the list's reminder is not set for it either):
+        // the ringing stops and it waits in Inbox as overdue.
+        val may = if (item == null) AlertCenter.listMayRemind(this) else AlertCenter.mayRemind(this, item)
+        if (!may || !AlertCenter.remindLater(this, slot, asked = true, item = item, about = about)) return stop()
+        // b132: the designer's three-second confirmation (only when a reminder was set), then the page closes by itself.
+        val now = java.time.LocalDateTime.now()
+        ringsAgain = Snoozes.willRingAgain(now.plusSeconds(AlertCenter.remindMs() / 1000), now)
+        timer.removeCallbacks(end)
+        timer.postDelayed(end, CONFIRM_MS)
     }
 
     /** Where a tap on this page leads: the app, at this alert's one thing and its sort, with the app's own word. */
@@ -170,13 +198,19 @@ class RingActivity : ComponentActivity() {
     }
 }
 
-/** The page itself, apart from the phone, so it can be drawn and measured in a test. */
+/**
+ * The page itself, apart from the phone, so it can be drawn and measured in a test. b132: the designer's H7: the vault's
+ * gradient as the canvas, a small plain bell (32 dp, P386), the fixed words (24 sp), one quiet line, and at the foot
+ * "Open it" (56 dp, the vault's button) and "Remind me in 2 hours" (56 dp, outlined in the vault's words). After
+ * "Remind me" ([ringsAgain] set) the buttons give way to one pill, "Will ring again at 15:40", for three seconds.
+ */
 @Composable
 fun RingPage(
     words: String, oneThing: Boolean = false, test: Boolean = false, onOpen: () -> Unit, onReject: () -> Unit = {}, onDelegate: () -> Unit = {}, onRemind: () -> Unit,
-    remindHours: Int = SettingsInUse.now.remindHours, remind: Boolean = AlertCenter.remindOffered(),
+    remindHours: Int = SettingsInUse.now.remindHours, remind: Boolean = AlertCenter.remindOffered(), ringsAgain: String? = null,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), contentAlignment = Alignment.TopCenter) {
+    val gradient = Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))
+    BoxWithConstraints(Modifier.fillMaxSize().background(gradient).border(Look.LineWidth, Look.VaultLine).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 20.dp), contentAlignment = Alignment.TopCenter) {
         // The buttons sit at the bottom when there is room; with large text the whole page scrolls instead.
         Column(
             Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
@@ -184,25 +218,45 @@ fun RingPage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(96.dp).background(Look.Accent, RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_key), contentDescription = null, modifier = Modifier.size(52.dp), tint = Look.Ground)
-                }
-                Eyebrow("Approvals")
-                Text(words, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, color = Look.Ink, textAlign = TextAlign.Center)
+                Icon(painterResource(R.drawable.ic_bell_ring), contentDescription = null, modifier = Modifier.size(32.dp), tint = Look.OnVault) // P386: small and plain, no button
+                Text(words, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, color = Look.OnVault, textAlign = TextAlign.Center)
                 val how = if (oneThing) "Approve, Reject and Delegate open it in the app, behind its lock. You see it before you decide." else "Open the app to see it, behind its lock."
-                Text(how, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyLarge, color = Look.Muted, textAlign = TextAlign.Center)
+                Text(how, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted, textAlign = TextAlign.Center)
             }
-            Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Several things waiting: the page cannot know which one is meant, so it only leads to the list.
-                if (oneThing) {
-                    MainButton("Approve", onOpen, forward = true)
-                    OutlineButton("Reject", onReject, danger = true)
-                    OutlineButton("Delegate", onDelegate)
-                } else {
-                    MainButton("Open", onOpen, forward = true)
+            if (ringsAgain != null) {
+                // b132: the three-second confirmation: the bell and the time, in the vault's chip colours.
+                Box(Modifier.padding(top = 24.dp).background(Look.VaultChip, RoundedCornerShape(20.dp)).border(Look.LineWidth, Look.OnVaultChip, RoundedCornerShape(20.dp)).padding(18.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_bell_ring), contentDescription = null, modifier = Modifier.size(24.dp), tint = Look.OnVaultChip)
+                        Text(ringsAgain, style = MaterialTheme.typography.titleMedium, color = Look.OnVaultChip)
+                    }
                 }
-                OutlineButton(if (test || !remind) "Stop" else Alerts.remindLabel(remindHours), onRemind)
+            } else {
+                Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Several things waiting: the page cannot know which one is meant, so it only leads to the list.
+                    if (oneThing) {
+                        VaultButton("Approve", onOpen, filled = true)
+                        VaultButton("Reject", onReject)
+                        VaultButton("Delegate", onDelegate)
+                    } else {
+                        VaultButton("Open it", onOpen, filled = true)
+                    }
+                    // b129: a test build waits minutes and says so ("Remind in 2 minutes (test)"); a real build's words stay.
+                    VaultButton(if (test || !remind) "Stop" else AlertCenter.remindLabel(remindHours), onRemind, icon = if (test || !remind) null else R.drawable.ic_bell_ring)
+                }
             }
         }
     }
+}
+
+/** A 56 dp capsule on the vault: [filled] in the vault's button colours, else outlined in the vault's words. */
+@Composable
+private fun VaultButton(label: String, onClick: () -> Unit, filled: Boolean = false, icon: Int? = null) {
+    val shape = RoundedCornerShape(50)
+    val inside: @Composable RowScope.() -> Unit = {
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
+        Text(label, style = MaterialTheme.typography.labelLarge)
+    }
+    if (filled) Button(onClick, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = shape, colors = ButtonDefaults.buttonColors(containerColor = Look.VaultAction, contentColor = Look.OnVaultAction), content = inside)
+    else OutlinedButton(onClick, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = shape, border = BorderStroke(if (Look.LineWidth > 1.dp) 2.dp else 1.5.dp, Look.OnVaultMuted), colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.OnVault), content = inside)
 }

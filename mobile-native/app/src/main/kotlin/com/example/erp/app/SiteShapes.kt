@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.util.JsonReader
 import android.util.JsonToken
+import com.example.erp.core.FenceShape
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -19,7 +20,7 @@ import kotlin.math.round
  * `tools/site_map/make_site_map.py`: PMTiles v3, gzip JSON): the building outlines, and the roads, water and green areas when
  * the map-maker gives them (`buildings`, `roads`, `water`, `green`). Each is GeoJSON written again by us from the places that
  * were read, null when there are none. A building has a `height` in metres: the known one (`height_m`), else
- * [LOW_BLOCK_M], and a `shade` (0, 1 or 2). A road has a `class`: major, path, else minor.
+ * [guessed] from its size, and a `shade` (0, 1 or 2). A road has a `class`: major, path, else minor.
  *
  * [blocks] are the same buildings for the tilted drawing only, each a little smaller ([apart]), so that a gap shows between
  * neighbours wall to wall. The true outlines stay in [buildings]: the flat map and a block's edge on the ground.
@@ -28,9 +29,6 @@ class SiteShapes private constructor(val buildings: String?, val blocks: String?
     companion object {
         /** The most the details may unpack to (the server's site_map.MAX_DETAILS); nothing past it is unpacked. */
         const val MAX_DETAILS = 8 shl 20
-
-        /** How high a block is drawn when its height is not known. Not a measurement: the page says so under "Map data". */
-        const val LOW_BLOCK_M = 6
 
         private const val HEADER = 127
         private const val MAX_HEIGHT_M = 1000.0
@@ -123,12 +121,19 @@ class SiteShapes private constructor(val buildings: String?, val blocks: String?
             val wanted = if (kind == "roads") "LineString" else "Polygon"
             val drawn = places.takeIf { type == wanted }?.let { if (kind == "roads") line(it, 2) else polygon(it) } ?: return null
             val properties = when (kind) {
-                "buildings" -> """"height":${height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: LOW_BLOCK_M},"shade":${shade(drawn)}"""
+                "buildings" -> """"height":${height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: guessed(places as List<*>)},"shade":${shade(drawn)}"""
                 "roads" -> """"class":"${road?.takeIf { it == "major" || it == "path" } ?: "minor"}""""
                 else -> ""
             }
             fun written(coordinates: String) = """{"type":"Feature","properties":{$properties},"geometry":{"type":"$wanted","coordinates":$coordinates}}"""
             return written(drawn) to if (kind == "buildings") written(apart(places as List<*>, count)) else null
+        }
+
+        /** A height in metres by the ground a building stands on, yards left out: only where none is known. The page says so under "Map data". */
+        private fun guessed(rings: List<*>): Double {
+            val sizes = rings.map { ring -> FenceShape.areaM2((ring as List<*>).map { at -> (at as List<*>).let { FenceShape.Corner(it[1] as Double, it[0] as Double) } }) }
+            val m2 = sizes[0] - sizes.drop(1).sum()
+            return if (m2 < 60) 4.0 else if (m2 < 250) 6.5 else 9.5
         }
 
         /** 0, 1 or 2, from the outline itself, so the same at every opening; mixed, as outlines side by side read almost the same. */

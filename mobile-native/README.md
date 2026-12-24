@@ -1009,8 +1009,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   engine (MapLibre Native, OpenGL ES build) lives only while the page is open. The building outlines in the file's
   details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn on a plain ground, sharp at every zoom, and the page
   opens on them, looking straight down (plain outlines, so no roof leans over the ground). Tilted, they are 3D blocks, each in one of three close shades taken from its own outline, so that buildings wall to wall do not look like one, under one fixed light, and drawn a little inside its outline (12 % of the half width, at most 0.53 m a side) so that a gap shows; the flat map keeps the true outline; a touch on the tilted
-  map changes no corner, it turns the map flat first. "Photo" and "Map" switch. A height the file does not give is drawn 6 m and
-  said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
+  map changes no corner, it turns the map flat first. "Photo" and "Map" switch. A height the file does not give is guessed from the
+  ground the building covers (under 60 m² 4 m, under 250 m² 6.5 m, else 9.5 m), and said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
   buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. While the fence is drawn on a phone the app's bottom bar
   is away (`MapRoom`); it is back however the page is left. The map then fills the page over a dock: the corners, the area and what is
   wrong or missing, then "Undo", "Add corner" (a corner under the cross in the middle of the map) and "Done"; for a tapped

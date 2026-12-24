@@ -109,12 +109,21 @@ class SiteShapesTest {
     @Test
     fun theBuildingsAreReadWithTheirHeights() {
         val got = blocks(file(details(outline(SQUARE, """{"height_m":12.5}"""), outline(SQUARE), outline(SQUARE, """{"height_m":null}"""), outline(SQUARE, """{"height_m":-1}"""))))
-        assertEquals(listOf(12.5, 6.0, 6.0, 6.0), got.map { it.height() })
+        assertEquals("the known one, else by the size", listOf(12.5, 9.5, 9.5, 9.5), got.map { it.height() })
         val ring = got[0].getJSONObject("geometry").getJSONArray("coordinates").getJSONArray(0)
         assertEquals(4, ring.length())
         assertEquals(10.002, ring.getJSONArray(1).getDouble(0), 0.0)
         assertEquals(20.001, ring.getJSONArray(1).getDouble(1), 0.0)
         assertEquals("not packed", 1, blocks(file(ONE, ONE.toByteArray(), packing = 1)).size)
+    }
+
+    /** Three steps by the ground, a yard left out; a known height always wins. Both copies of a building have the same one. */
+    @Test
+    fun aHeightThatIsNotKnownIsGuessedFromTheSize() {
+        fun box(wide: Double, deep: Double, at: Double = 0.0) = listOf(at to at, at + wide to at, at + wide to at + deep, at to at + deep)
+        val sizes = listOf(metres(box(5.0, 11.9)) to 4.0, metres(box(5.0, 12.1)) to 6.5, metres(box(10.0, 24.9)) to 6.5, metres(box(10.0, 25.1)) to 9.5, metres(box(200.0, 100.0)) to 9.5, metres(box(20.0, 20.0), box(15.0, 15.0, 2.0)) to 6.5)
+        val got = SiteShapes.read(file(details(*sizes.map { outline(it.first) }.toTypedArray(), outline(metres(box(5.0, 5.0)), """{"height_m":31}"""))))!!
+        for (all in listOf(got.buildings, got.blocks)) assertEquals(sizes.map { it.second } + 31.0, JSONObject(all!!).features().map { it.height() })
     }
 
     @Test

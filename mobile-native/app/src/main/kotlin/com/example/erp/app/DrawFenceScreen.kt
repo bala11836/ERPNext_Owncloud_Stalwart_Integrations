@@ -567,9 +567,11 @@ internal const val HERE_GAP_MS = 2_000L
 /** "Map data": where the picture comes from (M2). */
 internal const val MAP_SOURCES = "Picture: Copernicus Sentinel-2, made into one file per site by the company system."
 
+/** The heights that are not known (`SiteShapes`; agreed: owner, 24 December 2026, #225, 8030625296). */
+internal const val HEIGHT_GUESSED = "Where no height is known, it is guessed from the size of the building. It is not measured."
+
 /** "Map data", for a file with buildings: whose outlines they are, and that the height is mostly not a real one. */
-internal const val MAP_BLOCKS = "Buildings: outlines from Microsoft, found by computer in satellite pictures. Some may be missing or old. " +
-    "Where the real height is not known, a building is drawn ${SiteShapes.LOW_BLOCK_M} m high."
+internal const val MAP_BLOCKS = "Buildings: outlines from Microsoft, found by computer in satellite pictures. Some may be missing or old. $HEIGHT_GUESSED"
 internal const val SHOW_PHOTO = "Photo"
 internal const val SHOW_MAP = "Map"
 

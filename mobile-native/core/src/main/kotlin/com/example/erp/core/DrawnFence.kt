@@ -65,7 +65,8 @@ import kotlin.math.cos
  * |     |                                                            | screen does not use them before signing yet (cleanup)      |
  * | F23 | a finger on the map ([MapTouch])                           | a tap means the place where the finger came down; only a   |
  * |     |                                                            | corner off the middle is dragged, and none while one is    |
- * |     |                                                            | picked; let go outside the map in view, nothing moves      |
+ * |     |                                                            | picked; let go outside the map in view, nothing moves; two |
+ * |     |                                                            | fingers turn and zoom, and never change a corner           |
  */
 
 /** The shape rules of a fence, walked or drawn: the server's site_boundary.validate, so the phone says it first. */
@@ -295,6 +296,15 @@ class MapTouch(private val reach: Float) {
     }
 
     val holds: Boolean get() = held
+
+    /**
+     * Another finger came down: from now until all are up and a new one comes down nothing is added, picked or moved, whichever
+     * finger is lifted first. True: a corner was held, so the map does not know the first finger yet.
+     */
+    fun second(): Boolean = held.also {
+        held = false
+        tapped = Act.Nothing
+    }
 
     /** The engine's late word that it was a tap: the last finger down that held no corner. */
     fun tap(): Act = tapped

@@ -117,12 +117,13 @@ interface FenceMap {
  * The place under the page's cross, the middle of the map: [at] hands it over (latitude, longitude). On a tilted map nothing
  * is handed over; the map turns flat first, as for a touch. [covered]: the pixels at the map's foot under the page's credit,
  * for a closed shape to be shown above them; [credit]: that panel's place on the map. [drawn]: the map was drawn completely once;
- * until then no corner changes.
+ * until then no corner changes. [bearing]: how far the map is turned, in degrees, for the next map when the phone is turned.
  */
 class MapMiddle {
     var at: (use: (Double, Double) -> Unit) -> Unit = {}
     var covered by mutableIntStateOf(0)
     var credit = Rect.Zero
+    var bearing = 0.0
     var drawn by mutableStateOf(false)
 
     /** The map left the page (also when the phone is turned: another one comes): its middle is no place any more. */
@@ -487,6 +488,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             // the keyboard the whole height.
             val big = bigText()
             val strip = if (closed) 12.dp else mapButtonsStrip(maxHeight)
+            val nameStrip = mapNameStrip(maxHeight)
             val low = closed && maxHeight < 190.dp
             val siteName = @Composable { MapPanel(maxHeight / 2 - CROSS, Modifier) { Text(label, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = if (big) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis) } }
             if (!low) Column(Modifier.align(Alignment.TopStart).heightIn(max = (maxHeight - CROSS) / 2).padding(start = 12.dp, top = 12.dp, end = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -498,7 +500,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                         listOfNotNull(("Clear" to run::clear).takeIf { middle.drawn && run.drawing.corners.isNotEmpty() }, "Walk the edge instead" to onWalk, "Remove the saved map from this phone" to remove),
                     )
                 }
-                if (big && !closed) Box(Modifier.padding(end = strip - 12.dp)) { siteName() }
+                if (big && !closed) Box(Modifier.padding(end = nameStrip - 12.dp)) { siteName() }
             }
             var sources by remember { mutableStateOf(false) }
             // One button: the credit always, and with a tap on it everything about the map's data.

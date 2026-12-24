@@ -1020,7 +1020,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept
   or sent; a made-up place never counts), and "Where am I" is always there; without a place one line says what to do (also when only the approximate place is allowed). The map opens on the
   phone's place when that lies on it, else on the site's saved point, else on its middle. The saved point is a pin with its radius as a
-  dotted circle, only when the start answer has them (`check_in_sites[]`, the sites where the person checks in). Taps make corners (7 decimals), where the finger came down; a corner is dragged to move it (not the one under the cross,
+  dotted circle, only when the start answer has them (`check_in_sites[]`, the sites where the person checks in). Two fingers turn the map; while it is turned a button with the letter N and a red tip to the north turns it back. Taps make corners (7 decimals), where the finger came down; a corner is dragged to move it (not the one under the cross,
   none while one is picked, and never out of the map in view), tapped to
   pick it; no corner changes before the map was drawn once; the extra room the server allows is shown as a band; the app
   checks the shape at every corner as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit

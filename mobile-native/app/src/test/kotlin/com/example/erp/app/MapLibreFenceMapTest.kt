@@ -1,5 +1,7 @@
 package com.example.erp.app
 
+import android.view.MotionEvent
+import android.view.View
 import com.example.erp.core.Palettes
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -8,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** The map's own rules that need no map engine: which layers show, and that a corner changes on the flat view only. */
@@ -19,6 +22,26 @@ class MapLibreFenceMapTest {
         val done = mutableListOf<String>()
         for (tilt in listOf(0.0, 0.5, 1.0, 20.0, 45.0, 60.0)) MapLibreFenceMap.onFlat(tilt, { done += "flat first at $tilt" }) { done += "corner at $tilt" }
         assertEquals(listOf("corner at 0.0", "corner at 0.5", "flat first at 1.0", "flat first at 20.0", "flat first at 45.0", "flat first at 60.0"), done)
+    }
+
+    /** The engine never got the first finger while it held a corner; with the second it gets a DOWN at the first one's place. */
+    @Test
+    fun theMapGetsTheFirstFingerWithTheSecond() {
+        val got = mutableListOf<List<Number>>()
+        val view = object : View(RuntimeEnvironment.getApplication()) {
+            override fun onTouchEvent(e: MotionEvent) = true.also { got += listOf(e.actionMasked, e.pointerCount, e.getPointerId(0), e.x, e.y, e.downTime) }
+        }
+        val fingers = arrayOf(0, 1).map { n -> MotionEvent.PointerProperties().apply { id = n; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
+        val places = arrayOf(100f to 200f, 300f to 400f).map { (at, down) -> MotionEvent.PointerCoords().apply { x = at; y = down; pressure = 1f; size = 1f } }.toTypedArray()
+        val second = MotionEvent.obtain(5L, 90L, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, fingers, places, 0, 0, 1f, 1f, 0, 0, 0, 0)
+        MapLibreFenceMap.handOver(view, second)
+        assertEquals(listOf(listOf<Number>(MotionEvent.ACTION_DOWN, 1, 0, 100f, 200f, 5L)), got)
+    }
+
+    @Test
+    fun theNorthButtonIsNeededOnlyOnATurnedMap() {
+        for (north in listOf(0f, 0.5f, 359.5f, 360f, -0.5f)) assertFalse("$north", MapLibreFenceMap.isTurned(north))
+        for (turned in listOf(2f, 37f, 180f, 300f, 358f, -90f)) assertTrue("$turned", MapLibreFenceMap.isTurned(turned))
     }
 
     @Test

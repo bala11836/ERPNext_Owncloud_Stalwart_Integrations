@@ -8,9 +8,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
 import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas as Drawn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.FlowColumn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,16 +25,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,7 +84,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
  * is picked and comes to the middle, under the page's cross (the page then offers "Delete corner N" and "Move"). Corners change on the flat view only: there a building is its plain
  * outline on the ground, tilted it is a block, and a touch on its roof would land metres behind it. 52 dp zoom, tilt and "Where am I" buttons: no pinch
- * with gloves. The phone's place is a small blue dot in a white disc with a blue rim, and a thin blue ring for how exact it is; the
+ * with gloves. Two fingers turn the map; then a button turns it back to north. The phone's place is a small blue dot in a white disc with a blue rim, and a thin blue ring for how exact it is; the
  * site's saved point is a pin in a round card, its radius a circle of dots.
  * Left out: corner numbers and place names on the map (an offline map carries no font; the page counts the corners).
  */
@@ -123,6 +132,16 @@ internal object MapLibreFenceMap : FenceMap {
     private fun shaded(shades: List<Long>): JSONArray {
         fun being(n: Int) = JSONArray().put("==").put(JSONArray().put("get").put("shade")).put(n)
         return JSONArray().put("case").put(being(0)).put(hex(shades[0])).put(being(2)).put(hex(shades[2])).put(hex(shades[1]))
+    }
+
+    /** Whether the north button is needed: turned by more than a degree. */
+    internal fun isTurned(bearing: Float) = bearing.mod(360f) in 1f..359f
+
+    /** A corner's drag kept the first finger from the map; with the second it gets it now, else two fingers would turn nothing. */
+    internal fun handOver(view: View, e: MotionEvent) {
+        val first = MotionEvent.obtain(e.downTime, e.eventTime, MotionEvent.ACTION_DOWN, e.getX(0), e.getY(0), e.metaState)
+        view.onTouchEvent(first)
+        first.recycle()
     }
 
     private fun isRoad(kind: String, yes: Boolean = true) = JSONArray().put(if (yes) "==" else "!=").put(JSONArray().put("get").put("class")).put(kind)
@@ -297,6 +316,8 @@ internal object MapLibreFenceMap : FenceMap {
         var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var style by remember { mutableStateOf<Style?>(null) }
         var flat by remember { mutableStateOf(true) }
+        var bearing by remember { mutableFloatStateOf(middle.bearing.toFloat()) }
+        val turned by remember { derivedStateOf { isTurned(bearing) } }
         var size by remember { mutableStateOf(IntSize.Zero) }
         // The person moved the map, drew on it, or it opened on the phone's place: it moves by itself no more.
         var settled by remember { mutableStateOf(false) }
@@ -356,8 +377,13 @@ internal object MapLibreFenceMap : FenceMap {
                 if (view.isDestroyed) return@getMapAsync
                 m.uiSettings.isLogoEnabled = false
                 m.uiSettings.isAttributionEnabled = false // the page shows the picture's credit itself, always
-                m.uiSettings.isRotateGesturesEnabled = false
-                m.addOnCameraMoveListener { flat = isFlat(m.cameraPosition.tilt) }
+                m.uiSettings.isRotateGesturesEnabled = true
+                m.uiSettings.isCompassEnabled = false // the page has its own north button
+                m.addOnCameraMoveListener {
+                    flat = isFlat(m.cameraPosition.tilt)
+                    bearing = m.cameraPosition.bearing.toFloat()
+                    middle.bearing = m.cameraPosition.bearing
+                }
                 m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) settled = true }
                 m.addOnMapClickListener { _ ->
                     act(m, touch.tap())
@@ -389,6 +415,10 @@ internal object MapLibreFenceMap : FenceMap {
                         act(m, touch.up(isFlat(m.cameraPosition.tilt), finger in Area(0f, 0f, v.width.toFloat(), v.height.toFloat()) && finger !in credit), e.x, e.y)
                         true
                     }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (touch.second()) handOver(v, e)
+                        false
+                    }
                     MotionEvent.ACTION_CANCEL -> touch.holds.also { touch.cancel() }
                     else -> touch.holds
                 }
@@ -401,7 +431,7 @@ internal object MapLibreFenceMap : FenceMap {
             if (style == null) {
                 // On the last corner when there is a drawing already: the phone was turned, or a kept fence came back.
                 val at = shown.corners.lastOrNull() ?: DrawnFence.opensAt(site.map, here, saved)
-                m.cameraPosition = CameraPosition.Builder().target(LatLng(at.latitude, at.longitude)).zoom(16.0).tilt(0.0).build()
+                m.cameraPosition = CameraPosition.Builder().target(LatLng(at.latitude, at.longitude)).zoom(16.0).tilt(0.0).bearing(middle.bearing).build()
             }
             style = null
             m.setStyle(Style.Builder().fromJson(styleJson(site.file, look, given(site).keys)).withImage("pin", pin(context, look))) { style = it }
@@ -439,7 +469,7 @@ internal object MapLibreFenceMap : FenceMap {
                 val foot = middle.covered + 28 * dp
                 if (size.height - top - foot < 48 * dp) return@LaunchedEffect // the keyboard is open: the shape comes back after it
                 val shape = LatLngBounds.Builder().includes(drawing.corners.map { LatLng(it.latitude, it.longitude) }).build()
-                m.animateCamera(CameraUpdateFactory.newLatLngBounds(shape, (32 * dp).toInt(), top.toInt(), (32 * dp).toInt(), foot.toInt()))
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(shape, m.cameraPosition.bearing, m.cameraPosition.tilt, (32 * dp).toInt(), top.toInt(), (32 * dp).toInt(), foot.toInt()))
             }
         }
         LaunchedEffect(style, here) { style?.getSourceAs<GeoJsonSource>("here")?.setGeoJson(place(phone, here?.accuracyM)) }
@@ -451,24 +481,73 @@ internal object MapLibreFenceMap : FenceMap {
         }
         Box(modifier) {
             AndroidView({ view }, Modifier.matchParentSize().onSizeChanged { size = it })
-            // M2: 52 dp glove buttons on solid panels, 12 dp from the right edge, 10 dp apart, under the page's top row; on a low
-            // map in two columns ([mapButtonsStrip]). None over a closed shape: it is shown whole, in what room the sheet leaves.
-            if (!drawing.closed) FlowColumn(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MapButton("Zoom in", R.drawable.ic_zoom_in) { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) }
-                MapButton("Zoom out", R.drawable.ic_zoom_out) { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) }
-                MapButton("Tilt or flat", label = if (flat) "3D" else "2D") { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } }
-                MapButton("Where am I", R.drawable.ic_my_location) {
+            // None over a closed shape: it is shown whole, in what room the sheet leaves.
+            if (!drawing.closed) MapButtons(
+                with(LocalDensity.current) { size.height.toDp() }, flat, turned, { bearing },
+                onIn = { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) },
+                onOut = { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) },
+                onTilt = { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } },
+                onWhere = {
                     onWhere()
                     if (onIt && here != null) map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))
-                }
-            }
+                },
+                onNorth = { settled = true; map?.animateCamera(CameraUpdateFactory.bearingTo(0.0)) },
+            )
         }
     }
 
 }
 
+/** Under this height the five map buttons no longer stand in one column. */
+private val FIVE = 376.dp
+
+/** Under this height four do not. */
+private val FOUR = 314.dp
+
+/** Under this height five do not stand in two columns either. */
+private val LOW = 252.dp
+
 /** The strip at the right edge of a map this high that its buttons take, with 12 dp on each side: no panel of the page goes there. */
-internal fun mapButtonsStrip(height: Dp): Dp = if (height >= 314.dp) 76.dp else 138.dp
+internal fun mapButtonsStrip(height: Dp): Dp = if (height >= FOUR) 76.dp else 138.dp
+
+/** The same strip beside the site's name, right under the top row: there the north button may stand beside the others. */
+internal fun mapNameStrip(height: Dp): Dp = if (height >= FIVE) 76.dp else 138.dp
+
+/**
+ * M2: 52 dp glove buttons on solid panels, 12 dp from the right edge, 10 dp apart, under the page's top row; on a low map in two
+ * columns ([mapButtonsStrip]). The north button is there only while the map is [turned], and the others do not move for it: last in
+ * the column, on a lower map beside its top, and on a very low one in the place of "3D".
+ */
+@Composable
+internal fun BoxScope.MapButtons(height: Dp, flat: Boolean, turned: Boolean, bearing: () -> Float, onIn: () -> Unit, onOut: () -> Unit, onTilt: () -> Unit, onWhere: () -> Unit, onNorth: () -> Unit) {
+    FlowColumn(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MapButton("Zoom in", R.drawable.ic_zoom_in, onClick = onIn)
+        MapButton("Zoom out", R.drawable.ic_zoom_out, onClick = onOut)
+        if (turned && height < LOW) NorthButton(bearing, onClick = onNorth) else MapButton("Tilt or flat", label = if (flat) "3D" else "2D", onClick = onTilt)
+        MapButton("Where am I", R.drawable.ic_my_location, onClick = onWhere)
+        if (height >= FIVE) Box(Modifier.size(52.dp)) { if (turned) NorthButton(bearing, onClick = onNorth) } else if (turned && height >= LOW && height < FOUR) NorthButton(bearing, onClick = onNorth)
+    }
+    if (turned && height >= FOUR && height < FIVE) NorthButton(bearing, Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 74.dp), onNorth)
+}
+
+internal const val TO_NORTH = "Turn the map back to north"
+
+/** The letter N, and around it the red tip that points north on the map as it is turned now, with a line at the south. */
+@Composable
+private fun NorthButton(bearing: () -> Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val tip = Look.Bad
+    val tail = Look.Ink
+    Box(modifier) {
+        MapButton(TO_NORTH, label = "N", onClick = onClick)
+        Drawn(Modifier.size(52.dp)) {
+            rotate(-bearing()) {
+                val x = center.x
+                drawPath(Path().apply { moveTo(x, 3.dp.toPx()); lineTo(x + 7.dp.toPx(), 13.dp.toPx()); lineTo(x - 7.dp.toPx(), 13.dp.toPx()); close() }, tip)
+                drawLine(tail, Offset(x, size.height - 4.dp.toPx()), Offset(x, size.height - 11.dp.toPx()), 3.dp.toPx())
+            }
+        }
+    }
+}
 
 /** One 52 dp map button (spec M2): a solid panel with a border, its icon or its [label], its words read out. */
 @Composable

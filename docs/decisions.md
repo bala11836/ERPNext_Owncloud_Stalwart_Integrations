@@ -682,6 +682,8 @@ discussion that led to a decision is not repeated here.
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
   Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
   24 December 2026 (#225, 8032500598)).
+- **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
+  button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
 - **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the
   first page of site setup and the admin's start page can be pictured in a test build, to check them on a phone. A real build
   keeps every page off screenshots as before; so does a test build for all other such pages.

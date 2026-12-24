@@ -260,6 +260,63 @@ class DrawnFenceTest {
         assertTrue("the others are dragged as before", touch.down(Spot(100f, 100f), here, true, added, null, cross))
     }
 
+    /** Two fingers turn and zoom: a corner held by the first stays where it was, and nothing follows whichever is lifted first. */
+    @Test
+    fun f23ASecondFingerLetsTheCornerGo() {
+        assertTrue(touch.down(Spot(100f, 100f), here, true, far, null, cross))
+        touch.move(Spot(200f, 200f))
+        assertTrue("the map does not know the first finger", touch.second())
+        assertFalse("the map has both now", touch.holds)
+        touch.move(Spot(300f, 300f))
+        assertEquals(MapTouch.Act.Nothing, touch.up(flat = true, seen = true))
+        assertEquals(MapTouch.Act.Nothing, touch.tap())
+        assertFalse(touch.down(Spot(300f, 300f), here, true, far, null, cross))
+        assertFalse("the map had it from the start", touch.second())
+        assertEquals("not a corner where two fingers were", MapTouch.Act.Nothing, touch.tap())
+        assertFalse(touch.down(Spot(300f, 300f), here, true, far, null, cross))
+        assertEquals("one finger again", MapTouch.Act.Add(here), touch.tap())
+    }
+
+    /** On a turned map the screen's places are turned, the corners are not: tapped, dragged and measured the same. */
+    @Test
+    fun f23CornersAreRightOnATurnedMap() {
+        val k = kotlin.math.cos(Math.toRadians(lat))
+        val metres = 111_195.0
+        for (turn in listOf(0.0, 37.0, 180.0, 300.0)) {
+            val (c, s) = Math.toRadians(turn).let { kotlin.math.cos(it) to kotlin.math.sin(it) }
+            // The map's middle on lat, lon under the cross; 2 px a metre; turned by [turn].
+            fun spot(at: FenceShape.Corner): Spot {
+                val (x, y) = (at.longitude - lon) * metres * k * 2 to (at.latitude - lat) * metres * 2
+                return Spot((cross.x + x * c - y * s).toFloat(), (cross.y - (x * s + y * c)).toFloat())
+            }
+            fun place(at: Spot): FenceShape.Corner {
+                val (u, v) = (at.x - cross.x).toDouble() to (cross.y - at.y).toDouble()
+                return FenceShape.Corner(lat + (v * c - u * s) / 2 / metres, lon + (u * c + v * s) / 2 / metres / k)
+            }
+            val wanted = listOf(-100.0 to -100.0, 100.0 to -100.0, 100.0 to 100.0, -100.0 to 100.0).map { (x, y) -> FenceShape.Corner(lat + y / metres, lon + x / metres / k) }
+            var drawing = Drawing()
+            for (corner in wanted) {
+                val finger = spot(corner)
+                assertFalse(touch.down(finger, place(finger), true, drawing.corners.map(::spot), null, cross))
+                val add = touch.tap() as MapTouch.Act.Add
+                drawing = drawing.add(add.place.latitude, add.place.longitude, limits)
+            }
+            for ((want, got) in wanted.zip(drawing.corners)) {
+                assertEquals("$turn", want.latitude, got.latitude, 2e-6)
+                assertEquals("$turn", want.longitude, got.longitude, 2e-6)
+            }
+            assertEquals("$turn", 40_000.0, drawing.areaM2, 80.0)
+            assertNull("$turn", drawing.close(limits).second)
+            // The third corner dragged 50 m to the east.
+            val to = spot(FenceShape.Corner(wanted[2].latitude, wanted[2].longitude + 50 / metres / k))
+            assertTrue(touch.down(spot(wanted[2]), wanted[2], true, drawing.corners.map(::spot), null, cross))
+            touch.move(to)
+            val drop = touch.up(flat = true, seen = true) as MapTouch.Act.Drop
+            val moved = place(to).let { drawing.move(drop.corner, it.latitude, it.longitude) }
+            assertEquals("$turn", 45_000.0, moved.areaM2, 90.0)
+        }
+    }
+
     @Test
     fun f14ALostAnswerGoesAgain() {
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.NoConnection("x", sent = true)))

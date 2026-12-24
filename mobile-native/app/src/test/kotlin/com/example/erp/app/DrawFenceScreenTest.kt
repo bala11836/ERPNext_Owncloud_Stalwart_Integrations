@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -931,6 +933,51 @@ class DrawFenceScreenTest {
         tap("Undo")
         gone(FenceShape.tooMany(3))
         shown("Corners: 3")
+    }
+
+    /**
+     * The north button beside the four others on maps from a small phone's with large text to a tablet's: whole, clear of each other, of
+     * the top row, the cross and the credit; the others stay where they are when it comes. On a very low map it stands for "3D".
+     */
+    @Test
+    @Config(qualifiers = "w840dp-h1100dp")
+    fun theNorthButtonHasItsPlaceOnEveryMap() {
+        var high by mutableStateOf(190.dp)
+        var turned by mutableStateOf(false)
+        var north = 0
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                Box(Modifier.size(320.dp, high).testTag("map")) { MapButtons(high, true, turned, { 37f }, {}, {}, {}, {}, { north++ }) }
+            }
+        }
+        val four = listOf("Zoom in", "Zoom out", "Tilt or flat", "Where am I")
+        fun at(words: String) = compose.onNodeWithContentDescription(words).fetchSemanticsNode().boundsInRoot
+        for (h in (190..420 step 5) + listOf(545, 700, 1000)) {
+            compose.runOnIdle { high = h.dp; turned = false }
+            compose.waitForIdle()
+            assertEquals(0, compose.onAllNodes(hasContentDescription(TO_NORTH)).fetchSemanticsNodes().size)
+            val before = four.associateWith(::at)
+            compose.runOnIdle { turned = true }
+            compose.waitForIdle()
+            val stay = if (h < 252) four - "Tilt or flat" else four
+            for (one in stay) assertEquals("$h: $one", before[one], at(one))
+            val all = (stay + TO_NORTH).associateWith(::at)
+            with(compose.density) {
+                val map = bounds("map")
+                val cross = androidx.compose.ui.geometry.Rect(map.center.x - 22.dp.toPx(), map.center.y - 22.dp.toPx(), map.center.x + 22.dp.toPx(), map.center.y + 22.dp.toPx())
+                val credit = androidx.compose.ui.geometry.Rect(12.dp.toPx(), map.center.y + 32.dp.toPx(), map.right - mapButtonsStrip(h.dp).toPx(), map.bottom)
+                for ((words, box) in all) {
+                    assertEquals("$h: $words is whole", 52.dp.toPx(), box.height, 1f)
+                    assertTrue("$h: $words is on the map, under the top row", box.top >= 64.dp.toPx() - 1 && box.bottom <= map.bottom && box.right <= map.right - 12.dp.toPx() + 1)
+                    assertFalse("$h: $words on the cross", box.overlaps(cross))
+                    assertFalse("$h: $words on the credit", box.overlaps(credit))
+                    for ((other, its) in all) if (other != words) assertFalse("$h: $words on $other", box.overlaps(its))
+                }
+                assertTrue("$h: clear of the site's name", all.getValue(TO_NORTH).let { it.top >= map.center.y || it.left >= map.right - mapNameStrip(h.dp).toPx() })
+            }
+        }
+        press(TO_NORTH)
+        assertEquals(1, north)
     }
 
     /** On a tilted map Add corner and Move change nothing: the map turns flat first, the next tap counts. */

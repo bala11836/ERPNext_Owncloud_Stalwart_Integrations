@@ -364,6 +364,10 @@ object DrawnFence {
         ),
     )
 
+    /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
+    fun marginWords(limits: FenceShape.Limits): String? =
+        limits.marginM?.let { "Check-ins up to ${it.toInt()} m outside the line still count as inside." }
+
     /** F20: past this the phone does not know its place well enough for a dot (a fix without an accuracy reads as 100 km). */
     private const val HERE_ROUGH_M = 1_000.0
 
@@ -417,10 +421,6 @@ object DrawnFence {
             else -> null
         }
     }
-
-    /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
-    fun marginWords(limits: FenceShape.Limits): String? =
-        limits.marginM?.let { "Check-ins up to ${it.toInt()} m outside the line still count as inside." }
 
     private fun num(value: Double): String = BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
 

@@ -1,6 +1,10 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -10,6 +14,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -168,10 +173,16 @@ fun KeepTextSize(content: @Composable () -> Unit) {
 fun AppDialog(onDismissRequest: () -> Unit, properties: DialogProperties = DialogProperties(), content: @Composable () -> Unit) =
     Dialog(onDismissRequest, properties) { KeepTextSize(content) }
 
-/** A question dialog at the app's text size ([KeepTextSize]); everything else as Material's own `AlertDialog`. */
+/**
+ * A question dialog at the app's text size ([KeepTextSize]); everything else as Material's own `AlertDialog`. P320: a
+ * question longer than the window scrolls, and its buttons always stay on the screen. The height limit is far past any
+ * question; it is there because a question may scroll by itself too ([SignOutDialog]), which Compose refuses without one.
+ */
 @Composable
 fun AppAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable () -> Unit, text: @Composable () -> Unit) =
-    AlertDialog(onDismissRequest, { KeepTextSize(confirmButton) }, dismissButton = { KeepTextSize(dismissButton) }, text = { KeepTextSize(text) })
+    AlertDialog(onDismissRequest, { KeepTextSize(confirmButton) }, dismissButton = { KeepTextSize(dismissButton) }, text = {
+        KeepTextSize { Box(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 40_000.dp)) { text() } }
+    })
 
 /** Every screen now takes the design's 24 and 17 from the theme itself; this wrapper does nothing (its 6 uses go in S9). */
 @Composable

@@ -3,8 +3,9 @@ package com.example.erp.app
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
@@ -1930,7 +1931,9 @@ class OutboxStoreTest {
         java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
         compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
         compose.onNodeWithText("Number-check messages: 1. Also erased: 1 team mark the company system refused.", substring = true).assertExists()
-        compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).performScrollTo().assertIsDisplayed()
+        // P320: the window itself scrolls now (AppAlertDialog); it holds the question's own scroll.
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).assertIsDisplayed()
         compose.onNodeWithText("Sign out").assertIsDisplayed()
         compose.onNodeWithText("Cancel").assertIsDisplayed()
     }

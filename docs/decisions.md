@@ -4,6 +4,24 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: the app updates itself (P384, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598 and 8033295542). The first is the yes to the piece and its
+  order; the second is the table of every situation and its sentence (comment 8032969484): "Yes, as written".
+- **What it does:** when the server names a newer release and its SHA-256, the app offers it on a card. After "Update now" it
+  downloads the file from our own download page, checks it and hands it to Android, which asks the person. An app below
+  `mobile_minimum_app_version` offers the same on the page "Update the app".
+- **Three checks, each refusing:** the SHA-256 the owner entered, the same signing certificate as the running app, a higher
+  versionCode (and the same package). A refused file is deleted. Without a SHA-256 the app installs nothing and shows the
+  line with the page's address, as before.
+- **One new permission:** `REQUEST_INSTALL_PACKAGES`, which lets the app hand a file to Android's installer. The person must
+  also switch it on once in the phone's settings. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` is not used (the owner's answer to
+  question 2: A), so Android asks at every update.
+- **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how many
+  entries wait and decides.
+- **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
+- **Where:** `mobile-native` `core` `SelfUpdate.kt`, `app` `AppUpdate.kt` and `UpdateCard.kt`; no server change.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

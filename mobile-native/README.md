@@ -540,10 +540,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   our server PR S4 every other person a row names too, from `<field>_name` and `<field>_role_word`, `core`
   `Format.person`: "Meena (HR Exec)", the name alone without a word, today's words without a name: faces to check,
   captures, approvals' "Marked by", exceptions, face phones),
-  `latest_app_version` and `app_download_url` (a newer release: one line on This phone with the download address as
-  text, never opened by the app), `has_mailbox` and `mailboxes` (Mail only with a mailbox), `contract` and
+  `latest_app_version`, `latest_app_sha256` and `app_download_url` (a newer release: the app updates itself, P384; without
+  the SHA-256 one line on This phone with the download address as text, never opened by the app), `has_mailbox` and `mailboxes` (Mail only with a mailbox), `contract` and
   `minimum_app_version`. An app older
-  than the minimum shows "Update the app" and nothing else; an unknown `contract` lets the person in with one line
+  than the minimum shows "Update the app" (P384) and nothing else; an unknown `contract` lets the person in with one line
   that the server is newer. The three lock numbers are kept unsealed (the door needs them before the fingerprint),
   each the **stricter** of the kept and the sent value. Without a connection the app opens from the last start
   answer, kept in the safe.
@@ -602,15 +602,25 @@ tap leads to a finished screen. This folder currently holds the foundation every
     the App Link's verification on a phone (Chrome and Samsung Internet), the gateway with the app's own token,
     revoke, and how long the server's tokens and the browser session last.
 
-- **The app updates itself, the part without a screen** (P384; `core` `SelfUpdate`, whose path table lists every way in and
-  out; `app` `AppUpdate.kt`). **Not live: nothing calls it** until the owner has answered the text table. When
-  `latest_app_version` is newer and `latest_app_sha256` is there, it downloads `/app-download/app.apk` from the build's own
-  server only (never an address from an answer, no sign-in token, no redirect, the app's certificate rules), into its own
-  no-backup folder, going on where it stopped after a lost signal or a closed app. Before Android gets the file: the
-  owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a file that fails one is
-  deleted. Work not sent yet is sent first, or the person is asked. The bytes given to Android's installer are hashed once
-  more while they are given. An update erases nothing. **Never tried on a phone:** the install itself, Android 9 to 12
-  reading the file's certificates, the makers' own installers.
+- **The app updates itself** (P384; `core` `SelfUpdate`, whose path table lists every way in and out, and `UpdateWords`, the
+  owner's agreed sentences; `app` `AppUpdate.kt` the download, the checks and Android's installer, `UpdateCard.kt` the card,
+  its buttons and what goes on by itself). When `latest_app_version` is newer and `latest_app_sha256` is there, a card on
+  Cockpit and on This phone offers "Update now" and "Later" (back the next day; This phone keeps it). Below
+  `minimum_app_version` the page "Update the app" has the same update, without a way around. Without a SHA-256 the old line
+  with the page's address stays.
+  - **The file** comes from `/app-download/app.apk` on the build's own server only (never an address from an answer, no
+    sign-in token, no redirect, the app's certificate rules), into the app's own no-backup folder, going on where it stopped
+    after a lost signal or a closed app. On mobile data only after a yes.
+  - **Before Android gets it:** the owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a
+    file that fails one is deleted. The bytes given to Android's installer are hashed once more while they are given.
+  - **Work not sent yet** goes first; after a minute the person is told how many wait, and decides. While the app is locked
+    the outbox cannot be read: then the last count seen, or the number of send copies if that is more.
+  - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
+    nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.
+  - **Limits:** with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
+    release to offer asks the server again only after it was closed and unlocked.
+  - **Never tried on a phone:** the install itself, Android 9 to 12 reading the file's certificates, the makers' own
+    installers, a phone that closes the app when "Allow from this source" is switched on.
 
 - **Chat screens** (`core` `Chat`, `app` `ChatScreen.kt`), to the owner's layout (P73, draft #171): spaces, then
   the department rooms of a space, then conversations (open first; archived after 72 hours without a message, by

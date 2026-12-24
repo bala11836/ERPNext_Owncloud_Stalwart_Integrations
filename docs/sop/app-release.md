@@ -54,7 +54,8 @@ the release (version, SHA-256, date, who published it) in the private release re
 - **The page offers nothing:** check the file name and compute its SHA-256 again on the server. Never change the
   SHA-256 in the settings to match a file you did not check against the signed build.
 - **A bad release:** set **The current app release** and its SHA-256 back to the previous release (its file is still
-  in the folder). Tell the owner.
+  in the folder). Tell the owner. This helps new installs only: a phone that already has the bad release never goes back to
+  an older one (P384); it needs a newer, repaired release.
 - **Many downloads refused at a site on its first day:** everyone at a site may share one internet address. Raise
   **Downloads of the release an hour from one address** (`app_download_per_hour`, 30 to 3,000) for that day.
 

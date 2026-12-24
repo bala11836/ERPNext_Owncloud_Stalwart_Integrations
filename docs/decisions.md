@@ -108,9 +108,9 @@ discussion that led to a decision is not repeated here.
   server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
   entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
   1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
-  every entry was decided as you chose. ..." (**new words, waiting for the owner**). On the page itself the line about
+  every entry was decided as you chose. ..." (agreed: owner, 24 December 2026, "1-9, go as recommended"). On the page itself the line about
   workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
-  chose" for both kinds together (**new words, waiting for the owner**); for approvals only it is unchanged.
+  chose" for both kinds together (agreed: owner, 24 December 2026, "1-9, go as recommended"); for approvals only it is unchanged.
 - **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
   a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
   not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its

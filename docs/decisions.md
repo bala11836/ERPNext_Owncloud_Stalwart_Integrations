@@ -4,6 +4,67 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
+
+- **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,
+  this one among them: "1-9, go as recommended" (comment 8016488260, point 6). The MD, 24 December 2026, asked "When the
+  signal comes back, may Chat and Mail open again by themselves? I recommend yes.": "this two ok".
+- **Before:** the offline limit (`offline_lock_hours`) counts from the last start answer that names the person, and the app
+  asked for one only at the sign-in and at each unlock. When the limit passed while the app was open, Chat, Mail and the
+  kept copies stayed hidden after the signal was back, until the next unlock; also on a phone that was online all the time.
+- **Now:** the open, unlocked app asks for the start answer by itself: when the signal is back, and otherwise when half of the
+  limit has passed. While Chat or Mail shows the offline sentence, the page joins the app's automatic recovery (after about
+  5, 15 and 60 seconds, then every 5 minutes): each pass asks, and the page looks again. With the answer both open at once.
+- **Without an answer** nothing on the screen changes: before the limit everything stays as it is, after it Chat, Mail and
+  the kept copies stay hidden and the other pages stay open, as before. From half of the limit on, with the network up and
+  no answer (the server down), the app asks every 5 minutes for as long as it is in front.
+- **No storm of questions:** before the limit at least 5 minutes lie between two questions the open app asks by itself, and
+  between the last answer and such a question, however often the signal comes and goes. A question of an unlock is not
+  counted there. After the limit one never follows a failed one sooner than those waits of the recovery. While the
+  network is known to be lost nothing is asked, and nothing counts as failed. That covers a network the phone
+  has joined but not confirmed as working: there the next unlock asks, as before.
+- **An unlock's own question is never lost** to one that is still on its way: it goes as soon as that one has ended.
+- **No use of the app:** these questions do not renew `key_unused_days` on the phone; only an opening does, as before.
+  Their answers are checked against those days all the same, after a restart with the server's time: past them the person
+  is signed out as at an unlock, also while the app is open (review of #548, 24 December 2026).
+  On the server they count as a request of the open app: they renew `send_key_idle_days`, and on a tablet
+  `second_device_idle_minutes` (never past its `second_device_max_hours`), while the app is open, unlocked and in front.
+- **While a form is open** a good answer leaves it as it is, unless the person's roles changed. A refusal, "update the app", or the end of a key unused for too long closes it at once: what was
+  typed and not kept yet is lost. Until now that came only at an unlock, or when a page read the settings again.
+- **Not changed:** the limit, its range, the server and all sentences. An answer that refuses the person works as at every
+  unlock, only sooner; so does every other effect of a start answer. An unlock past the limit without an answer still
+  closes the app to its "without a connection for too long" page.
+- **Where:** `mobile-native` `StartAgain.kt` (core, path table SA1 to SA5), `MainActivity.kt` (`askStart`), `Account.kt`
+  (`start`, `answeredAt`), `AutoRecover.kt` (`returnedAt`, `OneAtATime`), `ServerChatScreen.kt`, `ServerMailScreen.kt`; guide
+  `docs/guides/phone-app.md`; tests `StartAgainTest`, `aStartThatMustGo...` in `AutoRecoverTest`,
+  `startAnswersWhileAFormIsOpen` and `...OpensWithTheOpenAppsOwnAnswer` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...`, `afterARestart...` in `AccountTest`, `...LooksAgainAtAPass`
+  in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
+
+- **Decided (owner):** when a person who may approve zones draws or walks a new zone in the phone app and types a
+  reason, one fingerprint covers both the drawing and its approval. The question at the fingerprint names the zone, the
+  site, the area, that it is approved now, the time and the whole reason. When such a person only saves a zone, the app
+  says: "Saved. The zone is not in use yet. Approve it in the list of zones."
+- **Why:** since the repair of 23 December (entry below) such a zone was saved but waited for a second fingerprint in
+  the list of zones, although the same person had just given the reason.
+- **How it stays safe:** the approval is signed under a first line of its own (`unformat-drawn-zone-approve-v1`,
+  `unformat-boundary-approve-v1`), so no other signature of the key passes for it, and the other way round. The name,
+  the reason, the shape, the site and the person must be exactly what was sent; anything else is refused whole. It counts
+  within `decision_signature_seconds`, once (a drawing by its request ID, a walk by its session). A suspended key, a day
+  away, the key phone and today's check-in count as for every approval. Too late, or with a time that cannot be used,
+  the zone is kept as `Proposed`.
+- **Release condition:** the new app is installed **and opened** on the phones before the server is updated, or at the
+  latest together with it; it knows this server's contract fingerprint. An older app stops recording crossings of the site's edge when it first gets a start
+  answer with the fingerprint it does not know, and records again only when the new app is installed **and opened**.
+  Crossings in between are never recorded; times already kept on the phone are still sent.
+- **Not covered:** a circle (it already carries a signed decision), the corner way and the pages of an invited project
+  manager (no reason box there; the sentence above is said there too), a walk that confirms a drawn zone, the site's edge.
+- **Where:** `custom_hr/site_zones.py` (`statement`), `custom_hr/site_boundary.py`, `custom_hr/presence.py` (`guard`),
+  `custom_hr/API.md` (zones, "One fingerprint"), guide [site boundary](guides/site-boundary.md); in the app core
+  `ZoneApproval`; tests `tests/test_site_zones.py`, `ZonesTest`, `DrawFenceScreenTest`, `WalkScreenTest`.
+  AI-assisted by Claude Code.
+
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
 
 - **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
@@ -673,6 +734,24 @@ discussion that led to a decision is not repeated here.
   endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
   in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **Added (agreed: owner, 24 December 2026 (#225, 8029228636), with the MD's yes of 8028431577; after the first phone test):**
+  (1) the map file also carries roads, water and green areas from OpenStreetMap (ODbL), so the phone can draw a sharp map; they
+  are read from our own regional copy of the Protomaps file (`--basemap`, made with `pmtiles extract`), never from Protomaps'
+  servers; without a copy the map has none; (2) building heights from Google Open Buildings 2.5D Temporal 2023 (CC BY 4.0),
+  **for the test site only**, so the MD can judge them by eye; production only on the owner's separate word. They come only
+  with `--google-heights <address of the test site>`, off by default, and the tool stops when the map goes to another address;
+  without it nothing is asked of Google Cloud. This changes "no Google" of
+  19 December 2026 for the test site. When a source the tool was told to use fails, the server keeps its map, unless the
+  operator allows a map without that part.
+- **About the heights:** 0 of 2,235 Microsoft outlines at the test site had one. They are Google's model estimates (its
+  1.5 m error was checked in North America, Europe and Japan only): the median inside the outline, or missing when the
+  outline cannot be clearly matched to Google's picture (rows of equal houses, under 30 outlines). Known limit: one move is
+  used for all outlines; when 10 to 35 % of them lie 6 to 16 m differently from the rest, about 8 % of the heights were
+  wrong in a simulation (605 of 7,832); not checked whether real outlines do this. OpenStreetMap's own building heights are
+  not put on Microsoft's outlines: mixing the two in one layer would put it under the share-alike ODbL (our own choice, not
+  part of the owner's answer).
+- **Set aside for the roads:** the Overpass service (one shared public server, and it lacks the sea), Overture's roads
+  (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
 - **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
   it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,

@@ -78,6 +78,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
     P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
     unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
     (one try counted per door change, planned only in front, nothing runs while locked).
+  - `StartAgain` (24 Dec 2026): the open, unlocked app asks for the start answer by itself, so Chat, Mail and the kept
+    copies hidden by the offline hours (B46) come back without an unlock: when the network is back, at half of the hours,
+    and past them at Recovery's passes (`MainActivity.askStart`); before the hours by itself at most once in 5 minutes; never
+    while the network is known to be lost. From half of the hours on, with the network up and no answer, it asks every 5
+    minutes while it is in front. A failed question changes nothing on the screen; an answer works as at an
+    unlock, but is no use of the app (S34): it checks `key_unused_days` and does not renew them. An unlock's own question waits for one on its way and then goes (`OneAtATime`).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -997,7 +1003,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
-  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
+  (W20), or the walk is cancelled. With a typed reason, a person who may approve zones signs the zone's approval with
+  the same fingerprint (`core` `ZoneApproval`, `AppKey` `BOUNDARY_APPROVE`; only where `zones` answers
+  `approve_signed`; #225): the question names the zone, the site, the area, the time and the whole reason, these go as
+  they were signed at every resend, and a new name asks for a new fingerprint. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
 - **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
@@ -1011,7 +1020,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
   the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
   its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
-  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A drawn zone counts
+  `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A typed reason lets
+  the same fingerprint approve the zone, as for a walk (`DRAWN_ZONE_APPROVE`, `unformat-drawn-zone-approve-v1`). A drawn zone counts
   for attendance only once approved and confirmed on site (the server's `site_confirmed`, `needs_site_confirm`,
   `counts`); the server confirms it when its drawer or the project manager checks in inside it, or by a corner walk
   (`start` with `confirm`, not offered by the app yet).

@@ -58,7 +58,7 @@ TOLD = (('Notification Log', 'for_user'), ('Notification Record', 'user'), ('Mob
         ('Email Queue Recipient', 'recipient'))
 # What this tool and the accounts' own calls write: a site's own notice rule on one of these could tell a real person.
 WRITES = ('User', 'Employee', 'Contact', 'File', 'Field Site', 'Field Worker Assignment', 'Mobile Device', 'App Request',
-          'Field Face Attempt')
+          'Field Face Attempt', 'Field Face Phone')
 
 
 def _require_test():

@@ -43,7 +43,9 @@ accounts, other new users are refused for about an hour.
    The site's mail must be muted (`mute_emails` in its config, the default of a test copy), and only made-up people may
    be at the seed's QA site: `make_accounts` refuses otherwise. It also refuses, and names them, while a Notification or an
    Assignment Rule of the site is switched on for a kind of record the load test makes; it never switches one off. The
-   owner decides whether one may be off for the run, and it is switched on again after step 6.
+   owner decides whether one may be off for the run, and it is switched on again after step 6. After a refusal the last
+   line on the screen is `NameError: name 'erpnext_drive_integrations' is not defined`; the real reason stands above it,
+   before "During handling of the above exception".
 3. Switch the stand-in on until a time at most 8 hours ahead, in the test site's config:
    `custom_hr_face_test_stand_in_until: "<date> <time>"` (the site's local time). A later time does nothing; the
    stand-in also ends at the next deploy. It has no effect unless the site is a marked test copy (tier `test`,
@@ -68,10 +70,11 @@ accounts, other new users are refused for about an hour.
 5. Run `python3 tools/load_test_field.py --base https://<test site> --keys <runtime>/mounts/erp_configurator_1/p144-load-keys.json`
    from the test server, and at the same time note the server's CPU, memory, web workers and queue length (monitoring
    dashboard). If it says "stopped", nothing was timed: fix the cause (step 3 or 4) and run it again.
-6. Close the run: `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.remove_keys`. It
+6. First wait for the background work as after step 4, so that no job makes a contact afterwards. Then close the run:
+   `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.remove_keys`. It
    takes the load accounts' keys away, disables them, sets their workers to Left, ends the teams, switches the made-up
    sites off (no members, no map), deletes the accounts' alerts addresses, notices and contacts, and takes the face part
-   from every stand-in phone (they wipe). First wait as after step 4, so that no job makes a contact afterwards. The keys
+   from every stand-in phone (they wipe). The keys
    and accounts are closed and kept closed first, so they stay closed even if a later part fails; run it again then. It must
    answer `still_open: 0` and `told_by_the_accounts: 0`; what to do otherwise, and with the other numbers, is under "When
    it goes wrong". The disabled accounts, the workers, the switched-off sites and the request and face-check records stay
@@ -185,14 +188,17 @@ load at the time, and that steps 6 and 7 were done.
 - `told_by_the_accounts` above 0, or `notices_to_real_people_since_ours_or_others` above 0: list them. This only reads, and
   shows no text; `<accounts_made_at>` is in the same answer:
   `bench --site <test site> execute frappe.get_all --args '["Notification Log"]' --kwargs '{"filters": {"creation": [">=",
-  "<accounts_made_at>"], "for_user": ["not like", "%@attendance-qa.example.net"]}, "fields": ["owner", "document_type",
-  "document_name", "creation"]}'`. The same with `Notification Record` and `Mobile Push Send` (`user` in place of
+  "<accounts_made_at>"], "for_user": ["not like", "%@attendance-qa.example.net"]}, "fields": ["owner", "for_user",
+  "document_type", "document_name", "creation"]}'`. The same with `Notification Record` and `Mobile Push Send` (`user` in place of
   `for_user`; `reference_doctype` and `reference_name`, or `kind`, in place of the document) and `Email Queue Recipient`
-  (`recipient`; `parent`). A row that names a load account, worker or site is ours: tell the owner and that person,
-  do no larger run, and open a work item. The others are somebody else's work.
+  (`recipient`; `parent`). Ours are the rows that name a load account, a worker or a site of the test: the sites stand in the
+  keys file under `sites` (look before deleting it), the workers are the Employees whose number begins with
+  `P144-LOAD-`. Tell the owner and the person in that row, do no larger run, and open a work item. The others are somebody else's work.
 - `contacts_kept` above 0: Frappe makes a contact for every new account, and the clean-up deletes it only when it is
   certainly ours (that account's address alone, no phone number, no link). Look at the others by hand:
   the contacts whose user begins with `fake-load-supervisor`.
+- Chat rooms named "Mobile Attendance QA load ..." are still there (only where chat is set up on the test site): the job that
+  empties them does not run while the site's scheduler is off. They hold made-up people only; delete them by hand.
 - Errors or slow answers: keep the table, find the slow call in the server's logs, and open a work item before the
   release.
 - The stand-in found on anywhere but during a run on the test site, or the drift check reporting it or a stand-in

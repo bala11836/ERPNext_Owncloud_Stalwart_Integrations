@@ -267,6 +267,7 @@ class Impact(Console):
         self.owner = True
         self.assertEqual((self.look('4', 'lock_misses')['valid'], self.look('4', 'lock_misses')['message']),
                          (False, changes.NOT_HERE))
+        self.assertIsNone(self.look('4', 'lock_misses')['after'], 'a value the rules would take')
         for key in ('hr_link_trusted_users', 'speed_record_people_off', 'lock_misses'):
             seen = self.look('someone@site.example', key)
             self.assertEqual((seen['valid'], seen['before'], seen['after']), (False, None, None), key)

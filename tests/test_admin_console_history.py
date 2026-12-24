@@ -151,6 +151,13 @@ class Settings(History):
             ('Days a crash report is kept', '30', '60')])
         self.assertNotIn('private', json.dumps(items), 'no value of a field that is no setting of the console')
 
+    def test_a_role_put_on_the_modules_table_or_taken_off_it_says_which(self):
+        self.save(1, 'Phone App Settings', 'x', added=[['module_rules', {'role': 'HR User', 'modules': 'attendance\nhr'}]],
+                  removed=[['module_rules', {'role': 'X', 'modules': 'hr'}]])
+        self.assertEqual({(i['title'], i['before'], i['after']) for i in self.items()}, {
+            ('Modules shown to the role HR User', None, 'Put on: attendance, hr'),
+            ('Modules shown to the role X', 'Taken off: hr', None)})
+
     def test_a_row_of_the_modules_by_role_edited_where_it_stands(self):
         self.save(1, 'Phone App Settings', 'x', row_changed=[
             ['module_rules', 0, 'abc', [['modules', 'attendance<br>hr', 'attendance<br>hr<br>drive']]], ['other', 0, 'b', [['x', 1, 2]]]])

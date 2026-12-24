@@ -310,6 +310,18 @@ class TheComputerChangesNothing(Computer):
         self.assertTrue(found['items'])
         for each in found['items']:
             self.assertEqual(set(each), {'full_name', 'enabled', 'roles', 'admin', 'own'})
+            self.assertIsNone(each['full_name'], 'the fake accounts are named by their address: never shown')
+        with mock.patch.object(fake, 'get_all', lambda doctype, *a, **k: [
+                {'name': PERSON, 'full_name': 'Person One', 'enabled': 1}] if doctype == 'User' else []):
+            found = self.request(api.computer_list, 'people')
+        self.assertEqual([each['full_name'] for each in found['items']], ['Person One'])
+
+    def test_the_settings_that_hold_accounts_come_without_their_sign_in_names(self):
+        for key in ('hr_link_trusted_users', 'speed_record_people_off'):
+            self.values[key] = f'{PERSON}\ngone@site.example'
+        found = {i['key']: i for each in self.request(api.computer_list, 'settings', page='app')['pages'] for i in each['items']}
+        for key in ('hr_link_trusted_users', 'speed_record_people_off'):
+            self.assertEqual((found[key]['value'], found[key]['may_change']), ('Name not known\nName not known', False))
 
     def test_every_computer_call_leaves_every_setting_as_it_was(self):
         before = dict(self.values)

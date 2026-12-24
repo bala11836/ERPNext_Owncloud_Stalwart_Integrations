@@ -222,8 +222,12 @@ def _page(read, row, data):
         for values, sign in _table(data, app_settings.MODULE_RULES, ('role', 'modules')):
             roles.setdefault(values['role'], {})[sign] = '\n'.join(app_settings._lines(values['modules']))
         for role, found in sorted(roles.items()):
+            before, after = found.get(-1), found.get(1)
+            if len(found) == 1:  # the role's whole row was put on the table or taken off it
+                (sign, text), = found.items()
+                before, after = _put(sign, text.replace('\n', ', '))
             yield dict(scope='setting', what=('app', app_settings.MODULE_RULES, role), page='app', ref='app',
-                       title=_('Modules shown to the role {0}').format(role), before=found.get(-1), after=found.get(1))
+                       title=_('Modules shown to the role {0}').format(role), before=before, after=after)
         for table, number, field, before, after in _rows_changed(data):  # says which row, not which role
             if table == app_settings.MODULE_RULES:
                 yield dict(scope='setting', what=('app', table, number, field), page='app', ref='app',
@@ -413,8 +417,6 @@ def _merge(records, *told):
                     record['reason'] = record['reason'] or line['reason']
                     if line['source'] == COMPUTER or record['source'] not in (COMPUTER, KEY_PHONE):
                         record['source'] = line['source']
-                    if record['before'] is None and record['after'] is None:  # taken off a list: a before alone
-                        record['before'], record['after'] = line['before'], line['after']
         for line in alone:
             out.append(line)
             index.setdefault((line['scope'], line['what']), []).append(line)

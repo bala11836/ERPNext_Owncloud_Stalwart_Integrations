@@ -7,6 +7,7 @@ import com.example.erp.core.FilePiece
 import com.example.erp.core.MailReply
 import com.example.erp.core.Page
 import com.example.erp.core.Reply
+import com.example.erp.core.SelfUpdate
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.SpeedRecord
@@ -458,6 +459,68 @@ open class HttpTransport(
     }
 
     /**
+     * P384 (core [SelfUpdate] U5, U10 to U14): the new release's file into [part], going on where it stopped (HTTP Range).
+     * Always the one server's fixed [SelfUpdate.PATH], never an address from an answer. The page is public: no token, no
+     * tracking number, no app version goes with it. The same rules as every call: encrypted, the same certificates, no
+     * redirect, a total limit (the longest a file has). [more] is asked before the first byte and after each
+     * [PROGRESS_STEP], with what is here and the whole size; false ends it, the part kept. The caller checks the file.
+     */
+    open fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
+        val connection = try {
+            open(root.resolve(SelfUpdate.PATH))
+        } catch (e: IOException) {
+            return Fetched.Lost(e.javaClass.simpleName)
+        }
+        val ms = fileLimit(SelfUpdate.PATH, SelfUpdate.MAX_BYTES)
+        return bounded(ms, connection, { Fetched.Lost(PAST_LIMIT) }, urgent = false) { gate -> releaseOn(connection, gate, part, more) }
+    }
+
+    private fun releaseOn(connection: HttpURLConnection, gate: Gate, part: File, more: (Long, Long) -> Boolean): Fetched {
+        try {
+            val from = part.length()
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            FaceAddon.range(from)?.let { connection.setRequestProperty("Range", it) }
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.connect()
+            gate.pass(body = false)
+            val status = connection.responseCode
+            if (status == 416) return Fetched.RangeRefused
+            if (status != 200 && status != 206) return Fetched.Refused(status, null)
+            val total = SelfUpdate.total(status, connection.getHeaderField("Content-Range"), connection.contentLengthLong, from) ?: return Fetched.Damaged
+            var have = if (status == 200) 0L else from
+            if (!gate.unlessEnded { more(have, total) }) return Fetched.Lost(STOPPED)
+            gate.unlessEnded { java.io.FileOutputStream(part, have > 0) }.use { out ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(FILE_CHUNK)
+                    var told = have
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (have + n > total) return Fetched.Damaged
+                        gate.unlessEnded { out.write(buffer, 0, n) }
+                        have += n
+                        if (have - told >= PROGRESS_STEP) {
+                            if (!gate.unlessEnded { more(have, total) }) return Fetched.Lost(STOPPED)
+                            told = have
+                        }
+                    }
+                    out.fd.sync()
+                    return if (have == total) Fetched.Whole else Fetched.Lost("cut short")
+                }
+            }
+        } catch (e: IOException) {
+            return if (unsafe(e)) Fetched.Unsafe(clockWrong(e)) else Fetched.Lost(e.javaClass.simpleName)
+        } catch (e: RuntimeException) {
+            return if (unsafe(e)) Fetched.Unsafe(clockWrong(e)) else Fetched.Lost(e.javaClass.simpleName)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
      * One picture the server answers as an image (cleanup 2.40: `entry_photo`), read into memory only: never a file,
      * never the gallery, never logged. The same rules as every call: the one server, encrypted, no redirect, the token
      * in the header only, the waiting check-in's header with a sign-in. Null when there is no picture: no connection, a
@@ -830,6 +893,7 @@ open class HttpTransport(
     private companion object {
         const val PAST_LIMIT = "past the call's time limit"
         const val PAST = "past_limit"
+        const val STOPPED = "stopped by the caller"
 
         /** Marks that go nowhere: of no epoch, so [Speed] keeps no row of them (P336). */
         fun unrecorded() = CallTimes(SpeedRecord.OTHER, null, startedIn = -1)

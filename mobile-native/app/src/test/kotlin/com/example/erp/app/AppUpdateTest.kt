@@ -1,0 +1,386 @@
+package com.example.erp.app
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import com.example.erp.core.ApkFacts
+import com.example.erp.core.SelfUpdate
+import com.example.erp.core.UpdateOffer
+import com.example.erp.core.UpdateStep
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** P384: the self-update's paths (core SelfUpdate, U rows) against a pretend server on this computer and a pretend phone. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AppUpdateTest {
+    private val app: Context = RuntimeEnvironment.getApplication()
+
+    // Longer than two of the transport's progress steps (1 MB each), so a stop in the middle can be tried.
+    private val apk = ByteArray(2_500_000) { (it * 31 + it / 251).toByte() }
+    private val size = apk.size.toLong()
+    private val offer = UpdateOffer("1.0.2", sha(apk))
+    private val ours = ApkFacts("com.example.erp.next", 1, setOf("c".repeat(64)))
+    private val newer = ours.copy(versionCode = 2)
+    private val file get() = AppUpdate.file(app, offer)
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** Answers one request per entry: its head, its body, and how many bytes of it are sent before the line is cut. */
+    private class Pretend(vararg answers: Triple<String, ByteArray, Int?>) : AutoCloseable {
+        private val socket = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val requests = CopyOnWriteArrayList<String>()
+        private val worker = thread {
+            runCatching {
+                for ((head, body, cut) in answers) socket.accept().use { client ->
+                    val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    requests += generateSequence { input.readLine()?.takeIf { it.isNotEmpty() } }.joinToString("\n")
+                    runCatching {
+                        client.getOutputStream().run {
+                            write("HTTP/1.1 $head\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write(body, 0, cut ?: body.size)
+                            flush()
+                        }
+                    }
+                }
+            }
+        }
+        val http get() = HttpTransport(URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()) { "token-abc" }
+
+        override fun close() {
+            socket.close()
+            worker.join(3000)
+        }
+    }
+
+    private fun whole(bytes: ByteArray = apk, cut: Int? = null) = Triple("200 OK", bytes, cut)
+
+    private fun rest(from: Int, cut: Int? = null) = Triple("206 Partial Content\r\nContent-Range: bytes $from-${size - 1}/$size", apk.copyOfRange(from, apk.size), cut)
+
+    private fun refusal(head: String) = Triple(head, ByteArray(0), null)
+
+    private inner class Phone(
+        var read: ApkFacts? = newer, var may: Boolean = true, var free: Long = Long.MAX_VALUE, var metered: Boolean = false,
+        val changes: Boolean = false,
+    ) : UpdatePhone {
+        val did = CopyOnWriteArrayList<String>()
+        var given: ByteArray? = null
+
+        override fun free(dir: File) = free
+        override fun online(context: Context) = true
+        override fun metered(context: Context) = metered
+        override fun mayInstall(app: Context) = may
+        override fun read(app: Context, file: File) = read
+        override fun installed(app: Context) = ours
+        override fun stage(app: Context, file: File): Pair<Int, String> {
+            did += "stage"
+            given = file.readBytes().also { if (changes) it[0]++ }
+            return 7 to sha(given!!)
+        }
+        override fun commit(app: Context, session: Int) { did += "commit $session" }
+        override fun abandon(app: Context) { did += "abandon" }
+
+        val installed get() = did.any { it.startsWith("commit") }
+    }
+
+    private val none = UnsentWork({ 0 }, {}, { false })
+    private val waits = CopyOnWriteArrayList<Long>()
+
+    private fun run(server: Pretend?, phone: Phone, work: UnsentWork = none, mobileData: Boolean = false, anyway: Boolean = false, pause: (Long) -> Unit = { waits += it }) =
+        AppUpdate.run(app, server?.http ?: nowhere(), offer, work, mobileData, anyway, phone, pause)
+
+    /** Nobody listens there: no signal; and a run that must not ask the server at all ends as LOST if it does. */
+    private fun nowhere() = HttpTransport(URI("http", null, "127.0.0.1", ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }, null, null, null).toString())
+
+    private fun part(have: Int, from: ByteArray = apk) = file.apply { parentFile!!.mkdirs(); writeBytes(from.copyOf(have)) }
+
+    @After
+    fun clean() {
+        AppUpdate.stopped = false
+        AppUpdate.forget(app)
+    }
+
+    @Test
+    fun u5_theFileIsAskedFromTheFixedPathWithNothingAboutThePerson() {
+        val phone = Phone()
+        Pretend(whole()).use { s ->
+            assertNull(run(s, phone))
+            val asked = s.requests.single()
+            assertTrue(asked, asked.startsWith("GET /app-download/app.apk HTTP/1.1"))
+            for (never in listOf("Authorization", "token-abc", "X-App-Version", "X-Request-ID", "Cookie", "Range")) assertFalse(never, asked.contains(never, ignoreCase = true))
+        }
+        assertArrayEquals(apk, phone.given)
+        assertEquals(listOf("abandon", "stage", "commit 7"), phone.did)
+        assertEquals(UpdateStep.HANDED, AppUpdate.now.value.step)
+    }
+
+    @Test
+    fun u6_aPhoneThatDoesNotLetTheAppInstallIsAskedBeforeTheDownload() {
+        Pretend(whole()).use { s ->
+            assertEquals(UpdateNow(UpdateStep.ALLOW), run(s, Phone(may = false)))
+            assertEquals(0, s.requests.size)
+        }
+        // Switched off again while the file came down: not handed over, the file stays.
+        val phone = Phone()
+        val work = UnsentWork({ phone.may = false; 0 }, {}, { false })
+        Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.ALLOW), run(s, phone, work)) }
+        assertFalse(phone.installed)
+        assertArrayEquals(apk, file.readBytes())
+    }
+
+    @Test
+    fun u7_mobileDataIsAskedFirstAndNothingIsKeptOfIt() {
+        val phone = Phone(metered = true)
+        Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.ASK_DATA, 0, size), run(s, phone)) }
+        assertEquals(0L, file.length())
+        // The phone goes from Wi-Fi to mobile data in the middle: it stops, what came stays.
+        val moving = object : UpdatePhone by Phone() {
+            var asked = 0
+            override fun metered(context: Context) = asked++ > 0
+        }
+        val end = Pretend(whole()).use { s -> AppUpdate.run(app, s.http, offer, none, phone = moving, pause = {}) }
+        assertEquals(UpdateNow(UpdateStep.ASK_DATA, file.length(), size), end)
+        assertTrue("${file.length()}", file.length() in 1_000_000 until size)
+        // Agreed to: it goes on, on mobile data.
+        val agreed = Phone(metered = true)
+        Pretend(rest(file.length().toInt())).use { s -> assertNull(run(s, agreed, mobileData = true)) }
+        assertArrayEquals(apk, agreed.given)
+    }
+
+    @Test
+    fun u8_withoutSpaceNothingIsDownloadedAndTheNeedIsSaid() {
+        val need = SelfUpdate.spaceNeeded(size, size)
+        Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.NO_ROOM, total = need), run(s, Phone(free = need - 1))) }
+        assertEquals(0L, file.length())
+        // The file is here, but Android's own copy has no room: said, the file stays.
+        part(apk.size)
+        val phone = Phone(free = 10)
+        assertEquals(UpdateNow(UpdateStep.NO_ROOM, total = SelfUpdate.spaceNeeded(0, size)), run(null, phone))
+        assertFalse(phone.installed)
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun u9_aFileLargerThanAnyReleaseIsRefusedBeforeItsFirstByte() {
+        val big = SelfUpdate.MAX_BYTES + 1
+        part(4)
+        Pretend(Triple("206 Partial Content\r\nContent-Range: bytes 4-${big - 1}/$big", apk, null)).use { s -> assertEquals(UpdateNow(UpdateStep.TOO_BIG), run(s, Phone())) }
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun u10_aCutDownloadGoesOnByItselfFromWhereItStopped() {
+        val phone = Phone()
+        Pretend(whole(cut = 1_500_000), rest(1_500_000, cut = 400_000), rest(1_900_000)).use { s ->
+            assertNull(run(s, phone))
+            assertTrue(s.requests[1].contains("Range: bytes=1500000-"))
+            assertTrue(s.requests[2].contains("Range: bytes=1900000-"))
+        }
+        assertArrayEquals(apk, phone.given)
+        assertEquals("each arrived byte starts the waits again", 4_000L, waits.sum())
+    }
+
+    @Test
+    fun u10_withoutSignalItStopsAfterItsTriesAndKeepsWhatCame() {
+        part(1000)
+        assertEquals(UpdateNow(UpdateStep.LOST, 1000), run(null, Phone()))
+        assertEquals(SelfUpdate.RETRY_MS.sum(), waits.sum())
+        assertArrayEquals(apk.copyOf(1000), file.readBytes())
+        assertTrue(AppUpdate.begun(app, offer))
+    }
+
+    @Test
+    fun u11_afterBeingKilledItGoesOnAndAWholeFileIsNotDownloadedAgain() {
+        // Killed in the middle: only the rest is asked for.
+        part(2_000_000)
+        val first = Phone()
+        Pretend(rest(2_000_000)).use { s -> assertNull(run(s, first)) }
+        assertArrayEquals(apk, first.given)
+        // Killed after the last byte, or while Android was asking: checked again, no request, the old session abandoned first.
+        val second = Phone()
+        assertNull(run(null, second))
+        assertEquals(listOf("abandon", "stage", "commit 7"), second.did)
+        assertArrayEquals(apk, second.given)
+        // A part of an older release never goes into this one, and goes.
+        val old = File(file.parentFile, "${"e".repeat(64)}.apk").apply { writeText("old") }
+        assertNull(run(null, Phone()))
+        assertFalse(old.exists())
+    }
+
+    @Test
+    fun u12_aRefusalSaysWhichAndOnlyAWithdrawnReleaseDeletesThePart() {
+        for ((head, step) in listOf(
+            "302 Found\r\nLocation: https" + "://other.example.com/app.apk" to UpdateStep.REDIRECTED,
+            "429 Too Many Requests" to UpdateStep.TOO_MANY, "503 Service Unavailable" to UpdateStep.SERVER, "404 Not Found" to UpdateStep.GONE,
+        )) {
+            part(4)
+            Pretend(refusal(head)).use { s ->
+                assertEquals(head, UpdateNow(step), run(s, Phone()))
+                assertEquals("no second request, no other host", 1, s.requests.size)
+            }
+            assertEquals(head, step != UpdateStep.GONE, file.exists())
+        }
+    }
+
+    @Test
+    fun u13_anotherRangeOrMoreThanSaidIsDamagedAndDeleted() {
+        part(4)
+        Pretend(Triple("206 Partial Content\r\nContent-Range: bytes 5-${size - 1}/$size", apk.copyOfRange(5, apk.size), null)).use { s -> assertEquals(UpdateNow(UpdateStep.DAMAGED), run(s, Phone())) }
+        assertFalse(file.exists())
+        part(4)
+        Pretend(Triple("206 Partial Content\r\nContent-Range: bytes 4-9/10", apk, null)).use { s -> assertEquals(UpdateNow(UpdateStep.DAMAGED), run(s, Phone())) }
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun u13_aPartThatIsNotTheServersFileIsAskedOnceFromTheStart() {
+        val wrong = ByteArray(apk.size + 5)
+        part(wrong.size, wrong)
+        val phone = Phone()
+        Pretend(refusal("416 Range Not Satisfiable\r\nContent-Range: bytes */$size"), whole()).use { s ->
+            assertNull(run(s, phone))
+            assertFalse(s.requests[1].contains("Range"))
+        }
+        assertArrayEquals(apk, phone.given)
+        AppUpdate.forget(app)
+        part(4)
+        Pretend(refusal("416 Range Not Satisfiable"), refusal("416 Range Not Satisfiable")).use { s -> assertEquals(UpdateNow(UpdateStep.DAMAGED), run(s, Phone())) }
+    }
+
+    @Test
+    fun u15_anotherFileThanTheOwnersIsDeletedAndNeverGivenToAndroid() {
+        val phone = Phone()
+        Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(s, phone)) }
+        assertFalse(file.exists())
+        assertEquals(listOf("abandon"), phone.did)
+    }
+
+    @Test
+    fun u16_to_u19_everyFailedCheckDeletesTheFileAndNothingIsGivenToAndroid() {
+        for ((read, step) in listOf(
+            null to UpdateStep.UNREADABLE, newer.copy(packageName = "com.example.other") to UpdateStep.OTHER_APP,
+            newer.copy(signers = setOf("d".repeat(64))) to UpdateStep.OTHER_KEY, ours to UpdateStep.NOT_NEWER,
+        )) {
+            val phone = Phone(read = read)
+            part(apk.size)
+            assertEquals(UpdateNow(step), run(null, phone))
+            assertFalse("$step", file.exists())
+            assertEquals("$step", listOf("abandon"), phone.did)
+        }
+    }
+
+    @Test
+    fun u20_workNotSentYetGoesFirst() {
+        part(apk.size)
+        // Sent within the wait: it goes on by itself.
+        var left = 2
+        var sent = 0
+        val phone = Phone()
+        assertNull(run(null, phone, UnsentWork({ left }, { sent++ }, { false })) { left-- })
+        assertEquals(1, sent)
+        assertTrue(phone.installed)
+        // Still waiting after a minute: said, nothing installed, the file stays.
+        val stuck = Phone()
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 3), run(null, stuck, UnsentWork({ 3 }, {}, { false })))
+        assertEquals(SelfUpdate.SEND_WAIT_MS, waits.sum())
+        assertFalse(stuck.installed)
+        assertTrue(file.exists())
+        // "Update now" all the same: the person's choice.
+        assertNull(run(null, stuck, UnsentWork({ 3 }, {}, { false }), anyway = true))
+        assertTrue(stuck.installed)
+    }
+
+    @Test
+    fun u21_onlyTheCheckedBytesAreInstalled() {
+        part(apk.size)
+        val phone = Phone(changes = true)
+        assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(null, phone))
+        assertEquals(listOf("abandon", "stage", "abandon"), phone.did)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun u22_to_u26_androidsAnswers() {
+        val window = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        part(apk.size)
+        assertNull(run(null, Phone()))
+        AppUpdate.answered(app, 7, PackageInstaller.STATUS_PENDING_USER_ACTION, window)
+        assertEquals(UpdateNow(UpdateStep.ASKED, confirm = window), AppUpdate.now.value)
+        // An answer of an earlier, abandoned session changes nothing.
+        AppUpdate.answered(app, 6, PackageInstaller.STATUS_FAILURE_ABORTED, null)
+        assertEquals(UpdateStep.ASKED, AppUpdate.now.value.step)
+        for ((status, step) in listOf(
+            PackageInstaller.STATUS_FAILURE_ABORTED to UpdateStep.CANCELLED, PackageInstaller.STATUS_FAILURE_BLOCKED to UpdateStep.BLOCKED,
+            PackageInstaller.STATUS_FAILURE_STORAGE to UpdateStep.NO_ROOM, PackageInstaller.STATUS_FAILURE_TIMEOUT to UpdateStep.FAILED,
+            PackageInstaller.STATUS_FAILURE to UpdateStep.FAILED, PackageInstaller.STATUS_PENDING_USER_ACTION to UpdateStep.FAILED,
+            PackageInstaller.STATUS_FAILURE_CONFLICT to UpdateStep.NOT_FOR_PHONE, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE to UpdateStep.NOT_FOR_PHONE,
+            PackageInstaller.STATUS_FAILURE_INVALID to UpdateStep.NOT_FOR_PHONE,
+        )) {
+            part(10)
+            AppUpdate.answered(app, 7, status, null)
+            assertEquals("$status", UpdateNow(step), AppUpdate.now.value)
+            assertEquals("$status", step != UpdateStep.NOT_FOR_PHONE, file.exists())
+        }
+    }
+
+    @Test
+    fun u24_anInstallerThatRefusesTheSessionIsAFailureNotACrash() {
+        part(apk.size)
+        val phone = object : UpdatePhone by Phone() {
+            override fun stage(app: Context, file: File): Pair<Int, String> = throw SecurityException("not allowed")
+        }
+        assertEquals(UpdateNow(UpdateStep.FAILED), AppUpdate.run(app, nowhere(), offer, none, phone = phone, pause = {}))
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun u27_theReplacedAppDeletesOnlyTheDownloadedFile() {
+        val kept = File(app.noBackupFilesDir, "kept-work").apply { writeText("not sent yet") }
+        val settings = app.getSharedPreferences("p384-test", Context.MODE_PRIVATE).apply { edit().putString("a", "b").commit() }
+        part(10)
+        UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse(file.parentFile!!.exists())
+        assertEquals("not sent yet", kept.readText())
+        assertEquals("b", settings.getString("a", null))
+        kept.delete()
+    }
+
+    @Test
+    fun u28_thePersonStopsItAndWhatCameStays() {
+        val phone = object : UpdatePhone by Phone() {
+            var asked = 0
+            override fun free(dir: File) = Long.MAX_VALUE.also { if (asked++ == 1) AppUpdate.stop() } // at the first megabyte
+            override fun commit(app: Context, session: Int) = error("nothing may be installed")
+        }
+        Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.run(app, s.http, offer, none, phone = phone, pause = {})) }
+        assertTrue("${file.length()}", file.length() in 1_000_000 until size)
+    }
+
+    @Test
+    fun theRealInstallerGetsTheFileInASessionOfThisAppAndOldSessionsGo() {
+        part(apk.size)
+        val installer = app.packageManager.packageInstaller
+        val old = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        RealPhone.abandon(app)
+        assertNull(installer.getSessionInfo(old))
+        val (id, given) = RealPhone.stage(app, file)
+        assertEquals(offer.sha256, given)
+        assertEquals(app.packageName, installer.getSessionInfo(id)?.appPackageName)
+    }
+}

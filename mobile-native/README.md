@@ -602,6 +602,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
     the App Link's verification on a phone (Chrome and Samsung Internet), the gateway with the app's own token,
     revoke, and how long the server's tokens and the browser session last.
 
+- **The app updates itself, the part without a screen** (P384; `core` `SelfUpdate`, whose path table lists every way in and
+  out; `app` `AppUpdate.kt`). **Not live: nothing calls it** until the owner has answered the text table. When
+  `latest_app_version` is newer and `latest_app_sha256` is there, it downloads `/app-download/app.apk` from the build's own
+  server only (never an address from an answer, no sign-in token, no redirect, the app's certificate rules), into its own
+  no-backup folder, going on where it stopped after a lost signal or a closed app. Before Android gets the file: the
+  owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a file that fails one is
+  deleted. Work not sent yet is sent first, or the person is asked. The bytes given to Android's installer are hashed once
+  more while they are given. An update erases nothing. **Never tried on a phone:** the install itself, Android 9 to 12
+  reading the file's certificates, the makers' own installers.
+
 - **Chat screens** (`core` `Chat`, `app` `ChatScreen.kt`), to the owner's layout (P73, draft #171): spaces, then
   the department rooms of a space, then conversations (open first; archived after 72 hours without a message, by
   the clock; a reply brings one back), then a conversation's messages with the writing line. Spaces and rooms come
@@ -1692,6 +1702,7 @@ when one is added or removed without its line here.
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
 | `android.permission.RECEIVE_SMS` | Only on a phone the admin made a number-check receiver, asked on its screen by a tap: the company's number-check messages are handed over; every other message stays on the phone |
+| `android.permission.REQUEST_INSTALL_PACKAGES` | The app's own update (P384): a newer version of itself, from its own server and checked, given to Android's installer; Android asks the person to allow it once |
 | `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
 | `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
 | `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |

@@ -83,6 +83,18 @@ object SpeedRecord {
             ?: (now.wallMs - item.madeAt + ((offsetNowS ?: item.offsetS ?: 0) - (item.offsetS ?: offsetNowS ?: 0)) * 1000)
         return ms.coerceIn(0, LONGEST_MS)
     }
+
+    /**
+     * Whether [item] was tapped after the recording [began] (its wall time by the server's clock): only then is its wait
+     * recorded. By the server-time offset each kept at its own moment, so a phone clock changed later moves neither; and,
+     * where the item's clocks were noted in the same run of the phone, by the time since boot too. Not to be told: no.
+     */
+    fun madeSince(item: Pending, began: ClockMark): Boolean {
+        val tap = item.offsetS?.let { item.madeAt + it * 1000 }
+        if (tap != null && tap <= began.wallMs) return false
+        val mark = item.mark?.takeIf { it.boot >= 0 && it.boot == began.boot } ?: return tap != null
+        return mark.sinceBootMs - (mark.wallMs - item.madeAt) > began.sinceBootMs
+    }
 }
 
 /**
@@ -96,7 +108,8 @@ class CallTimes(
 ) {
     private val call = SpeedRecord.call(name)
     private val id = SpeedRecord.id(requestId)
-    private val began = nano()
+    /** When it began, on the phone's steady clock ([nano]). */
+    val began = nano()
     private var tunnel = false
     private var turn: Long? = null
     private var connect: Long? = null

@@ -118,7 +118,11 @@ object HrRequests {
 
     // ---------- asking (HQ3 to HQ5) ----------
 
-    private fun halfDayOf(form: HrRequestForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
+    /** Also under the calendar, where these days cannot be picked (P314). */
+    const val NOT_FUTURE = "Days in the future cannot be asked for here."
+    const val HALF_DAY = "Choose which day is the half day. It must be one of the days."
+
+    fun halfDayOf(form: HrRequestForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
 
     /** HQ3 to HQ5: the first problem of a request HR asks for, or null. */
     fun problem(form: HrRequestForm, reason: String, today: LocalDate): String? {
@@ -134,8 +138,8 @@ object HrRequests {
             form.kind == HrKind.ATTENDANCE && form.choice !in ATTENDANCE_CHOICES -> "Choose On duty or Work from home."
             from == null || (to == null && past) -> "Choose the first and the last day."
             to != null && to.isBefore(from) -> "The last day is before the first day."
-            past && to!!.isAfter(today) -> "Days in the future cannot be asked for here."
-            past && form.halfDay && halfDayOf(form).let { it == null || it.isBefore(from) || it.isAfter(to!!) } -> "Choose which day is the half day. It must be one of the days."
+            past && to!!.isAfter(today) -> NOT_FUTURE
+            past && form.halfDay && halfDayOf(form).let { it == null || it.isBefore(from) || it.isAfter(to!!) } -> HALF_DAY
             else -> Presence.reasonProblem(reason)
         }
     }

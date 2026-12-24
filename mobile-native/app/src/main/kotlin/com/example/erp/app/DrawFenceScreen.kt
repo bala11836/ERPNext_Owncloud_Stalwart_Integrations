@@ -396,13 +396,13 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     var asks by remember { mutableIntStateOf(0) }
     var askedWhere by remember { mutableStateOf(false) }
     val found = rememberHere(place, drawingNow, asks)
-    if (!drawingNow || ready == null) {
+    if (!mapReady || run.check != DrawRun.Check.READY || ready == null || run.done != null) {
         AdminPage(leave, title, test = TestPage.DRAW_FENCE) { DrawSteps(run, mapReady, got, mayDecide, activity, onWalk, onBack, null) }
         return
     }
     KeepOffScreenshots(TestPage.DRAW_FENCE)
-    RoomForTheMap()
     BackHandler(onBack = leave)
+    RoomForTheMap()
     val margin = remember(run.drawing, run.limits) { FenceShape.grown(run.drawing.corners, run.limits.marginM ?: DRAW_BAND_M) }
     // The buildings, sharp at every zoom, when the file has them; a site in open land opens on the photo.
     var photo by remember(ready) { mutableStateOf(ready.shapes?.buildings == null) }

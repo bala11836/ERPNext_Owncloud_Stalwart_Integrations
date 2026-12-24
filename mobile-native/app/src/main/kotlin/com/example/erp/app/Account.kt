@@ -1366,7 +1366,7 @@ class Account(
  * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
  *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
-     * answered (P334, [BatteryAsk]), which are the phone's and say nothing about a person.
+     * answered (P334, [BatteryAsk]), and the page about alerts (P382, [AlertAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
      * next start, and until then no pair is handed out ([tokens]).

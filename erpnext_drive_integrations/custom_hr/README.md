@@ -196,11 +196,13 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`), also an
   earlier version: when an entry is captured or sent again its verifier is cleared, and the entry's own save keeps them
   as a `Field Attendance Earlier Verifier` (`service.keep_verifier`, `verified_before`; they do not approve the entry
-  either). The guard asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or
-  status; On Leave or a Half Day with a leave type is exempt only under an approved leave application for that day
-  (`guards.leave_day`; On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody
-  submit. The other half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through
-  HRMS's attendance tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  either); and a person who took a face capture of the worker that day that the project manager rejected
+  (`claimed_employee` or `suggested_employee`; owner, 22 December 2026). The guard asks this of who creates the
+  Attendance, submits a draft, or changes a draft's employee, date or status; On Leave or a Half Day with a leave type
+  is exempt only under an approved leave application for that day (`guards.leave_day`; On Leave: of the whole day). The
+  guide's release checks list the drafts the guard lets nobody submit. The other half of a submitted Half Day
+  (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance tool
+  (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
   (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
@@ -226,12 +228,13 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
   (`Process`, `Technical`, `Other`).
 - **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
-  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  cause closes the exception at the Reject, `tell_hr` tells the people who may record that worked day (the HR
   Heads and the site's HR Execs, checked on this exception and only those `allows_hr_attendance` lets record that day,
   never the one who rejected): bell plus an `inform` record (reason
   `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
   that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
-  failing the rejection.
+  failing the rejection. `tell_hr` also tells the HR Heads who may record the day when a rejection's exception opens
+  and no HR Exec of the site may (owner, 22 December 2026): the same two channels, the text `HR_HEADS_TEXT`, no reason.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell

@@ -2475,6 +2475,23 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('battery = if (now is Door.In) battery.step(alerts) else null,', main)
         self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
 
+    def test_p392_a_chat_or_mail_round_cannot_touch_the_erp_sign_in(self):
+        kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
+        rounds = re.sub(r'/\*.*?\*/|//[^\n]*', '', kotlin['OneSignIn.kt'], flags=re.S)
+        # Of the account it only asks; the sign-up's store it only reads; nothing is kept or logged.
+        self.assertEqual(set(re.findall(r'\baccount\.(\w+)', rounds)), {'signedInAs', 'waiting', 'signingOut', 'signOutDue', 'signInNumber', 'user', 'keptStart'})
+        self.assertEqual(set(re.findall(r'\bstore\.(\w+)', rounds)), {'name'})
+        self.assertNotRegex(rounds, r'\bSafe\(|getSharedPreferences|\bFile\(|\bLog\.|println|SignupDesk|giveUp|forgetKey|discard')
+        # Everything that ends the sign-in or closes the app ends the rounds, each in its own function.
+        account = kotlin['Account.kt']
+        for start, end in (('fun beginSignOut()', '\n    }\n'), ('private fun ended(', '\n    }\n'), ('private fun wipe()', '\n    }\n'), ('Outcome.NOT_ALLOWED -> {', 'KeptCopies.wipe(app)')):
+            self.assertIn('SignInJar.endAll()', account.split(start)[1].split(end)[0], start)
+        self.assertIn('SignInJar.endAll()', kotlin['PhoneLock.kt'].split('fun lock() {')[1].split('\n    }\n')[0])
+        # Only a build with Chat and Mail keeps the cookies or starts a round.
+        self.assertIn('keep = if (BuildConfig.CHAT_AND_MAIL) OneSignIn.of(context, account)::keep else SignInJar::end,', kotlin['SignUp.kt'])
+        self.assertIn('if (BuildConfig.CHAT_AND_MAIL) {\n                    signInToTheRest()', kotlin['MainActivity.kt'])
+        self.assertNotRegex(''.join(kotlin.values()), r'"grant_type" to "password"|oauth2/registration|/register"')
+
     def test_the_apps_own_connections_trust_only_the_four_roots(self):
         # CH3-ERP (owner, 6 Dec 2026): the ERP and mail connections trust only ISRG Root YR and X1, backups X2 and YE,
         # the same files as chat's; no host name of ours in the file; cleartext off everywhere.

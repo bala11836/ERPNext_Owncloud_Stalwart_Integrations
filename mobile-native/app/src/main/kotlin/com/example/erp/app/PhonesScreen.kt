@@ -176,7 +176,7 @@ internal fun adminTone(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build ([test]: but for the few pages a test build lets through). [foot] stays under it, never scrolled away. */
+/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot ([test]: but for the few pages a test build lets through). [foot] stays under it, never scrolled away. */
 @Composable
 internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, test: TestPage? = null, content: @Composable ColumnScope.() -> Unit) {
     KeepOffScreenshots(test)

@@ -75,7 +75,7 @@ import kotlinx.coroutines.launch
  * The admin's start page (the designer's AD-Home, 22 December 2026; rules in core AdminConsole): "Needs you" and every
  * admin job in eight groups, on the key phone. It only leads: each job is its own screen as before, and leaving one
  * comes back here. The approval rules, the face settings and "Handing over approvals" are pages of this screen.
- * Nothing is kept on the phone; no screenshot in any build, as every admin page.
+ * Nothing is kept on the phone; no screenshot, but for this start page in a test build (TestPage).
  */
 
 /** What waits in a queue, read from the server's own list. */

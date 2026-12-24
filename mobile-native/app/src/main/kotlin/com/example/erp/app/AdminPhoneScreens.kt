@@ -65,7 +65,7 @@ import kotlinx.coroutines.withContext
  * is a signed decision: one fingerprint, a reason, one request ID. After a lost answer the outbox keeps it and tries
  * again (core SignedDecision SD6), but the server takes it only within `decision_signature_seconds`, so the page never
  * promises that it is sent; while the outbox keeps one, its page says so and offers nothing (SD13). No list is kept on
- * the phone; no screenshot in any build (AdminPage).
+ * the phone; no screenshot (AdminPage), but for the list of Site setup in a test build (TestPage).
  */
 
 private typealias Sign = (String, (Boolean, String?) -> Unit) -> Unit

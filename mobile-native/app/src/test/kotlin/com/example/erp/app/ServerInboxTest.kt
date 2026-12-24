@@ -1674,10 +1674,11 @@ class ServerInboxTest {
         incidentWaits = true
         show()
         tapAlert(incident, null)
-        // Nit 4: no decision is promised to someone without the tool.
+        // The item's own sentence, not its heading, which the list's row has too: the item is open before anything is judged.
+        waitFor("Only HR decides this, in the app.")
         waitFor("Away-day incident")
+        // Nit 4: no decision is promised to someone without the tool.
         absent("to decide")
-        shown("Only HR decides this, in the app.")
         absent("Open it on the web")
         absent("PI-7")
         absent("with your fingerprint")

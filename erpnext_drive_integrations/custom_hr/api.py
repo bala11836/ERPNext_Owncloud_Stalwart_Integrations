@@ -415,7 +415,7 @@ def attendance_days_approved(day=None, site=None, start=0, limit=20):
 @frappe.whitelist(methods=['GET'])
 def attendance_day_cancelled(name=None):
     """P24 (owner, 23 December 2026): the one day HR cancelled, for its own worker, from the notice: a row as in
-    `attendance_days_approved`, without the shift. No photo, no place. Refusals: not_allowed."""
+    `attendance_days_approved`. No photo, no place. Refusals: not_allowed."""
     return attendance_exception.cancelled_day(name)
 
 

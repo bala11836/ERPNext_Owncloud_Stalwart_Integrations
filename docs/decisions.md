@@ -15294,8 +15294,13 @@ check themselves in keep their existing workflows.
   `true` for a submitted Half Day of that date and shift, `false` when no Attendance counts the day (the approved day of the worker's other shift names its own
   entry and changes nothing), and `null` for anything else (from the review: HR's marking by hand has no shift or another one, a Half Day may be corrected, a leave
   approved later; "It is not counted" would be untrue); `null` in `team` where the person may not open the entry. The worker's
-  `attendance_day_cancelled` has neither: his answer names HR's list, the day HR opens and the fingerprint question, and the notice's
-  own sentence already says which of the two it is.
+  `attendance_day_cancelled` has no `half_day`: the notice's own sentence already says which of the two it is.
+- **Agreed by the owner on 24 December 2026** (#225 comment 8016488260, "yes to the texts in ... P24 (a and b)", on our post 7994459353):
+  (1) the worker sees the **shift** on their own cancelled day, opened from the notice, because HR may have cancelled only one of two days
+  of that date. `attendance_day_cancelled` answers it as HR's list does; nothing else is added, no photo and no place. Before: without the
+  shift. (2) The app no longer shows "Only the site's HR Exec or the HR Head records the worked day, never the people it is about." when the
+  server refuses the worked day; the server's own sentence shows. Who may record the day has not changed. (3) The five sentences 20 to 24
+  ("No shift recorded", and "It is not counted" or "a Half Day" in My attendance and My team).
 - **From the security review (23 December 2026):** a worker has no right to read an attendance entry, so the Inbox dropped this notice while
   the home counted it. It now lets through this one notice, only for the worker's own cancelled day, with no Desk link there or in the
   mail; no role was widened. An app that does not know the kind `Approved day cancelled` could not read the **Done** list with one in

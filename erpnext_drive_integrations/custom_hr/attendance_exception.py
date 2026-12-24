@@ -867,19 +867,18 @@ def _tell_worker(worker, doc, text):
         frappe.log_error(title='Notice of a cancelled day cannot be opened by the worker')
 
 
-# What the list of approved days and the worker's cancelled day answer (owner, 23 December 2026, #225): worker, site, date
-# and state, with the entry's name and revision, which `cancel_day` needs. Never the photo, the place or anything else.
-DAY_FIELDS = ['name', 'revision', 'employee', 'employee_name', 'site', 'attendance_date', 'state']
-# HR's list also says the shift (the owner's second answer of that day), so two days of one worker on one date are told
-# apart: the Shift Type's own name, which no two shifts share, never a word such as "Day" for the site's slot.
-LIST_FIELDS = DAY_FIELDS + ['shift']
+# What the list of approved days and the worker's cancelled day answer (owner, 23 and 24 December 2026, #225): worker, site,
+# date, shift and state, with the entry's name and revision, which `cancel_day` needs. Never the photo, the place or anything
+# else. The shift tells two days of one worker on one date apart: the Shift Type's own name, which no two shifts share, never
+# a word such as "Day" for the site's slot.
+DAY_FIELDS = ['name', 'revision', 'employee', 'employee_name', 'site', 'attendance_date', 'shift', 'state']
 
 
-def _day_row(row, labels, fields=DAY_FIELDS):
+def _day_row(row, labels):
     site = row.get('site')
     if site not in labels:
         labels[site] = frappe.db.get_value('Field Site', site, 'site_name') or site
-    return {**{f: row.get(f) for f in fields}, 'site_label': labels[site]}
+    return {**{f: row.get(f) for f in DAY_FIELDS}, 'site_label': labels[site]}
 
 
 def approved_days(day=None, site=None, start=0, limit=20):
@@ -901,7 +900,7 @@ def approved_days(day=None, site=None, start=0, limit=20):
         filters['site'] = str(site) if site else ['in', list(sites)]
     # ponytail: reads the whole date and cuts the page here; the app asks one site. A joined query if an HR Head's date of
     # every site gets slow.
-    rows = frappe.get_all(ENTRY, filters=filters, fields=LIST_FIELDS + ['attendance'],
+    rows = frappe.get_all(ENTRY, filters=filters, fields=DAY_FIELDS + ['attendance'],
                           order_by='site asc, employee_name asc, name asc')
     if rows:
         left = {(a['name'], a['custom_field_entry']) for a in frappe.get_all('Attendance', filters={
@@ -910,7 +909,7 @@ def approved_days(day=None, site=None, start=0, limit=20):
         own = work_from_home.own_among(user, {r['employee'] for r in rows})
         rows = [r for r in rows if (r.get('attendance'), r['name']) in left and r['employee'] not in own]
     labels = {}
-    return {'days': [_day_row(row, labels, LIST_FIELDS) for row in rows[start:start + limit]], 'more': len(rows) > start + limit}
+    return {'days': [_day_row(row, labels) for row in rows[start:start + limit]], 'more': len(rows) > start + limit}
 
 
 def own_cancelled(name, user):

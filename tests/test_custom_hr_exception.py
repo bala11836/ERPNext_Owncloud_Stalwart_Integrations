@@ -3523,7 +3523,7 @@ class ClosedList(Base):
 
 class OpenDays(Base):
     """P24 (owner, 23 December 2026, #225): the approved days HR opens to cancel one, and the cancelled day its worker
-    opens from the notice. Worker, site, date and state only, in HR's list the shift too: never the photo or the place."""
+    opens from the notice. Worker, site, date, shift and state only: never the photo or the place."""
     DAY, ROW = date(2026, 11, 30), {'name', 'revision', 'employee', 'employee_name', 'site', 'site_label', 'shift', 'attendance_date', 'state'}
 
     def setUp(self):
@@ -3696,7 +3696,11 @@ class OpenDays(Base):
         self.day('FAE-1', state='Cancelled')
         opened = lambda user, name='FAE-1': (setattr(self.frappe.session, 'user', user), self.m.exc.cancelled_day(name))[1]
         self.assertEqual(opened('worker@x'), dict(name='FAE-1', revision=2, employee='EMP-1', employee_name='Asha Worker',
-                                                  site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, state='Cancelled'))
+                                                  site='SITE-1', site_label='PROJ-1', attendance_date=self.DAY, shift='Day Shift', state='Cancelled'))
+        self.assertEqual(set(opened('worker@x')), self.ROW)
+        self.day('FAE-1', state='Cancelled', shift=None)
+        self.assertIsNone(opened('worker@x')['shift'])
+        self.day('FAE-1', state='Cancelled')
         for user in ('other@x', 'sup@x', 'pm@x', 'hr@x', 'hrx@x', 'admin@x'):  # HR reads it on its exception
             self.assertEqual(self.code(lambda: opened(user)), 'not_allowed', user)
         for state in ('Draft', 'Submitted', 'Verified', 'Approved', 'Rejected', 'Returned'):

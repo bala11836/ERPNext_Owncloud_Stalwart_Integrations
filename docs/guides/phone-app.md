@@ -241,9 +241,12 @@ For the first 3 months the release app sends the app team a report of its own st
   field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
 - **By itself at an error, in test versions only** (P388; the owner and the MD, 24 December 2026): when a red error sentence
-  shows, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10 minutes
-  and the same sentence not twice in an hour; the server's requests are not counted with these. The sentence is only in
-  the picture; the phone keeps a keyed hash of it for that hour. A plain red state in a list (a rejected leave) sends none.
+  is in view, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10
+  minutes and the same sentence not twice in an hour. A request has its own 10 minutes; the pause after a failed sending and
+  the server's limits per phone are shared. On the phone such a report never pushes out another one. The picture is drawn
+  from the app's own views, as for a request: pages that forbid screenshots ARE in it, only the key fields are blacked out.
+  The sentence is only in the picture; the phone keeps a keyed hash of it for that hour. A red state (a rejected leave,
+  alerts blocked) sends none.
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
   unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);

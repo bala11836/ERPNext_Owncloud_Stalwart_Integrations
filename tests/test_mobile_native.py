@@ -518,7 +518,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('MessageDigest', reports)
         self.assertIn('const val REST_SHORT_MS = 15L * 60 * 1000', reports)
         self.assertIn('text.lowercase(java.util.Locale.ROOT).toByteArray()', reports)
-        self.assertIn('keep(context, who, report, e = e, still = still)', reports)
+        self.assertIn('keep(context, who, report, e = e, auto = auto, still = still)', reports)
         self.assertIn('if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return', reports)
         self.assertIn('readExits(app, me.who, e = e) { epoch.get() == e && me.now() == me.made }', reports)
         self.assertIn('e: Int = epoch.get(), still: () -> Boolean) {', reports)

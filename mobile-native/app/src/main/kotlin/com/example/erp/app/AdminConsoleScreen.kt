@@ -349,7 +349,7 @@ private fun NeedsYou(rows: List<QueueRow>, again: () -> Unit, onOpen: (QueueRow)
                 QueueState.READING -> StatusKind.WAIT to row.words
                 QueueState.NONE -> null
             }
-            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill) { onOpen(row) }
+            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill, report = true) { onOpen(row) }
         }
     })
     ReadAgain(AdminConsole.NOT_COUNTED, again)

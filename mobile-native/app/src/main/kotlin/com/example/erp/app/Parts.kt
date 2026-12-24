@@ -46,12 +46,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,12 +102,11 @@ private fun StatusKind.tint(): Color = when (this) {
 /**
  * A plain status line: a mark, the text, and colour. It is never tappable, so its text must never name an
  * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage]. [report] true: a red one is
- * an error the person got (P388, [ReportError]), not a state such as "Rejected".
+ * an error the person got (P388, [reportError]), not a state such as "Rejected".
  */
 @Composable
 fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold, report: Boolean = false) {
-    if (report) ReportError(kind, text)
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+    Row(if (report) modifier.reportError(kind, text) else modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = style)
         Text(text, color = kind.color(), fontWeight = weight, style = style)
     }
@@ -111,16 +114,17 @@ fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style:
 
 /**
  * P388: a red error sentence the person got ([Notice], [ActionMessage], [MissingRead], a [Status] that says so): a test
- * version reports it by itself ([PhoneReports.onError]), once it was drawn.
+ * version reports it by itself ([PhoneReports.onError]), once it was drawn with at least half of it in view: one scrolled
+ * away is not in the picture, so it waits until the person scrolls to it.
  */
-@Composable
-internal fun ReportError(kind: StatusKind, text: String) {
-    if (kind != StatusKind.BAD) return
+internal fun Modifier.reportError(kind: StatusKind, text: String): Modifier = if (kind != StatusKind.BAD) this else composed {
     val context = LocalContext.current
-    LaunchedEffect(text) {
+    var inView by remember { mutableStateOf(false) }
+    if (inView) LaunchedEffect(text) {
         repeat(2) { withFrameNanos {} } // the second frame begins after the first was drawn
         PhoneReports.onError(context, text)
     }
+    onGloballyPositioned { inView = it.boundsInWindow().height >= it.size.height / 2f }
 }
 
 /** The tinted square an icon sits in at the left of a row or a card (the design's 44 dp tile, its glyph 22 dp). */
@@ -149,8 +153,7 @@ fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier, report: Boolean = true) {
-    if (report) ReportError(kind, text)
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
+    Surface((if (report) modifier.reportError(kind, text) else modifier).fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
         Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
             Text(text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
@@ -200,9 +203,9 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
  * Use it wherever the server, the fingerprint or a check refused something the person did.
  */
 @Composable
-fun RefusalNotice(text: String, modifier: Modifier = Modifier) {
+fun RefusalNotice(text: String, modifier: Modifier = Modifier, report: Boolean = true) {
     RefusalBuzz(text)
-    Notice(StatusKind.BAD, text, modifier)
+    Notice(StatusKind.BAD, text, modifier, report)
 }
 
 /**
@@ -287,9 +290,9 @@ fun RowCard(
  * that says "open" always opens something (the "no dead ends" rule).
  */
 @Composable
-fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier) {
+fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier, report: Boolean = true) {
     Panel(modifier) {
-        Status(kind, text, report = true)
+        Status(kind, text, report = report)
         MainButton(actionLabel, onAct)
     }
 }
@@ -544,7 +547,7 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
  * list on a large screen: the soft ground and a bar at the left. [onClick] null: a row that leads nowhere, no chevron.
  */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, onClick: (() -> Unit)?) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, report: Boolean = false, onClick: (() -> Unit)?) {
     val countBelow = LocalDensity.current.fontScale >= 1.5f
     val bar = Look.Accent
     Row(
@@ -557,7 +560,7 @@ fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            if (pill != null) Pill(pill.first, pill.second, Modifier.padding(top = 4.dp))
+            if (pill != null) Pill(pill.first, pill.second, (if (report) Modifier.reportError(pill.first, "$title: ${pill.second}") else Modifier).padding(top = 4.dp))
             if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
         if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)

@@ -316,7 +316,6 @@ fun SignupRequestPage(
                     OutlineButton("Back to the list", back)
                     val undoing = sheetFor == SignupDecision.UNDO
                     if (refusing) {
-                        if (!sheetTroubleFromTyping) sheetTrouble?.let { ReportError(StatusKind.BAD, it) } // P388: a failed fingerprint
                         RefuseSheet(
                             // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
                             // typing takes away only "say why" (a fingerprint that failed stays said).
@@ -334,6 +333,7 @@ fun SignupRequestPage(
                                 SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble
                             },
                             onRefuse = { decide(sheetFor ?: SignupDecision.REFUSE) }, onCancel = { if (!busy) sheetFor = null }, undo = undoing,
+                            report = sheetTrouble != null && !sheetTroubleFromTyping, // P388: a failed fingerprint
                         )
                     }
                 }
@@ -426,7 +426,7 @@ private fun CheckRow(line: CheckLine) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit, undo: Boolean = false) {
+private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit, undo: Boolean = false, report: Boolean = false) {
     ModalBottomSheet(
         onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // Its own window: no screenshot of it either, in any build (not only inherited from the page's window).
@@ -446,7 +446,7 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
                     textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
                 )
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (trouble != null) Status(StatusKind.BAD, trouble, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    if (trouble != null) Status(StatusKind.BAD, trouble, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, report = report)
                     val counted = if (undo) reason.trim().let { it.codePointCount(0, it.length) } else SignupChecks.reasonLength(reason)
                     Text("$counted / ${if (undo) Presence.REASON_MAX else SignupChecks.REASON_MAX}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
                 }

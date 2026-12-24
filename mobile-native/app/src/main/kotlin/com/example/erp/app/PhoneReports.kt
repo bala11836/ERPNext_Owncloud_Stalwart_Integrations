@@ -4,7 +4,10 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +20,9 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 
 /**
@@ -50,6 +55,7 @@ object PhoneReports {
     const val PICTURE_BYTES = 524_288
     const val KEEP = 5
     private const val DIR = "phone-reports"
+    private const val AUTO = "-auto.bin"
     private const val SEEN = "phone-report-exits-seen.txt"
     private const val LAST_PUSH = "phone-report-last-push.txt"
     private const val LAST_ERRORS = "phone-report-last-errors.txt"
@@ -73,6 +79,9 @@ object PhoneReports {
 
     /** P388: at most one report by an error sentence in this time, not counted with the pushes. */
     const val ERROR_GAP_MS = 10L * 60 * 1000
+
+    /** P388: a picture later than this after the sentence was drawn could be of another page: then no report. */
+    const val ERROR_FRESH_MS = 3_000L
 
     /** P388: the same sentence makes no second report in this time. */
     const val SAME_ERROR_MS = 60L * 60 * 1000
@@ -125,6 +134,12 @@ object PhoneReports {
     /** [LAST_SEND_MS], asked once the sending has begun; a test sets its own, to end the wait at a moment it knows. */
     internal var lastSendMs: () -> Long = { LAST_SEND_MS }
 
+    /** One sending of reports at a time; not this object's own lock, so a slow upload holds up no new report. */
+    private val sending = Any()
+
+    /** One error sentence at a time ([errorShot]). */
+    private val errors = Any()
+
     /** The screen part, its only two uses (P331: removed after the first 3 months, with ScreenCapture.kt). */
     private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part
     internal var screenNow: () -> Shot = ScreenCapture::capture // screen part
@@ -143,29 +158,42 @@ object PhoneReports {
      */
     fun onPush(context: Context, data: Map<String, String>): Boolean {
         if (data["kind"] != KIND) return false
-        report(context) { app, e -> pushAllowed(app, System.currentTimeMillis(), e) }
+        report(context, auto = false) { app, e -> if (pushAllowed(app, System.currentTimeMillis(), e)) screenNow() else null }
         return true
     }
 
     /**
      * P388 (the owner and the MD, #225, 24 Dec 2026): a red error [sentence] is on the screen: the report a push asks for,
-     * by itself. Only in a test version; the sentence goes nowhere but into the picture ([errorAllowed] keeps a keyed hash).
+     * by itself. Only in a test version; the sentence goes nowhere but into the picture ([errorShot] keeps a keyed hash).
      */
     internal fun onError(context: Context, sentence: String, version: String = BuildConfig.VERSION_NAME) {
         if ("-test" !in version || Account.reportsContact.isEmpty()) return // no contact: this build sends no reports
-        report(context) { app, e -> errorAllowed(app, sentence, System.currentTimeMillis(), e) }
+        val seen = SystemClock.elapsedRealtime()
+        report(context, auto = true) { app, e -> errorShot(app, sentence, e) { shotSoon(seen) } }
     }
 
-    /** One report of this moment, kept and sent, on its own thread: when somebody is signed in and [allowed] says yes. */
-    private fun report(context: Context, allowed: (Context, Int) -> Boolean) {
+    /** The screen now, or null (no picture) when that is later than [ERROR_FRESH_MS] after [seen], asked right before the drawing. */
+    private fun shotSoon(seen: Long): Shot? {
+        val drawing = FutureTask<Shot?> { if (SystemClock.elapsedRealtime() - seen > ERROR_FRESH_MS) null else screenNow() }
+        Handler(Looper.getMainLooper()).post(drawing)
+        return try {
+            drawing.get(ERROR_FRESH_MS, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            drawing.cancel(false)
+            null
+        }
+    }
+
+    /** One report of this moment, kept and sent, on its own thread: when somebody is signed in and [shot] gives the screen. */
+    private fun report(context: Context, auto: Boolean, shot: (Context, Int) -> Shot?) {
         val app = context.applicationContext
         thread(name = "phone-report") {
             try {
                 val e = epoch.get()
                 val me = signIn(app, e) ?: return@thread
-                if (!allowed(app, e)) return@thread
+                val screen = shot(app, e) ?: return@thread
                 val mark = claim(app, me.who, e = e)
-                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start, e) { epoch.get() == e && me.now() == me.made }
+                take(app, me.who, "request", Process.myPid(), Instant.now(), screen, mark.start, e, auto) { epoch.get() == e && me.now() == me.made }
                 send(app, me, e)
             } catch (e: Exception) {
                 // A report never ends the app; what was kept goes at the next start.
@@ -234,7 +262,7 @@ object PhoneReports {
      * with), at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`, `no_access`) and the
      * server's order to remove face work. The sign-out is the owner's and the MD's decision of 22 Dec 2026; until then a
      * plain sign-out kept them (the MD, 21 Dec 2026, 18:22 IST: "i said no for this").
-     * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
+     * Not under this object's lock: Account calls it under its own, and [readExits] holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
      * meanwhile, so a report, mark, time or key being made while this runs does not survive it. Except when the app is killed
      * between that late write and its own clean-up: then a file nobody can open, or a mark or time without a name, is left.
@@ -273,19 +301,21 @@ object PhoneReports {
     }
 
     /**
-     * P388: at most one report by an error sentence in [ERROR_GAP_MS], and none for the same sentence in [SAME_ERROR_MS] (by
-     * the phone's clock, as [pushAllowed]). Kept for that hour: each report's time and its sentence's keyed hash.
+     * P388: the screen ([draw]) for a report by an error sentence: at most one in [ERROR_GAP_MS], and none for the same
+     * sentence in [SAME_ERROR_MS] (by the phone's clock, as [pushAllowed], read once it is this one's turn); else null. No
+     * picture in time: the limits are not spent. Kept for that hour: each report's time and its sentence's keyed hash.
      */
-    @Synchronized
-    internal fun errorAllowed(context: Context, sentence: String, now: Long, e: Int = epoch.get()): Boolean {
+    internal fun errorShot(context: Context, sentence: String, e: Int = epoch.get(), clock: () -> Long = System::currentTimeMillis, draw: () -> Shot?): Shot? = synchronized(errors) {
+        val now = clock()
         val file = File(context.noBackupFilesDir, LAST_ERRORS)
         val recent = runCatching { file.readLines() }.getOrDefault(emptyList()).filter { line ->
             line.substringBefore(' ').toLongOrNull()?.let { now in it until it + SAME_ERROR_MS } == true
         }
         val hash = hashOf(context, sentence, e)
-        if (recent.any { now < it.substringBefore(' ').toLong() + ERROR_GAP_MS || it.substringAfter(' ') == hash }) return false
+        if (recent.any { now < it.substringBefore(' ').toLong() + ERROR_GAP_MS || it.substringAfter(' ') == hash }) return null
+        val shot = draw() ?: return null
         write(file, e, (recent + "$now $hash").joinToString("\n").toByteArray())
-        return !moved(e)
+        shot.takeIf { !moved(e) }
     }
 
     /** Whose ends the phone's exit record may report: [cut] the newest end read, [owner] the person, [start] their first cut. */
@@ -325,7 +355,7 @@ object PhoneReports {
         fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it), e) }
         val end = fresh.filter { it.reason in ENDS }.maxByOrNull { it.timestamp } ?: return
         val screen = end.processStateSummary?.let { CrashReport.screen(String(it)) }
-        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start, e, still)
+        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start, e, still = still)
     }
 
     // The REASON_ constants are ints the compiler copies in; ENDS is only read under SDK_INT >= 30.
@@ -367,7 +397,7 @@ object PhoneReports {
     }
 
     /** [still]: the sign-in it was taken under is still the one in use; a report of a sign-in that changed meanwhile is dropped. */
-    internal fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long, e: Int = epoch.get(), still: () -> Boolean) {
+    internal fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long, e: Int = epoch.get(), auto: Boolean = false, still: () -> Boolean) {
         val id = UUID.randomUUID().toString()
         val fields = JSONObject()
             .put("report_id", id).put("kind", kind).put("occurred_at", at.toString()).put("taken_at", Instant.now().toString())
@@ -378,7 +408,7 @@ object PhoneReports {
             .put("process_started_ms", if (pid == Process.myPid()) runCatching { (android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()).toString() }.getOrNull() else null)
             .put("exits", exits(context, since).toString())
         val report = fit(fields, scrub(logOf(pid, since)), shot.picture)
-        keep(context, who, report, e = e, still = still)
+        keep(context, who, report, e = e, auto = auto, still = still)
     }
 
     /** P331: the visible line that says reporting is on (More). */
@@ -438,13 +468,15 @@ object PhoneReports {
     /**
      * [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed or written whole, when [still]
      * says its sign-in changed, or when a [forget] came since [e] (then the file just written and the key a seal may have
-     * made go again, however this ends). Then at most [KEEP].
+     * made go again, however this ends). Then at most [KEEP]: the oldest go, but one the app took by itself at an error
+     * ([auto], P388) before any other, so it never pushes out a crash, a freeze or a requested one.
      */
     @Synchronized
-    internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), still: () -> Boolean = { true }) {
+    internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), auto: Boolean = false, still: () -> Boolean = { true }) {
         if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return
-        if (!sealed(context, File(dir(context), "$now-${UUID.randomUUID()}.bin"), (owner + "\n" + report).toByteArray(), e)) return
-        kept(context, now).dropLast(KEEP).forEach { it.delete() }
+        if (!sealed(context, File(dir(context), "$now-${UUID.randomUUID()}${if (auto) AUTO else ".bin"}"), (owner + "\n" + report).toByteArray(), e)) return
+        val all = kept(context, now)
+        all.sortedBy { !it.name.endsWith(AUTO) }.take((all.size - KEEP).coerceAtLeast(0)).forEach { it.delete() }
     }
 
     /** [plain] sealed into [file], whole or not at all; false: nothing kept. As [keep] says for a [forget] since [e]. */
@@ -484,7 +516,7 @@ object PhoneReports {
      * which no pause holds back. One sending at a time in each [turn]. P336: the speed batch ([files]) goes by the same
      * rules with its own [pause] and [turn], so neither its refusal nor its time on the way holds a report back.
      */
-    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false, files: List<File>? = null, pause: File = pauseFile(context), turn: Any = this): Unit = synchronized(turn) {
+    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false, files: List<File>? = null, pause: File = pauseFile(context), turn: Any = sending): Unit = synchronized(turn) {
         if (!last && rests(context, System.currentTimeMillis(), pause)) return
         for (file in files ?: kept(context)) {
             // A late pass never touches what the next sign-in keeps: not even to delete it as another person's.

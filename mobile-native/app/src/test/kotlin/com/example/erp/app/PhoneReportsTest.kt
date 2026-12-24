@@ -115,7 +115,10 @@ class PhoneReportsTest {
 
     private fun waitFor(what: () -> Boolean) {
         val until = System.currentTimeMillis() + 10_000
-        while (!what() && System.currentTimeMillis() < until) Thread.sleep(20)
+        while (!what() && System.currentTimeMillis() < until) {
+            shadowOf(android.os.Looper.getMainLooper()).idle() // P388: an error's picture is drawn there
+            Thread.sleep(20)
+        }
     }
 
     @Test
@@ -316,30 +319,36 @@ class PhoneReportsTest {
         assertEquals(1, PhoneReports.kept(app).size)
     }
 
+    private fun threadsDone() = waitFor { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
+
     /** P388: [PhoneReports.onError] and its thread's end. */
     private fun error(sentence: String, version: String = "1.0.0-test") {
         PhoneReports.onError(app, sentence, version)
-        waitFor { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
+        threadsDone()
     }
+
+    private val drawn = PhoneReports.Shot("INBOX", "QUJD", null)
+    private fun allowed(sentence: String, at: Long) = PhoneReports.errorShot(app, sentence, clock = { at }) { drawn } != null
+    private fun keptIds() = PhoneReports.kept(app).map { JSONObject(PhoneReports.open(it)!!.second).getString("report_id") }
 
     /** P388: at most one report by an error sentence in 10 minutes, and the same sentence not twice in an hour. */
     @Test
     fun p388_theTwoLimitsOfTheErrorReports() {
         val minute = 60_000L
         val at = 1_000 * minute
-        assertTrue(PhoneReports.errorAllowed(app, "One.", at))
-        assertFalse("another sentence within 10 minutes", PhoneReports.errorAllowed(app, "Two.", at + 10 * minute - 1))
-        assertFalse("the same after 11 minutes", PhoneReports.errorAllowed(app, "One.", at + 11 * minute))
-        assertTrue("another one after 11 minutes", PhoneReports.errorAllowed(app, "Two.", at + 11 * minute))
-        assertFalse("the first is still known", PhoneReports.errorAllowed(app, "One.", at + 59 * minute))
-        assertTrue("the same after 61 minutes", PhoneReports.errorAllowed(app, "One.", at + 61 * minute))
+        assertTrue(allowed("One.", at))
+        assertFalse("another sentence within 10 minutes", allowed("Two.", at + 10 * minute - 1))
+        assertFalse("the same after 11 minutes", allowed("One.", at + 11 * minute))
+        assertTrue("another one after 11 minutes", allowed("Two.", at + 11 * minute))
+        assertFalse("the first is still known", allowed("One.", at + 59 * minute))
+        assertTrue("the same after 61 minutes", allowed("One.", at + 61 * minute))
         // Kept on the phone: times and keyed hashes, never a sentence.
         val kept = File(app.noBackupFilesDir, "phone-report-last-errors.txt").readText()
         assertTrue(kept, Regex("""(\d+ [0-9a-f]{64}\n?){2}""").matches(kept))
         // A damaged file holds nothing back.
         for (damaged in listOf("", "x", "$at", "$at y z")) {
             File(app.noBackupFilesDir, "phone-report-last-errors.txt").writeText(damaged)
-            assertTrue(damaged, PhoneReports.errorAllowed(app, "One.", at + 200 * minute))
+            assertTrue(damaged, allowed("One.", at + 200 * minute))
         }
     }
 
@@ -372,6 +381,83 @@ class PhoneReportsTest {
         } finally {
             PhoneReports.screenNow = screens
         }
+    }
+
+    /** P388 (review of d28e29558): red sentences that show together give one report; each one's clock is read in its turn. */
+    @Test
+    fun p388_severalErrorsAtOnceGiveOneReport() {
+        repeat(5) { round ->
+            clean()
+            calls.clear()
+            val together = java.util.concurrent.CyclicBarrier(6)
+            PhoneReports.signIn = { _, _ -> together.await(10, TimeUnit.SECONDS); me() }
+            repeat(6) { PhoneReports.onError(app, "Error $it.", "1.0.0-test") }
+            threadsDone()
+            assertEquals("round $round", 1, calls.size)
+        }
+        clean()
+        val at = 60_000_000L
+        val asked = java.util.concurrent.atomic.AtomicBoolean()
+        var second: PhoneReports.Shot? = drawn
+        lateinit var other: Thread
+        val first = PhoneReports.errorShot(app, "One.", clock = { at }) {
+            other = kotlin.concurrent.thread { second = PhoneReports.errorShot(app, "Two.", clock = { asked.set(true); at + 1 }) { drawn } }
+            Thread.sleep(200)
+            assertFalse("the second one's clock waits for its turn", asked.get())
+            drawn
+        }
+        other.join(10_000)
+        assertEquals(drawn, first)
+        assertEquals("within 10 minutes of the first", null, second)
+    }
+
+    /** P388 (the same review): an upload on its way holds no new report up, so its picture is of the page with the error. */
+    @Test
+    fun p388_anErrorDuringASlowUploadIsTakenAtOnce() {
+        val held = CountDownLatch(1)
+        val slow = Transport { method, args, _ -> synchronized(calls) { calls += method to args }; held.await(30, TimeUnit.SECONDS); Reply.Answer(200) }
+        PhoneReports.signIn = { context, e -> PhoneReports.SignedIn(PhoneReports.hashOf(context, "a", e), 1, { number }, slow) }
+        try {
+            PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
+            waitFor { synchronized(calls) { calls.size } == 1 }
+            PhoneReports.onError(app, "One.", "1.0.0-test")
+            waitFor { PhoneReports.kept(app).size == 2 }
+            assertEquals("taken while the upload is held", 2, PhoneReports.kept(app).size)
+        } finally {
+            held.countDown()
+        }
+        threadsDone()
+        assertEquals(2, calls.size)
+    }
+
+    /** P388 (the same review): a picture that comes too late could be of another page: no report, and no limit is spent. */
+    @Test
+    fun p388_aLatePictureIsNoReportAndSpendsNoLimit() {
+        val late = CountDownLatch(1)
+        PhoneReports.signIn = { _, _ -> late.await(10, TimeUnit.SECONDS); me() }
+        PhoneReports.onError(app, "One.", "1.0.0-test")
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(PhoneReports.ERROR_FRESH_MS + 1))
+        late.countDown()
+        threadsDone()
+        assertTrue(calls.isEmpty() && PhoneReports.kept(app).isEmpty())
+        error("One.")
+        assertEquals("the same sentence is free", 1, calls.size)
+    }
+
+    /** P388 (the same review): among the 5 kept, one taken by itself goes first; it never pushes another one out. */
+    @Test
+    fun p388_anErrorReportNeverPushesAnotherOneOut() {
+        val now = System.currentTimeMillis()
+        fun auto(id: String, at: Long) = PhoneReports.keep(app, "a", JSONObject().put("report_id", id).toString(), at, auto = true)
+        auto("auto0", now - 100)
+        repeat(4) { keepReport("crash$it", now = now - 90 + it) }
+        auto("auto1", now - 80)
+        assertEquals("the older one of its kind goes", listOf("crash0", "crash1", "crash2", "crash3", "auto1"), keptIds())
+        keepReport("crash4", now = now - 70)
+        assertEquals("a crash takes its place", List(5) { "crash$it" }, keptIds())
+        reply = Reply.NoConnection("no signal")
+        error("One.")
+        assertEquals("five others: the new one is dropped", List(5) { "crash$it" }, keptIds())
     }
 
     /** P388: never in a real release, in a build without reports, or with nobody signed in; no answer keeps the report. */
@@ -674,7 +760,7 @@ class PhoneReportsTest {
         PhoneReports.writeFile = { file, bytes -> PhoneReports.forget(app); file.writeBytes(bytes) }
         PhoneReports.claim(app, "a", now = 1_000)
         PhoneReports.pushAllowed(app, 1_000)
-        assertFalse(PhoneReports.errorAllowed(app, "One.", 1_000))
+        assertFalse(allowed("One.", 1_000))
         PhoneReports.hashOf(app, "a.person@example.test")
         assertNothingLeft("small files")
     }

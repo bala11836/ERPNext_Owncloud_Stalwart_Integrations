@@ -2541,6 +2541,7 @@ class AccountTest {
     fun alertsARegistrationOnItsWayDuringSignOutReachesTheServerBeforeTheRemovalNeverAfter() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         val held = java.util.concurrent.CountDownLatch(1)
+        server.gateS = 30 // a slow computer: the held registration never goes by itself
         server.gate = SignIn.REGISTER_PHONE to held
         val first = thread { account.alertsAt("delivery-address-1") }
         until("the registration reached the server") { SignIn.REGISTER_PHONE in server.asked }
@@ -5672,7 +5673,7 @@ class AccountTest {
             Account.reportsContact = CONTACT
             fun sentAfter(sentence: String): Int {
                 PhoneReports.onError(app, sentence, "1.0.0-test")
-                until("its report ends") { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
+                until("its report ends") { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
                 return sentReports(server).size
             }
             assertEquals("the notice is not read", 0, sentAfter("One."))

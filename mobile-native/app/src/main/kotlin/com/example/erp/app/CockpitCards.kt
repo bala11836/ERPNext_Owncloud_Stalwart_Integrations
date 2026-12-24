@@ -227,7 +227,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(count, style = bold)
                 Text(words, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                if (pill != null) Pill(pill.first, pill.second)
+                if (pill != null) Pill(pill.first, pill.second, Modifier.reportError(pill.first, words)) // P388: not read
             }
             if (goes) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, Modifier.size(24.dp), tint = Look.Muted)
         }

@@ -284,7 +284,7 @@ internal const val OPEN_THIS_PHONE = "Open This phone"
  */
 @Composable
 private fun NoKeyHere(words: String, toPhone: (() -> Unit)?) {
-    RefusalNotice(words)
+    RefusalNotice(words, report = false) // P388: a state of this phone, shown at every opening
     if (toPhone != null) OutlineButton(OPEN_THIS_PHONE, toPhone)
 }
 

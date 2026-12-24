@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_admin_console_settings as console  # noqa: E402  (its helpers; imported as a module so its tests run once, there)
 
 from erpnext_drive_integrations.admin_board import console_history  # noqa: E402
-from erpnext_drive_integrations.custom_hr import admin_phone, admin_tools, computer_changes, site_zones  # noqa: E402
+from erpnext_drive_integrations.custom_hr import (  # noqa: E402
+    admin_phone, admin_tools, app_settings, computer_changes, site_zones)
 
 fake, gates = console.fake, console.gates
 ADMIN, ADMIN2, PERSON = console.ADMIN, console.changes.ADMIN2, console.PERSON
@@ -152,6 +153,21 @@ class Settings(History):
         self.version(0, {'hr_link_trusted_users': []})
         self.version(1, {'hr_link_trusted_users': [PERSON, 'gone@x']})
         self.assertEqual(self.items()[0]['after'], 'Pavan Manager\nName not known')
+
+    def test_no_undo_where_accounts_are_shown_as_names(self):
+        """Not even if the setting were no security setting: a name is no account, and two people may have one name."""
+        for number, users in enumerate(([], [PERSON], [ADMIN2])):
+            self.version(number, {'speed_record_people_off': users})
+        self.singles['Phone App Settings'].update(speed_record_people_off=ADMIN2)
+        self.keep()
+        with mock.patch.object(app_settings, 'OWNER_ONLY', ()), mock.patch.dict(NAMES, {ADMIN2: NAMES[PERSON]}):
+            self.assertEqual([(i['after'], i['undo']) for i in self.items()], [('Pavan Manager', None)] * 2)
+
+    def test_no_undo_from_a_line_alone(self):
+        self.log(1, admin_phone.record, ADMIN, 'setting app.remind_hours: 3 -> 2', 'some reason')
+        self.keep()
+        found, = self.items()
+        self.assertEqual((found['before'], found['after'], found['undo']), ('3', '2', None))
 
     def test_stopped_with_not_me(self):
         self.close(5, because='not_me')

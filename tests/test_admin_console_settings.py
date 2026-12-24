@@ -91,20 +91,37 @@ class Facts(unittest.TestCase):
     def test_no_setting_is_named_twice(self):
         named = [(page, key) for table in setting_facts._BY_TOPIC.values() for page, text in table.items() for key in text.split()]
         self.assertEqual(len(named), len(set(named)))
-        self.assertEqual(setting_facts._keys(setting_facts._NOW) & setting_facts._keys(setting_facts._NEXT_SYNC), set())
+        tables = [setting_facts._keys(t) for t in (setting_facts._NOW, setting_facts._NEW_ONES, setting_facts._NEXT_SYNC,
+                                                   setting_facts._SERVER_NOW)]
+        self.assertEqual(sum(map(len, tables)) + 2, len(setting_facts.APPLIES), 'each in one list; two stand alone')
 
     def test_what_a_phone_gets_later_is_really_sent_to_it(self):
-        """`next_sync` only for what the start answer or the face sync holds, and the app's core reads."""
+        """`next_sync` and `server_now_phone_later` only for what the start answer or the face sync holds, and the app's core reads."""
         core = '\n'.join(p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt'))
         other = {'own_face_hint', 'speed_record_people_off', 'drawn_max_area_m2'}  # own_face, speed_record, drawn_zones
-        for page, key in setting_facts._keys(setting_facts._NEXT_SYNC):
+        for page, key in setting_facts._keys(setting_facts._NEXT_SYNC) | setting_facts._keys(setting_facts._SERVER_NOW):
             with self.subTest(page=page, key=key):
                 if page == 'face':
                     self.assertNotIn(key, face_settings.SERVER_ONLY)
                 elif key not in other:
                     self.assertTrue(app_settings.BY_KEY[key].phone)
                 if key not in other and not key.startswith('decision_resend_hours'):  # those come as decision_windows
-                    self.assertIn(f'"{key}"', core)
+                    self.assertTrue(f'"{key}"' in core, key)
+
+    def test_what_the_server_uses_from_now_is_read_by_its_code(self):
+        app = gates.ROOT / 'erpnext_drive_integrations'
+        code = '\n'.join(p.read_text(encoding='utf-8') for p in app.rglob('*.py') if p.name not in (
+            'app_settings.py', 'face_settings.py', 'setting_facts.py') and 'patches' not in p.parts)
+        for _page, key in setting_facts._keys(setting_facts._SERVER_NOW):
+            if key.startswith('speed_record'):
+                self.assertTrue('app_settings.speed_record_for(' in code, key)  # reads both
+            elif not key.startswith('decision_resend_hours_'):  # made of its kind in presence_rules.window_setting
+                self.assertTrue(f"'{key}'" in code, key)
+
+    def test_a_face_limit_a_waiting_capture_keeps_is_not_said_to_count_from_now(self):
+        kept = {'match_line', 'match_margin', 'resembles_floor', 'adaptive_templates', 'picks_before_block'}
+        for key in kept:
+            self.assertIn(setting_facts.facts('face', key)['applies'], (None, 'next_sync'), key)
 
     def test_every_page_is_one_record_for_the_company(self):
         found = {d['name']: d for d in (json.loads(p.read_text(encoding='utf-8')) for p in (
@@ -146,7 +163,8 @@ class Settings(Console):
                          ['time', 'yes_no', 'number'])
         self.assertEqual([items['app', k]['applies'] for k in (
             'location_max_age_minutes', 'auto_check_out_hours', 'remind_hours', 'check_in_grace_minutes',
-            'computer_change_minutes')], ['stricter_of_both', 'next_checkin', 'next_sync', 'now', None])
+            'computer_change_minutes', 'check_in_offline_allowed', 'language')], [
+                'stricter_of_both', 'next_checkin', 'next_sync', 'now', 'new_ones', 'server_now_phone_later', None])
 
     def test_changed_is_a_value_other_than_the_default(self):
         self.assertFalse([k for k, i in self.items().items() if i['changed']])

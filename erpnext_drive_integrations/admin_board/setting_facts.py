@@ -4,10 +4,11 @@ starts to count, and an example. Values, defaults, ranges, sentences and owner-o
 key here no longer exists.
 
 `applies` is only what the code that uses the setting shows; a key in no list below has none (None), and the page then
-shows nothing: mostly a time that is written into a record when the record is made, so a waiting one keeps the old time.
+shows nothing.
 """
 
 NOW, NEXT_CHECKIN, NEXT_SYNC, STRICTER = 'now', 'next_checkin', 'next_sync', 'stricter_of_both'
+NEW_ONES, SERVER_NOW = 'new_ones', 'server_now_phone_later'
 COMPANY = 'company'  # every page is one record for the whole site; none has a value per site or per role
 
 TOPICS = (
@@ -78,8 +79,8 @@ _NOW = {
         late_signature_kinds thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
         private_network_joins_per_day test_reports_per_hour test_reports_per_day test_reports_kept_per_phone
         test_report_store_mb phone_report_screens computer_change_keep_days''',
-    'face': '''hand_mark_review_percent attestation_list_max_days adaptive_templates identify_per_hour capture_per_hour
-        enrol_per_hour queue_photo_per_hour request_keep_days recheck_tries report_close_margin''',
+    'face': '''hand_mark_review_percent attestation_list_max_days identify_per_hour capture_per_hour enrol_per_hour
+        queue_photo_per_hour request_keep_days recheck_tries report_close_margin''',
     'signup': '''requests_per_address_hour requests_per_install_day requests_per_person_day status_per_install_hour
         check_code_tries rekey_match_percent rekey_turn_percent rekey_face_tries_day rekeys_before_hr_alert
         rekey_window_days rekey_fallback_hours rekey_auto rekey_auto_match_percent rekey_signin_minutes
@@ -95,26 +96,39 @@ _NOW = {
         keep_days mail_max_age_seconds''',
 }
 
-# The app uses its own copy, which it gets with its next start answer (`app_settings.for_phone`; the last three through
-# other fields of that answer) or its next face sync. Where the server checks the setting too, the server's own check
-# has the new value at once.
+# The end is written down when the request, code or key is made, so one already made keeps it.
+_NEW_ONES = {
+    'app': 'computer_change_minutes private_network_key_minutes',
+    'signup': '''request_expiry_hours invitation_valid_hours rekey_cue_seconds rekey_undo_hours
+        number_check_code_minutes''',
+}
+
+# Only the app uses it, from its own copy, which it gets with its next start answer (`app_settings.for_phone`) or face
+# sync. The face limits here are used by the server too, but a capture that waits for its check keeps those it arrived
+# with (`face_sync._kept_limits`), so "from now" is not said of them.
 _NEXT_SYNC = {
     'app': '''modules lock_away_minutes lock_misses offline_lock_hours remind_hours attendance_unapproved_shown_as
-        own_request_fingerprint leave_apply payslips tasks_small_step_fingerprint tasks_count tasks_soon_days
-        chat_one_to_one chat_pin_announcements chat_pinned_rooms chat_own_site_first chat_archive_hours chat_keep_days
-        chat_make_task mail_save_attachments mail_company_domains late_save_max_days face_approve_on_phone
-        hr_attendance_on_phone fence_times fence_shift_margin_minutes fence_keep_days photo_max_side_px key_unused_days
-        date_format time_format check_in_offline_allowed same_network_rule same_network_check_minutes
+        own_request_fingerprint payslips tasks_small_step_fingerprint tasks_count chat_one_to_one
+        chat_pin_announcements chat_pinned_rooms chat_own_site_first chat_archive_hours chat_keep_days chat_make_task
+        mail_save_attachments mail_company_domains photo_max_side_px key_unused_days date_format time_format
+        signout_on_unauthorized_client''',
+    'face': '''match_line match_margin resembles_floor reregistration_attempts reregistration_days
+        reregistration_min_hours attempt_window_minutes picks_before_block failed_checks_mark_by_hand
+        hand_marks_before_reregistration face_count_window_days''',
+}
+
+# The server reads it at each call and decides by it; the app has its own copy beside that, from its next start answer
+# (`for_phone`, or its fields `decision_windows`, `own_face` and `drawn_zones`) or face sync.
+_SERVER_NOW = {
+    'app': '''leave_apply tasks_soon_days late_save_max_days face_approve_on_phone hr_attendance_on_phone fence_times
+        fence_shift_margin_minutes fence_keep_days check_in_offline_allowed same_network_rule same_network_check_minutes
         decision_resend_hours decision_resend_hours_attendance decision_resend_hours_team_marks
         decision_resend_hours_leave decision_resend_hours_tasks decision_resend_hours_machinery_hours
         decision_resend_hours_petty_cash decision_resend_hours_purchases decision_resend_hours_expenses
         decision_resend_hours_store_issues decision_resend_hours_payments boundary_corner_points
-        boundary_corner_offset_max_m boundary_corner_offset_manual_max_m boundary_corner_min_stood
-        signout_on_unauthorized_client private_network speed_record
-        own_face_hint speed_record_people_off drawn_max_area_m2''',
-    'face': '''match_line match_margin resembles_floor reregistration_attempts reregistration_days
-        reregistration_min_hours attempt_window_minutes picks_before_block failed_checks_mark_by_hand
-        hand_marks_before_reregistration face_count_window_days days_without_sync_stop days_without_contact_wipe''',
+        boundary_corner_offset_max_m boundary_corner_offset_manual_max_m boundary_corner_min_stood drawn_max_area_m2
+        private_network own_face_hint speed_record speed_record_people_off''',
+    'face': 'days_without_sync_stop days_without_contact_wipe',
 }
 
 # A check made at the sites themselves, so "every active site" is true of it.
@@ -144,7 +158,8 @@ def _keys(table):
 
 
 TOPIC = {found: topic for topic, table in _BY_TOPIC.items() for found in _keys(table)}
-APPLIES = {**{k: NOW for k in _keys(_NOW)}, **{k: NEXT_SYNC for k in _keys(_NEXT_SYNC)},
+APPLIES = {**{k: NOW for k in _keys(_NOW)}, **{k: NEW_ONES for k in _keys(_NEW_ONES)},
+           **{k: NEXT_SYNC for k in _keys(_NEXT_SYNC)}, **{k: SERVER_NOW for k in _keys(_SERVER_NOW)},
            ('app', 'auto_check_out_hours'): NEXT_CHECKIN, ('app', 'location_max_age_minutes'): STRICTER}
 AT_SITES = _keys(_AT_SITES)
 

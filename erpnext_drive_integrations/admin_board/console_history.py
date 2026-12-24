@@ -98,14 +98,17 @@ class _Reader:
         """A setting's value as the console shows it; an empty one stands for the default."""
         _doctype, _label, default, _owner = self.settings[(page, key)]
         text = admin_phone.as_text(value) or admin_phone.as_text(default)
-        setting = app_settings.BY_KEY.get(key) if page == 'app' else None
-        return '\n'.join(self.person(line) for line in text.splitlines()) if setting and setting.kind == 'users' else text
+        return '\n'.join(self.person(line) for line in text.splitlines()) if _holds_people(page, key) else text
 
     def value_now(self, page, key):
         doctype = self.settings[(page, key)][0]
         if doctype not in self.now:
             self.now[doctype] = frappe.db.get_singles_dict(doctype, cast=False) or {}
         return self.text(page, key, self.now[doctype].get(key))
+
+
+def _holds_people(page, key):
+    return page == 'app' and app_settings.BY_KEY[key].kind == 'users'
 
 
 def _item(id_, at, user, scope, what, title, ref, source, before=None, after=None, reason=None, page=None, key=None):
@@ -411,9 +414,11 @@ def _cursor(text):
 
 def _undo(read, item):
     """The value to start a change with that puts back what was there: only for a plain setting that still has the value
-    this change gave it."""
+    this change gave it. Never where the text shown is not the value itself: accounts are shown by name, and an Activity
+    Log line alone is a text Frappe may have cleaned."""
     page, key = item['page'], item['key']
-    if key is None or item['before'] is None or item['after'] is None or item['before'] == item['after']:
+    if key is None or item['before'] is None or item['after'] is None or item['before'] == item['after'] \
+            or _holds_people(page, key) or item['id'].startswith('a'):
         return None
     _doctype, _label, default, owner_only = read.settings[(page, key)]
     if owner_only or not computer_changes._same(default, read.value_now(page, key), item['after']):

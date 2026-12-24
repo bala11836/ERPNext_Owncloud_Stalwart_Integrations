@@ -4,40 +4,6 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Test app: a red error sentence sends a phone report by itself (P388, 24 December 2026)
-
-- **Decided:** agreed: owner, 24 December 2026 (#225, 8034338645); the MD 24 December (#225, 8035912546). The proposal is
-  8034088441 (Proposal A).
-- **Now:** when the test app shows a red error sentence, it takes one report with its picture by itself and sends it the
-  way a requested one goes: the same fields, the same parts blacked out, the same consent (nothing before the sign-in or
-  before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
-- **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
-  closed. A request of the app team has its own 10 minutes, so neither of the two uses up the other's.
-- **Shared all the same:** the pause after a failed sending, and the server's limits per phone (`test_reports_per_hour`, 6;
-  `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5), as such a report arrives with the kind `request` (no other
-  kind fits and none was added). Many errors can so make a requested or a crash report wait on the phone, and on the server
-  the newest 5 stay, whatever their kind.
-- **On the phone it never pushes another report out:** when more than 5 wait, one taken by itself goes first; a crash, a
-  freeze and a requested one stay.
-- **Test versions only:** the version name has "-test" in it; a production release never does it.
-- **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
-  time and a keyed hash of the sentence; they go with the reports at every wipe.
-- **Which sentences:** every red notice, red message with its button and card of a part that could not be read (the shared
-  `Notice`, `ActionMessage`, `MissingRead`), and each red line or mark that says something could not be read, sent, saved or
-  checked, or was refused ("The team could not be loaded.", a chat message not sent, "Not read" on Cockpit and in the
-  admin's queues). Such a line is marked where it is written (`report = true`). Not a red line that is a state (a rejected
-  leave, an overdue approval, alerts blocked, no sign-in key on this phone), which would send a report for opening the
-  page; not why an item was rejected; not a check of words still being typed (a mail address, a reason too long).
-- **Only what is in view:** a sentence that is scrolled away sends its report when the person scrolls to it. The picture is
-  drawn within 3 seconds after the sentence showed, or there is no report and the limits are not used up.
-- **What the picture shows:** it is drawn from the app's own views, as for a requested report (P331), so pages that forbid
-  screenshots (faces, bank details, mail, pay) ARE in it; only the key fields are blacked out. The drawing map and the
-  in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
-- **Not changed:** the server, the notice and every sentence of the app.
-- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`), `Parts.kt` (`reportError`); guides
-  `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
-  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`. AI-assisted by Claude Code.
-
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,
@@ -73,6 +39,40 @@ discussion that led to a decision is not repeated here.
   `docs/guides/phone-app.md`; tests `StartAgainTest`, `aStartThatMustGo...` in `AutoRecoverTest`,
   `startAnswersWhileAFormIsOpen` and `...OpensWithTheOpenAppsOwnAnswer` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...`, `afterARestart...` in `AccountTest`, `...LooksAgainAtAPass`
   in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Test app: a red error sentence sends a phone report by itself (P388, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8034338645); the MD 24 December (#225, 8035912546). The proposal is
+  8034088441 (Proposal A).
+- **Now:** when the test app shows a red error sentence, it takes one report with its picture by itself and sends it the
+  way a requested one goes: the same fields, the same parts blacked out, the same consent (nothing before the sign-in or
+  before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
+- **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
+  closed. A request of the app team has its own 10 minutes, so neither of the two uses up the other's.
+- **Shared all the same:** the pause after a failed sending, and the server's limits per phone (`test_reports_per_hour`, 6;
+  `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5), as such a report arrives with the kind `request` (no other
+  kind fits and none was added). Many errors can so make a requested or a crash report wait on the phone, and on the server
+  the newest 5 stay, whatever their kind.
+- **On the phone it never pushes another report out:** when more than 5 wait, one taken by itself goes first; a crash, a
+  freeze and a requested one stay.
+- **Test versions only:** the version name has "-test" in it; a production release never does it.
+- **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
+  time and a keyed hash of the sentence; they go with the reports at every wipe.
+- **Which sentences:** every red notice, red message with its button and card of a part that could not be read (the shared
+  `Notice`, `ActionMessage`, `MissingRead`), and each red line or mark that says something could not be read, sent, saved or
+  checked, or was refused ("The team could not be loaded.", a chat message not sent, "Not read" on Cockpit and in the
+  admin's queues). Such a line is marked where it is written (`report = true`). Not a red line that is a state (a rejected
+  leave, an overdue approval, alerts blocked, no sign-in key on this phone), which would send a report for opening the
+  page; not why an item was rejected; not a check of words still being typed (a mail address, a reason too long).
+- **Only what is in view:** a sentence that is scrolled away sends its report when the person scrolls to it. The picture is
+  drawn within 3 seconds after the sentence showed, or there is no report and the limits are not used up.
+- **What the picture shows:** it is drawn from the app's own views, as for a requested report (P331), so pages that forbid
+  screenshots (faces, bank details, mail, pay) ARE in it; only the key fields are blacked out. The drawing map and the
+  in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
+- **Not changed:** the server, the notice and every sentence of the app.
+- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`), `Parts.kt` (`reportError`); guides
+  `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
+  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`. AI-assisted by Claude Code.
 
 ### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
 

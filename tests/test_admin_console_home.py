@@ -284,10 +284,19 @@ class Map(Site):
         self.assertEqual((found['network']['url'], found['sticks']['url']), (None, None))
         self.assertEqual(found['admin_alerts']['url'], '/admin-alerts')
 
+    def test_the_refusal_tells_the_admin_the_truth_when_the_alerts_are_off(self):
+        self.roles = {'Employee'}
+        with self.assertRaisesRegex(self.frappe.PermissionError, '^Only the admin can do this.$'):
+            self.console.job_map()
+        self.roles, self.conf['cloud_features'] = {'System Manager'}, {'admin_alerts': False}
+        for call in (self.console.job_map, self.console.needs_you):
+            with self.assertRaisesRegex(self.frappe.PermissionError, '^This page is closed, because the admin alerts are switched off.$'):
+                call()
+
     def test_a_person_without_the_right_gets_the_map_without_those_links(self):
         self.roles = {'Support'}
         self.conf['cloud_alerts'] = {'role': 'Support'}
-        self.assertEqual({k for k, j in self.jobs().items() if j['url']}, {'admin_alerts', 'person_phone'})
+        self.assertEqual({k for k, j in self.jobs().items() if j['url']}, {'admin_alerts'})
 
     def test_the_built_in_account_gets_no_link_to_the_pages_that_refuse_it(self):
         self.frappe.session.user = 'Administrator'
@@ -306,8 +315,6 @@ class Map(Site):
 class Table(unittest.TestCase):
     ALL = [job for _, _, _, group in jobs.GROUPS for job in group]
     # Pages of this same change (www/admin-console.html) and of P364 part 2 (www/admin-computer.html).
-    COMING = {'/admin-console', '/admin-computer'}
-
     def test_eight_groups_and_every_job_once(self):
         self.assertEqual([g[0] for g in jobs.GROUPS], GROUPS)
         self.assertEqual(len({j['id'] for j in self.ALL}), len(self.ALL))
@@ -324,7 +331,7 @@ class Table(unittest.TestCase):
                         self.assertFalse(DOCTYPES[job['doctype']].get('istable'))
                         self.assertEqual(job['url'], jobs.desk_url(job['doctype']))
                 elif job['where'] in (jobs.PAGE, jobs.CONSOLE):
-                    self.assertIn(job['url'].split('#')[0], rules | pages | self.COMING)
+                    self.assertIn(job['url'].split('#')[0], rules | pages)
                     self.assertEqual(job['where'] == jobs.CONSOLE, job['url'].startswith('/admin-console#/'))
                 else:
                     self.assertIn(job['where'], (jobs.KEY_PHONE, jobs.NOT_READY))

@@ -14,6 +14,12 @@ def allowed():
     return frappe.session.user != 'Guest' and alerts.enabled() and alerts.is_admin()
 
 
+def refusal():
+    """What somebody reads who is not `allowed`: with the alert inbox off, nobody is."""
+    return frappe._('Only the admin can do this.') if alerts.enabled() else frappe._(
+        'This page is closed, because the admin alerts are switched off.')
+
+
 def _alert_rows():
     from frappe.utils import add_days, now_datetime
     open_rows = frappe.get_all(alerts.DOCTYPE, filters={'status': 'Open'}, fields=FIELDS, order_by='last_seen desc')

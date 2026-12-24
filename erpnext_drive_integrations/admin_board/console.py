@@ -18,7 +18,7 @@ from erpnext_drive_integrations.admin_board import api, jobs
 def _require():
     if not api.allowed():
         from erpnext_drive_integrations.custom_hr import request_log
-        request_log.refuse('Only the admin can do this.', 'not_allowed', frappe.PermissionError)
+        request_log.refuse(api.refusal(), 'not_allowed', frappe.PermissionError)
 
 
 def _log(what, error):

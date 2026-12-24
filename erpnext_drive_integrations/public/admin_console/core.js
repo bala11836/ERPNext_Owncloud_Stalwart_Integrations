@@ -227,6 +227,8 @@
     document.addEventListener('visibilitychange', tick);
     document.addEventListener('keydown', keys);
     addEventListener('hashchange', show);
+    // Back from /admin-computer the browser may bring an old copy of the page: read everything again.
+    addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });
     show();
     setInterval(tick, 1000);
   }

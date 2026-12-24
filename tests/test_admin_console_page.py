@@ -37,7 +37,7 @@ class ThePage(unittest.TestCase):
         frappe.local = types.SimpleNamespace(response_headers=self.headers, flags=self.flags)
         frappe.sessions = types.SimpleNamespace(get_csrf_token=lambda: 'csrf-1')
         board = types.ModuleType('erpnext_drive_integrations.admin_board.api')
-        board.allowed = lambda: allowed
+        board.allowed, board.refusal = lambda: allowed, lambda: NOT_ADMIN
         package = types.ModuleType('erpnext_drive_integrations.admin_board')
         package.api = board
         space = {'__name__': 'admin_console'}
@@ -333,6 +333,9 @@ class TheScripts(unittest.TestCase):
         self.assertNotIn('4 jobs', seen[1]['detail'])
         lost = self.run_page(jobs=['offline'])[0]
         self.assertIn('No connection.', lost['detail'], 'the right side says why there are no groups')
+
+    def test_an_old_copy_of_the_page_is_read_again(self):
+        self.assertIn("addEventListener('pageshow', (event) => { if (event.persisted) location.reload(); });", CORE)
 
     def test_a_tick_is_never_the_picture_of_something_waiting(self):
         jobs = {'groups': [{'id': 'approvals', 'title': 'Approvals', 'subtitle': '', 'jobs': [job('exceptions', 'Attendance', 'key_phone')]}]}

@@ -1,7 +1,6 @@
 """The admin console at /admin-console: one place for an administrator on a computer. It reads; a change is started on
 /admin-computer and confirmed on the admin's key phone. Every call of its views checks the person again on the server."""
 import frappe
-from frappe import _
 
 from erpnext_drive_integrations.admin_board import api
 
@@ -22,7 +21,7 @@ def get_context(context):
     context.title = 'Admin'
     if not api.allowed():
         context.http_status_code = 403
-        context.refusal = _('Only the admin can do this.')
+        context.refusal = api.refusal()
         return context
     context.csrf_token = frappe.sessions.get_csrf_token()
     return context

@@ -49,12 +49,19 @@ discussion that led to a decision is not repeated here.
   before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
 - **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
   closed. A request of the app team has its own 10 minutes, so neither of the two uses up the other's.
-- **Shared all the same:** the pause after a failed sending, and the server's limits per phone (`test_reports_per_hour`, 6;
-  `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5), as such a report arrives with the kind `request` (no other
-  kind fits and none was added). Many errors can so make a requested or a crash report wait on the phone, and on the server
-  the newest 5 stay, whatever their kind.
-- **On the phone it never pushes another report out:** when more than 5 wait, one taken by itself goes first; a crash, a
-  freeze and a requested one stay.
+- **A kind of its own on the server, `error`** (the owner's review of #562, 24 December 2026, 8042405582: "a kind or a count
+  of their own would do"): it is kept and counted apart from the kinds `request`, `crash`, `anr` and `native`, by the same
+  settings (`test_reports_per_hour`, 6; `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5, never more than 10). So
+  one taken by itself never pushes another report out nor uses up its hour or day; for the old kinds nothing changes.
+- **Storage:** a phone can have ten reports on the server instead of five (twenty instead of ten at the highest setting), at
+  about 2.8 MB each at most: 28 MB instead of 14 MB. The store's size on the site (`test_report_store_mb`, 1024) is not
+  raised. When it is full and another report comes, stored `error` ones give their place, the oldest first, of any phone.
+- **On the phone too it holds no other report up:** when more than 5 wait, one taken by itself goes first. It is sent after
+  the others, has its own pause after a failed sending, and another report does not wait for its upload.
+- **The server first, then the app.** A server without this change refuses the kind `error` for good (417,
+  `report_invalid`), and the phone then deletes that report; crash and requested reports still arrive. An app without the
+  change goes on sending `request` to the new server. It needs no migration of its own, and the contract's fingerprint
+  stays the same.
 - **Test versions only:** the version name has "-test" in it; a production release never does it.
 - **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
   time and a keyed hash of the sentence; they go with the reports at every wipe.
@@ -76,11 +83,13 @@ discussion that led to a decision is not repeated here.
   pages that forbid screenshots (faces, mail) ARE in it; only the key fields are blacked out. The drawing map and the
   in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
 - **No limit, no report:** when the file with the two limits cannot be read or written, nothing is sent.
-- **Not changed:** the server, the notice and every sentence of the app.
-- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`), `Parts.kt` (`reportError`,
-  `NoErrorPicture`); guides
+- **Not changed:** the notice and every sentence of the app.
+- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`, `send`), `Parts.kt` (`reportError`,
+  `NoErrorPicture`); server `phone_app/test_report_rules.py` (`ERROR`, `over_kept`), `phone_app/test_reports.py`
+  (`count_phone`, `make_room`); guides
   `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
-  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`. AI-assisted by Claude Code.
+  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`, `test_reports_by_itself_...` in
+  `tests/test_phone_test_reports.py`. AI-assisted by Claude Code.
 
 ### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
 

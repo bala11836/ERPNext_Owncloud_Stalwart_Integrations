@@ -33,7 +33,8 @@ import kotlin.concurrent.thread
  * - on request: a data-only push whose kind is [KIND] (nothing else in it is read; sent at normal priority by the
  *   server), at once; sent at once when the app is open and unlocked, else at the next start;
  * - after a crash, a freeze or a native crash: at the next start of a signed-in person, with the log of the run that ended;
- * - in a test version only, by itself when a red error sentence shows ([onError], P388): the same report as on request.
+ * - in a test version only, by itself when a red error sentence shows ([onError], P388): the same report as on request,
+ *   of the kind `error`, which the server keeps and counts apart.
  *
  * Kept in the app's private no-backup folder, at most [KEEP] reports of at most [MAX_BYTES] each (the oldest go first);
  * sent with the phone's normal sign-in only, and only under the person who was signed in when it was taken. A sign-out
@@ -60,6 +61,7 @@ object PhoneReports {
     private const val LAST_PUSH = "phone-report-last-push.txt"
     private const val LAST_ERRORS = "phone-report-last-errors.txt"
     private const val REST = "phone-report-rest.txt"
+    private const val REST_ERRORS = "phone-report-rest-errors.txt"
     private const val NAME_KEY = "phone-report-name-key.bin"
 
     /** After a 5xx, no sending for an hour (a server in trouble gets no upload at every start). */
@@ -138,6 +140,9 @@ object PhoneReports {
     /** One sending of reports at a time; not this object's own lock, so a slow upload holds up no new report. */
     private val sending = Any()
 
+    /** The same for the reports by an error sentence (P388), so one of them on its way holds no other report up. */
+    private val sendingErrors = Any()
+
     /** One error sentence at a time ([errorShot]). */
     private val errors = Any()
 
@@ -210,7 +215,7 @@ object PhoneReports {
                 val me = signIn(app, e) ?: return@thread
                 val screen = shot(app, e) ?: return@thread
                 val mark = claim(app, me.who, e = e)
-                take(app, me.who, "request", Process.myPid(), Instant.now(), screen, mark.start, e, auto) { epoch.get() == e && me.now() == me.made }
+                take(app, me.who, if (auto) "error" else "request", Process.myPid(), Instant.now(), screen, mark.start, e, auto) { epoch.get() == e && me.now() == me.made }
                 send(app, me, e)
             } catch (e: Exception) {
                 // A report never ends the app; what was kept goes at the next start.
@@ -289,7 +294,7 @@ object PhoneReports {
     fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, LAST_ERRORS, REST).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, LAST_ERRORS, REST, REST_ERRORS).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
         return lock.forget() && files.all { it }
     }
 
@@ -533,11 +538,19 @@ object PhoneReports {
      * good (400, 413, 417); on anything else (429, 401, 403, 5xx, no answer) it is kept and the rest wait for the next
      * start. A report of another person, or one that does not open, is deleted, never sent. [last]: a sign-out's attempt,
      * which no pause holds back. One sending at a time in each [turn]. P336: the speed batch ([files]) goes by the same
-     * rules with its own [pause] and [turn], so neither its refusal nor its time on the way holds a report back.
+     * rules with its own [pause] and [turn], so neither its refusal nor its time on the way holds a report back. P388: so do
+     * the reports by an error sentence, after the others, and not while those pause.
      */
-    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false, files: List<File>? = null, pause: File = pauseFile(context), turn: Any = sending): Unit = synchronized(turn) {
+    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get(), last: Boolean = false) {
+        send(context, me, e, { all -> all.filterNot { it.name.endsWith(AUTO) } }, pauseFile(context), sending, last)
+        if (!last && rests(context, System.currentTimeMillis())) return
+        send(context, me, e, { all -> all.filter { it.name.endsWith(AUTO) } }, File(context.noBackupFilesDir, REST_ERRORS), sendingErrors, last)
+    }
+
+    /** [send] for the kept reports that [which] picks, or the files it gives, with their own [pause] and [turn]. */
+    internal fun send(context: Context, me: SignedIn, e: Int, which: (List<File>) -> List<File>, pause: File, turn: Any, last: Boolean = false): Unit = synchronized(turn) {
         if (!last && rests(context, System.currentTimeMillis(), pause)) return
-        for (file in files ?: kept(context)) {
+        for (file in which(kept(context))) {
             // A late pass never touches what the next sign-in keeps: not even to delete it as another person's.
             if (me.now() != me.made || moved(e)) break
             val opened = open(file)

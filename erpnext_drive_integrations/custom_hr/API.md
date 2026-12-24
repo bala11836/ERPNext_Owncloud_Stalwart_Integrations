@@ -2514,7 +2514,9 @@ contract fingerprint:
   `report_field_not_allowed`, `report_too_large`, `screen_invalid`, `request_id_mismatch`; refused for now (429)
   `report_rate_limited`, `report_store_full`; also `not_signed_in`, `not_allowed`, `not_available`. The reader's
   calls (`phone_app.test_reports`) are not the app's. The data message `test_report` carries nothing but its kind,
-  normal priority. Fields: `phone_app/README.md`, "Reports from phones".
+  normal priority. Fields: `phone_app/README.md`, "Reports from phones". `kind` is `request`, `crash`, `anr`, `native` or
+  `error` (P388: a test version by itself at a red error sentence; kept and counted apart from the others). An older server
+  answers `error` with `report_invalid`, and the phone deletes that report.
   Speed records (P336) use the same call with `kind` = `speed` and their own fields (`phone_app/README.md`, "Speed
   records"): once a day, only while `settings.speed_record` is `"yes"`; also `speed_off` (417: delete them).
 

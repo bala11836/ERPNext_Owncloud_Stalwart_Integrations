@@ -447,7 +447,7 @@ every value text or null, at most 2.5 MB in all.
 | Field | Rule |
 |:--|:--|
 | `report_id` | UUID v4; a resend carries the same one (answered `repeated: true`; other content under it: `request_id_mismatch`) |
-| `kind` | `request`, `crash`, `anr` or `native` |
+| `kind` | `request`, `crash`, `anr`, `native` or `error` (kept and counted apart from the others, P388) |
 | `occurred_at`, `taken_at` | ISO 8601 with a zone; at most 10 minutes ahead, 31 days back |
 | `app_version` | 1 to 40 of letters, digits and `. + _ -` |
 | `app_build` | 1 to 10 digits |
@@ -461,7 +461,9 @@ every value text or null, at most 2.5 MB in all.
 | `log_cut` | `1` or `0` |
 | `exits` | a JSON array as text, at most 10 objects with only `at`, `reason`, `status`, `importance`, `pid`, `pss_kb`, `rss_kb`, `description` (redacted again), or null |
 
-A test version of the app also sends a report by itself at a red error sentence (P388). It comes with the kind `request`;
+A test version of the app also sends a report by itself at a red error sentence (P388), with the kind `error`: it has the
+newest `test_reports_kept_per_phone`, the hour and the day for itself, and gives its place when the store is full. A server from
+before P388 refuses that kind (`report_invalid`) and the phone deletes the report: update the server first. It comes
 without its picture where pay or a document's amounts may show (`private_screen`), or when the page with the error was
 left before the drawing (`not_open`).
 

@@ -86,6 +86,7 @@ class PhoneReportsTest {
         File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
         File(app.noBackupFilesDir, "phone-report-last-errors.txt").delete()
         File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+        File(app.noBackupFilesDir, "phone-report-rest-errors.txt").delete()
         Account.reportsContact = "A Person, 00000 00000"
         Crashes.at(app, "INBOX")
         number = 1
@@ -370,7 +371,7 @@ class PhoneReportsTest {
             val sent = calls.last()
             assertEquals(PhoneReports.METHOD, sent.first)
             assertEquals("the fields of a report on request, no more", asked.keys, sent.second.keys)
-            assertEquals("request", sent.second["kind"])
+            assertEquals("request" to "error", asked["kind"] to sent.second["kind"])
             assertEquals("QUJD", sent.second["screenshot"])
             assertFalse(sent.second.values.any { it != null && "Zebra" in it })
             assertFalse("not in the log", org.robolectric.shadows.ShadowLog.getLogs().any { "Zebra" in it.msg.orEmpty() })
@@ -530,6 +531,54 @@ class PhoneReportsTest {
         reply = Reply.NoConnection("no signal")
         error("One.")
         assertEquals("five others: the new one is dropped", List(5) { "crash$it" }, keptIds())
+    }
+
+    /** P388 (the owner's review of #562): one taken by itself goes last, and neither its refusal nor its upload holds another up. */
+    @Test
+    fun p388_anErrorReportMakesNoOtherOneWait() {
+        val now = System.currentTimeMillis()
+        PhoneReports.keep(app, "a", JSONObject().put("report_id", "auto").put("kind", "error").toString(), now - 100, auto = true)
+        keepReport("crash0", now = now - 90)
+        val refusing = Transport { method, args, _ ->
+            synchronized(calls) { calls += method to args }
+            Reply.Answer(if (args["kind"] == "error") 429 else 200)
+        }
+        fun send() = PhoneReports.send(app, PhoneReports.SignedIn("a", 1, { number }, refusing))
+        fun sent() = calls.map { it.second["report_id"] }
+        send()
+        assertEquals("the older one of itself goes last", listOf("crash0", "auto"), sent())
+        keepReport("crash1", now = now - 80)
+        send()
+        assertEquals("the crash goes at once, the refused one rests", listOf("crash0", "auto", "crash1"), sent())
+        assertEquals(listOf("auto"), keptIds())
+        // While the others rest (a server in trouble), it waits too.
+        File(app.noBackupFilesDir, "phone-report-rest-errors.txt").delete()
+        File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("${System.currentTimeMillis()} ${PhoneReports.REST_MS}")
+        send()
+        assertEquals(3, calls.size)
+        // On its way: a crash report does not wait for it.
+        File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+        val held = CountDownLatch(1)
+        val slow = Transport { method, args, _ ->
+            synchronized(calls) { calls += method to args }
+            if (args["kind"] == "error") held.await(30, TimeUnit.SECONDS)
+            Reply.Answer(200)
+        }
+        fun sendSlow() = kotlin.concurrent.thread { PhoneReports.send(app, PhoneReports.SignedIn("a", 1, { number }, slow)) }
+        val first = sendSlow()
+        val second: Thread
+        try {
+            waitFor { synchronized(calls) { calls.size } == 4 }
+            keepReport("crash2", now = now - 70)
+            second = sendSlow()
+            waitFor { synchronized(calls) { calls.size } == 5 }
+            assertEquals("sent while the other upload is held", "crash2", synchronized(calls) { sent().last() })
+        } finally {
+            held.countDown()
+        }
+        first.join(10_000)
+        second.join(10_000)
+        assertTrue(PhoneReports.kept(app).isEmpty())
     }
 
     /** P388: never in a real release, in a build without reports, or with nobody signed in; no answer keeps the report. */
@@ -734,11 +783,13 @@ class PhoneReportsTest {
         File(app.noBackupFilesDir, "phone-report-last-push.txt").writeText("1")
         File(app.noBackupFilesDir, "phone-report-last-errors.txt").writeText("1 x")
         File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("1 1")
+        File(app.noBackupFilesDir, "phone-report-rest-errors.txt").writeText("1 1")
         PhoneReports.forget(app)
         assertFalse(anyHeld(app))
         assertEquals(emptyList<String>(), left(app))
         assertFalse(File(app.noBackupFilesDir, "phone-report-last-push.txt").exists())
         assertFalse(File(app.noBackupFilesDir, "phone-report-rest.txt").exists())
+        assertFalse(File(app.noBackupFilesDir, "phone-report-rest-errors.txt").exists())
     }
 
     @Test

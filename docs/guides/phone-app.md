@@ -250,8 +250,8 @@ For the first 3 months the release app sends the app team a report of its own st
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
 - **By itself at an error, in test versions only** (P388; the owner and the MD, 24 December 2026): when a red error sentence
   is in view, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10
-  minutes and the same sentence not twice in an hour. A request has its own 10 minutes; the pause after a failed sending and
-  the server's limits per phone are shared. On the phone such a report never pushes out another one. The picture is drawn
+  minutes and the same sentence not twice in an hour. A request has its own 10 minutes. The server keeps and counts such a
+  report apart (kind `error`), and it neither pushes another one out nor makes one wait, there or on the phone. The picture is drawn
   from the app's own views, as for a request: faces and mail ARE in it, only the key fields are blacked out. It goes
   without a picture where pay, bank details or a document's amounts show or may show (payslips, pay, approvals, whole
   documents, card lists, money on Cockpit or in Inbox, opened files; the mark `NoErrorPicture`), where the page is not

@@ -240,6 +240,10 @@ For the first 3 months the release app sends the app team a report of its own st
 - **When it sends:** after a crash or freeze, at the next start; and when the server sends a data message whose only
   field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
+- **By itself at an error, in test versions only** (P388; the owner and the MD, 24 December 2026): when a red error sentence
+  shows, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10 minutes
+  and the same sentence not twice in an hour; the server's requests are not counted with these. The sentence is only in
+  the picture; the phone keeps a keyed hash of it for that hour. A plain red state in a list (a rejected leave) sends none.
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
   unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);

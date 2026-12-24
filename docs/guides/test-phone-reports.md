@@ -8,6 +8,8 @@ separately. Agreed by the owner and the MD on 21 December 2026; additions by the
 The phone app sends the developers' agents what a USB cable gave before: our own app's log (redacted on the phone and
 again on the server), its last exit records and, for the first three months, one picture of the screen in front. A
 report is sent after a crash or when the reader account asks a phone for one. Reports are taken on production too.
+A test version ("-test" in its name) also sends one by itself when a red error sentence shows (P388): it arrives with the
+kind `request`, as an asked one, and counts in the same limits (section 4).
 
 Once a day each phone also sends how fast the app worked (P336, 22 December 2026): times, sizes, counts and fixed code
 words of its own server calls and of its offline send queue, never a log, a picture or a value. The notice

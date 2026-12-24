@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Test app: a red error sentence sends a phone report by itself (P388, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8034338645); the MD 24 December (#225, 8035912546). The proposal is
+  8034088441 (Proposal A).
+- **Now:** when the test app shows a red error sentence, it takes one report with its picture by itself and sends it the
+  way a requested one goes: the same fields, the same parts blacked out, the same consent (nothing before the sign-in or
+  before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
+- **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
+  closed. They are not counted with the requests of the app team: neither holds the other back.
+- **Test versions only:** the version name has "-test" in it; a production release never does it.
+- **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
+  time and a keyed hash of the sentence; they go with the reports at every wipe.
+- **Which sentences:** every red notice, red message with its button and card of a part that could not be read (the shared
+  `Notice`, `ActionMessage`, `MissingRead`), and each plain red line (`Status`) that says something could not be read,
+  sent, saved or checked, or was refused ("The team could not be loaded.", a chat message not sent). Such a line is marked
+  where it is written (`report = true`). Not a red line that is a state of a normal page (a rejected leave, an overdue
+  approval), which would send a report for opening the page; not why an item was rejected; not a check of
+  words still being typed (a mail address, a reason too long).
+- **Limits of the picture:** the drawing map and the in-app camera are black in it, and an error inside a dialog or a sheet is
+  not in it (the picture is of the page under it).
+- **On the server** such a report has the kind `request`, as no other kind fits and none was added. It counts in the server's
+  own limits per phone (`test_reports_per_hour`, `test_reports_per_day`, `test_reports_kept_per_phone`).
+- **Not changed:** the server, the notice and every sentence of the app.
+- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorAllowed`), `Parts.kt` (`ReportError`); guides
+  `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
+  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`. AI-assisted by Claude Code.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

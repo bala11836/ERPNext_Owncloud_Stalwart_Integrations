@@ -77,13 +77,16 @@ class PhoneReportsTest {
     private val lockBefore = PhoneReports.lock
     private val logBefore = PhoneReports.logOf
     private val writeBefore = PhoneReports.writeFile
+    private val contactBefore = Account.reportsContact
 
     @Before
     fun clean() {
         File(app.noBackupFilesDir, "phone-reports").deleteRecursively()
         File(app.noBackupFilesDir, "phone-report-exits-seen.txt").delete()
         File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
+        File(app.noBackupFilesDir, "phone-report-last-errors.txt").delete()
         File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+        Account.reportsContact = "A Person, 00000 00000"
         number = 1
         fakeLock.during = {}
         fakeLock.refuses = false
@@ -100,6 +103,7 @@ class PhoneReportsTest {
         PhoneReports.lock = lockBefore
         PhoneReports.logOf = logBefore
         PhoneReports.writeFile = writeBefore
+        Account.reportsContact = contactBefore
     }
 
     private fun keepReport(id: String, owner: String = "a", now: Long = System.currentTimeMillis()) =
@@ -312,6 +316,84 @@ class PhoneReportsTest {
         assertEquals(1, PhoneReports.kept(app).size)
     }
 
+    /** P388: [PhoneReports.onError] and its thread's end. */
+    private fun error(sentence: String, version: String = "1.0.0-test") {
+        PhoneReports.onError(app, sentence, version)
+        waitFor { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
+    }
+
+    /** P388: at most one report by an error sentence in 10 minutes, and the same sentence not twice in an hour. */
+    @Test
+    fun p388_theTwoLimitsOfTheErrorReports() {
+        val minute = 60_000L
+        val at = 1_000 * minute
+        assertTrue(PhoneReports.errorAllowed(app, "One.", at))
+        assertFalse("another sentence within 10 minutes", PhoneReports.errorAllowed(app, "Two.", at + 10 * minute - 1))
+        assertFalse("the same after 11 minutes", PhoneReports.errorAllowed(app, "One.", at + 11 * minute))
+        assertTrue("another one after 11 minutes", PhoneReports.errorAllowed(app, "Two.", at + 11 * minute))
+        assertFalse("the first is still known", PhoneReports.errorAllowed(app, "One.", at + 59 * minute))
+        assertTrue("the same after 61 minutes", PhoneReports.errorAllowed(app, "One.", at + 61 * minute))
+        // Kept on the phone: times and keyed hashes, never a sentence.
+        val kept = File(app.noBackupFilesDir, "phone-report-last-errors.txt").readText()
+        assertTrue(kept, Regex("""(\d+ [0-9a-f]{64}\n?){2}""").matches(kept))
+        // A damaged file holds nothing back.
+        for (damaged in listOf("", "x", "$at", "$at y z")) {
+            File(app.noBackupFilesDir, "phone-report-last-errors.txt").writeText(damaged)
+            assertTrue(damaged, PhoneReports.errorAllowed(app, "One.", at + 200 * minute))
+        }
+    }
+
+    /** P388: the same report as on request; the sentence is in none of its fields; a push right after it still works. */
+    @Test
+    fun p388_anErrorSentenceSendsOneReportWithoutItsWordsAndHoldsNoPushBack() {
+        val sentence = "Zebra could not be saved."
+        val screens = PhoneReports.screenNow
+        PhoneReports.screenNow = { PhoneReports.Shot("INBOX", "QUJD", null) }
+        try {
+            assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND)))
+            waitFor { synchronized(calls) { calls.size } == 1 }
+            val asked = calls.single().second
+            File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
+            error(sentence)
+            assertEquals(2, calls.size)
+            val sent = calls.last()
+            assertEquals(PhoneReports.METHOD, sent.first)
+            assertEquals("the fields of a report on request, no more", asked.keys, sent.second.keys)
+            assertEquals("request", sent.second["kind"])
+            assertEquals("QUJD", sent.second["screenshot"])
+            assertFalse(sent.second.values.any { it != null && "Zebra" in it })
+            assertFalse("not in the log", org.robolectric.shadows.ShadowLog.getLogs().any { "Zebra" in it.msg.orEmpty() })
+            // Another error within 10 minutes: none. A push now: taken all the same.
+            error("Another one.")
+            assertEquals(2, calls.size)
+            PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
+            waitFor { synchronized(calls) { calls.size } == 3 }
+            assertEquals(3, calls.size)
+        } finally {
+            PhoneReports.screenNow = screens
+        }
+    }
+
+    /** P388: never in a real release, in a build without reports, or with nobody signed in; no answer keeps the report. */
+    @Test
+    fun p388_noErrorReportOutsideTheRules() {
+        var asked = 0
+        PhoneReports.signIn = { _, _ -> asked++; me() }
+        error("One.", version = "1.0.0")
+        Account.reportsContact = ""
+        error("One.")
+        assertEquals(0, asked)
+        Account.reportsContact = "A Person, 00000 00000"
+        PhoneReports.signIn = { _, _ -> null }
+        error("One.")
+        assertTrue(calls.isEmpty() && PhoneReports.kept(app).isEmpty())
+        assertFalse("nothing is noted for nobody", File(app.noBackupFilesDir, "phone-report-last-errors.txt").exists())
+        PhoneReports.signIn = { _, _ -> me() }
+        reply = Reply.NoConnection("no signal")
+        error("One.", version = "1.0.0-test.100514852")
+        assertEquals(1, PhoneReports.kept(app).size)
+    }
+
     @Test
     fun aPushWhileSignedOutTakesNothingAndKeepsWhatIsKept() {
         keepReport("kept")
@@ -492,9 +574,11 @@ class PhoneReportsTest {
     fun forgetTakesEverythingP331Keeps() {
         seed(app)
         File(app.noBackupFilesDir, "phone-report-last-push.txt").writeText("1")
+        File(app.noBackupFilesDir, "phone-report-last-errors.txt").writeText("1 x")
         File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("1 1")
         PhoneReports.forget(app)
         assertFalse(anyHeld(app))
+        assertEquals(emptyList<String>(), left(app))
         assertFalse(File(app.noBackupFilesDir, "phone-report-last-push.txt").exists())
         assertFalse(File(app.noBackupFilesDir, "phone-report-rest.txt").exists())
     }
@@ -590,6 +674,7 @@ class PhoneReportsTest {
         PhoneReports.writeFile = { file, bytes -> PhoneReports.forget(app); file.writeBytes(bytes) }
         PhoneReports.claim(app, "a", now = 1_000)
         PhoneReports.pushAllowed(app, 1_000)
+        assertFalse(PhoneReports.errorAllowed(app, "One.", 1_000))
         PhoneReports.hashOf(app, "a.person@example.test")
         assertNothingLeft("small files")
     }

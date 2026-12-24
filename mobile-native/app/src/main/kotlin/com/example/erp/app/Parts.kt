@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -95,13 +97,29 @@ private fun StatusKind.tint(): Color = when (this) {
 
 /**
  * A plain status line: a mark, the text, and colour. It is never tappable, so its text must never name an
- * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage].
+ * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage]. [report] true: a red one is
+ * an error the person got (P388, [ReportError]), not a state such as "Rejected".
  */
 @Composable
-fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold) {
+fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold, report: Boolean = false) {
+    if (report) ReportError(kind, text)
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = style)
         Text(text, color = kind.color(), fontWeight = weight, style = style)
+    }
+}
+
+/**
+ * P388: a red error sentence the person got ([Notice], [ActionMessage], [MissingRead], a [Status] that says so): a test
+ * version reports it by itself ([PhoneReports.onError]), once it was drawn.
+ */
+@Composable
+internal fun ReportError(kind: StatusKind, text: String) {
+    if (kind != StatusKind.BAD) return
+    val context = LocalContext.current
+    LaunchedEffect(text) {
+        repeat(2) { withFrameNanos {} } // the second frame begins after the first was drawn
+        PhoneReports.onError(context, text)
     }
 }
 
@@ -126,10 +144,12 @@ fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier) {
 
 /**
  * A tinted card that tells the person something: amber for "do this first", blue for "good to know", red for a
- * fault. Like [Status] it is never tappable, so its text must never name a tap.
+ * fault. Like [Status] it is never tappable, so its text must never name a tap. [report] false: a red one that is no
+ * error the person got, so no report of it (P388).
  */
 @Composable
-fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
+fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier, report: Boolean = true) {
+    if (report) ReportError(kind, text)
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
         Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
@@ -269,7 +289,7 @@ fun RowCard(
 @Composable
 fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier) {
     Panel(modifier) {
-        Status(kind, text)
+        Status(kind, text, report = true)
         MainButton(actionLabel, onAct)
     }
 }

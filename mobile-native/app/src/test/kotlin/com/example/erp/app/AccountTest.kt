@@ -5661,6 +5661,29 @@ class AccountTest {
         }
     }
 
+    /** P388: a red error sentence sends a report by itself under a push's own consent: the notice read, no wipe due. */
+    @Test
+    fun p388_anErrorSentenceIsReportedOnlyAfterTheOkAndNeverWhileAWipeIsDue() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        reportThreadDone()
+        withReports(0, read = false) {
+            oneAccount.set(null, account)
+            Account.reportsContact = CONTACT
+            fun sentAfter(sentence: String): Int {
+                PhoneReports.onError(app, sentence, "1.0.0-test")
+                until("its report ends") { Thread.getAllStackTraces().keys.none { it.name == "phone-report" } }
+                return sentReports(server).size
+            }
+            assertEquals("the notice is not read", 0, sentAfter("One."))
+            noticeRead()
+            Account.noteStuck = true
+            assertEquals("a wipe is due", 0, sentAfter("One."))
+            Account.noteStuck = false
+            assertEquals(1, sentAfter("One."))
+        }
+    }
+
     /** P331: without signal the reports are deleted unsent, and nothing about them is shown. */
     @Test
     fun p331_aSignOutWithoutSignalDeletesTheReports() = Pretend().use { server ->

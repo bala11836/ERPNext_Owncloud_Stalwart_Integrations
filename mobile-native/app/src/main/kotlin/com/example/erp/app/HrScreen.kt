@@ -463,7 +463,7 @@ private fun PayslipsView(facts: HrFacts, onBack: () -> Unit) = HrPage {
             Panel {
                 Text(month, style = MaterialTheme.typography.titleMedium)
                 when {
-                    pay == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.")
+                    pay == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.", report = true)
                     slip.id in shown -> {
                         Text("Net pay $pay", style = MaterialTheme.typography.titleMedium)
                         SmallAction("Hide", { shown = shown - slip.id }, says = "Hide the net pay for $month")

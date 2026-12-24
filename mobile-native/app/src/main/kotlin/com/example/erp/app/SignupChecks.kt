@@ -316,6 +316,7 @@ fun SignupRequestPage(
                     OutlineButton("Back to the list", back)
                     val undoing = sheetFor == SignupDecision.UNDO
                     if (refusing) {
+                        if (!sheetTroubleFromTyping) sheetTrouble?.let { ReportError(StatusKind.BAD, it) } // P388: a failed fingerprint
                         RefuseSheet(
                             // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
                             // typing takes away only "say why" (a fingerprint that failed stays said).

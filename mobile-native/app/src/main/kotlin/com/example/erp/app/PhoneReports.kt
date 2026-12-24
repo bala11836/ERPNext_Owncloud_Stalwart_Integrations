@@ -27,7 +27,8 @@ import kotlin.concurrent.thread
  * record, with their times) and the screen part's picture. Taken:
  * - on request: a data-only push whose kind is [KIND] (nothing else in it is read; sent at normal priority by the
  *   server), at once; sent at once when the app is open and unlocked, else at the next start;
- * - after a crash, a freeze or a native crash: at the next start of a signed-in person, with the log of the run that ended.
+ * - after a crash, a freeze or a native crash: at the next start of a signed-in person, with the log of the run that ended;
+ * - in a test version only, by itself when a red error sentence shows ([onError], P388): the same report as on request.
  *
  * Kept in the app's private no-backup folder, at most [KEEP] reports of at most [MAX_BYTES] each (the oldest go first);
  * sent with the phone's normal sign-in only, and only under the person who was signed in when it was taken. A sign-out
@@ -51,6 +52,7 @@ object PhoneReports {
     private const val DIR = "phone-reports"
     private const val SEEN = "phone-report-exits-seen.txt"
     private const val LAST_PUSH = "phone-report-last-push.txt"
+    private const val LAST_ERRORS = "phone-report-last-errors.txt"
     private const val REST = "phone-report-rest.txt"
     private const val NAME_KEY = "phone-report-name-key.bin"
 
@@ -68,6 +70,12 @@ object PhoneReports {
 
     /** At most one report by push in this time. */
     const val PUSH_GAP_MS = 10L * 60 * 1000
+
+    /** P388: at most one report by an error sentence in this time, not counted with the pushes. */
+    const val ERROR_GAP_MS = 10L * 60 * 1000
+
+    /** P388: the same sentence makes no second report in this time. */
+    const val SAME_ERROR_MS = 60L * 60 * 1000
     private const val EXITS = 10
 
     /** Each exit's description is cut here, so the 10 stay within the server's 16,384 characters of `exits`. */
@@ -135,12 +143,27 @@ object PhoneReports {
      */
     fun onPush(context: Context, data: Map<String, String>): Boolean {
         if (data["kind"] != KIND) return false
+        report(context) { app, e -> pushAllowed(app, System.currentTimeMillis(), e) }
+        return true
+    }
+
+    /**
+     * P388 (the owner and the MD, #225, 24 Dec 2026): a red error [sentence] is on the screen: the report a push asks for,
+     * by itself. Only in a test version; the sentence goes nowhere but into the picture ([errorAllowed] keeps a keyed hash).
+     */
+    internal fun onError(context: Context, sentence: String, version: String = BuildConfig.VERSION_NAME) {
+        if ("-test" !in version || Account.reportsContact.isEmpty()) return // no contact: this build sends no reports
+        report(context) { app, e -> errorAllowed(app, sentence, System.currentTimeMillis(), e) }
+    }
+
+    /** One report of this moment, kept and sent, on its own thread: when somebody is signed in and [allowed] says yes. */
+    private fun report(context: Context, allowed: (Context, Int) -> Boolean) {
         val app = context.applicationContext
         thread(name = "phone-report") {
             try {
                 val e = epoch.get()
                 val me = signIn(app, e) ?: return@thread
-                if (!pushAllowed(app, System.currentTimeMillis(), e)) return@thread
+                if (!allowed(app, e)) return@thread
                 val mark = claim(app, me.who, e = e)
                 take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start, e) { epoch.get() == e && me.now() == me.made }
                 send(app, me, e)
@@ -148,7 +171,6 @@ object PhoneReports {
                 // A report never ends the app; what was kept goes at the next start.
             }
         }
-        return true
     }
 
     /**
@@ -206,7 +228,7 @@ object PhoneReports {
     }
 
     /**
-     * Everything P331 keeps on the phone goes: the unsent reports, the speed records in their folder (P336), the mark, the name key, the push and pause times and
+     * Everything P331 keeps on the phone goes: the unsent reports, the speed records in their folder (P336), the mark, the name key, the push, error (P388) and pause times and
      * the reports' own key. Called at every sign-out, after its one attempt to send ([sendLast]), and when another person
      * signs in (`PhoneLock.forget`), when the server ended the sign-in (`Account.ended`: no session is left to send
      * with), at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`, `no_access`) and the
@@ -222,7 +244,7 @@ object PhoneReports {
     fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, LAST_ERRORS, REST).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
         return lock.forget() && files.all { it }
     }
 
@@ -247,6 +269,22 @@ object PhoneReports {
         val last = runCatching { file.readText().trim().toLong() }.getOrNull()
         if (last != null && now in last until last + PUSH_GAP_MS) return false
         write(file, e, now.toString().toByteArray())
+        return !moved(e)
+    }
+
+    /**
+     * P388: at most one report by an error sentence in [ERROR_GAP_MS], and none for the same sentence in [SAME_ERROR_MS] (by
+     * the phone's clock, as [pushAllowed]). Kept for that hour: each report's time and its sentence's keyed hash.
+     */
+    @Synchronized
+    internal fun errorAllowed(context: Context, sentence: String, now: Long, e: Int = epoch.get()): Boolean {
+        val file = File(context.noBackupFilesDir, LAST_ERRORS)
+        val recent = runCatching { file.readLines() }.getOrDefault(emptyList()).filter { line ->
+            line.substringBefore(' ').toLongOrNull()?.let { now in it until it + SAME_ERROR_MS } == true
+        }
+        val hash = hashOf(context, sentence, e)
+        if (recent.any { now < it.substringBefore(' ').toLong() + ERROR_GAP_MS || it.substringAfter(' ') == hash }) return false
+        write(file, e, (recent + "$now $hash").joinToString("\n").toByteArray())
         return !moved(e)
     }
 

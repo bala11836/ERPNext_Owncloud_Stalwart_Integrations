@@ -15505,16 +15505,22 @@ check themselves in keep their existing workflows.
 - **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
   its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, and when the
   app's ID or a sign-in, chat, mail or alert setting is empty.
+- **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
+  builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
+  the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production
+  release and a release without a number show neither, as before. The check of the finished file fails when one of the two
+  pages is missing from the phone test's release or is inside another release.
 - **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
   release has another key, held by the owner's side alone, and the check of a signed production file now refuses "-test"
   anywhere in the version, not only at its end.
 - **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
   first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
-  before the update.
+  before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
+  person without a chat name reads "Your chat name is not set yet. Ask the admin."; a debug build lets them go on.
 - **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
   receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
-- **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `checkReleaseContents`,
-  `checkSignedApk`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
+- **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
+  `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
   "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)

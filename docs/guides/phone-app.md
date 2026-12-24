@@ -22,7 +22,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
    password manager; its SHA-256 goes, before the pilot, into production's attestation setting and `assetlinks.json`
    in the same deploy. Release builds come from the private repository's build from `main`; the owner signs them on
    their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only; one of them is the phone
-  test's release build (P387): built like the real app, with TEST in its name and on its icon and the test certificate.
+   test's release build (P387): built like the real app, with TEST in its name and on its icon and the test certificate, and with
+   Chat and Mail, which a production release does not show yet.
 3. **The minimum version** (`mobile_minimum_app_version`), raised when a release needs it.
 4. **Phones that mark attendance:** [field phones](../sop/field-phones.md).
 5. **The test site:** the test client, made-up accounts per role and the debug key's fingerprint (private
@@ -125,7 +126,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
-- **Chat alerts** (P73; Chat is still a place of test builds only): the phone registers with the chat server when the
+- **Chat alerts** (P73; Chat is still a place of test builds and the phone test's release only): the phone registers with the chat server when the
   person opens Chat, and a message then shows "New message" or "New messages in 2 chats" with the normal sound, never a
   name, a room or a text, also on the locked screen; nothing is shown while Chat itself is on the screen. A tap opens the
   app (the fingerprint is asked if it is locked), then the room, if there is only one. The alert goes when Chat is opened

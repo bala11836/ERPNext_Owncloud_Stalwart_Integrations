@@ -370,6 +370,9 @@ android {
         val mailSession = providers.gradleProperty("erpMailSession").getOrElse("")
         require(mailSession.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?").matches(mailSession)) { "erpMailSession must be https, a host and at most a plain path" }
         buildConfigField("String", "MAIL_SESSION", "\"$mailSession\"")
+        // P387: whether this build shows the real Chat and Mail: a test build and the phone test's release ([testRelease]),
+        // never a production release, nor a release without a number.
+        buildConfigField("boolean", "CHAT_AND_MAIL", "false")
         // Alerts: the four values Google's messaging needs to know this app. Set privately like the server address
         // (erpAlertsApp, erpAlertsKey, erpAlertsProject, erpAlertsSender), never in this repository; there is no
         // settings file in the project and no build plug-in for it. Empty: the build receives no alerts.
@@ -382,6 +385,7 @@ android {
     buildTypes {
         debug {
             versionNameSuffix = testSuffix
+            buildConfigField("boolean", "CHAT_AND_MAIL", "true")
             val name = defaultConfig.versionName + versionNameSuffix
             require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name)) { "The test version name must be letters, digits, dots, plus and minus, at most 40" }
         }
@@ -399,6 +403,7 @@ android {
                 val testName = providers.gradleProperty("erpAppName").getOrElse("").trim().ifEmpty { "ERP" } + " TEST"
                 resValue("string", "app_name", testName)
                 buildConfigField("String", "APP_NAME", "\"$testName\"")
+                buildConfigField("boolean", "CHAT_AND_MAIL", "true")
             }
         }
     }
@@ -737,6 +742,7 @@ tasks.register("checkReleaseContents") {
     val productionBuild = production
     val suffix = testSuffix
     val testNumber = testVersionCode.takeIf { testRelease }
+    val returnPaths = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
     val pnShipped = pnInBuild
     val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
@@ -765,6 +771,12 @@ tasks.register("checkReleaseContents") {
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk)) { "The release APK is signed: the release build must have no signing setting" }
         checkApk(apk, notices)
+        // P387: the phone test needs Chat and Mail, and a production release shows neither. Without CHAT_AND_MAIL nothing
+        // hands them to the frame, and R8 leaves their pages out: their sign-in buttons' words (a whole string of 15
+        // characters in the dex file: its length, the words, a zero byte) are in the finished file exactly when it shows them.
+        val dex = ZipFile(apk).use { zip -> zip.entries().asSequence().filter { it.name.endsWith(".dex") }.joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) } }
+        val pages = listOf("Sign in to chat", "Sign in to mail").filter { "${it.length.toChar()}$it\u0000" in dex }
+        check(pages.size == if (testNumber != null) 2 else 0) { "Only the phone test's release has Chat and Mail, and always both (P387, CHAT_AND_MAIL); in this one: $pages" }
         // checkSignedApk's comparison, tried on copies of this APK: a jar signature's files are let through, a changed
         // or an added entry is caught.
         fun copy(extra: String, change: Boolean): File = File(temporaryDir, "copy.apk").also { out ->
@@ -808,6 +820,10 @@ tasks.register("checkReleaseContents") {
         val android = "http" + "://schemas.android.com/apk/res/android"
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
+        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each.
+        val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
+            .flatMap { f -> f.getElementsByTagName("data").let { d -> (0 until d.length).map { (d.item(it) as org.w3c.dom.Element).getAttributeNS(android, "path") } } }.toSet()
+        check(returns.containsAll(returnPaths)) { "No verified link in the release for these sign-in returns: ${returnPaths - returns}" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone

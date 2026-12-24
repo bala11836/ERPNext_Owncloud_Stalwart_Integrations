@@ -2,8 +2,9 @@
 """A made-up morning with up to 200 phones, against a TEST copy only (docs/sop/load-test.md, "The morning").
 
     python3 tools/load_test_morning.py --practise --phones 20 --ramp 20 --pause 0.5 --quiet 20 --quiet-gap 5
-    python3 tools/load_test_morning.py --base https://<test site> --i-may-load <test site> --keys <keys file>
-    python3 tools/load_test_morning.py --base ... --keys <keys file> --clean-up
+    python3 tools/load_test_morning.py --base http://127.0.0.1:<port> --i-may-load <test site> --keys <keys file>
+    python3 tools/load_test_morning.py --base ... --i-may-load ... --keys <keys file> --clean-up
+    python3 tools/load_test_morning.py --write-face face.png
 
 Each phone, started one by one over `--ramp` seconds, does what the phone app does in the morning: the start answer
 (its site list), Cockpit's cards, the Inbox, the alerts address, the check-in's step, the own check-in with a photo, a
@@ -17,16 +18,24 @@ their way end, nothing new leaves.
 
 What the server refuses by design: the made-up accounts sign in with API keys and are no key phone, so the step, the
 own check-in and the approval end at the rules (EXPECTED). Such a refusal proves nothing about doubles; the table
-says how many request IDs did. The built-in picture shows no face; `--photo` takes a made-up face, never a real one.
+says how many request IDs did, and the report lists what was not measured. The photo is a drawn face, of nobody
+(`face`); `--photo` takes another made-up one, never a real person's.
 
-It goes only to this computer (loopback), or to an address named again in `--i-may-load` with the word "test" in its
-name; only with accounts of the made-up domain; and it begins with one single call that must answer as the first
-made-up account (`custom_hr.load_test.make_accounts` makes them on a marked test copy only, so production knows none).
+Where it runs: on another computer, through the operator's SSH port forward to the test server's own web port, or on the
+test server itself with `--on-the-server` (last in the queue for the processor, one processor at most). It sends only to
+this computer's loopback address, which is where both arrive; a public address would go through production's gateway, so
+there is no way to give one. `--i-may-load` names the test site: the owner gave the day and his yes.
+
+Nobody real is reached: it starts only with a keys file that carries the server's own check of that
+(`custom_hr.load_test.make_accounts`, on a marked test copy only), with accounts of the made-up domain; its first calls,
+one per site, must answer as a made-up account without mailbox, chat name, employee record or office role, at a site with
+made-up people only; and every phone checks its own start answer the same way, or the whole run stops.
 It follows no redirect and prints no address, account or key. Python's own library only.
 """
 import argparse
 import base64
 import collections
+import functools
 import hashlib
 import http.server
 import ipaddress
@@ -61,9 +70,9 @@ MAP_FILE = APP + 'custom_hr.site_map.site_map_file'
 APPROVE = APP + 'custom_hr.api.review'
 READ_S, SAVE_S = 20, 60  # the app's own limits (core CallLimits)
 BUSY = 'in_progress'     # the first call still runs: the app waits 5 s and sends the same again
-# Refused by design, no errors: an account without an employee record or a key phone, a picture without a face.
+# Refused by design, no errors: an account without an employee record or a key phone.
 EXPECTED = {(STEP, 'phone_only'), (CHECK_IN, 'no_employee'), (CHECK_IN, 'phone_only'), (APPROVE, 'phone_only')}
-RULES = {STEP: 'phone_only', CHECK_IN: 'no_employee', FACE: 'no_clear_face', APPROVE: 'phone_only'}  # practice, 'rules'
+RULES = {STEP: 'phone_only', CHECK_IN: 'no_employee', APPROVE: 'phone_only'}  # practice, 'rules'
 WINDOW, WINDOW_MIN = 50, 20
 
 
@@ -76,37 +85,81 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # as the app: handed back as an error, never followed to another address
 
 
-def allowed(base, i_may=None):
+def allowed(base, i_may):
     """Why this address is refused, or None."""
     url = urllib.parse.urlsplit(base)
     host = (url.hostname or '').lower()
-    if not host or url.username or url.query or url.fragment or url.path.strip('/') or url.scheme not in ('http', 'https'):
-        return 'The address is http(s)://host and nothing else.'
+    if not host or url.username or url.query or url.fragment or url.path.strip('/') or url.scheme != 'http':
+        return 'The address is http://127.0.0.1:<port> and nothing else.'
     try:
         loopback = ipaddress.ip_address(host).is_loopback
     except ValueError:
         loopback = host == 'localhost'
-    if loopback:
-        return None
-    if url.scheme != 'https':
-        return 'Another computer is reached with https only.'
-    if (i_may or '').lower() != host:
-        return 'Another computer needs --i-may-load with the same host name: only with the owner\'s date and his yes.'
-    if 'test' not in re.split(r'[.-]', host):
-        return 'Only a test site: its host name has the word "test" in it.'
+    if not loopback:
+        return ('Only this computer\'s own address: reach the test server through a port forward (docs/sop/load-test.md). '
+                'A public address would load production\'s gateway.')
+    if not re.fullmatch(r'test[.-][a-z0-9.-]+', i_may or ''):  # as the deployment names every test site
+        return 'Name the test site in --i-may-load (it begins with "test"): only on the owner\'s day and with his yes.'
     return None
 
 
-def picture():
-    """About 0.4 MB of grey noise as a PNG: the size of a selfie, no face."""
-    width, height = 640, 600
-    rows = b''.join(b'\0' + os.urandom(width) for _ in range(height))
+def real_person(account, start):
+    """Why this start answer could be, or reach, a real person; or None."""
+    if start.get('user') != account['user']:
+        return 'the answer is another account\'s'
+    if start.get('employee') or start.get('manager') or start.get('hr') or start.get('hr_head') \
+            or start.get('chat_name') or start.get('has_mailbox'):
+        return 'a made-up account has an employee record, an office role, a chat name or a mailbox'
+    people = [p.get('user') for s in start.get('sites') or [] for p in s.get('supervisors') or []]
+    if not all(str(p).lower().endswith(DOMAIN) for p in people):
+        return 'a real person leads a team at a load-test site'
+    return None
+
+
+@functools.lru_cache(1)
+def face(width=540, height=720, seed=1):
+    """A drawn grey face, of nobody, as PNG bytes of about 0.4 MB (a selfie's size). The server's face finder takes it as
+    one clear face (docs/sop/load-test.md, "The made-up files")."""
+    dice, cx, cy, a, b = random.Random(seed), width / 2, height * .46, width * .27, height * .29
+    rows = bytearray()
+
+    def blob(x, y, x0, y0, sx, sy):
+        far = ((x - x0) / sx) ** 2 + ((y - y0) / sy) ** 2
+        return math.exp(-far * 1.5) if far < 6 else 0
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            u, v = (x - cx) / a, (y - cy) / b
+            grey = 205 - 20 * y / height                                                      # wall
+            if ((x - cx) / (width * .46)) ** 2 + ((y - height * 1.08) / (height * .33)) ** 2 < 1:
+                grey = 70                                                                     # shoulders
+            if abs(u) < .45 and 0 < v < 1.45:
+                grey = 135                                                                    # neck
+            if (u / 1.12) ** 2 + ((v + .18) / 1.05) ** 2 < 1 and v < .1:
+                grey = 35                                                                     # hair
+            if u * u + v * v < 1 and v > -.62 + .12 * u * u:
+                grey = 185 - 55 * (u * u + v * v)                                             # skin
+                for side in (-1, 1):
+                    s = side * u
+                    grey -= 45 * blob(s, v, .42, -.12, .27, .13) + 75 * blob(s, v, .42, -.29, .26, .045)
+                    eye = ((s - .42) / .19) ** 2 + ((v + .12) / .062) ** 2
+                    if eye < 1:
+                        grey = 40 if ((s - .42) / .085) ** 2 + ((v + .12) / .065) ** 2 < 1 else 215
+                    elif eye < 1.5:
+                        grey = 70
+                    grey -= 60 * blob(s, v, .12, .27, .07, .035) + 18 * blob(s, v, .17, .12, .06, .25)  # nose
+                grey += 22 * blob(u, v, 0, .08, .07, .25)
+                grey -= 70 * blob(u, v, 0, .53, .38, .055) + 45 * blob(u, v, 0, .6, .3, .07) + 70 * blob(u, v, 0, .555, .38, .015)
+            rows.append(max(0, min(255, int(grey + dice.randrange(-8, 9)))))
 
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
-    data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(rows, 1)) + chunk(b'IEND', b''))
-    return 'data:image/png;base64,' + base64.b64encode(data).decode()
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(bytes(rows), 1)) + chunk(b'IEND', b''))
+
+
+def picture():
+    return 'data:image/png;base64,' + base64.b64encode(face()).decode()
 
 
 def photo(path):
@@ -139,7 +192,7 @@ class Run:
             raise Stopped
 
     def expected(self, method, code):
-        return (method, code) in EXPECTED or (method == FACE and code == 'no_clear_face' and not self.args.photo)
+        return (method, code) in EXPECTED
 
     def call(self, account, kind, method, data=None, get=False, request_id=None):
         """One call as the app makes it: (status, code, message). Never more than `--parallel` at once."""
@@ -234,8 +287,11 @@ class Run:
         try:
             self.pause(self.args.ramp * number / self.args.phones, 1, 1)
             status, _, start = self.call(account, 'start answer', START, get=True)
+            if status == 200 and (why := real_person(account, start)):
+                self.halt(why)
+                return
             sites = [s for s in start.get('sites') or [] if isinstance(s, dict) and s.get('supervisor')]
-            if status != 200 or start.get('user') != account['user'] or not sites:
+            if status != 200 or not sites:
                 with self.lock:
                     self.failed_phones += 1
                 return
@@ -296,6 +352,21 @@ class Run:
               f'\nDOUBLES MADE BY RETRIES: {self.doubles} (proved on {self.proved} request IDs; {self.unproved} were refused '
               'or unanswered and prove nothing)')
 
+    def not_measured(self):
+        """What these numbers do not say (owner, 24 December 2026)."""
+        reached = {r[0].removesuffix(' again') for r in self.rows if r[3] == 200}
+        by_rule = sorted({r[0].removesuffix(' again') for r in self.rows} - reached)
+        print('\nNOT MEASURED BY THIS RUN'
+              '\n- The gateway, its encryption, the sign-in service and the internet or phone network: the calls go straight to'
+              '\n  the test server\'s own web port, and a map file\'s time is the tunnel\'s.'
+              '\n- Production: these are the numbers of the test server, its size, its data and whatever else ran there.'
+              '\n- The own check-in\'s photo against the person\'s own face and its saving, the step of a key phone, a decided'
+              '\n  approval: the made-up accounts are no key phones and have no employee record.'
+              f'\n- Only refused by the rules or failed, so timed only up to there: {", ".join(by_rule) or "nothing"}.'
+              + ('' if self.files else '\n- The site map\'s file: no phone fetched it.')
+              + '\n- Alerts arriving on a phone, mail, chat, calls, the office pages, weak signal, waiting work sent later,'
+              '\n  a phone\'s first sign-up, and face downloads (tools/load_test_field.py times those).')
+
 
 def address(account):
     """A made-up alerts address, the same at every run, so --clean-up finds it. Google knows no such phone."""
@@ -306,7 +377,8 @@ def address(account):
 
 class Practice(http.server.ThreadingHTTPServer):
     """Keeps each request ID once, as custom_hr/request_log.py does. `fault`: 'double' forgets the IDs, 'errors' and
-    'slow' answer so, 'rules' refuses what the real server refuses a made-up account (the tests)."""
+    'slow' answer so, 'rules' refuses what the real server refuses a made-up account, 'real' names a real person at the
+    site (the tests)."""
     daemon_threads, request_queue_size = True, 128
 
     def __init__(self, fault='', delay=0.03):
@@ -350,7 +422,9 @@ class Answers(http.server.BaseHTTPRequestHandler):
                 status, answer = 200, dict(kept[1], repeated=True) if kept else me.kept[rid][1]
         else:
             status, answer = 200, {
-                START: {'user': user, 'sites': [{'name': 'MADE-UP-SITE', 'supervisor': True, 'shift_now': 'Day'}]},
+                START: {'user': user, 'employee': None, 'sites': [{
+                    'name': 'MADE-UP-SITE', 'supervisor': True, 'shift_now': 'Day',
+                    'supervisors': [{'user': 'pm@company.example' if me.fault == 'real' else user}]}]},
                 STEP: {'cue_id': secrets.token_hex(16), 'cue': 'blink', 'expires_in_s': 120},
                 MAP: {'ok': True, 'map': {'version': 1}}}.get(method, {'ok': True, 'items': []})
         body = answer if isinstance(answer, bytes) else json.dumps(answer if status != 200 else {'message': answer}).encode()
@@ -377,11 +451,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='A made-up morning with up to 200 phones, against a test copy only.')
     where = parser.add_mutually_exclusive_group(required=True)
     where.add_argument('--practise', action='store_true', help='against a small made-up server on this computer')
-    where.add_argument('--base', help='the test copy: https://host, or a loopback address')
-    parser.add_argument('--i-may-load', metavar='HOST', help='the same host name again: the owner gave the date and his yes')
-    parser.add_argument('--site', default='', help='the site name to send as Host (only with a loopback address)')
+    where.add_argument('--base', help='http://127.0.0.1:<port>: this end of the port forward, or the test server itself')
+    where.add_argument('--write-face', metavar='FILE', help='only write the made-up face to a new png file, to look at it')
+    parser.add_argument('--i-may-load', metavar='TEST SITE', help='the test site\'s name: the owner gave the day and his yes')
+    parser.add_argument('--on-the-server', action='store_true',
+                        help='this is the test server itself: run last in the queue and on one processor only')
     parser.add_argument('--keys', help='the keys file of custom_hr.load_test.make_accounts')
-    parser.add_argument('--phones', type=number(1, 200), default=200)
+    parser.add_argument('--phones', type=number(1, 200), default=10,
+                        help='how many phones (10: the first real run is a small one)')
     parser.add_argument('--parallel', type=number(1, 200), default=20, help='never more calls at once (default 20)')
     parser.add_argument('--ramp', type=number(0, 7200, float), default=900, help='seconds until the last phone starts (900)')
     parser.add_argument('--pause', type=number(0, 600, float), default=3, help='seconds between two steps of a phone (3)')
@@ -393,6 +470,16 @@ def main(argv=None):
     parser.add_argument('--stop-slow', type=number(.1, 60, float), default=10, help='stop when 5 %% take longer, seconds (10)')
     parser.add_argument('--clean-up', action='store_true', help='only take the made-up alerts addresses away again')
     args = parser.parse_args(argv)
+    if args.write_face:
+        with open(args.write_face, 'xb') as out:
+            out.write(face())
+        return 0
+    if args.on_the_server:
+        if not (hasattr(os, 'nice') and hasattr(os, 'sched_setaffinity')):
+            parser.error('--on-the-server needs Linux.')
+        os.nice(10)
+        os.sched_setaffinity(0, {max(os.sched_getaffinity(0))})
+    site = args.i_may_load or ''
     if args.practise:
         server = Practice()
         base = server.base
@@ -402,24 +489,28 @@ def main(argv=None):
         base = args.base
         if refused := allowed(base, args.i_may_load):
             parser.error(refused)
-        if args.site and allowed(base):
-            parser.error('--site goes with a loopback address only.')
         if not args.keys:
             parser.error('--keys is needed.')
-        users = json.loads(Path(args.keys).read_text(encoding='utf-8'))['users'][:args.phones]
+        keys = json.loads(Path(args.keys).read_text(encoding='utf-8'))
+        proof = keys.get('proof') or {}
+        if proof.get('mail_muted') is not True or proof.get('real_people_told') != 0:
+            parser.error('the keys file does not show that no mail or alert reaches a real person; make the accounts again '
+                         'with this version of custom_hr.load_test.make_accounts.')
+        users = keys['users'][:args.phones]
         if len(users) < args.phones:
             parser.error(f'the keys file has {len(users)} accounts; ask for as many with --phones, or make more.')
     if any(not str(u.get('user')).lower().endswith(DOMAIN) for u in users):
         parser.error('only accounts of the made-up domain are used; the keys file has another one.')
-    run = Run(base, args, photo(args.photo) if args.photo else picture(), args.site)
-    # One single call first: the server must know the first made-up account, which production never does.
-    status, code, start = run.call(users[0], 'first look', START, get=True)
-    if status != 200 or start.get('user') != users[0]['user']:
-        print(f'refused: this server does not answer as the made-up account ({code}). Nothing else was sent.')
-        return 2
+    run = Run(base, args, photo(args.photo) if args.photo else picture(), site)
+    # One call per site first, one by one: the server must know the made-up accounts, which production never does.
+    for user in {u.get('site'): u for u in reversed(users)}.values():
+        status, code, start = run.call(user, 'first look', START, get=True)
+        if status != 200 or (code := real_person(user, start)):
+            print(f'refused: this server does not answer as a made-up account ({code}). Nothing was saved.')
+            return 2
     run.rows.clear()
     run.window.clear()
-    began = time.perf_counter()
+    began, own = time.perf_counter(), time.process_time()
     if args.clean_up:
         try:
             for user in users:
@@ -442,6 +533,10 @@ def main(argv=None):
     print(f'{args.phones} made-up phones, at most {args.parallel} calls at once, {seconds:.0f} s'
           + (' (PRACTICE: numbers of this computer, not of the ERP)' if args.practise else ''))
     run.report(seconds)
+    own = time.process_time() - own
+    print(f'this script used {own:.1f} s of processor time, {100 * own / max(seconds, .001):.0f} % of one processor'
+          + (' OF THE TEST SERVER, taken from the ERP it measured' if args.on_the_server else ''))
+    run.not_measured()
     if args.practise:
         print(f'practice server: {server.records} saves kept, at most {server.most} calls at once')
         server.shutdown()

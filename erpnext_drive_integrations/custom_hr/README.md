@@ -598,7 +598,9 @@ November 2026 (P95).
   runtime render rewrites `example.com`), on a marked test copy only (tier `test` and `cloud_test_copy`). A made-up phone gets
   made-up workers only and loses its face part when the time passes, at the daily sweep or with
   `load_test.remove_keys`. A production profile that sets it is refused, every deploy removes it, and the drift check
-  reports it ([load test](../../docs/sop/load-test.md)).
+  reports it ([load test](../../docs/sop/load-test.md)). `load_test.make_accounts` makes up to 200 accounts on ten
+  made-up sites (owner, 24 December 2026), refuses while a mail or notice could reach a real person, and `remove_keys`
+  closes accounts, workers, teams and sites again.
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,
   opened, shared and assigned only for the person they are for, the HR Head (HR Manager) and the admin, never by HR
   User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head and

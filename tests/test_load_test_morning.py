@@ -31,45 +31,105 @@ def practise(*extra, phones=8, fault='', delay=0.002):
 
 
 class Where(unittest.TestCase):
-    def test_only_this_computer_or_a_named_test_site(self):
+    def test_only_this_computer_and_only_with_the_test_site_named(self):
         for base in ('http://127.0.0.1:8000', 'http://localhost:8000', 'http://[::1]:8000'):
-            self.assertIsNone(tool.allowed(base), base)
-        self.assertIsNone(tool.allowed('https://test.erp.example', 'test.erp.example'))
-        for base, i_may in (('https://test.erp.example', None), ('https://test.erp.example', 'erp.example'),
-                            ('http://test.erp.example', 'test.erp.example'), ('https://erp.example', 'erp.example'),
-                            ('https://contest.example', 'contest.example'), ('http://10.0.0.5', '10.0.0.5'),
-                            ('http://127.0.0.1@test.erp.example', 'test.erp.example'), ('test.erp.example', None),
-                            ('http://127.0.0.1.erp.example', None), ('https://test.erp.example/other', 'test.erp.example')):
-            self.assertIsNotNone(tool.allowed(base, i_may), base)
+            self.assertIsNone(tool.allowed(base, 'test.erp.example'), base)
+            for site in (None, '', 'erp.example', 'contest.example', 'test', 'attest-erp.example'):
+                self.assertIsNotNone(tool.allowed(base, site), site)
+        for base in ('https://test.erp.example', 'http://test.erp.example', 'http://10.0.0.5', 'https://127.0.0.1',
+                     'http://127.0.0.1@test.erp.example', '127.0.0.1:8000', 'http://127.0.0.1.erp.example',
+                     'http://127.0.0.1:8000/other', 'http://0.0.0.0:8000'):
+            self.assertIsNotNone(tool.allowed(base, 'test.erp.example'), base)
 
     def test_the_command_refuses_before_anything_is_sent(self):
-        with mock.patch.object(tool.Run, 'call', side_effect=AssertionError('sent')), \
-                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            tool.main(['--base', 'https://erp.example', '--i-may-load', 'erp.example', '--keys', 'none.json'])
+        for more in (['--base', 'https://erp.example', '--i-may-load', 'test.erp.example'], ['--base', 'http://127.0.0.1:1']):
+            with mock.patch.object(tool.Run, 'call', side_effect=AssertionError('sent')), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                tool.main([*more, '--keys', self.keys('fake-load-supervisor01' + tool.DOMAIN)])
 
-    def keys(self, user):
+    def keys(self, *users, proof=(('mail_muted', True), ('real_people_told', 0)), known=False):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         path = Path(folder.name) / 'keys.json'
-        path.write_text(json.dumps({'users': [{'user': user, 'api_key': 'someone-else', 'api_secret': 'SECRET-WORD'}]}))
+        path.write_text(json.dumps({'proof': dict(proof), 'users': [
+            {'user': u, 'api_key': u if known else 'someone-else', 'api_secret': 'SECRET-WORD', 'site': f'S-{i % 2}'}
+            for i, u in enumerate(users)]}))
         return str(path)
 
-    def test_a_server_that_does_not_know_the_made_up_account_gets_one_call_only(self):
-        server, out, calls = tool.Practice(), io.StringIO(), []
+    def against(self, fault, keys, phones):
+        """(result, what it printed, the kinds of call sent) of a run against the practice server as a real address."""
+        server, out, kinds = tool.Practice(fault, .002), io.StringIO(), []
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         call = tool.Run.call
-        with mock.patch.object(tool.Run, 'call', lambda *a, **k: calls.append(1) or call(*a, **k)), \
+        with mock.patch.object(tool.Run, 'call', lambda run, a, kind, *r, **k: kinds.append(kind) or call(run, a, kind, *r, **k)), \
                 contextlib.redirect_stdout(out):
-            result = tool.main(['--base', server.base, '--keys', self.keys('fake-load-supervisor01' + tool.DOMAIN),
-                                '--phones', '1', *QUICK])
-        self.assertEqual((result, len(calls)), (2, 1))
-        self.assertIn('refused', out.getvalue())
+            result = tool.main(['--base', server.base, '--i-may-load', 'test.erp.example', '--keys', keys,
+                                '--phones', str(phones), *QUICK])
         self.assertNotIn('SECRET-WORD', out.getvalue())
+        return result, out.getvalue(), kinds
+
+    def test_a_server_that_does_not_know_the_made_up_account_gets_one_call_only(self):
+        result, out, kinds = self.against('', self.keys('fake-load-supervisor01' + tool.DOMAIN), 1)
+        self.assertEqual((result, kinds), (2, ['first look']))
+        self.assertIn('refused', out)
+
+    def test_one_first_look_per_site_then_the_morning(self):
+        users = [f'fake-load-supervisor{i:02d}{tool.DOMAIN}' for i in range(1, 7)]
+        result, out, kinds = self.against('', self.keys(*users, known=True), 6)
+        self.assertEqual((result, kinds.count('first look'), kinds.count('start answer')), (0, 2, 6), out)
+
+    def test_a_real_person_at_the_site_ends_it_at_the_first_call(self):
+        result, out, kinds = self.against('real', self.keys('fake-load-supervisor01' + tool.DOMAIN, known=True), 1)
+        self.assertEqual((result, kinds), (2, ['first look']))
+        self.assertIn('a real person leads a team', out)
+
+    def test_a_phone_whose_own_start_answer_names_a_real_person_stops_the_run(self):
+        real, asked = tool.real_person, []
+
+        def after_the_first(account, start):
+            asked.append(1)
+            return real(account, start) if len(asked) > 1 else None
+        with mock.patch.object(tool, 'real_person', after_the_first):
+            result, out = practise(fault='real')
+        self.assertEqual(result, 2)
+        self.assertIn('STOPPED EARLY: a real person leads a team', out)
+        self.assertNotIn('check-in', out.split('answers per second')[0], 'nothing is saved for such an account')
+
+    def test_what_makes_an_account_a_possible_real_person(self):
+        account = {'user': 'fake-load-supervisor01' + tool.DOMAIN}
+        good = {**account, 'employee': None, 'manager': False, 'hr': False, 'hr_head': False, 'chat_name': None,
+                'has_mailbox': False, 'sites': [{'supervisors': [dict(account)]}]}
+        self.assertIsNone(tool.real_person(account, good))
+        for wrong in ({'user': 'other' + tool.DOMAIN}, {'employee': 'E-1'}, {'manager': True}, {'hr': True},
+                      {'hr_head': True}, {'chat_name': 'asha.d'}, {'has_mailbox': True},
+                      {'sites': [{'supervisors': [{'user': 'person@company.example'}]}]}):
+            self.assertIsNotNone(tool.real_person(account, {**good, **wrong}), wrong)
+        fields = ''.join((ROOT / f'erpnext_drive_integrations/custom_hr/{name}.py').read_text(encoding='utf-8')
+                         for name in ('api', 'app_start'))
+        for name in ('employee=', 'manager=', 'hr=', 'hr_head=', "'chat_name':", "'has_mailbox':", 'supervisors=[dict(user='):
+            self.assertIn(name, fields)  # the server still says it under these names
+
+    def test_no_keys_file_without_the_servers_proof_that_nobody_real_is_told(self):
+        for proof in ((), (('mail_muted', True),), (('mail_muted', True), ('real_people_told', 1)),
+                      (('mail_muted', False), ('real_people_told', 0))):
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                self.against('', self.keys('fake-load-supervisor01' + tool.DOMAIN, proof=proof, known=True), 1)
+            self.assertIn('real person', said.getvalue())
 
     def test_real_people_are_refused(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            tool.main(['--base', 'http://127.0.0.1:1', '--keys', self.keys('person@company.example'), '--phones', '1'])
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.against('', self.keys('person@company.example', known=True), 1)
+        self.assertIn('made-up domain', said.getvalue())
+
+    def test_on_the_server_it_takes_one_processor_and_waits_its_turn(self):
+        done = []
+        with mock.patch.object(tool.os, 'nice', done.append, create=True), \
+                mock.patch.object(tool.os, 'sched_getaffinity', lambda pid: {0, 1, 2, 3}, create=True), \
+                mock.patch.object(tool.os, 'sched_setaffinity', lambda pid, cpus: done.append(cpus), create=True):
+            result, out = practise('--on-the-server')
+        self.assertEqual((result, done), (0, [10, {3}]))
+        self.assertRegex(out, r'this script used [\d.]+ s of processor time, \d+ % of one processor OF THE TEST SERVER')
 
     def test_a_redirect_is_never_followed(self):
         self.assertIsNone(tool.NoRedirect().redirect_request(None, None, 302, 'Found', {}, 'https://elsewhere.example'))
@@ -93,7 +153,8 @@ class Morning(unittest.TestCase):
         result, out = practise(fault='rules')
         self.assertEqual(result, 0, out)
         self.assertIn('errors by kind: none', out)
-        self.assertIn('RETRIES: 0 (proved on 8 request IDs; 24 were refused', out)
+        self.assertIn('RETRIES: 0 (proved on 16 request IDs; 16 were refused', out)
+        self.assertIn('timed only up to there: approval, check-in, check-in step.', out)
 
     def test_it_stops_at_errors(self):
         result, out = practise(phones=60, fault='errors')
@@ -111,13 +172,28 @@ class Morning(unittest.TestCase):
         text = (ROOT / 'erpnext_drive_integrations/custom_hr/face_phone.py').read_text(encoding='utf-8')
         self.assertIn(f"QA_DOMAIN = '{tool.DOMAIN[1:]}'", text)
 
-    def test_the_built_in_picture_is_a_whole_png_of_a_selfies_size(self):
-        raw = base64.b64decode(tool.picture().split(',')[1])
+    def test_the_report_says_what_was_not_measured_and_the_scripts_own_share(self):
+        _, out = practise('--map-every', '200', phones=2)
+        missing = out.split('NOT MEASURED BY THIS RUN')[1]
+        for words in ('The gateway', 'numbers of the test server', 'key phone', 'Alerts arriving on a phone', 'mail, chat',
+                      'weak signal'):
+            self.assertIn(words, missing)
+        self.assertRegex(out, r'this script used [\d.]+ s of processor time, \d+ % of one processor\n')
+
+    def test_the_made_up_face_is_a_whole_png_the_server_takes(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / 'face.png'
+        self.assertEqual(tool.main(['--write-face', str(path)]), 0)
+        raw = path.read_bytes()
+        self.assertEqual(raw, tool.face(), 'the same picture every time')
         self.assertEqual(raw[:8], b'\x89PNG\r\n\x1a\n')
-        self.assertEqual(struct.unpack('>II', raw[16:24]), (640, 600))
+        width, height = struct.unpack('>II', raw[16:24])
+        self.assertTrue(100 <= min(width, height) and width * height <= 20_000_000)  # service.decode_photo
         size = struct.unpack('>I', raw[33:37])[0]
-        self.assertEqual(len(zlib.decompress(raw[41:41 + size])), 641 * 600)
-        self.assertGreater(len(raw), 300_000)
+        self.assertEqual(len(zlib.decompress(raw[41:41 + size])), (width + 1) * height)
+        self.assertTrue(250_000 < len(raw) < 3_000_000)
+        self.assertLess(len(tool.picture()), 4_000_000)
 
 
 class Today(unittest.TestCase):

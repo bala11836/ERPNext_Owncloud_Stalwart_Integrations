@@ -65,6 +65,15 @@ discussion that led to a decision is not repeated here.
   `ZoneApproval`; tests `tests/test_site_zones.py`, `ZonesTest`, `DrawFenceScreenTest`, `WalkScreenTest`.
   AI-assisted by Claude Code.
 
+### Phone app: the fingerprint lock measures the time away more strictly (24 December 2026)
+
+- **Decided:** approved by the MD, 24 December 2026.
+- **Now:** the time away is measured from when the app was last in front, with clocks nobody can set. The lock comes at
+  the same moment as before or earlier, never later. The setting `lock_away_minutes`, the misses and the question do not
+  change.
+- **Where:** `mobile-native` `PhoneLock.kt` (`Session`), `MainActivity.kt`; guide `docs/guides/phone-app.md`; tests in
+  `LockSettingsTest`. AI-assisted by Claude Code.
+
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
 
 - **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
@@ -139,6 +148,42 @@ discussion that led to a decision is not repeated here.
   site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
 - **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
   [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
+### Phone app: no SMS permission in the app, so it installs from the download page (P377, owner, 23 December 2026)
+
+- **Decided (owner, #225, 23 December 2026, comment 7988372028, on point 1 of the joint proposal in comment
+  7987742765):** `RECEIVE_SMS` and its listener are taken out now, as an own small pull request. The number check by SMS
+  is not part of the four-phone test; the in-person check stays.
+- **What:** the app declares no SMS permission and has no SMS listener. "Receive number checks" stays under More on a
+  phone the admin made a receiver and says: "This version of the app cannot receive number checks." A person whose entry
+  just disappeared would not know why. **Replaces** the SMS listener built with that page (S6, b88).
+- **Its texts:** agreed: owner, 24 December 2026 (#225, 8016488260).
+- **Why:** in India, Google Play Protect blocks installing an app from a web page as soon as its manifest declares
+  `RECEIVE_SMS`, `READ_SMS`, a notification listener or an accessibility service. That would stop everyone's install for
+  the sake of the few receiver phones.
+- **A receiver phone does not check in while it cannot hear:** until now the page checked in whether or not the SMS
+  permission was given. The server takes a check-in as "this phone works" and gives its number to people, whose messages
+  nobody would then read.
+- **What the server sees:** after three missed check-ins the admin is told about that phone, and as critical once no
+  confirmed receiver checks in. **But** with none checking in, the server still names the confirmed receiver heard last,
+  so the messages of people, and of vendors on the public page, to it are lost: every receiver must be switched off.
+  The admin's page says that this version cannot receive number checks and offers only "Switch off". With every receiver switched off a check does not start ("Number checks are not
+  switched on yet."), and then the project manager's list in the app does not show the person either: it shows only who
+  used up the day's tries.
+- **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping.
+- **What comes next (owner, #225, 23 December 2026, comment 7989826150):** after the four-phone test first the in-person
+  check without failed tries before it, then a one-hour test of SMS Retriever and of a missed call. The way of receiving
+  is not chosen yet: the owner chooses on the results.
+- **An updated phone:** messages an earlier version had sealed are still handed over; each hand-over also counts at the
+  server as a sign of life for three check-ins' time. Sign-out, a wipe and the end of the receiver role empty them.
+  Android drops a permission the new version does not declare; the app no longer names the old listener.
+- **A check stops the return:** no APK or bundle is written when its merged manifest, libraries included, declares one of
+  these, an SMS or MMS permission, or such a service.
+- **Not checked:** the install on a real phone with Play Protect on, and an update over a phone that was a receiver.
+- **Where:** guide `docs/guides/number-verification.md`; SOPs `docs/sop/number-check-receiver-phone.md`,
+  `docs/sop/vendor-number-check.md`; `mobile-native`: `AndroidManifest.xml`, `app/build.gradle.kts`
+  (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
+  `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
@@ -15493,6 +15538,21 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### The fingerprint picture is not a button: it goes, and the pages say what happens next — P386 (24 December 2026)
+
+- **Decided:** the MD, 24 December 2026, after testers tapped the large fingerprint picture instead of the button; agreed:
+  owner, 24 December 2026 (#225, 8032846936): both tables of 8032558192; the computer sign-in page's two sentences
+  (8033295542).
+- **Now:** "Make your sign-in key", "Make your key" and "Welcome back" have no picture. They name the button to tap and say
+  that the phone's own fingerprint box opens then. With an invitation the box opens twice (the key, then the sign-in), so
+  that page does not say "once". "No key was made" names the button of the page it stands on. "Sign in on a computer" speaks of the box too.
+- **Other pictures:** the key on five pages (72 dp on a filled square) and the one on the ringing page (96 dp) are 32 dp
+  without a square; the ringing page shows a bell.
+- **Not changed:** the keys, the lock and its times, when Android's box opens, the words inside that box, every button.
+- **Where:** `mobile-native` `WelcomeScreen.kt`, `Parts.kt` (`PageMark`), `RingActivity.kt`, `SignUp.kt` (`notMade`),
+  `MainActivity.kt`, `hybrid/ComputerSignInScreen.kt`; guide `docs/guides/phone-app.md`; tests in `ScreensTest` and
+  `test_no_picture_looks_like_a_button_or_a_sensor`. AI-assisted by Claude Code.
 
 ### The app asks for alerts by itself, and Cockpit says while approvals cannot ring (P382, 24 December 2026)
 

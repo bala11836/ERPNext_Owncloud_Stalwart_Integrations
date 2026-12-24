@@ -3,7 +3,12 @@ package com.example.erp.app
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.example.erp.core.Outcome
+import com.example.erp.core.Said
+import com.example.erp.core.SaveResult
+import com.example.erp.core.SheetReview
 import com.example.erp.core.SignedDecision
+import com.example.erp.core.Verdict
 import java.time.ZoneId
 
 /**
@@ -157,6 +162,27 @@ internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "n
 internal fun heldWhere(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Boolean =
     OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.any { it.decision != null && it.method in methods && matches(it.args) }
 
+/** SD13: the names of the documents whose signed decision by one of [methods] the outbox still keeps (P315, S21). */
+@androidx.compose.runtime.Composable
+internal fun heldEntries(methods: Set<String>): Set<String> =
+    OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.filter { it.decision != null && it.method in methods }.mapNotNull { it.args["name"] }.toSet()
+
+/** SD13: the entries rejected in a whole site's step (`review_many`) the outbox still keeps (P315, S21). */
+@androidx.compose.runtime.Composable
+internal fun heldRejects(): Set<String> =
+    OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting.filter { it.decision != null && it.method == SheetReview.METHOD }
+        .flatMap { (ServerAttendance.nested(it.args["names"]) as? List<*>).orEmpty() }.filterIsInstance<Map<*, *>>()
+        .filter { it["decision"] == Verdict.REJECT.server }.mapNotNull { it["name"] as? String }.toSet()
+
+/**
+ * S20 (P315): whether an attendance decision was done or may have been: kept on the phone (it goes by itself), or no
+ * clear answer. A refusal, an unsafe connection (nothing was sent) and a sign-in that ended (nothing was saved) decided
+ * nothing. The phone's own `phone_not_kept` (0 hours) and `signature_used` read as refusals, but it may be done too.
+ */
+internal fun perhapsDone(answer: Said, result: SaveResult, code: String?): Boolean =
+    answer.done || code == SignedDecision.NOT_KEPT_CODE || code == SignedDecision.USED ||
+        (answer.keepId && !result.unsafe && result.outcome != Outcome.NOT_SIGNED_IN)
+
 /** When the held decision of [heldWhere] was made (its `madeAt`), or null: none held (core HrWrites HW17). */
 @androidx.compose.runtime.Composable
 internal fun heldMadeAt(methods: Set<String>, matches: (Map<String, String?>) -> Boolean = { true }): Long? =
@@ -167,12 +193,21 @@ internal fun heldMadeAt(methods: Set<String>, matches: (Map<String, String?>) ->
  * leads back to the list or reads the page again, so the old page never offers its buttons once more.
  */
 @androidx.compose.runtime.Composable
-internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) {
-    var was by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(held) }
+internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) = WhenHeldEnds(held, sending = false, kept = false, then)
+
+/**
+ * The same for a page that sends decisions itself. While it is [sending] nothing is followed: the answer is its own.
+ * [kept]: that answer is "kept on the phone". The outbox has the item before the page gets that answer
+ * ([OutboxStore.keepDecision]), so with nothing [held] the outbox finished it before the page was drawn with the hold
+ * (the phone was put away, or the outbox was quicker). [then] takes that answer off the page.
+ */
+@androidx.compose.runtime.Composable
+internal fun WhenHeldEnds(held: Boolean, sending: Boolean, kept: Boolean, then: () -> Unit) {
+    var was by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(held && !sending) }
     val current = androidx.compose.runtime.rememberUpdatedState(then)
-    androidx.compose.runtime.LaunchedEffect(held) {
-        if (was && !held) current.value()
-        was = held
+    androidx.compose.runtime.LaunchedEffect(held, sending, kept) {
+        if (!held && !sending && (was || kept)) current.value()
+        was = held && !sending
     }
 }
 

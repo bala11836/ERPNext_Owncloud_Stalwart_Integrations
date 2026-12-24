@@ -142,6 +142,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **The app asks for alerts by itself, once per install** (owner and MD, 24 December 2026; P382): on the first open after
+  sign-in its own page says why and "Allow alerts" opens the phone's question; while approvals cannot ring on the phone,
+  Cockpit shows everybody a line with the button that repairs it. Alerts come before the battery question.
 - **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
   says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
   Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
@@ -364,4 +367,4 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334, P382.

@@ -113,17 +113,14 @@ object OtherApprovals {
 
     /**
      * The optional `intents` of an item: a map of action -> "positive" / "negative" / "neutral". Absent or not a map:
-     * none. An action not in [actions], or a value that is not a word, is refused (the payload is damaged).
+     * none. They only choose a mark and a colour, so one for an action not in [actions], or a value that is not a word, is
+     * left out: that action is neutral, and the item still opens (review of #552).
      */
-    internal fun intents(raw: Any?, actions: List<String>): Map<String, String> {
-        val map = raw as? Map<*, *> ?: return emptyMap()
-        return map.entries.associate { (k, v) ->
-            val action = k as? String ?: throw Damaged()
-            val intent = v as? String ?: throw Damaged()
-            if (action !in actions || intent.any(Char::isISOControl)) throw Damaged()
-            action to intent
-        }
-    }
+    internal fun intents(raw: Any?, actions: List<String>): Map<String, String> =
+        (raw as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) ->
+            val intent = (v as? String)?.takeUnless { it.any(Char::isISOControl) }
+            if (k is String && k in actions && intent != null) k to intent else null
+        }.toMap()
 
     private const val API = "erpnext_drive_integrations.notifications.api."
     const val LIST = API + "approvals"

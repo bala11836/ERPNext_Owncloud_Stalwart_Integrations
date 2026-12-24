@@ -1030,14 +1030,20 @@ class AlertCenterTest {
         assertEquals(emptySet<String>(), AlertCenter.snoozed(app).keys)
     }
 
-    /** b129 (review): a thing the phone has no alert for rings once and ends, as the list's reminder asked in the app does. */
+    /** Review of #552: a thing the phone has no alert for (all that waited before a sign-in) has at most two reminders too, and its decision ends them. */
     @Test
-    fun b129_aReminderOfAThingThePhoneDoesNotHoldRingsOnceAndEnds() {
-        AlertCenter.snooze(app, STAND_IN_LEAVE, null)
-        AlertCenter.snoozeDue(app, STAND_IN_LEAVE)
+    fun p320_aThingThePhoneHasNoAlertForIsRemindedOfTwiceAtMostToo() {
+        AlertCenter.snooze(app, STAND_IN_PAYMENT, null)
+        AlertCenter.snoozeDue(app, STAND_IN_PAYMENT)
         assertEquals("Reminder: an approval is still waiting", shown()[101])
-        assertEquals(emptySet<String>(), AlertCenter.snoozed(app).keys)
+        assertEquals(2, AlertCenter.snoozed(app).getValue(STAND_IN_PAYMENT).times)
+        AlertCenter.snoozeDue(app, STAND_IN_PAYMENT)
+        assertTrue("overdue", com.example.erp.core.Snoozes.spent(AlertCenter.snoozed(app).getValue(STAND_IN_PAYMENT), System.currentTimeMillis()))
+        assertFalse(AlertCenter.mayRemind(app, STAND_IN_PAYMENT))
+        assertEquals(false, AlertCenter.snooze(app, STAND_IN_PAYMENT, null))
         assertEquals(emptySet<String?>(), snoozeAlarms())
+        AlertCenter.receive(app, decided)
+        assertEquals(emptySet<String>(), AlertCenter.snoozed(app).keys)
     }
 
     /** b129 (review): reminding of one thing stops only its own ringing: a newer alert ringing now keeps ringing. */

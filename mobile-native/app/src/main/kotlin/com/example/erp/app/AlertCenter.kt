@@ -774,7 +774,7 @@ object AlertCenter {
         val now = System.currentTimeMillis()
         if (com.example.erp.core.Snoozes.spent(one, now)) return // b132 (review): its two reminders rang; a stray alarm rings nothing
         show(context, com.example.erp.core.Snoozes.due(one), page = true) // the person asked for this reminder
-        if (mark !in state(context).deciding) return unsnooze(context, mark)
+        // Also for a thing the phone has no alert for (review of #552): forgotten here, it could be put off without end.
         // b132 (MD, 18 Dec): at most two reminders. After the second the entry is kept as rung: Inbox shows the thing as
         // overdue under "Needs you now" and offers no reminder; it goes when the thing is decided or leaves the list.
         val again = com.example.erp.core.Snoozes.rang(one, com.example.erp.core.Snoozes.inDay(now + remindMs())) // P320: by day only

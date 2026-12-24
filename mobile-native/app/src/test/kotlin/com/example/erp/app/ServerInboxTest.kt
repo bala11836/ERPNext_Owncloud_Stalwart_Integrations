@@ -2591,7 +2591,7 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
-    /** b129: where reminders are not offered (a real build, for now), the item page has none. */
+    /** b129: where reminders are not offered, the item page has none. */
     @Test
     fun b129_whereRemindersAreNotOfferedTheItemPageHasNone() {
         remindOffered = false
@@ -2657,6 +2657,23 @@ class ServerInboxTest {
         assertEquals(0, compose.onAllNodes(hasText("Approved ", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         InboxIds.clear() // sign-out
         assertEquals(emptyList<com.example.erp.core.DoneHere>(), InboxIds.doneToday(java.time.LocalDateTime.now()))
+    }
+
+    /** Review of #552: the list cannot be read again after a decision: the decided thing is in "Done today" only. */
+    @Test
+    fun p320_aDecidedThingIsInOneGroupOnly_whenTheListCannotBeReadAgain() {
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        listReply = Reply.NoConnection("no signal")
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Approved.")
+        tap("Back to the list")
+        waitFor("could not be read again")
+        waitFor("Done today")
+        compose.onNode(hasContentDescription("2") and hasText("2")).assertExists() // Needs you now: two of the three are left
     }
 
     private fun barShown() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag(DECISION_BAR)).fetchSemanticsNodes().isNotEmpty()

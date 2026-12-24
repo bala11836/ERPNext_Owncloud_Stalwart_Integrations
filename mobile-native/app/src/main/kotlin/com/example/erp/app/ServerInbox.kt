@@ -326,7 +326,7 @@ internal object InboxIds {
 class Reminders(
     /** Each reminded thing (when it rings again, how many reminders it had), by its mark. */
     val read: () -> Map<String, Snooze> = { emptyMap() },
-    /** Reminds of one thing later; null where reminders are not offered (a real build, for now). */
+    /** Reminds of one thing later; null where reminders are not offered. */
     val add: ((String, About?) -> Unit)? = null,
     /** The thing was decided here: its reminder goes. */
     val drop: (String) -> Unit = {},
@@ -615,6 +615,7 @@ fun ServerInboxScreen(
         val done = { words: Pair<String, Boolean?> ->
             InboxIds.done(DoneHere(item.mark, Approvals.heading(item), words.first, words.second, now()))
             val mark = item.mark
+            list = list?.filter { it.mark != mark } // in one group only, also when the list cannot be read again (review of #552)
             scope.launch(Dispatchers.IO) { reminders.drop(mark) }
         }
         // b129: "Remind me later" on the page, where reminders are offered and the thing has a server mark: back to the list.
@@ -660,7 +661,8 @@ fun ServerInboxScreen(
             val tools = RowTools(onPresence, onNumber, onException, onZones, onFaceChecks)
             val nothing = loaded && items != null && items.isEmpty() && !hrFailed && !stale && faceCount == 0 // b132 (review): never over an older copy
             val asOf = listAsOf?.let { Format.inSentence(asOfTime(it), now()) }
-            InboxSection("Needs you now", (rest.size + faceCount).takeIf { loaded && items != null && !hrFailed }) // b132 (review): no count before the list is read whole
+            // Counted as the bar's number: not what was returned before 1 December (review of #552). b132 (review): no count before the list is read whole.
+            InboxSection("Needs you now", (rest.count(Approvals::counted) + faceCount).takeIf { loaded && items != null && !hrFailed })
             when {
                 !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
                 items == null -> {

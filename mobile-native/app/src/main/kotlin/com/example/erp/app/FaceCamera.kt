@@ -179,7 +179,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
     // The camera or its face finder did not start: the page only says so, and Back is the way on.
     var broken by remember { mutableStateOf(false) }
     val dot = remember { OneEuro() }
-    val voice = remember { if (calm) CheckInVoice(context) else null }
+    val voice = remember { if (calm) CheckInVoice(context, owner.lifecycle) else null }
     LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
     val judges = remember(given) { AtomicReference(if (pair) null else given?.let { CueJudge(it) }) }

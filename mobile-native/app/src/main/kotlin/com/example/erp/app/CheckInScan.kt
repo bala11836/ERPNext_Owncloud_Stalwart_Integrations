@@ -5,14 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,7 +50,8 @@ internal val GREEN_RING = Guide(null, 1f, setOf(Step.UP, Step.RIGHT, Step.DOWN, 
 internal fun scanOf(face: Boolean, asked: Cue?, seen: Boolean, started: Boolean, lean: Float, dot: Float, problem: String?): Guide = when {
     !face -> EMPTY_RING
     asked == null -> Guide(Step.LOOK, 0f, emptySet(), dot, 0f, ringWords(problem), 0)
-    seen -> Guide(null, 0f, setOf(stepOf(asked).name), dot, 0f, ringWords(problem), 0)
+    // The side asked stays green also while something is still to correct (the words say it); a blink has no side.
+    seen -> Guide(null, 0f, setOf(stepOf(asked).name), dot, 0f, ringWords(problem).takeIf { asked == Cue.BLINK }, 0)
     // As with the face files: light and place are not drawn while the head is turning.
     else -> Guide(stepOf(asked), if (!started) 0f else when (asked) {
         Cue.BLINK -> 0f
@@ -72,14 +77,18 @@ internal fun RoundScan(guide: Guide, picture: @Composable () -> Unit) {
     val context = LocalContext.current
     val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     // The room at the sides is the arrow's, which stands outside the ring (a phone 320 dp wide still shows all of it).
-    Box(Modifier.fillMaxSize().background(Look.ScreenLight).semantics { contentDescription = "Camera" }.padding(horizontal = 30.dp)) {
+    Box(Modifier.fillMaxSize().background(Look.ScreenLight).semantics { contentDescription = "Camera" }.padding(horizontal = 30.dp, vertical = 8.dp)) {
         FaceGuide(guide, front = true, success = null, dark = false, reduced = reduced, preview = picture)
     }
 }
 
+/** The least height kept for the round scan: the ring is then 160 dp across and still inside its white ground. */
+private val RING_ROOM = 164.dp
+
 /**
  * The camera's page: its title, the [picture], what to do now ([line]) and Back. [scan]: the round scan of the own
  * check-in; null elsewhere (a worker's photo, the new phone's step): the plain picture. [slow]: O49's slim line.
+ * With the round scan, large text on a small phone scrolls between the ring ([RING_ROOM]) and Back, which stays whole.
  */
 @Composable
 internal fun CameraPage(
@@ -88,20 +97,26 @@ internal fun CameraPage(
 ) {
     Column(Modifier.fillMaxSize().padding(vertical = Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, Modifier.padding(horizontal = Look.Gap), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (scan != null) 0.dp else Look.Gap), contentAlignment = Alignment.Center) {
-            if (scan != null) RoundScan(scan, picture) else {
-                // The screen light for a selfie in the dark: a white ring round the picture.
-                val ring = if (screenLight) Modifier.border(24.dp, Look.ScreenLight, CircleShape) else Modifier
-                Box(Modifier.fillMaxWidth().aspectRatio(0.75f).then(ring).semantics { contentDescription = "Camera" }) { picture() }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val room = maxOf(maxHeight - RING_ROOM - 12.dp, maxHeight / 2)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (scan != null) 0.dp else Look.Gap), contentAlignment = Alignment.Center) {
+                    if (scan != null) RoundScan(scan, picture) else {
+                        // The screen light for a selfie in the dark: a white ring round the picture.
+                        val ring = if (screenLight) Modifier.border(24.dp, Look.ScreenLight, CircleShape) else Modifier
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.75f).then(ring).semantics { contentDescription = "Camera" }) { picture() }
+                    }
+                }
+                val scrolls = if (scan != null) Modifier.heightIn(max = room).verticalScroll(rememberScrollState()) else Modifier
+                Column(Modifier.fillMaxWidth().then(scrolls).padding(horizontal = Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // O49: little time left: a slim line, no number, no alarm colour.
+                    slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
+                    Status(kind, line)
+                    below()
+                }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            // O49: little time left: a slim line, no number, no alarm colour.
-            slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
-            Status(kind, line)
-            below()
-            // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
-            OutlineButton("Back", onBack)
-        }
+        // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
+        Box(Modifier.padding(horizontal = Look.Gap)) { OutlineButton("Back", onBack) }
     }
 }

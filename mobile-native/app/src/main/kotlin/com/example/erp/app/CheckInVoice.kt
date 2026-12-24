@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.example.erp.face.voiceUsage
 
@@ -80,13 +81,15 @@ internal fun QuieterMusic() {
 }
 
 /** The camera's voice: one sentence at a time, a newer one stops the older. Used on the main thread only. */
-internal class CheckInVoice(private val context: Context) {
+internal class CheckInVoice(private val context: Context, private val lifecycle: Lifecycle) {
     private val turns = SpokenTurns()
     internal var player: MediaPlayer? = null
         private set
 
     /** [words] are on the screen now. */
     fun shown(words: String, nowMs: Long) {
+        // A frame still under way when the app went to the back says nothing.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (!turns.due(words, nowMs)) return
         stop()
         // The rule of the voice on a phone with the face files (`Voice.say`), read at every sentence.

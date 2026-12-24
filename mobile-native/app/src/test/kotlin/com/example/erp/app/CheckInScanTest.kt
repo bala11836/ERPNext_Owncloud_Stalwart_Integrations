@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,14 +11,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import com.example.erp.core.Attendance
 import com.example.erp.core.Contrast
 import com.example.erp.core.Cue
 import com.example.erp.core.CueJudge
@@ -37,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,6 +89,11 @@ class CheckInScanTest {
             assertEquals("the step is done: its side is green", setOf(step.name), done.done)
             assertEquals(null, done.step)
         }
+        // Something still to correct after the turn: the words say it, and its side stays green.
+        val dim = scan(Cue.TURN_LEFT, seen = true, problem = "More light, please.")
+        assertEquals(setOf(Step.LEFT.name), dim.done)
+        assertEquals("amber would cover the green side", null, dim.problem)
+        assertEquals("a blink has no side", "More light, please.", scan(Cue.BLINK, seen = true, problem = "More light, please.").problem)
         assertEquals(Step.BLINK_ONCE, scan(Cue.BLINK).step)
         assertEquals(0f, scan(Cue.BLINK).progress)
     }
@@ -117,7 +129,7 @@ class CheckInScanTest {
     private fun page() = compose.setContent {
         ErpTheme(look) {
             Box(Modifier.fillMaxSize().background(Look.Ground)) {
-                CameraPage("Your photo", guide, screenLight = true, slow = 0.4f, StatusKind.INFO, words, {}) { Box(Modifier.fillMaxSize().background(Color.Blue)) }
+                CameraPage("Your photo", guide, screenLight = true, slow = 0.4f, StatusKind.INFO, words, {}, below = { SoundOff() }) { Box(Modifier.fillMaxSize().background(Color.Blue)) }
             }
         }
     }
@@ -162,7 +174,10 @@ class CheckInScanTest {
     @Test fun theArrowIsSeenInFull() = arrowInside()
     @Test @Config(qualifiers = "w320dp-h568dp") fun theArrowIsSeenInFullOnASmallPhone() = arrowInside()
 
-    private fun everyLook(least: Int) {
+    /** [soundOff]: the media volume at 0, so the page also carries the "Sound is off..." line. */
+    private fun everyLook(least: Int, soundOff: Boolean = false) {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, if (soundOff) 0 else 5, 0)
         compose.mainClock.autoAdvance = false
         page()
         for (now in listOf<Palette>(Palettes.LIGHT, Palettes.DARK, Palettes.OUTDOOR)) for ((picture, said) in listOf(
@@ -176,9 +191,23 @@ class CheckInScanTest {
             words = said
             compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithText(said).assertIsDisplayed()
-            compose.onNodeWithText("Back").assertIsDisplayed()
+            val back = compose.onNodeWithText("Back").assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("${now.name}: Back is whole: $back", back.height >= 48.dp && back.bottom <= compose.onRoot().getUnclippedBoundsInRoot().bottom)
+            val what = compose.onNodeWithText(said).getUnclippedBoundsInRoot()
+            assertTrue("${now.name}: \"$said\" is whole: $what, Back $back", what.bottom <= back.top)
+            compose.onAllNodesWithText(Attendance.SOUND_OFF).assertCountEquals(if (soundOff) 1 else 0)
             val ring = compose.onNodeWithContentDescription("Camera").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("${now.name}: the ring is ${ring.height} high", ring.height >= least.dp)
+            if (soundOff && picture.problem == null) { // the hint's sign stands at the top edge
+                val map = compose.onNodeWithContentDescription("Camera").captureToImage().toPixelMap()
+                for (y in listOf(0, map.height - 1)) assertTrue("\"$said\": the ring stays inside its white ground", (0 until map.width).all { map[it, y].toArgb() == Look.ScreenLight.toArgb() })
+            }
+        }
+        if (soundOff) {
+            compose.onNodeWithText(Attendance.SOUND_OFF).performScrollTo()
+            compose.mainClock.advanceTimeBy(1000)
+            val line = compose.onNodeWithText(Attendance.SOUND_OFF).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("the sound-off line can be read to its end: $line", line.bottom <= compose.onNodeWithText("Back").getUnclippedBoundsInRoot().top)
         }
     }
 
@@ -186,6 +215,11 @@ class CheckInScanTest {
     @Test @Config(fontScale = 2.0f) fun thePageAtDoubleFontSize() = everyLook(240)
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2.0f) fun thePageOnASmallPhoneAtDoubleFontSize() = everyLook(140)
     @Test @Config(qualifiers = "w1280dp-h800dp-land", fontScale = 2.0f) fun thePageOnATabletAtDoubleFontSize() = everyLook(300)
+    // Media volume 0 at double font size: the ring keeps 160 dp (164 with its margin), the words scroll, Back stays whole.
+    @Test @Config(fontScale = 2.0f) fun soundOffAtDoubleFontSize() = everyLook(164, soundOff = true)
+    @Test @Config(qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun soundOffOnAShortPhoneAtDoubleFontSize() = everyLook(164, soundOff = true)
+    @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2.0f) fun soundOffOnASmallPhoneAtDoubleFontSize() = everyLook(164, soundOff = true)
+    @Test @Config(qualifiers = "w1280dp-h800dp-land", fontScale = 2.0f) fun soundOffOnATabletAtDoubleFontSize() = everyLook(300, soundOff = true)
 
     /** Off the own check-in the page keeps its plain picture. */
     @Test

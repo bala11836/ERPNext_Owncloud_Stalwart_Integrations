@@ -2248,6 +2248,25 @@ class MobileNativeTests(unittest.TestCase):
         uses = [p.name for p in KOTLIN.parent.rglob('*.kt') if re.search(r'QuieterMusic\(\)|requestAudioFocus', p.read_text(encoding='utf-8'))]
         self.assertEqual(sorted(uses), ['CheckInVoice.kt', 'FaceCamera.kt', 'FaceCheck.kt'])
 
+    def test_the_ring_and_its_voice_are_wired_to_the_own_check_in_only(self):
+        # P381: the camera runs only on a phone, so its wiring is read here; the parts themselves are run in
+        # CheckInScanTest and CheckInVoiceTest.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        for line in (
+            'val voice = remember { if (calm) CheckInVoice(context, owner.lifecycle) else null }',
+            # Quiet at once when the page closes or the app goes to the back.
+            'LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }',
+            'if (calm) implementationMode = PreviewView.ImplementationMode.COMPATIBLE',
+            'scan = if (!calm) null else if (taking) GREEN_RING else scan,',
+            # Nothing is said over the photo being taken.
+            'if (!taking) voice?.shown(words, SystemClock.elapsedRealtime())',
+            'if (calm) SoundOff()',
+        ):
+            self.assertEqual(camera.count(line), 1, line)
+        self.assertRegex(camera, r'if \(calm\) \{\n[^}]*\}\n\s*scan = scanOf\(')
+        for once in ('CheckInVoice(', '.implementationMode', 'implementationMode =', 'scanOf(', '?.shown(', 'RoundScan('):
+            self.assertLessEqual(camera.count(once), 1, once)
+
     def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
         # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
         # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.

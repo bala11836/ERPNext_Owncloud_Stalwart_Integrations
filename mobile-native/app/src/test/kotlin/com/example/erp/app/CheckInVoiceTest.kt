@@ -47,6 +47,27 @@ class CheckInVoiceTest {
 
     private val focus = org.robolectric.Shadows.shadowOf(audio)
 
+    private class Page : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this)
+    }
+
+    /** The app in front. */
+    private fun front() = Page().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
+
+    /** A frame still under way when the app goes to the back starts no sentence; in front again the step is said at once. */
+    @Test
+    fun nothingIsSaidOnceTheAppIsAtTheBack() {
+        val page = front()
+        val voice = CheckInVoice(app, page.lifecycle)
+        page.lifecycle.currentState = Lifecycle.State.CREATED
+        voice.shown("Blink once.", 0)
+        assertNull("at the back", voice.player)
+        page.lifecycle.currentState = Lifecycle.State.STARTED
+        voice.shown("Blink once.", 100)
+        assertNotNull("in front again", voice.player)
+        voice.stop()
+    }
+
     /** What was asked last, given back or not. */
     private fun asked() = focus.lastAudioFocusRequest?.audioFocusRequest
     private fun givenBack() = focus.lastAbandonedAudioFocusRequest
@@ -67,10 +88,7 @@ class CheckInVoiceTest {
 
     @Test
     fun musicComesBackWhenTheAppGoesToTheBack() {
-        val owner = object : LifecycleOwner {
-            override val lifecycle = LifecycleRegistry.createUnsafe(this)
-        }
-        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        val owner = front()
         compose.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) { QuieterMusic() } }
         compose.waitForIdle()
         val first = asked()
@@ -142,7 +160,7 @@ class CheckInVoiceTest {
 
     @Test
     fun oneSentenceAtATimeAndNothingAtMediaVolumeZero() {
-        val voice = CheckInVoice(app)
+        val voice = CheckInVoice(app, front().lifecycle)
         voice.shown("Hold still.", 0)
         assertNull("only shown", voice.player)
         voice.shown("Blink once.", 0)

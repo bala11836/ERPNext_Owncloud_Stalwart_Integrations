@@ -104,8 +104,12 @@ class FaceChecksScreenTest {
             else -> Reply.Answer(404)
         }
     }
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
+    @Volatile
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
+        beforeAnswer(method, args)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("employee" to "EMP-1", "name" to "FFC-1", "state" to "Resolved"))
     }
     /** Q9: what `face_queue_photo` answers (bytes), or its refusal; every ask is counted. */
@@ -665,6 +669,7 @@ class FaceChecksScreenTest {
         Session.open(ByteArray(32) { 7 })
         val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
         try {
+            beforeAnswer = { method, args -> assertTrue(box.keepDecision(method, args, args["request_id"]!!, "eyJ1Ijoi.MEUCIQ")) } // in the outbox before the page has its answer, as Account does
             answers += Reply.NoConnection("timeout", sent = true, kept = true)
             show()
             tap("Taken by Sam Supervisor")
@@ -672,7 +677,6 @@ class FaceChecksScreenTest {
             tap("Reject")
             compose.waitUntil(WAIT_MS) { sent.size == 1 }
             waitFor(com.example.erp.core.SignedDecision.KEPT)
-            assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().size == 1 }
             val before = reads.count { it.first == FaceQueue.PENDING }
             box.forget()
@@ -684,5 +688,42 @@ class FaceChecksScreenTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** The page's own decision, held by the outbox for a moment after a `busy`: its result stays on the page until Back. */
+    @Test
+    fun aDecisionAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        show()
+        tap("Taken by Sam Supervisor")
+        reason("Not this worker.")
+        tap("Reject")
+        busy.finish()
+        shown(FaceQueue.REJECTED)
+        shown("Back to the list")
+        assertEquals(1, sent.size)
+        // A later hold that ends still leads back to the list, read again.
+        val before = reads.count { it.first == FaceQueue.PENDING }
+        busy.laterHold(sent[0].method, sent[0].args)
+        waitFor("Team photos to check")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Team").fetchSemanticsNodes(); reads.count { it.first == FaceQueue.PENDING } > before }
+        absent(FaceQueue.REJECTED)
+    }
+
+    /** The page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: the list, read again. */
+    @Test
+    fun aKeptDecisionTheOutboxFinishedUnseenLeadsBackToAFreshList() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        show()
+        tap("Taken by Sam Supervisor")
+        reason("Not this worker.")
+        tap("Reject")
+        val before = reads.count { it.first == FaceQueue.PENDING }
+        busy.finish()
+        waitFor("Team photos to check")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Team").fetchSemanticsNodes(); reads.count { it.first == FaceQueue.PENDING } > before }
+        absent(com.example.erp.core.SignedDecision.KEPT)
+        assertEquals(1, sent.size)
     }
 }

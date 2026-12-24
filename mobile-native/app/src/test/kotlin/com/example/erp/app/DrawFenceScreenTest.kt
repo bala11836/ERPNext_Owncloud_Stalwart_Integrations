@@ -2,7 +2,11 @@ package com.example.erp.app
 
 import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,9 +29,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -38,7 +46,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -53,6 +64,7 @@ import com.example.erp.core.PlaceRead
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -86,6 +98,7 @@ class DrawFenceScreenTest {
         const val LIMITS = """{"min_area_m2": 100.0, "max_area_m2": 50000000.0, "max_points": 500}"""
         const val LAT = 12.97
         const val LON = 77.59
+        val MIDDLE = LAT + 0.0005 to LON - 0.0005
     }
 
     @get:Rule
@@ -192,15 +205,19 @@ class DrawFenceScreenTest {
     /** Whether the page is open; its own ways out close it. */
     private var pageOpen by mutableStateOf(true)
 
-    /** The stand-in map: one button per place to tap, one that moves corner 1, one that taps corner 2 (taken away). */
-    private class StandIn(private val taps: List<Pair<Double, Double>>) : FenceMap {
+    /**
+     * The stand-in map: one button per place to tap, one that moves corner 1, one that taps corner 2. Its middle is [MIDDLE],
+     * behind the real map's own rule for a tilted view ([tilt], degrees).
+     */
+    private class StandIn(private val taps: List<Pair<Double, Double>>, var tilt: Double = 0.0) : FenceMap {
         override fun ready(context: Context) = true
 
         @Composable
         override fun Show(
             modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
+            middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
+            middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { use(MIDDLE.first, MIDDLE.second) } }
             Column(modifier.verticalScroll(rememberScrollState())) {
                 Text("The phone at ${here?.latitude}")
                 Text("The pin at ${saved?.at?.latitude}, ${saved?.radiusM}")
@@ -247,6 +264,13 @@ class DrawFenceScreenTest {
         reach(compose.onNode(hasText(label, substring = true) and hasClickAction())).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
+    private fun press(words: String) = compose.onNodeWithContentDescription(words).performSemanticsAction(SemanticsActions.OnClick).also { compose.waitForIdle() }
+    /** A button with exactly this word. */
+    private fun word(word: String) = compose.onNodeWithText(word).performSemanticsAction(SemanticsActions.OnClick).also { compose.waitForIdle() }
+    private fun fromMenu(action: String) {
+        press("Menu")
+        tap(action)
+    }
     private fun shown(text: String) {
         waitFor(text)
         reach(compose.onAllNodesWithText(text, substring = true)[0]).assertIsDisplayed()
@@ -267,7 +291,7 @@ class DrawFenceScreenTest {
         shown("The phone at $LAT")
         for (i in places.indices) tap("Map place ${i + 1}")
         shown("Corners: ${places.size}")
-        tap("Close the shape")
+        tap("Done")
     }
 
     private fun proposals() = sent.filter { it.method == DrawnFence.PROPOSE }
@@ -329,11 +353,14 @@ class DrawFenceScreenTest {
 
     @Test
     fun crossingSidesAreRefusedBeforeAnythingIsSigned() {
-        drawAndClose(bowtie)
+        show(StandIn(bowtie))
+        for (i in bowtie.indices) tap("Map place ${i + 1}")
         shown(FenceShape.CROSSES)
         shown("Band 4, wrong")
         assertEquals(0, compose.onAllNodesWithText("The shape is closed.").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Done").assertIsNotEnabled()
         tap("Undo")
+        gone(FenceShape.CROSSES)
         shown("Corners: 3")
         assertTrue(signedDocs.isEmpty() && proposals().isEmpty())
     }
@@ -343,7 +370,7 @@ class DrawFenceScreenTest {
         show(StandIn(square))
         for (i in square.indices) tap("Map place ${i + 1}")
         tap("Drag corner 1")
-        tap("Close the shape")
+        tap("Done")
         compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Yard")
         tap("Save with your fingerprint")
         shown("Saved.")
@@ -556,10 +583,9 @@ class DrawFenceScreenTest {
     @Test
     fun theCreditAndThePhotoDateAreOnTheMap() {
         show(StandIn(square))
-        shown("Copernicus Sentinel 2026")
+        shown("Contains modified Copernicus Sentinel data 2026")
         shown("Photo from")
         tap("Map data")
-        shown("Contains modified Copernicus Sentinel data 2026") // the whole credit, in the short line's place
         shown(MAP_SOURCES)
         shown(DrawnFence.ROUGH)
         tap("Map place 1")
@@ -581,10 +607,10 @@ class DrawFenceScreenTest {
         shown(MAP_BLOCKS)
         shown(siteMap.credit)
         assertEquals("the photo's date only with the photo", 0, compose.onAllNodesWithText("Photo from", substring = true).fetchSemanticsNodes().size)
-        tap(SHOW_PHOTO)
+        word(SHOW_PHOTO)
         shown("The photo is shown")
         shown("Photo from")
-        tap(SHOW_MAP)
+        word(SHOW_MAP)
         shown("The blocks are shown")
     }
 
@@ -605,7 +631,7 @@ class DrawFenceScreenTest {
         shown("The photo is shown")
         tap("Map data")
         assertEquals(0, compose.onAllNodesWithText(MAP_BLOCKS).fetchSemanticsNodes().size)
-        tap(SHOW_MAP)
+        word(SHOW_MAP)
         shown("The blocks are shown")
     }
 
@@ -616,7 +642,7 @@ class DrawFenceScreenTest {
         @Composable
         override fun Show(
             modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
+            middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) = Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
     }
 
@@ -629,67 +655,100 @@ class DrawFenceScreenTest {
         fun touch(text: String) = reach(compose.onAllNodesWithText(text, substring = true).onFirst()).performTouchInput { click() }.also { compose.waitForIdle() }
         touch(DrawnFence.shortCredit(siteMap.credit))
         compose.onNodeWithText("Site A").performTouchInput { click() }
-        touch("Map data")
         touch(MAP_BLOCKS.take(20))
         // The panel's own rim, beside its words.
         compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(16.dp.toPx(), height - 20.dp.toPx())) }
         compose.waitForIdle()
         shown("Corners: 0")
-        touch("Map data")
         compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), 4.dp.toPx())) }
         shown("Corners: 1")
     }
 
+    /** The credit's panel is under the cross, above the dock and beside the map's own buttons, short or whole. */
+    private fun creditIsClear() {
+        val map = bounds("map")
+        val credit = bounds("credit")
+        val strip = with(compose.density) { mapButtonsStrip(map.height.toDp()).toPx() }
+        val free = with(compose.density) { bounds("cross").inflate(8.dp.toPx()) }
+        assertFalse("clear of the cross and what is around it", credit.overlaps(free) || compose.onNodeWithText("Site A").fetchSemanticsNode().boundsInRoot.overlaps(free))
+        assertTrue("above the dock", credit.bottom <= bounds("dock").top)
+        assertTrue("the buttons' strip stays free", credit.right <= map.right - strip)
+        assertTrue("still to be tapped", credit.height >= with(compose.density) { 48.dp.toPx() } - 1)
+    }
+
     /** With the long credit of a real file (464 characters covered two thirds of the map on a phone, 24 Dec 2026). */
-    @Test
-    @Config(qualifiers = "w384dp-h853dp")
-    fun theCreditIsASmallChipClearOfTheMapsButtons() {
+    private fun theCredit() {
         gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
         show(TouchMap)
-        val short = "Copernicus Sentinel 2026, Microsoft buildings, Copernicus WorldDEM-30 relief"
-        shown(short)
-        val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
-        val chip = compose.onNodeWithText(short).fetchSemanticsNode().boundsInRoot
-        val strip = with(compose.density) { 76.dp.toPx() }
-        assertTrue("the chip takes ${map.bottom - chip.top} of ${map.height} px", map.bottom - chip.top < map.height / 3)
-        assertTrue("the buttons' strip stays free", chip.right <= map.right - strip)
+        val sentence = "Contains modified Copernicus Sentinel data 2026"
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(sentence).fetchSemanticsNodes().isNotEmpty() }
+        creditIsClear()
+        assertEquals("the whole sentence without scrolling", 0f, compose.onNodeWithTag("credit").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
+        nothingCutOff()
         wholeCreditCanBeRead(realCredit)
         tap("Map data")
-        shown(short)
+        compose.onNodeWithText(sentence).assertIsDisplayed()
+        // Also once the dock is small.
+        compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), height * 0.6f)) }
+        shown("Corners: 1")
+        creditIsClear()
     }
 
     @Test
-    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
-    fun theWholeCreditCanBeReadAtDoubleFontSize() {
-        gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
-        show(TouchMap)
-        wholeCreditCanBeRead(realCredit)
-    }
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun theCreditIsASmallPanelClearOfEverything() = theCredit()
 
-    /** A credit with a part the app does not know is on the map whole, without a tap; the buttons stay. */
     @Test
-    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
-    fun aCreditTheAppDoesNotKnowIsShownWhole() {
-        gotMaps += withBuildings().copy(map = siteMap.copy(credit = "$realCredit; Another source"))
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun theCreditAtDoubleFontSize() = theCredit()
+
+    /** A credit without the Sentinel sentence is on the map whole, without a tap, and still covers nothing. */
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun aCreditWithoutTheSentenceIsShownWhole() = anotherCredit(realCredit.substringAfter("; "))
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun aCreditWithoutTheSentenceIsShownWholeAtDoubleFontSize() = anotherCredit(realCredit.substringAfter("; "))
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun aMiddlingCreditIsShownWhole() = anotherCredit(realCredit.substringAfter("; ").take(131).trim())
+
+    private fun anotherCredit(other: String) {
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = other))
         show(TouchMap)
-        shown("$realCredit; Another source")
-        wholeCreditCanBeRead("$realCredit; Another source")
+        shown(other)
+        creditIsClear()
+        wholeCreditCanBeRead(other)
     }
 
-    /** "Map data" opens the whole credit at its first line; scrolled to the end, the last line under it shows and the buttons are still there. */
+    /** "Map data" opens the whole credit at its first line, covering nothing; scrolled to the end, the last line shows. */
     private fun wholeCreditCanBeRead(credit: String) {
         tap("Map data")
-        val box = compose.onNodeWithTag("credit").fetchSemanticsNode()
-        val words = compose.onNodeWithText(credit)
-        assertEquals("starts at the first line", box.positionInRoot.y, words.fetchSemanticsNode().positionInRoot.y, 1f)
-        assertTrue("room for a few lines: ${box.size.height}", box.size.height >= with(compose.density) { 96.dp.toPx() })
-        val end = box.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
-        compose.onNodeWithTag("credit").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, end) }
-        compose.waitForIdle()
-        val last = compose.onNodeWithText(MAP_BLOCKS).fetchSemanticsNode()
-        assertEquals("scrolled to the end", box.positionInRoot.y + box.size.height, last.positionInRoot.y + last.size.height, 2f)
-        shown(MAP_SOURCES)
-        for (button in listOf("Map data", SHOW_PHOTO)) compose.onNodeWithText(button).assertIsDisplayed()
+        creditIsClear()
+        val box = bounds("credit")
+        fun line(words: String) = compose.onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("starts at the first line", box.top + with(compose.density) { 8.dp.toPx() }, line(credit).positionInRoot.y, 2f)
+        assertTrue("room for a few lines: ${box.height}", box.height >= with(compose.density) { 96.dp.toPx() })
+        val panel = compose.onNodeWithTag("credit")
+        // At its first line and at its end: whole lines only, the last one too.
+        val end = panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+        for (at in listOf(0f, end)) {
+            panel.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, at) }
+            compose.waitForIdle()
+            val words = line(credit)
+            val laid = mutableListOf<TextLayoutResult>().also { words.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+            val top = words.config[SemanticsProperties.VerticalScrollAxisRange].value()
+            val bottom = top + words.size.height
+            for (i in 0 until laid.lineCount) {
+                val out = laid.getLineBottom(i) <= top + 4 || laid.getLineTop(i) >= bottom - 4
+                assertTrue("line $i of the credit is cut", out || (laid.getLineTop(i) >= top - 4 && laid.getLineBottom(i) <= bottom + 4))
+            }
+            if (at == end) assertEquals("the last line", laid.getLineBottom(laid.lineCount - 1), bottom, 2f)
+        }
+        for (more in listOf(MAP_SOURCES, MAP_BLOCKS)) line(more)
+        compose.onNodeWithText("Map data", useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** As the map-maker writes it (464 characters). */
@@ -698,25 +757,240 @@ class DrawFenceScreenTest {
         "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
         "delegation do not incur any liability for any use of the Copernicus WorldDEM-30"
 
-    private fun roomForTheMap() {
-        gotMaps += withBuildings()
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    /** The buttons of the dock with their whole words, on the screen without scrolling, side by side or in two rows. */
+    private fun buttons(vararg words: String) = words.forEach { compose.onNodeWithText(it).assertIsDisplayed() }.also { nothingCutOff() }
+
+    /** Every text on the page has the room it needs (the site's own name may be shortened on one line at the usual sizes). */
+    private fun nothingCutOff() {
+        for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()) {
+            val laid = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(laid)
+            val it = laid.single()
+            val words = it.layoutInput.text.text
+            assertTrue("cut off: $words", it.getLineBottom(it.lineCount - 1) <= it.size.height + 1 && !it.isLineEllipsized(it.lineCount - 1))
+            for (line in 0 until it.lineCount - 1) {
+                val end = it.getLineEnd(line)
+                assertFalse("broken inside a word: $words", words[end - 1].isLetterOrDigit() && words[end].isLetterOrDigit())
+            }
+        }
+    }
+
+    /** On the MD's phone (720x1600 at 300 dpi): the map's share of the page at the start and once drawing, and what stands where. */
+    private fun fullScreen(atStart: Double, drawing: Double) {
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
         show(TouchMap)
-        shown(DRAW_HOW)
-        val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
-        val steps = compose.onNodeWithTag("steps").fetchSemanticsNode().boundsInRoot
-        assertEquals("the map's share of the height", 0.62, (map.height / (map.height + steps.height)).toDouble(), 0.01)
-        assertEquals("the steps right under the map", map.bottom, steps.top, 1f)
-        // The last button of the steps is still reached by scrolling.
-        compose.onNodeWithText("Remove the saved map from this phone").performScrollTo().assertIsDisplayed()
+        waitFor(DRAW_HOW)
+        val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
+        fun share() = (bounds("map").height / root.height).toDouble()
+        assertTrue("at the start: ${share()}", share() >= atStart)
+        assertEquals("from the top", 0f, bounds("map").top, 1f)
+        // The count and what is missing, without scrolling.
+        for (said in listOf("Corners: 0", "A fence needs at least 3 corners before it can be closed.")) compose.onNodeWithText(said).assertIsDisplayed()
+        shown(DrawnFence.ROUGH)
+        buttons("Undo", "Add corner", "Done")
+        compose.onNodeWithText("Undo").assertIsNotEnabled()
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        val touch = { compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), height * 0.6f)) } }
+        touch()
+        shown("Corners: 1")
+        gone(DRAW_HOW)
+        shown("A fence needs at least 3 corners before it can be closed.")
+        assertTrue("while drawing: ${share()}", share() >= drawing)
+        val map = bounds("map")
+        val dock = bounds("dock")
+        assertEquals("the dock right under the map, never over it", map.bottom, dock.top, 1f)
+        assertEquals("the dock at the bottom", root.bottom, dock.bottom, 1f)
+        assertEquals("the cross in the middle", map.center.x, bounds("cross").center.x, 1f)
+        assertEquals("the cross in the middle", map.center.y, bounds("cross").center.y, 1f)
+        creditIsClear()
+        for (said in listOf("Corners: 1", "A fence needs at least 3 corners before it can be closed.")) compose.onNodeWithText(said).assertIsDisplayed()
+        tapTargets("full screen")
+        press("Menu")
+        for (action in listOf("Clear", "Walk the edge instead", "Remove the saved map from this phone")) compose.onNodeWithText(action).assertIsDisplayed()
+        nothingCutOff()
     }
 
     @Test
-    @Config(qualifiers = "w384dp-h853dp")
-    fun theMapHasTheLargerShareOfAPhone() = roomForTheMap()
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun theMapFillsAPhone() = fullScreen(atStart = 0.6, drawing = 0.75)
 
     @Test
-    @Config(qualifiers = "w384dp-h853dp", fontScale = 2.0f)
-    fun theStepsScrollUnderTheMapAtDoubleFontSize() = roomForTheMap()
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun theMapFillsAPhoneAtDoubleFontSize() = fullScreen(atStart = 0.5, drawing = 0.55)
+
+    /** The cross marks the place that Add corner takes: a corner at the middle of the map, and Undo takes it away. */
+    @Test
+    fun addCornerPutsACornerUnderTheCross() {
+        show(StandIn(square))
+        shown(DRAW_CROSS)
+        compose.onNodeWithTag("cross").assertIsDisplayed()
+        tap("Add corner")
+        shown("Corners: 1")
+        for (i in 0 until 3) tap("Map place ${i + 2}")
+        tap("Done")
+        compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Yard")
+        tap("Save with your fingerprint")
+        shown("Saved.")
+        val first = JSONArray(proposals().single().args["points"]).getJSONObject(0)
+        assertEquals(MIDDLE.first, first.getDouble("latitude"), 1e-9)
+        assertEquals(MIDDLE.second, first.getDouble("longitude"), 1e-9)
+    }
+
+    /** On a tilted map Add corner and Move change nothing: the map turns flat first, the next tap counts. */
+    @Test
+    fun onATiltedMapNoCornerChanges() {
+        val map = StandIn(square, tilt = 45.0)
+        show(map)
+        tap("Add corner")
+        shown("Corners: 0")
+        assertEquals("flat now", 0.0, map.tilt, 0.0)
+        tap("Add corner")
+        shown("Corners: 1")
+        tap("Map place 2")
+        tap("Tap corner 2")
+        map.tilt = 45.0
+        tap("Move")
+        assertEquals("flat now", 0.0, map.tilt, 0.0)
+        shown(drawMove(2)) // still picked, still where it was
+        tap("Move")
+        gone(drawMove(2))
+        shown("Corners: 2")
+    }
+
+    private fun aPickedCorner() {
+        show(StandIn(square))
+        for (i in square.indices) tap("Map place ${i + 1}")
+        tap("Tap corner 2")
+        shown(drawMove(2))
+        buttons("Delete corner 2", "Move", "Cancel")
+        tapTargets("picked")
+        for (other in listOf("Undo", "Add corner", "Done")) assertEquals(other, 0, compose.onAllNodesWithText(other).fetchSemanticsNodes().size)
+        tap("Cancel")
+        shown("Corners: 4")
+        buttons("Undo", "Add corner", "Done")
+        tap("Tap corner 2")
+        tap("Move")
+        buttons("Undo", "Add corner", "Done")
+        tap("Undo")
+        tap("Tap corner 2")
+        tap("Delete corner 2")
+        shown("Corners: 3")
+    }
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun aPickedCornerHasItsOwnRow() = aPickedCorner()
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun aPickedCornerHasItsOwnRowsAtDoubleFontSize() = aPickedCorner()
+
+    /** After Done the sheet: the name, the empty reason, the note, the signature; Back or "Change the shape" leads to the same corners. */
+    private fun theSheet() {
+        show(StandIn(square), mayDecide = true)
+        for (i in square.indices) tap("Map place ${i + 1}")
+        tap("Done")
+        shown("The shape is closed.")
+        assertTrue("the shape stays in sight", bounds("dock").height <= compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot.height * 0.56f)
+        shown("Band 4") // the map with the shape
+        val top = compose.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("room for the shape between the top row and the credit", bounds("credit").top - top >= with(compose.density) { 64.dp.toPx() })
+        assertEquals("the credit's sentence whole", 0f, compose.onNodeWithTag("credit").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
+        assertEquals("nothing to add now", 0, compose.onAllNodes(hasTestTag("cross") or hasText("Add corner")).fetchSemanticsNodes().size)
+        shown(Zones.REASON_OPTIONAL)
+        assertEquals("the reason starts empty", listOf("", ""), compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config[SemanticsProperties.EditableText].text })
+        shown(DrawnFence.CONFIRM_ON_SITE)
+        reach(compose.onNodeWithText("Save with your fingerprint")).assertIsNotEnabled()
+        reach(compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true))).performTextInput("Yard")
+        nothingCutOff()
+        compose.runOnUiThread { backs!!.onBackPressed() }
+        shown("Corners: 4")
+        shown("Add corner")
+        tap("Done")
+        tap("Change the shape")
+        shown("Corners: 4")
+        tap("Done")
+        shown("Yard")
+        tap("Save with your fingerprint")
+        shown("Saved.")
+        assertEquals(square.map { DrawnFence.corner(it.first, it.second) }, JSONArray(proposals().single().args["points"]).let { a -> a.indices().map { FenceShape.Corner(a.getJSONObject(it).getDouble("latitude"), a.getJSONObject(it).getDouble("longitude")) } })
+    }
+
+    private fun JSONArray.indices() = 0 until length()
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun theSheetKeepsTheCorners() = theSheet()
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun theSheetKeepsTheCornersAtDoubleFontSize() = theSheet()
+
+    /** A kept fence the server refused comes back closed; it can still be changed. */
+    @Test
+    fun aRefusedKeptFenceCanBeChanged() {
+        stored = JSONObject().put("draw-request-0001", kept("SITE-A", "Yard", emptyMap()).put("refused", DrawnFence.REFUSED)).toString()
+        show(StandIn(square))
+        shown(DrawnFence.REFUSED)
+        tap("Change the shape")
+        tap("Tap corner 2")
+        tap("Delete corner 2")
+        shown("Corners: 3")
+    }
+
+    /** From 840 dp: the words and buttons at the left (40 %), the same clean map at the right (60 %). */
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun onATabletTheMapKeepsItsSide() {
+        gotMaps += withBuildings()
+        show(TouchMap)
+        shown(DRAW_HOW)
+        val map = bounds("map")
+        val root = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals("the map's share", 0.6, (map.width / root.width).toDouble(), 0.01)
+        assertEquals("its full height", root.height, map.height, 1f)
+        buttons("Undo", "Add corner", "Done")
+        assertTrue(compose.onNodeWithText("Done").fetchSemanticsNode().boundsInRoot.right <= map.left)
+        compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(4.dp.toPx(), height * 0.4f)) }
+        shown("Corners: 1")
+        shown(DRAW_HOW)
+        press("Menu")
+        tap("Walk the edge instead")
+        assertEquals(1, walked)
+    }
+
+    /** The phone turned: the app redraws itself (the manifest's `configChanges`), and the drawing is still there. */
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi")
+    fun theDrawingSurvivesATurnOfThePhone() {
+        val upright = IntSize(720, 1600)
+        var window by mutableStateOf(upright)
+        val map = StandIn(square)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize get() = window
+                }
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
+                    DrawFencePage(server, "SITE-A", "Site A", place, map = map, onWalk = {}, onBack = {})
+                }
+            }
+        }
+        for (i in 0 until 3) tap("Map place ${i + 1}")
+        assertEquals("upright: the dock under the map", 1, compose.onAllNodes(hasTestTag("dock")).fetchSemanticsNodes().size)
+        compose.runOnIdle { window = IntSize(1600, 720) }
+        compose.waitForIdle()
+        assertEquals("lying down: beside it", 0, compose.onAllNodes(hasTestTag("dock")).fetchSemanticsNodes().size)
+        shown("Corners: 3")
+        compose.runOnIdle { window = upright }
+        shown("Corners: 3")
+        tap("Done")
+        shown("The shape is closed.")
+    }
 
     @Test
     fun aSiteWithoutAMapOffersTheWalk() {
@@ -744,19 +1018,23 @@ class DrawFenceScreenTest {
         show(StandIn(square))
         for (i in 0 until 3) tap("Map place ${i + 1}")
         tap("Tap corner 2")
-        shown("Corners: 3")
+        shown("Corners: 3") // a tap on a corner takes nothing away
         tap("Delete corner 2")
         shown("Corners: 2")
-        tap("Clear")
+        fromMenu("Clear")
         shown("Corners: 0")
-        tap("Undo")
-        shown("Corners: 2")
+        // One Undo per step, the deleted corner too.
+        for (corners in listOf(2, 3, 2, 1, 0)) {
+            tap("Undo")
+            shown("Corners: $corners")
+        }
     }
 
     @Test
     fun theSavedMapCanBeRemoved() {
         show(StandIn(square))
-        tap("Remove the saved map from this phone")
+        shown(DRAW_HOW)
+        fromMenu("Remove the saved map from this phone")
         compose.waitUntil(WAIT_MS) { "remove SITE-A" in mapCalls }
     }
 
@@ -813,6 +1091,43 @@ class DrawFenceScreenTest {
         shown(DrawnFence.HERE_OFF_MAP)
         phoneSays = fix()
         gone(DrawnFence.HERE_OFF_MAP)
+    }
+
+    /** Only the approximate place allowed: the page says that the precise one is needed, not that nothing is allowed. */
+    @Test
+    fun anApproximatePlaceIsSaidAsSuch() {
+        org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        phoneSays = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED)
+        show(StandIn(square))
+        shown(DrawnFence.HERE_ROUGH_ONLY)
+        assertEquals(0, compose.onAllNodesWithText("not allowed", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** The app left while the phone's own location question is open: back on the page its answer is still heard. */
+    @Test
+    fun theLocationQuestionLeftOpenIsStillAnswered() {
+        val asked = mutableListOf<Int>()
+        val phone = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { asked += requestCode }
+        }
+        val owner = object : ActivityResultRegistryOwner { override val activityResultRegistry = phone }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalActivityResultRegistryOwner provides owner) {
+                    DrawFencePage(server, "SITE-A", "Site A", rememberPhoneSenses().place, map = StandIn(square), onWalk = {}, onBack = {})
+                }
+            }
+        }
+        tap("Where am I")
+        shown("Finding your location…")
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        assertEquals("one question", 1, asked.size)
+        compose.runOnIdle { phone.dispatchResult(asked.single(), mapOf(android.Manifest.permission.ACCESS_FINE_LOCATION to false)) }
+        gone("Finding your location…")
+        shown("No location: the app is not allowed to read it.")
     }
 
     /** A refusal is the person's to change: asked again by a tap only, never by itself, also not after the background. */
@@ -875,10 +1190,10 @@ class DrawFenceScreenTest {
     }
 
     @Test
-    fun theBarComesBackWithTheWalk() = barComesBack { tap("Walk the edge instead") }
+    fun theBarComesBackWithTheWalk() = barComesBack { fromMenu("Walk the edge instead") }
 
     @Test
-    fun theBarComesBackWhenTheMapIsRemoved() = barComesBack { tap("Remove the saved map from this phone") }
+    fun theBarComesBackWhenTheMapIsRemoved() = barComesBack { fromMenu("Remove the saved map from this phone") }
 
     /** An alert, another place of the app or a sign-out takes the page away without its own Back. */
     @Test
@@ -888,7 +1203,7 @@ class DrawFenceScreenTest {
     @Test
     fun theBarComesBackOnceTheFenceIsSaved() = barComesBack {
         for (i in square.indices) tap("Map place ${i + 1}")
-        tap("Close the shape")
+        tap("Done")
         compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Gate")
         tap("Save with your fingerprint")
         shown(DrawnFence.CONFIRM_ON_SITE)

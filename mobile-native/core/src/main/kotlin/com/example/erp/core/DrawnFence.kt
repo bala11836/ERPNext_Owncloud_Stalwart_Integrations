@@ -20,7 +20,8 @@ import kotlin.math.cos
  * |-----|------------------------------------------------------------|------------------------------------------------------------|
  * | F1  | a tap on the map                                           | a corner at the tap's place (7 decimals), at the end       |
  * | F2  | a corner moved                                             | that corner at its new place, the others as they were      |
- * | F3  | undo                                                       | the drawing before the last change (add, move or close)    |
+ * | F3  | undo                                                       | the drawing before the last change (add, move or close); a |
+ * |     |                                                            | closed shape with nothing before it opens again            |
  * | F4  | close with fewer than 3 corners                            | refused in words, the drawing stays open                   |
  * | F5  | close with two sides crossing                              | refused in words, the drawing stays open                   |
  * | F6  | close with an area below the smallest or above the largest | refused in words (above: the limit in hectares), the       |
@@ -50,7 +51,8 @@ import kotlin.math.cos
  * |     |                                                            | not ready ("The site map is not ready yet.")               |
  * | F18 | the picture's credit                                       | the server's `credit`; none: "Contains modified Copernicus |
  * |     |                                                            | Sentinel data <year of scene_date or made_at>"; on the map |
- * |     |                                                            | one short line, the whole text under "Map data"            |
+ * |     |                                                            | that sentence out of the credit (none in it: the whole     |
+ * |     |                                                            | credit), the whole text under "Map data"                   |
  * | F19 | the margin and the after-drawing line                      | `drawn_zones` `margin_m` said in metres; after saving:     |
  * |     |                                                            | [CONFIRM_ON_SITE]                                          |
  * | F20 | the phone's place on the map                             | a dot only for a real fix, exact to 1 km or better; else   |
@@ -214,8 +216,8 @@ data class Drawing(val corners: List<FenceShape.Corner> = emptyList(), val close
     /** All corners taken away (undo brings them back). */
     fun clear(): Drawing = if (corners.isEmpty()) this else Drawing(emptyList(), false, this)
 
-    /** F3: back to the drawing before the last change. */
-    fun undo(): Drawing = before ?: this
+    /** F3: back to the drawing before the last change; a closed shape with nothing before it (kept on the phone, then refused) opens again. */
+    fun undo(): Drawing = before ?: if (closed) Drawing(corners) else this
 
     val canUndo: Boolean get() = before != null
 
@@ -322,47 +324,10 @@ object DrawnFence {
         ?: ("Contains modified Copernicus Sentinel data" + (day?.trim()?.take(4)?.takeIf { y -> y.length == 4 && y.all(Char::isDigit) }?.let { " $it" } ?: ""))
 
     /**
-     * F18: the credit in one short line for the map itself, naming every source in it; the whole [credit] stands under "Map
-     * data". Only a credit made of nothing but the map-maker's own [SOURCES], word for word, is shortened: with one part
-     * unknown or worded otherwise, or without the Sentinel line, it is shown whole.
+     * F18 (owner, 24 December 2026, #225): what always stands on the map: the Sentinel sentence out of the credit itself, with
+     * its year; the whole [credit] stands under "Map data". A credit without that sentence is shown whole.
      */
-    fun shortCredit(credit: String): String {
-        var rest = credit.trim()
-        val names = mutableListOf<String>()
-        while (true) {
-            val (source, found) = SOURCES.firstNotNullOfOrNull { s -> s.words.matchAt(rest, 0)?.let { s to it } } ?: return credit
-            names += source.name + found.groupValues.getOrNull(1)?.let { " $it" }.orEmpty()
-            rest = rest.substring(found.range.last + 1)
-            if (rest.isEmpty()) break
-            if (!rest.startsWith("; ")) return credit
-            rest = rest.removePrefix("; ")
-        }
-        return if (names.any { it.startsWith(SENTINEL) }) names.joinToString(", ") else credit
-    }
-
-    private class Source(val name: String, val words: Regex)
-
-    private const val SENTINEL = "Copernicus Sentinel"
-
-    /** The credits that tools/site_map/make_site_map.py writes, joined with "; " (the relief's has a ";" of its own), and their short names. */
-    private val SOURCES = listOf(
-        Source(SENTINEL, Regex("Contains modified Copernicus Sentinel data (\\d{4})")),
-        Source("Microsoft buildings", Regex.fromLiteral("Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)")),
-        Source(
-            "Copernicus WorldDEM-30 relief",
-            Regex.fromLiteral(
-                "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS " +
-                    "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
-                    "delegation do not incur any liability for any use of the Copernicus WorldDEM-30",
-            ),
-        ),
-        // From the map-maker's own, separate change; the licence's link may be any (this source names no host).
-        Source("© OpenStreetMap contributors", Regex("Roads, water and green areas: © OpenStreetMap contributors \\(ODbL, [^\\s;()]+\\)")),
-        Source(
-            "Google building heights",
-            Regex("Building heights: adapted from Google Open Buildings 2\\.5D Temporal Dataset \\d{4} \\(CC BY 4\\.0, [^\\s;()]+\\)"),
-        ),
-    )
+    fun shortCredit(credit: String): String = Regex("Contains modified Copernicus Sentinel data \\d{4}").find(credit)?.value ?: credit
 
     /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
     fun marginWords(limits: FenceShape.Limits): String? =
@@ -375,6 +340,7 @@ object DrawnFence {
     private const val HERE_WEAK_M = 50.0
 
     const val HERE_NOT_ALLOWED = "Allow it for this app in the phone's settings."
+    const val HERE_ROUGH_ONLY = "The app may read only an approximate place. Allow the precise location for this app in the phone's settings."
     const val HERE_GO_OUTSIDE = "Go outside or near a window."
     const val HERE_OFF_MAP = "You are outside this map."
 
@@ -405,12 +371,12 @@ object DrawnFence {
         listOf(here?.let { FenceShape.Corner(it.latitude, it.longitude) }, saved?.at).firstOrNull { onMap(map, it) }
             ?: FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
 
-    /** F20: the one line about the phone's place, or null when the dot says it all; [asked]: "Where am I" was tapped. */
-    fun hereLine(map: SiteMap, place: PlaceRead?, asked: Boolean): String? = when (place) {
+    /** F20: the one line about the phone's place, or null when the dot says it all; [asked]: "Where am I" was tapped; [roughOnly]: the approximate place is allowed. */
+    fun hereLine(map: SiteMap, place: PlaceRead?, asked: Boolean, roughOnly: Boolean = false): String? = when (place) {
         null -> Recovery.FINDING.takeIf { asked }
         is PlaceRead.Missing -> when (place.why) {
             NoPlace.LOCATION_OFF -> place.why.line + " " + Recovery.placeWaiting(PlaceNext.SOON, place)
-            NoPlace.PERMISSION_REFUSED -> place.why.line + " " + HERE_NOT_ALLOWED
+            NoPlace.PERMISSION_REFUSED -> if (roughOnly) HERE_ROUGH_ONLY else place.why.line + " " + HERE_NOT_ALLOWED
             else -> place.why.line
         }
         is PlaceRead.Fix -> when {

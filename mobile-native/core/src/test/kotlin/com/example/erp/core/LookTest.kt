@@ -183,6 +183,38 @@ class PaletteTest {
         }
     }
 
+    /** The full-screen drawing page: the panels, buttons, dock and sheet over the map, and the cross in its middle. No new colour. */
+    @Test
+    fun theDrawingPagesPairsAreReadable() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            for ((what, ink, ground) in listOf(
+                Triple("a map button's icon or words", look.text, look.surface),
+                Triple("the hints in the dock", look.muted, look.surface),
+                Triple("a problem in the dock", look.bad, look.surface),
+                Triple("Delete corner", look.bad, look.surface),
+                Triple("the closed shape's line", look.ok, look.surface),
+                Triple("Undo, Move and Cancel", look.accent, look.surface),
+                Triple("a notice in the dock", look.text, look.warnSoft),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(ink, ground) >= strong)
+            assertTrue("${look.name}: Add corner and Done", Contrast.ratio(look.onAccent, look.accent) >= strong)
+            for ((what, edge) in listOf("a panel's edge and the dock's line" to look.line, "Add corner and Done" to look.accent, "Undo with nothing to undo" to look.muted)) {
+                assertTrue("${look.name}: $what on a panel", Contrast.ratio(edge, look.surface) >= 3.0)
+            }
+            // The cross: the text's colour on a casing of the card's. On whatever lies under it, one of the two stands off.
+            assertTrue("${look.name}: the cross on its casing", Contrast.ratio(look.text, look.surface) >= 3.0)
+            val map = MapLook.of(look)
+            for ((where, under) in listOf("the ground" to map.ground, "a block" to map.block, "a road" to map.road, "water" to map.water, "a green area" to map.green)) {
+                assertTrue("${look.name}: the cross on $where", maxOf(Contrast.ratio(look.text, under), Contrast.ratio(look.surface, under)) >= 3.0)
+            }
+            // The photo can be any grey.
+            for (grey in 0L..255L) {
+                val under = grey shl 16 or (grey shl 8) or grey
+                assertTrue("${look.name}: the cross on a photo's grey $grey", maxOf(Contrast.ratio(look.text, under), Contrast.ratio(look.surface, under)) >= 3.0)
+            }
+        }
+    }
+
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */
     @Test
     fun okAndFailedDifferWithoutColour() {

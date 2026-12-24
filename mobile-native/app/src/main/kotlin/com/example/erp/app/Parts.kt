@@ -292,14 +292,15 @@ fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
 
 /** A second, quieter button. [danger] is for an action that takes something away; it never sits beside the main button. */
 @Composable
-fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
-    val ink = if (danger) Look.Bad else Look.Accent
+fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, enabled: Boolean = true) {
+    val ink = if (!enabled) Look.Muted else if (danger) Look.Bad else Look.Accent
     OutlinedButton(
         onClick,
         modifier.fillMaxWidth().heightIn(min = Look.Touch),
+        enabled = enabled,
         shape = RoundedCornerShape(Look.Touch / 2),
-        border = BorderStroke(2.dp, ink),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
+        border = BorderStroke(if (enabled) 2.dp else Look.LineWidth, ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink, disabledContentColor = ink),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
     }

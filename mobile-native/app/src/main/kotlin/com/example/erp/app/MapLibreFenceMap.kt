@@ -11,12 +11,14 @@ import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowColumn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,8 +29,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -62,7 +70,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * code in the designer's M2 styling (spec 13, section 1): the line cased in white (night: the dark page), a light fill,
  * the extra-room band with a dashed edge, a dashed red line while the shape has a problem, 32 dp corner discs (36 dp
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
- * is picked (the page then offers "Delete corner N"). Corners change on the flat view only: there a building is its plain
+ * is picked and comes to the middle, under the page's cross (the page then offers "Delete corner N" and "Move"). Corners change on the flat view only: there a building is its plain
  * outline on the ground, tilted it is a block, and a touch on its roof would land metres behind it. 52 dp zoom, tilt and "Where am I" buttons: no pinch
  * with gloves. The phone's place is a small blue dot in a white disc with a blue rim, and a thin blue ring for how exact it is; the
  * site's saved point is a pin in a round card, its radius a circle of dots.
@@ -261,7 +269,7 @@ internal object MapLibreFenceMap : FenceMap {
     @Composable
     override fun Show(
         modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-        onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
+        middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
     ) {
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -273,6 +281,7 @@ internal object MapLibreFenceMap : FenceMap {
         var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var style by remember { mutableStateOf<Style?>(null) }
         var flat by remember { mutableStateOf(true) }
+        var size by remember { mutableStateOf(IntSize.Zero) }
         // The person moved the map, drew on it, or it opened on the phone's place: it moves by itself no more.
         var settled by remember { mutableStateOf(false) }
         val phone = here?.let { FenceShape.Corner(it.latitude, it.longitude) }
@@ -310,6 +319,10 @@ internal object MapLibreFenceMap : FenceMap {
                     settled = true
                     onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { tap(at.latitude, at.longitude) }
                     true
+                }
+                middle.at = { use ->
+                    settled = true
+                    onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { m.projection.fromScreenLocation(PointF(view.width / 2f, view.height / 2f)).let { use(it.latitude, it.longitude) } }
                 }
                 map = m
             }
@@ -356,7 +369,8 @@ internal object MapLibreFenceMap : FenceMap {
             val box = LatLngBounds.from(site.map.north, site.map.east, site.map.south, site.map.west)
             m.setLatLngBoundsForCameraTarget(box)
             if (style == null) {
-                val at = DrawnFence.opensAt(site.map, here, saved)
+                // On the last corner when there is a drawing already: the phone was turned, or a kept fence came back.
+                val at = shown.corners.lastOrNull() ?: DrawnFence.opensAt(site.map, here, saved)
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(at.latitude, at.longitude)).zoom(16.0).tilt(0.0).build()
             }
             style = null
@@ -377,6 +391,26 @@ internal object MapLibreFenceMap : FenceMap {
             settled = true
             if (shown.corners.isEmpty()) m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))
         }
+        LaunchedEffect(map, picked) {
+            val at = picked?.let { shown.corners.getOrNull(it) } ?: return@LaunchedEffect
+            map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(at.latitude, at.longitude)))
+        }
+        LaunchedEffect(map, drawing.closed, size, if (drawing.closed) middle.covered else 0) {
+            // The closed shape, whole, between the page's top row and the credit, also when the keyboard takes room. Back at the
+            // drawing the room kept for that goes again: the middle of the map is under the cross.
+            val m = map ?: return@LaunchedEffect
+            val dp = view.resources.displayMetrics.density
+            if (!drawing.closed) {
+                if (m.cameraPosition.padding?.any { it != 0.0 } == true) m.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
+            } else {
+                settled = true
+                val top = 92 * dp
+                val foot = middle.covered + 28 * dp
+                if (size.height - top - foot < 48 * dp) return@LaunchedEffect // the keyboard is open: the shape comes back after it
+                val shape = LatLngBounds.Builder().includes(drawing.corners.map { LatLng(it.latitude, it.longitude) }).build()
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(shape, (32 * dp).toInt(), top.toInt(), (32 * dp).toInt(), foot.toInt()))
+            }
+        }
         LaunchedEffect(style, here) { style?.getSourceAs<GeoJsonSource>("here")?.setGeoJson(place(phone, here?.accuracyM)) }
         LaunchedEffect(style, saved) { style?.getSourceAs<GeoJsonSource>("saved")?.setGeoJson(place(saved?.at, saved?.radiusM)) }
         LaunchedEffect(style, drawing, margin, wrong, picked) {
@@ -385,13 +419,14 @@ internal object MapLibreFenceMap : FenceMap {
             s.getSourceAs<GeoJsonSource>("band")?.setGeoJson(band(margin))
         }
         Box(modifier) {
-            AndroidView({ view }, Modifier.matchParentSize())
-            // M2: 52 dp glove buttons on solid panels, 12 dp from the right edge, 10 dp apart.
-            Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MapButton(R.drawable.ic_zoom_in, "Zoom in") { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) }
-                MapButton(R.drawable.ic_zoom_out, "Zoom out") { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) }
-                MapButton(R.drawable.ic_tilt_3d, "Tilt or flat") { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } }
-                MapButton(R.drawable.ic_my_location, "Where am I") {
+            AndroidView({ view }, Modifier.matchParentSize().onSizeChanged { size = it })
+            // M2: 52 dp glove buttons on solid panels, 12 dp from the right edge, 10 dp apart, under the page's top row; on a low
+            // map in two columns ([mapButtonsStrip]). None over a closed shape: it is shown whole, in what room the sheet leaves.
+            if (!drawing.closed) FlowColumn(Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MapButton("Zoom in", R.drawable.ic_zoom_in) { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) }
+                MapButton("Zoom out", R.drawable.ic_zoom_out) { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) }
+                MapButton("Tilt or flat", label = if (flat) "3D" else "2D") { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } }
+                MapButton("Where am I", R.drawable.ic_my_location) {
                     onWhere()
                     if (onIt && here != null) map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))
                 }
@@ -402,13 +437,19 @@ internal object MapLibreFenceMap : FenceMap {
     private fun dist(a: PointF, b: PointF) = kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
 }
 
-/** One 52 dp map button (spec M2): a solid panel with a border, its icon, its words read out. */
+/** The strip at the right edge of a map this high that its buttons take, with 12 dp on each side: no panel of the page goes there. */
+internal fun mapButtonsStrip(height: Dp): Dp = if (height >= 314.dp) 76.dp else 138.dp
+
+/** One 52 dp map button (spec M2): a solid panel with a border, its icon or its [label], its words read out. */
 @Composable
-private fun MapButton(icon: Int, words: String, onClick: () -> Unit) {
+internal fun MapButton(words: String, icon: Int? = null, shape: Shape = RoundedCornerShape(14.dp), label: String = "", onClick: () -> Unit) {
     Surface(
-        onClick = onClick, modifier = Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), color = Look.Surface,
+        onClick = onClick, modifier = Modifier.size(52.dp), shape = shape, color = Look.Surface,
         border = BorderStroke(Look.LineWidth, Look.Line), contentColor = Look.Ink,
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), contentDescription = words, modifier = Modifier.size(24.dp)) }
+        Box(contentAlignment = Alignment.Center) {
+            if (icon != null) Icon(painterResource(icon), contentDescription = words, modifier = Modifier.size(24.dp))
+            else Text(label, Modifier.semantics { contentDescription = words }, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

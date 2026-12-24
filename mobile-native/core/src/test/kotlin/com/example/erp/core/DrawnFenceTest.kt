@@ -62,6 +62,7 @@ class DrawnFenceTest {
         val (closed, problem) = square().close(limits)
         assertNull(problem)
         assertFalse("undo opens a closed fence again", closed.undo().closed)
+        assertEquals("also one kept on the phone, with nothing before it", Drawing(closed.corners), Drawing(closed.corners, closed = true).undo())
         assertFalse(Drawing().canUndo)
     }
 
@@ -283,28 +284,10 @@ class DrawnFenceTest {
 
     /** On the map: one short line naming every source of the credit. The words are those tools/site_map/make_site_map.py writes. */
     @Test
-    fun f18TheShortCreditNamesEverySourceOrIsTheWhole() {
-        val sentinel = "Contains modified Copernicus Sentinel data 2026"
-        assertEquals("Copernicus Sentinel 2026", DrawnFence.shortCredit(sentinel))
-        val buildings = "Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)"
-        assertEquals("Copernicus Sentinel 2026, Microsoft buildings", DrawnFence.shortCredit("$sentinel; $buildings"))
-        val relief = "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS " +
-            "by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by " +
-            "delegation do not incur any liability for any use of the Copernicus WorldDEM-30"
-        val today = "$sentinel; $buildings; $relief"
-        assertEquals("Copernicus Sentinel 2026, Microsoft buildings, Copernicus WorldDEM-30 relief", DrawnFence.shortCredit(today))
-        val streets = "Roads, water and green areas: © OpenStreetMap contributors (ODbL, licence-link)"
-        val heights = "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset 2023 (CC BY 4.0, licence-link)"
-        assertEquals(
-            "Copernicus Sentinel 2026, © OpenStreetMap contributors, Microsoft buildings, Google building heights, Copernicus WorldDEM-30 relief",
-            DrawnFence.shortCredit("$sentinel; $streets; $buildings; $heights; $relief"),
-        )
-        for (
-            other in listOf(
-                "Contains modified Copernicus Sentinel data", "Another picture", "", "$sentinel, processed", buildings, "$sentinel; ", "$today; Another source",
-                "Another source; $today", "$sentinel; Another source; $relief", "$sentinel; ${streets.replace("licence-link", "link; Another source")}", today.replace("Permissive 2.0", "Permissive 3.0"), today.replace("; all rights reserved", ""),
-            )
-        ) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
+    fun f18TheSentinelSentenceOfTheCreditOrTheWhole() {
+        val sentence = "Contains modified Copernicus Sentinel data 2026"
+        for (credit in listOf(sentence, "$sentence; Another source", "Another source; $sentence, processed")) assertEquals(sentence, DrawnFence.shortCredit(credit))
+        for (other in listOf("Contains modified Copernicus Sentinel data", "Another picture", "")) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
     }
 
     private val at = java.time.LocalDateTime.of(2026, 12, 24, 10, 0)
@@ -327,6 +310,10 @@ class DrawnFenceTest {
             assertEquals("No location yet. Go outside or near a window, then try again.", line(fix(100_000.0)))
             assertEquals("Location not exact enough (about 80 m). Go outside or near a window.", line(fix(80.4)))
             assertEquals("This place comes from an app that makes up places, so it is not used.", line(fix(5.0, mock = true)))
+        }
+        for (why in NoPlace.entries) {
+            val line = DrawnFence.hereLine(map, PlaceRead.Missing(why), asked = true, roughOnly = true)
+            assertEquals("$why", why == NoPlace.PERMISSION_REFUSED, line == "The app may read only an approximate place. Allow the precise location for this app in the phone's settings.")
         }
         assertEquals("You are outside this map.", DrawnFence.hereLine(map, fix(5.0, lat = map.north + 1), asked = true))
         assertNull("said only when asked", DrawnFence.hereLine(map, fix(5.0, lat = map.north + 1), asked = false))

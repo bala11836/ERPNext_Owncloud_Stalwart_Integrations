@@ -54,6 +54,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   lock stays within 1 to 30 minutes away, 3 to 10 misses, 1 to 24 hours without a connection.
 - **The lock and the offline window** (owner, 27 November 2026): the fingerprint again after 3 minutes away, 5 misses,
   12 hours without a connection; photos kept offline at most 200 MB and 7 days, of the person's own sites.
+  The time the phone slept counts as time away, measured with clocks nobody can set (24 December 2026).
 - **Fingerprint pages** (P386, 24 December 2026): no page draws a fingerprint to touch. The page names its button; the
   phone's own fingerprint box opens after the tap and shows where the sensor is.
 - **Sign-up** (owner, 27 November 2026): the user name is the full mail address; 6-digit codes by our own mail and

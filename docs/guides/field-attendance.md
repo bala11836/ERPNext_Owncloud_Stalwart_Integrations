@@ -344,7 +344,17 @@ the online face checks went, by day and site or one failed check at a time:
   Field Face Change, Field Face Reregistration, Blocked Face, Field Attendance Exception, App Request.
 - **Calls:** own attendance `self_check_in`, `self_correct`, `self_check_out`, `my_attendance`; team `team`,
   `save_capture`, `submit`, `my_records`, `entry`, `entry_photo`; engineer `verifications`, `verify`; project manager
-  `approvals`, `review`, `review_many`; HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
+  `approvals` (P315: a `has_photo` flag per row, never the photo's path), `review`, `review_many` (P315: a decision
+  per entry, `[{name, revision, decision}]`, the old form unchanged; with the optional `site`, an entry of another site
+  refuses the whole call before any change, `mixed_sites`; an entry decided by someone else first answers `changed`
+  with `decided_by_name` from `refusal()`, which only `review_many` uses: the one-entry `review` refusal does not carry
+  it; an Approve of an entry with a warning is skipped, P332, so in the app's site list a worker with a warning can
+  only be rejected there, and is approved on the single review page; the app keeps a Reject of the list with the
+  entry's revision while that page is open: an entry that changed meanwhile is not approved with the rest, it is shown
+  as changed, before and after the step, never as one to approve; a rejected worker someone else decided meanwhile is
+  named with the same sentence; after the step it names the workers still waiting for their own page. The app locking,
+  or leaving Inbox, closes the list and drops the Rejects chosen in it. A photo check of "No clear face" is a warning
+  too (P315), and the app also keeps an entry out of the step for any value it does not know); HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch
   S-D), `attendance_exception_record_day` (HR records the worked day from the key phone, only while the owner's setting

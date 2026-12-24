@@ -86,7 +86,8 @@ class Safe(context: Context, file: String = FILE) {
             val copies = KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)
             val mail = MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
             val maps = ServerSiteMaps.wipe(context) // b144: the kept site maps and their open copies
-            return emptied && node && photos && copies && mail && maps // P323: each part reports whether it was done
+            val ownFace = com.example.erp.face.OwnFaceKeep.wipe(context) // P349: the person's own face copy goes with the safe (its consent is in it)
+            return emptied && node && photos && copies && mail && maps && ownFace // P323: each part reports whether it was done
         }
 
         /** P323: false when the file could not be emptied. */

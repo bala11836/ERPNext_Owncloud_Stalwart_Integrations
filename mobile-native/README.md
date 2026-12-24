@@ -300,6 +300,31 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
   for later; it never holds up another item.
 
+- **One's own face for a quick hint at check-in** (P349; `core` `OwnFace`, rows OF1-OF16; `app` `face/OwnFaceKeep.kt`):
+  only when the server offers it (`own_face` in bootstrap, the owner's switch `own_face_hint`) and the person said yes
+  on a one-time card on My attendance (the server's sentence, else ours; every text in `OwnFace`). A yes also brings
+  the face files (the P324 model download, Wi-Fi only) to a phone without face work; no hint before they are here.
+  The person's own confirmed face only (the server takes no employee and answers only this app's phone sign-in; another
+  user's answer is refused here too), sealed with the fingerprint's data key in the no-backup folder. It only adds
+  "Looks like you" to one's own check-in; a mismatch shows nothing, never refuses or waits, and nothing it decides is
+  sent: the server's match stays final. Deleted at sign-out, another person, a deactivation, a key erase or new
+  fingerprint (every `PhoneFaces.wipe`; for people with face work also the server's wipe order), every `Safe.wipe`, a new face version, `registered:
+  false`, a no on the card, any ending of the sign-in (the yes stays then), and when the proven time passes
+  `wipe_after_days` (1 to 30): looked at when the app's process starts (`ErpApp`) and whenever its screen comes to the
+  front (`MainActivity.onResume`; both also locked, signed out, without signal or at "update needed"), when a start finds
+  the offline limit passed, at every start answer that lets the person in and at every use. A time that cannot be
+  trusted only locks it. "Remove my face from this phone" on My attendance takes the yes back and the card asks again
+  later. A removal the storage refused is marked by an empty file, holds every fetch and finishes the next time the app starts or comes to the front, with
+  a sentence beside the row until then. A person without face work keeps the plain check-in camera (the last start's role answer,
+  kept in a small plain file); the face engine alone (`FaceKit.engineOnly`, no voice, Kokoro or stores) reads the photo
+  for the hint only. Numbers from two face models are never compared: the app knows its own model (`OwnFace.MODEL_ID`,
+  the server's `model_id`); an answer or a kept copy of another model is not used, silently. When the server changes its
+  model it first says `registered: false`: the copy goes, the yes stays. After the person is registered again the yes is
+  noted as met by another model: no message, card, fetch or download, until the app has a new model, the server a new
+  sentence, or the person signs in anew. Only a copy still held when the other model's answer comes, or found by an
+  updated app, goes together with the yes, and the card asks once more. A yes given without signal can start one
+  download of the model files (Wi-Fi only) before the phone hears of the other model; the next start deletes them.
+
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
   or turn right), takes the selfie only after the camera saw the step done by the one face in the picture (MediaPipe's
@@ -1654,7 +1679,7 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
 job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
-edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
+edit, and with Gradle's downloads and Robolectric's pinned Android jars kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
 fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
 **No silent skip** (`checkSkippedTests`, part of `checkAll`, P312): it reads the test reports and fails when a test was

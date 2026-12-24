@@ -1066,6 +1066,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`act`, a signed decision, `X-Signed-Decision`), one request ID; the server keeps each request ID, so a lost answer is
   kept and sent again by itself (SignedDecision SD6) and the page says so while it is kept (SD13). Receivers (A5) were
   already on the phone (below).
+- **Confirm a change from the computer** (P364, part 3; `core` `ComputerChange`, `app` `ComputerChangeScreen.kt`; owner and
+  MD, 22 Dec 2026): under More, group Admin, and under Settings of the start page, for the admin on the phone that holds
+  their key, where the start answer's `contract` has the calls (`ComputerChanges.CONTRACTS`). The QR reader below takes only
+  a computer's change here (`ERP-CHANGE:1:` and an ID); a sign-in code is refused. The change is read with the app's own
+  sign-in (`computer_change`) and shown on the settings change's own page: the setting, Now, After, the reason and when it
+  was started; one fingerprint signs exactly that (`admin_setting_set` with `computer_request`). It is read once more just
+  before the fingerprint, never kept in the outbox (SignedDecision SD20), and asked again by the open page after a lost
+  answer, with the same request ID. "Not me" (`computer_change_stop`) stops it without a fingerprint and leads to "Sign out
+  other devices". No alert, link or other app opens it; no screenshot in any build.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
@@ -1451,7 +1460,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec 2026):
   ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no photo
   taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is left;
-  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
+  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on. (The
+  admin's change from the computer uses the same reader with its own kind of code, also where this route is off.)
   A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (the owner's P173, AppKey
   PK34); the fingerprint question adds "Only if you just scanned the code on the computer in front of you."
   Tightened after an outside review (9 Dec, b66): **no key is ever made on this route** (makeCredential gets CTAP

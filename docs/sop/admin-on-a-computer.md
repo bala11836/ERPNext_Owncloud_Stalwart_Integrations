@@ -2,6 +2,8 @@
 
 *Draft, applies when built (P364): the server part is there; the computer's page and the phone's screens follow.*
 
+*The phone's part is built (P364, part 3): see "On the phone" below.*
+
 **Purpose:** let an admin read the admin lists and prepare a settings change at a desk, while every change is still
 confirmed on the admin's own key phone.
 
@@ -20,6 +22,17 @@ confirmed on the admin's own key phone.
 The code works for a few minutes (`computer_change_minutes`, 5 by default, 2 to 10, set by the owner) and once. You must
 have checked in today, as for every approval.
 
+## On the phone
+1. More, Admin, "Confirm a change from the computer" (also on the admin's start page, under Settings). The row is there only
+   on your key phone.
+2. Point the camera at the code on the computer.
+3. Read "Change this setting?": the setting, Now, After, the reason typed on the computer, and when it was started on which
+   computer sign-in.
+4. "Confirm with fingerprint", or "Not me". After "Not me" tap "End all other sign-ins" if you do not know who was at the
+   computer.
+5. It needs signal the whole time. Stay on the page until it says "Saved.": after "No answer yet" it asks again by itself,
+   but only while the page is open. The computer also shows if it was saved.
+
 ## Rules
 - Never scan a code somebody sends you or shows you on another computer. A code from another person's account is refused
   on your phone, and the try is written down.
@@ -37,6 +50,11 @@ written once an hour).
 ## When it goes wrong
 - **"This code does not work any more":** it was used, cancelled or too old. Show a new code on the computer.
 - **"The computer was signed out":** sign in there again and start again.
+- **"This is not a code for a change":** you scanned another code, for example a sign-in code. On the computer, open the
+  settings page and press Show the code.
+- **"Another person's account started this change":** nothing was changed. Do not confirm for others; ask who showed you the
+  code.
+- **"This needs signal":** nothing was signed or changed. Do it again where there is signal, while the code still works.
 - **"It was changed by someone else since you opened it":** nothing was saved. Look at the new value first.
 - **"The setting was not saved the way you saw it":** nothing was changed. Scan the code again; if it comes back, tell the
   owner which setting it was.

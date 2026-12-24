@@ -259,6 +259,9 @@ phone, sees the setting, "now" and "after", the reason and where it was started,
 taps "Not me". Only then is the setting saved. This page describes the server part; the computer's page and the
 phone's screens are later pull requests of P364; until then there is no screen for it.
 
+**On the phone (part 3, built):** More, Admin, "Confirm a change from the computer" opens the camera for the computer's
+code, then the page "Change this setting?". The row is there for the admin on the key phone only.
+
 **Logic.**
 - **These calls save no setting from the computer.** The Desk's own settings pages are another way: an admin's computer
   sign-in can still save there without the phone until the last part of P364 closes them. `computer_change_start` tries
@@ -296,6 +299,11 @@ phone's screens are later pull requests of P364; until then there is no screen f
   computer sign-in with the passkey gets is read on the test site first (SOP below).
 - **"Not me"** (`computer_change_stop`) cancels the change, also one that has run out, and tells every owner (ERP notice
   and mail) and the admin alert inbox (critical) without a name or a value. It needs no fingerprint: it only stops.
+- **The app** (`core` `ComputerChange.kt`, `app` `ComputerChangeScreen.kt`) opens this page from its own row and nothing
+  else. It reads the change again just before the fingerprint, so without signal, or once the change is gone, nothing is
+  signed. It never keeps the change to send it later: after a lost answer the open page asks again by itself with the
+  same request ID and signature. "Not me" is asked again the same way, then the page leads to "End all other sign-ins".
+  A computer's sign-in code scanned there is refused; no screenshot of these pages is possible.
 - **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
   another person's phone, or with other values than those started, is written there too (`computer-change: ...`),

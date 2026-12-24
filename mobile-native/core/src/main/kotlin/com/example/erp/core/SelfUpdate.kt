@@ -57,6 +57,12 @@ package com.example.erp.core
  * | U31 | too old to go on, no release the app can check             | today's line, or that the new one is not ready; no button   |
  * | U32 | Android's own window or settings page                      | opened by a tap only; one that does not open is FAILED      |
  * | U33 | the first opening after an update of this app's own        | said once, until OK                                         |
+ * | U34 | Android has the file and does not answer ([ANSWER_MS])     | OFFER again, for the person's tap; a late answer still counts |
+ * | U35 | another file waits for the app's one place for big files   | given up at the next megabyte, then on from there; while the |
+ * |     | (core Lanes L12), or has it                                | update waits itself, the download's own row, with "Stop"    |
+ * | U36 | sign-out, another person, every other wipe                 | the download stops; the folder and what is kept of it go    |
+ * | U37 | a start answer that offers nothing, no run on its way      | a left-over folder is deleted                               |
+ * | U38 | a test build named to a release, or the other way round    | nothing offered                                             |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */
@@ -82,7 +88,13 @@ object SelfUpdate {
     /** ponytail: test builds are about 291 MB, the release about 162 MB; raise it if a build ever grows past it. */
     const val MAX_BYTES = 500_000_000L
 
-    /** U10: the waits before each next try while nothing arrives; any arrived byte starts them again. */
+    /** U34: how long Android may take to answer after it got the file. */
+    const val ANSWER_MS = 180_000L
+
+    /** U10: only a request that brought this many bytes starts the waits again, so a bad link cannot use up the page's limit. */
+    const val PROGRESS = 1_000_000L
+
+    /** U10: the waits before each next try. */
     val RETRY_MS = longArrayOf(2_000, 4_000, 8_000, 15_000, 30_000)
 
     /** U20: how long sending may take before the person is asked, and how often it is looked at. */
@@ -95,10 +107,9 @@ object SelfUpdate {
         UpdateStep.REDIRECTED, UpdateStep.TOO_BIG,
     )
 
-    /** How long the app rests before it asks again by itself: a busy or failing server is left alone longer. */
+    /** How long the app rests before it asks again by itself: the page allows one address 300 requests an hour. */
     fun restMs(step: UpdateStep): Long = when (step) {
-        UpdateStep.SERVER, UpdateStep.TOO_MANY, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG -> 600_000L
-        UpdateStep.LOST -> 180_000L
+        UpdateStep.LOST, UpdateStep.SERVER, UpdateStep.TOO_MANY, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG -> 600_000L
         else -> 0L
     }
 
@@ -119,6 +130,8 @@ object SelfUpdate {
     fun offer(appVersion: String, latest: String?, sha256: String?, minimum: String?, server: String): UpdateOffer? {
         val version = latest?.trim()?.takeIf { it.length <= 40 } ?: return null
         val sum = sha256?.trim()?.lowercase()?.takeIf(SHA256::matches) ?: return null
+        // A test build is updated by a test build only, and a release by a release.
+        if (("-test" in appVersion) != ("-test" in version)) return null
         if (!server.startsWith("https://") || !SignIn.newerRelease(appVersion, version)) return null
         return UpdateOffer(version, sum, SignIn.mustUpdate(appVersion, minimum))
     }
@@ -145,16 +158,19 @@ object SelfUpdate {
     }
 
     /**
-     * U15 to U19: null when the file may be handed to Android. [sha256] is the file's own; [file] null: Android could not
-     * read it. Every signer must be the installed app's, no more and no fewer.
+     * U15 to U19: null when the file may be handed to Android. [sha256] is the file's own; a file with another one is
+     * never given to Android's reader ([read]; null: Android could not read it). Every signer must be the installed
+     * app's, no more and no fewer.
      */
-    fun problem(file: ApkFacts?, installed: ApkFacts, sha256: String, offer: UpdateOffer): UpdateStep? = when {
-        sha256 != offer.sha256 -> UpdateStep.NOT_THE_RELEASE
-        file == null -> UpdateStep.UNREADABLE
-        file.packageName != installed.packageName -> UpdateStep.OTHER_APP
-        file.signers.isEmpty() || file.signers != installed.signers -> UpdateStep.OTHER_KEY
-        file.versionCode <= installed.versionCode -> UpdateStep.NOT_NEWER
-        else -> null
+    fun problem(sha256: String, offer: UpdateOffer, installed: ApkFacts, read: () -> ApkFacts?): UpdateStep? {
+        if (sha256 != offer.sha256) return UpdateStep.NOT_THE_RELEASE
+        val file = read() ?: return UpdateStep.UNREADABLE
+        return when {
+            file.packageName != installed.packageName -> UpdateStep.OTHER_APP
+            file.signers.isEmpty() || file.signers != installed.signers -> UpdateStep.OTHER_KEY
+            file.versionCode <= installed.versionCode -> UpdateStep.NOT_NEWER
+            else -> null
+        }
     }
 }
 

@@ -18,6 +18,8 @@ class SelfUpdateTest {
     private fun offer(app: String = "1.0.1", latest: String? = "1.0.2", sha: String? = sum, minimum: String? = "0.0.0", at: String = server) =
         SelfUpdate.offer(app, latest, sha, minimum, at)
 
+    private fun problem(file: ApkFacts?, installed: ApkFacts, sha256: String, offer: UpdateOffer) = SelfUpdate.problem(sha256, offer, installed) { file }
+
     @Test
     fun u1_aNewerReleaseIsOfferedAndRequiredBelowTheMinimum() {
         assertEquals(release, offer())
@@ -32,6 +34,13 @@ class SelfUpdateTest {
     fun u2_nothingNewerIsNotOffered() {
         for (latest in listOf("1.0.1", "1.0.0", null, "", "latest", "1.0", "1.0.2+" + "a".repeat(40))) assertNull("$latest", offer(latest = latest))
         assertNull(offer(app = "1.0.0-test.100513263", latest = "1.0.0-test.100512930"))
+    }
+
+    @Test
+    fun u38_aTestBuildAndAReleaseNeverReplaceEachOther() {
+        assertNull("a release is not offered a test build", offer(app = "1.0.1", latest = "1.0.2-test.100513263"))
+        assertNull("a test build is not offered a release", offer(app = "1.0.1-test.100513263", latest = "1.0.2"))
+        assertEquals("1.0.2-test.5", offer(app = "1.0.1-test.4", latest = "1.0.2-test.5")?.version)
     }
 
     @Test
@@ -71,22 +80,22 @@ class SelfUpdateTest {
 
     @Test
     fun u15_anotherSha256IsRefusedWhateverElseIsRight() {
-        assertNull(SelfUpdate.problem(newer, ours, sum, release))
-        assertEquals(UpdateStep.NOT_THE_RELEASE, SelfUpdate.problem(newer, ours, "b".repeat(64), release))
-        assertEquals("checked first", UpdateStep.NOT_THE_RELEASE, SelfUpdate.problem(null, ours, "b".repeat(64), release))
+        assertNull(problem(newer, ours, sum, release))
+        assertEquals(UpdateStep.NOT_THE_RELEASE, problem(newer, ours, "b".repeat(64), release))
+        assertEquals("Android's reader never gets such a file", UpdateStep.NOT_THE_RELEASE, SelfUpdate.problem("b".repeat(64), release, ours) { error("read") })
     }
 
     @Test
-    fun u16_aFileAndroidCannotReadIsRefused() = assertEquals(UpdateStep.UNREADABLE, SelfUpdate.problem(null, ours, sum, release))
+    fun u16_aFileAndroidCannotReadIsRefused() = assertEquals(UpdateStep.UNREADABLE, problem(null, ours, sum, release))
 
     @Test
     fun u17_anotherPackageIsRefused() =
-        assertEquals(UpdateStep.OTHER_APP, SelfUpdate.problem(newer.copy(packageName = "com.example.other"), ours, sum, release))
+        assertEquals(UpdateStep.OTHER_APP, problem(newer.copy(packageName = "com.example.other"), ours, sum, release))
 
     @Test
     fun u18_everySignerMustBeTheInstalledAppsOwn() {
         val d = "d".repeat(64)
-        fun check(file: Set<String>, app: Set<String>) = SelfUpdate.problem(newer.copy(signers = file), ours.copy(signers = app), sum, release)
+        fun check(file: Set<String>, app: Set<String>) = problem(newer.copy(signers = file), ours.copy(signers = app), sum, release)
         assertEquals("another", UpdateStep.OTHER_KEY, check(setOf(d), setOf(key)))
         assertEquals("one more", UpdateStep.OTHER_KEY, check(setOf(key, d), setOf(key)))
         assertEquals("one fewer", UpdateStep.OTHER_KEY, check(setOf(key), setOf(key, d)))
@@ -96,8 +105,8 @@ class SelfUpdateTest {
 
     @Test
     fun u19_aVersionCodeNotHigherIsRefused() {
-        assertEquals(UpdateStep.NOT_NEWER, SelfUpdate.problem(ours, ours, sum, release))
-        assertEquals(UpdateStep.NOT_NEWER, SelfUpdate.problem(ours.copy(versionCode = 10000), ours, sum, release))
+        assertEquals(UpdateStep.NOT_NEWER, problem(ours, ours, sum, release))
+        assertEquals(UpdateStep.NOT_NEWER, problem(ours.copy(versionCode = 10000), ours, sum, release))
     }
 
     @Test
@@ -180,6 +189,6 @@ class SelfUpdateTest {
             setOf(UpdateStep.OFFER, UpdateStep.ALLOW, UpdateStep.ASK_DATA, UpdateStep.LOST, UpdateStep.SERVER, UpdateStep.TOO_MANY, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG),
             SelfUpdate.BY_ITSELF,
         )
-        assertTrue("a full or failing download page is left alone for ten minutes", SelfUpdate.restMs(UpdateStep.TOO_MANY) == 600_000L && SelfUpdate.restMs(UpdateStep.SERVER) == 600_000L)
+        assertTrue("a full or failing download page is left alone for ten minutes", SelfUpdate.restMs(UpdateStep.TOO_MANY) == 600_000L && SelfUpdate.restMs(UpdateStep.SERVER) == 600_000L && SelfUpdate.restMs(UpdateStep.LOST) == 600_000L)
     }
 }

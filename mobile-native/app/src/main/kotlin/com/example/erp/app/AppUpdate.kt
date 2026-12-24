@@ -9,6 +9,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +87,12 @@ internal object AppUpdate {
     /** The session whose answer counts. Null in a fresh process: the answer started it, so it is the last one's. */
     @Volatile private var session: Int? = null
 
+    /** U34: when Android got the file, on the phone's steady clock. */
+    @Volatile internal var handedAt = 0L
+
+    /** U36: a wipe came during the run: what the run still writes goes when it ends. */
+    @Volatile private var wiped = false
+
     /** How often the update failed at the end since the last one that went in: the second time the page's address is offered too. */
     var failures by mutableIntStateOf(0)
         private set
@@ -118,12 +125,14 @@ internal object AppUpdate {
     fun start(context: Context, http: HttpTransport, offer: UpdateOffer, work: UnsentWork, mobileData: Boolean = false, anyway: Boolean = false) {
         if (!running.compareAndSet(false, true)) return
         stopped = false
+        wiped = false
         val app = context.applicationContext
         want(app, offer)
         worker.execute {
             try {
                 run(app, http, offer, work, mobileData, anyway)?.let { ended(app, it) }
             } finally {
+                if (wiped) forget(app)
                 running.set(false)
             }
         }
@@ -152,6 +161,21 @@ internal object AppUpdate {
     fun installed(context: Context) {
         if (dir(context).exists()) displaySettings(context).edit { putBoolean(DONE, true) }
         forget(context)
+    }
+
+    /** U36: with every wipe of the account (sign-out, another person): nothing of a begun update stays. False: something did. */
+    @SuppressLint("UseKtx") // the suggested form hides whether it was written
+    fun wipe(context: Context): Boolean {
+        wiped = true
+        stopped = true
+        session = NO_SESSION
+        forget(context)
+        return displaySettings(context).edit().remove(WANTED).remove(SIZE).remove(DONE).remove(UpdateDesk.LATER).commit() && !dir(context).exists()
+    }
+
+    /** U37: a start answer offers nothing: a part left over goes, unless a run or Android's question is still on. */
+    fun tidy(context: Context) {
+        if (!busy && now.value.step != UpdateStep.HANDED && now.value.step != UpdateStep.ASKED && dir(context).exists()) forget(context)
     }
 
     fun forget(context: Context) {
@@ -198,7 +222,7 @@ internal object AppUpdate {
             fetch(app, http, file, work, mobileData, phone, pause)?.let { return it }
             now.value = UpdateNow(UpdateStep.CHECKING)
         }
-        SelfUpdate.problem(phone.read(app, file), phone.installed(app), sum(), offer)?.let { return UpdateNow(it) }
+        SelfUpdate.problem(sum(), offer, phone.installed(app)) { phone.read(app, file) }?.let { return UpdateNow(it) }
         if (!anyway) unsent(work, pause)?.let { return it }
         if (stopped) return UpdateNow(UpdateStep.OFFER)
         if (!phone.mayInstall(app)) return UpdateNow(UpdateStep.ALLOW)
@@ -210,7 +234,13 @@ internal object AppUpdate {
             phone.abandon(app)
             return UpdateNow(UpdateStep.NOT_THE_RELEASE)
         }
+        // U36: a wipe while the file was given: Android is not asked.
+        if (stopped) {
+            phone.abandon(app)
+            return UpdateNow(UpdateStep.OFFER)
+        }
         session = id
+        handedAt = SystemClock.elapsedRealtime()
         phone.commit(app, id)
         return null
     }
@@ -223,23 +253,29 @@ internal object AppUpdate {
         while (!stopped) {
             val from = file.length()
             var end: UpdateNow? = null
-            val got = APP_LANES.big(work.sending) {
-                http.release(file) { done, total ->
-                    val need = SelfUpdate.spaceNeeded(total - done, total)
-                    if (size != total) displaySettings(app).edit { putLong(SIZE, total) }
-                    size = total
-                    end = when {
-                        stopped -> UpdateNow(UpdateStep.OFFER)
-                        total > SelfUpdate.MAX_BYTES -> UpdateNow(UpdateStep.TOO_BIG)
-                        phone.metered(app) && !mobileData -> UpdateNow(UpdateStep.ASK_DATA, done, total)
-                        done < total && phone.free(dir(app)) < need -> UpdateNow(UpdateStep.NO_ROOM, total = need)
-                        else -> null
-                    }
-                    if (end == null) now.value = UpdateNow(UpdateStep.DOWNLOADING, done, total)
-                    end == null
+            // U35: what this request is ended for although nothing is wrong: another file waits, or only the size was asked.
+            var gave = false
+            // The size is not known and another file has the place: asked before the file itself, so the wait can say it.
+            val sizeOnly = size == 0L && APP_LANES.bigTaken
+            val more = { done: Long, total: Long ->
+                val need = SelfUpdate.spaceNeeded(total - done, total)
+                if (size != total) displaySettings(app).edit { putLong(SIZE, total) }
+                size = total
+                end = when {
+                    stopped -> UpdateNow(UpdateStep.OFFER)
+                    total > SelfUpdate.MAX_BYTES -> UpdateNow(UpdateStep.TOO_BIG)
+                    done < total && phone.metered(app) && !mobileData -> UpdateNow(UpdateStep.ASK_DATA, done, total)
+                    done < total && phone.free(dir(app)) < need -> UpdateNow(UpdateStep.NO_ROOM, total = need)
+                    else -> null
                 }
+                if (end == null) now.value = UpdateNow(UpdateStep.DOWNLOADING, done, total)
+                gave = end == null && (sizeOnly || (done > from && done < total && APP_LANES.bigWanted))
+                end == null && !gave
             }
+            if (size > 0) now.value = UpdateNow(UpdateStep.DOWNLOADING, from, size)
+            val got = (if (sizeOnly) http.release(file, more) else APP_LANES.bigWhile({ !stopped }, work.sending) { http.release(file, more) }) ?: break
             end?.let { return it }
+            if (gave) continue
             when (got) {
                 Fetched.Whole -> return null
                 Fetched.Damaged -> return UpdateNow(UpdateStep.DAMAGED)
@@ -252,7 +288,7 @@ internal object AppUpdate {
                 is Fetched.Refused -> return UpdateNow(SelfUpdate.refused(got.status))
                 is Fetched.Unsafe -> return UpdateNow(if (got.clock) UpdateStep.CLOCK else UpdateStep.UNSAFE)
                 is Fetched.Lost -> {
-                    if (file.length() > from) tries = 0
+                    if (file.length() - from >= SelfUpdate.PROGRESS) tries = 0
                     if (tries == SelfUpdate.RETRY_MS.size) return UpdateNow(UpdateStep.LOST, file.length(), size)
                     now.value = UpdateNow(UpdateStep.WAITING, file.length(), size)
                     wait(SelfUpdate.RETRY_MS[tries++], pause) { !stopped }

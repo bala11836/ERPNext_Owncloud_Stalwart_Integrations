@@ -13,6 +13,8 @@ import java.net.ServerSocket
 import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -24,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** P384: the self-update's paths (core SelfUpdate, U rows) against a pretend server on this computer and a pretend phone. */
@@ -193,7 +196,70 @@ class AppUpdateTest {
             assertTrue(s.requests[2].contains("Range: bytes=1900000-"))
         }
         assertArrayEquals(apk, phone.given)
-        assertEquals("each arrived byte starts the waits again", 4_000L, waits.sum())
+        assertEquals("1 MB and more starts the waits again, less does not", 6_000L, waits.sum())
+    }
+
+    @Test
+    fun u10_aBadLinkThatBringsALittleEachTimeStopsAfterItsTries() {
+        Pretend(*Array(8) { n -> if (n == 0) whole(cut = 300_000) else rest(n * 300_000, cut = 300_000) }).use { s ->
+            assertEquals(UpdateNow(UpdateStep.LOST, 1_800_000, size), run(s, Phone()))
+            assertEquals("not one request for each arrived byte", 1 + SelfUpdate.RETRY_MS.size, s.requests.size)
+        }
+    }
+
+    /** The server's file in steps of 1 MB, without a network; [at] is told before each. */
+    private inner class Steps(val at: (Long) -> Unit = {}) : HttpTransport("https" + "://erp.example.com") {
+        val from = CopyOnWriteArrayList<Long>()
+        override fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
+            from += part.length()
+            while (true) {
+                val have = part.length()
+                at(have)
+                if (have == size) return Fetched.Whole
+                if (!more(have, size)) return Fetched.Lost("stopped")
+                part.appendBytes(apk.copyOfRange(have.toInt(), minOf(have + 1_000_000, size).toInt()))
+            }
+        }
+    }
+
+    @Test
+    fun u35_anotherFileThatWaitsGetsThePlaceAndTheUpdateGoesOnFromThere() {
+        var other: Thread? = null
+        var seen = -1L
+        val http = Steps { have ->
+            if (have == 1_000_000L && other == null) {
+                other = thread { APP_LANES.big({ false }) { seen = file.length() } }
+                until { APP_LANES.bigWanted }
+            }
+        }
+        val phone = Phone()
+        assertNull(AppUpdate.run(app, http, offer, none, phone = phone, pause = { waits += it }))
+        other!!.join(10_000)
+        assertEquals("served in the middle of the update", 1_000_000L, seen)
+        assertEquals("not from the start again", listOf(0L, 1_000_000L), http.from)
+        assertTrue("no lost signal: no wait", waits.isEmpty())
+        assertArrayEquals(apk, phone.given)
+    }
+
+    @Test
+    fun u35_whileAnotherFileHasThePlaceTheDownloadsOwnRowIsShownAndStopEndsIt() {
+        val gate = CountDownLatch(1)
+        val other = thread { APP_LANES.big({ false }) { gate.await(30, TimeUnit.SECONDS) } }
+        try {
+            until { APP_LANES.bigTaken }
+            val http = Steps()
+            var end: UpdateNow? = null
+            val update = thread { end = AppUpdate.run(app, http, offer, none, phone = Phone(), pause = {}) }
+            until { AppUpdate.now.value == UpdateNow(UpdateStep.DOWNLOADING, 0, size) && http.from.size == 1 }
+            assertEquals("only the size was asked", 0L, file.length())
+            AppUpdate.stop(app)
+            update.join(10_000)
+            assertEquals(UpdateNow(UpdateStep.OFFER), end)
+            assertEquals("nothing more was asked", 1, http.from.size)
+        } finally {
+            gate.countDown()
+            other.join(10_000)
+        }
     }
 
     @Test
@@ -295,8 +361,12 @@ class AppUpdateTest {
 
     @Test
     fun u15_anotherFileThanTheOwnersIsDeletedAndNeverGivenToAndroid() {
-        val phone = Phone()
-        Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(s, phone)) }
+        val phone = object : UpdatePhone by Phone() {
+            val did = CopyOnWriteArrayList<String>()
+            override fun abandon(app: Context) { did += "abandon" }
+            override fun read(app: Context, file: File) = error("Android's reader got another file")
+        }
+        Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), AppUpdate.run(app, s.http, offer, none, phone = phone, pause = {})) }
         assertFalse(file.exists())
         assertEquals(listOf("abandon"), phone.did)
     }
@@ -405,6 +475,67 @@ class AppUpdateTest {
         }
         Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.run(app, s.http, offer, none, phone = phone, pause = {})) }
         assertTrue("${file.length()}", file.length() in 1_000_000 until size)
+    }
+
+    private val entries = listOf("update-wanted", "update-size", AppUpdate.DONE, UpdateDesk.LATER)
+
+    private fun leave() = displaySettings(app).edit().putString("update-wanted", offer.sha256).putLong("update-size", 9).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).commit()
+
+    @Test
+    fun u36_aWipeStopsTheDownloadAndLeavesNothingOfIt() {
+        leave()
+        part(1000)
+        displaySettings(app).edit().putBoolean("outdoor-test", true).commit()
+        assertTrue(AppUpdate.wipe(app))
+        assertFalse(file.parentFile!!.exists())
+        for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+        assertTrue("the phone's own settings stay", displaySettings(app).contains("outdoor-test"))
+        displaySettings(app).edit().clear().commit()
+        // In the middle of a download: it ends, and what it still wrote goes too.
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        val began = CountDownLatch(1)
+        val wiped = CountDownLatch(1)
+        val http = object : HttpTransport("https" + "://erp.example.com") {
+            override fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
+                began.countDown()
+                wiped.await(10, TimeUnit.SECONDS)
+                part.parentFile!!.mkdirs()
+                part.writeBytes(ByteArray(10))
+                return if (more(10, size)) error("it went on after the wipe") else Fetched.Lost("stopped")
+            }
+        }
+        AppUpdate.start(app, http, offer, none, mobileData = true)
+        assertTrue(began.await(10, TimeUnit.SECONDS))
+        AppUpdate.wipe(app)
+        wiped.countDown()
+        until { !AppUpdate.busy }
+        assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
+        assertFalse(file.parentFile!!.exists())
+        for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
+    @Test
+    fun u36_aWipeWhileAndroidGetsTheFileAsksNobody() {
+        part(apk.size)
+        val phone = object : UpdatePhone by Phone() {
+            override fun stage(app: Context, file: File) = (7 to sha(file.readBytes())).also { AppUpdate.wipe(app) }
+            override fun commit(app: Context, session: Int) = error("nothing may be installed")
+        }
+        assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.run(app, nowhere(), offer, none, phone = phone, pause = {}))
+    }
+
+    @Test
+    fun u37_aLeftOverGoesButNotWhileAndroidHasTheFile() {
+        for (step in listOf(UpdateStep.HANDED, UpdateStep.ASKED)) {
+            part(1000)
+            AppUpdate.now.value = UpdateNow(step)
+            AppUpdate.tidy(app)
+            assertTrue("$step", file.exists())
+        }
+        AppUpdate.now.value = UpdateNow(UpdateStep.LOST)
+        AppUpdate.tidy(app)
+        assertFalse(file.parentFile!!.exists())
+        assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
     }
 
     @Test

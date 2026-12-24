@@ -48,7 +48,9 @@ class UpdateDesk(
     var news by mutableStateOf<UpdateNews?>(null)
     private var later by mutableLongStateOf(prefs.getLong(LATER, -1))
     private var settingOpened by mutableStateOf(false)
-    private var mobileData = false
+
+    /** The release whose download may use mobile data: a yes is for that one only. */
+    private var mobileFor: String? = null
     private var beganAt = 0L
 
     /** The app was updated since it was last opened: said until the person's OK. */
@@ -76,7 +78,7 @@ class UpdateDesk(
             UpdateTap.NOW -> go(anyway = AppUpdate.now.value.step == UpdateStep.UNSENT)
             UpdateTap.GO_ON, UpdateTap.AGAIN, UpdateTap.WAIT -> go()
             UpdateTap.MOBILE -> {
-                mobileData = true
+                mobileFor = news?.offer?.sha256
                 go()
             }
             UpdateTap.WIFI -> putOff()
@@ -102,7 +104,7 @@ class UpdateDesk(
     }
 
     private fun stop() {
-        mobileData = false
+        mobileFor = null
         AppUpdate.stop(context)
     }
 
@@ -114,12 +116,15 @@ class UpdateDesk(
     private fun go(anyway: Boolean = false) {
         val offer = news?.offer ?: return
         beganAt = SystemClock.elapsedRealtime()
-        begin(offer, mobileData, anyway)
+        begin(offer, offer.sha256 == mobileFor, anyway)
     }
 
     /** At every return to the front and once a minute while the app is there: an update the person began goes on (U11). */
     fun goOn() {
         updated = prefs.getBoolean(AppUpdate.DONE, false) // Android may tell it only after the app was opened again
+        later = prefs.getLong(LATER, -1) // gone with a wipe
+        // U34: Android has the file and says nothing.
+        if (AppUpdate.now.value.step == UpdateStep.HANDED && !AppUpdate.busy && SystemClock.elapsedRealtime() - AppUpdate.handedAt >= SelfUpdate.ANSWER_MS) AppUpdate.stop(context)
         val offer = news?.offer ?: return
         val step = AppUpdate.now.value.step
         if (AppUpdate.busy || step !in SelfUpdate.BY_ITSELF || !AppUpdate.wanted(context, offer)) return

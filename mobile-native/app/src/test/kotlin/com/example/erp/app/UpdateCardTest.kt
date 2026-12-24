@@ -2,6 +2,8 @@ package com.example.erp.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,7 @@ import com.example.erp.core.Maker
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
+import com.example.erp.core.SelfUpdate
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.UpdateNews
@@ -194,6 +197,28 @@ class UpdateCardTest {
         metered = true
         desk.tap(UpdateTap.MOBILE)
         assertEquals("begun mobile", begun.last())
+        // The yes was for that release only.
+        val next = UpdateOffer("1.0.3", "b".repeat(64))
+        desk.news = UpdateNews(next, line, page)
+        desk.tap(UpdateTap.NOW)
+        assertEquals("another release asks again", "begun", begun.last())
+    }
+
+    @Test
+    fun whenAndroidSaysNothingForThreeMinutesUpdateNowComesBack() {
+        val desk = desk()
+        step(UpdateStep.HANDED)
+        AppUpdate.handedAt = SystemClock.elapsedRealtime()
+        desk.goOn()
+        assertEquals("not too soon", UpdateStep.HANDED, AppUpdate.now.value.step)
+        AppUpdate.handedAt -= SelfUpdate.ANSWER_MS
+        desk.goOn()
+        assertTrue(UpdateTap.NOW in desk.said(AppUpdate.now.value)!!.taps)
+        assertTrue("nothing begins by itself", begun.isEmpty())
+        // Android's question comes late: it still counts.
+        val window = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        AppUpdate.answered(app, -1, PackageInstaller.STATUS_PENDING_USER_ACTION, window)
+        assertEquals(UpdateStep.ASKED, AppUpdate.now.value.step)
     }
 
     @Test

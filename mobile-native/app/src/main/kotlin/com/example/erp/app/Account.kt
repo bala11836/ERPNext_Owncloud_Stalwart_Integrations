@@ -1185,6 +1185,7 @@ class Account(
             (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
         if (who != null) update = SelfUpdate.news(answer, appVersion, config.server) // P384
+        if (firstHand && who != null && update?.offer == null) AppUpdate.tidy(app)
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
             is Start.Update -> show(Door.Update(start.have, start.need))

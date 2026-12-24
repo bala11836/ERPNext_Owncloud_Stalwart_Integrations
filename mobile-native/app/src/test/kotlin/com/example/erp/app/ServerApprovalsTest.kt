@@ -283,7 +283,12 @@ class ServerApprovalsTest {
         waitFor("Title of")
     }
 
-    private fun look() = reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+    /** Waited for first: Inbox's own row says "Title of" too, so [openItem] can be back before the item is drawn. */
+    private fun look() {
+        val tick = hasText("I have looked at everything above", substring = true) and hasClickAction()
+        until("the tick of \"I have looked\"") { compose.onAllNodes(tick).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(tick)).performClick()
+    }
 
     private fun approve() {
         look()

@@ -21,10 +21,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.BorderStroke
@@ -47,7 +48,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Alerts
@@ -200,7 +200,7 @@ class RingActivity : ComponentActivity() {
 
 /**
  * The page itself, apart from the phone, so it can be drawn and measured in a test. b132: the designer's H7: the vault's
- * gradient as the canvas, a 64 dp emblem with the ringing bell, the fixed words (24 sp), one quiet line, and at the foot
+ * gradient as the canvas, a small plain bell (32 dp, P386), the fixed words (24 sp), one quiet line, and at the foot
  * "Open it" (56 dp, the vault's button) and "Remind me in 2 hours" (56 dp, outlined in the vault's words). After
  * "Remind me" ([ringsAgain] set) the buttons give way to one pill, "Will ring again at 15:40", for three seconds.
  */
@@ -218,9 +218,7 @@ fun RingPage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(64.dp).background(Look.VaultChip, RoundedCornerShape(20.dp)).border(Look.LineWidth, Look.OnVaultChip, RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_bell_ring), contentDescription = null, modifier = Modifier.size(32.dp), tint = Look.OnVaultChip)
-                }
+                Icon(painterResource(R.drawable.ic_bell_ring), contentDescription = null, modifier = Modifier.size(32.dp), tint = Look.OnVault) // P386: small and plain, no button
                 Text(words, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium, color = Look.OnVault, textAlign = TextAlign.Center)
                 val how = if (oneThing) "Approve, Reject and Delegate open it in the app, behind its lock. You see it before you decide." else "Open the app to see it, behind its lock."
                 Text(how, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted, textAlign = TextAlign.Center)

@@ -680,6 +680,8 @@ discussion that led to a decision is not repeated here.
 - **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
   the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
+  Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
+  24 December 2026 (#225, 8032500598)).
 - **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the
   first page of site setup and the admin's start page can be pictured in a test build, to check them on a phone. A real build
   keeps every page off screenshots as before; so does a test build for all other such pages.

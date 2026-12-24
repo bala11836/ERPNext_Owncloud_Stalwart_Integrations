@@ -43,12 +43,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.Area
 import com.example.erp.core.Drawing
 import com.example.erp.core.DrawnFence
 import com.example.erp.core.FenceShape
 import com.example.erp.core.MapLook
+import com.example.erp.core.MapTouch
 import com.example.erp.core.Palette
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Spot
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -103,7 +106,7 @@ internal object MapLibreFenceMap : FenceMap {
     private const val FLAT = 1.0
     internal fun isFlat(tilt: Double) = tilt < FLAT
 
-    /** A touch that would change a corner: on the flat view it does ([change]); on a tilted one the map turns flat instead. */
+    /** The page's button for the middle of the map: on the flat view it changes a corner ([change]); a tilted one turns flat instead. */
     internal fun onFlat(tilt: Double, flatten: () -> Unit, change: () -> Unit) = if (isFlat(tilt)) change() else flatten()
 
     /** A line's width that grows with the zoom: [far] at zoom 13 to [near] (a number, or one by the road's class) at [to]. */
@@ -127,9 +130,10 @@ internal object MapLibreFenceMap : FenceMap {
     /**
      * The style: the site's picture and the blocks (one of them shown, [show]), then the band, the fence and the corners
      * in the colours of [look]. The edge lies under the blocks, so a tilted block hides the edge behind it; the engine
-     * draws every layer after the blocks on top of them.
+     * draws every layer after the blocks on top of them. The sources of [given] are left out: they come with their shapes. Filled
+     * later instead, the engine would call the still empty picture complete.
      */
-    internal fun styleJson(file: java.io.File, look: Palette): String {
+    internal fun styleJson(file: java.io.File, look: Palette, given: Set<String> = emptySet()): String {
         val map = MapLook.of(look)
         val outdoor = look.name == "outdoor"
         val dark = look.name == "dark"
@@ -203,15 +207,17 @@ internal object MapLibreFenceMap : FenceMap {
             )
         val sources = JSONObject()
             .put("site", JSONObject().put("type", "raster").put("url", "pmtiles://file://" + file.absolutePath).put("tileSize", 256))
-            .put("green", JSONObject().put("type", "geojson").put("data", empty()))
-            .put("water", JSONObject().put("type", "geojson").put("data", empty()))
-            .put("roads", JSONObject().put("type", "geojson").put("data", empty()))
-            .put("blocks", JSONObject().put("type", "geojson").put("data", empty()))
             .put("band", JSONObject().put("type", "geojson").put("data", empty()))
             .put("saved", JSONObject().put("type", "geojson").put("data", empty()))
             .put("here", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
+        for (source in listOf("green", "water", "roads", "blocks") - given) sources.put(source, JSONObject().put("type", "geojson").put("data", empty()))
         return JSONObject().put("version", 8).put("light", light()).put("sources", sources).put("layers", layers).toString()
+    }
+
+    /** The file's own shapes by the source that draws them. */
+    private fun given(site: SiteMapGot.Ready): Map<String, String> = site.shapes.let { all ->
+        listOf("green" to all?.green, "water" to all?.water, "roads" to all?.roads, "blocks" to all?.buildings).mapNotNull { (source, shape) -> shape?.let { source to it } }.toMap()
     }
 
     /** One light from the south-west, high up, fixed to the ground: walls that face different ways differ, at every look at the map. */
@@ -313,21 +319,48 @@ internal object MapLibreFenceMap : FenceMap {
             lifecycle.addObserver(watch)
             onDispose {
                 lifecycle.removeObserver(watch)
+                middle.gone()
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
                 if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
                 view.onDestroy()
             }
         }
+        val ringed by rememberUpdatedState(picked)
+        val touch = remember { MapTouch(24 * view.resources.displayMetrics.density) }
+        fun act(m: MapLibreMap, what: MapTouch.Act, x: Float = 0f, y: Float = 0f) {
+            if (!middle.drawn) return
+            when (what) {
+                MapTouch.Act.Nothing -> Unit
+                MapTouch.Act.Flatten -> m.animateCamera(CameraUpdateFactory.tiltTo(0.0))
+                is MapTouch.Act.Add -> tap(what.place.latitude, what.place.longitude)
+                is MapTouch.Act.Pick -> pick(what.corner)
+                is MapTouch.Act.Drop -> m.projection.fromScreenLocation(PointF(x, y)).let { move(what.corner, it.latitude, it.longitude) }
+            }
+        }
+        // The sources whose shapes are still being read; null: none handed over yet. [whole]: the last picture had everything.
+        var waits by remember { mutableStateOf<Set<String>?>(null) }
+        var whole by remember { mutableStateOf(false) }
         LaunchedEffect(view) {
+            // Drawn completely once: a whole picture after all the file's shapes arrived in it (the engine reads them on the side).
+            view.addOnSourceChangedListener { source ->
+                waits?.takeIf { source in it }?.let {
+                    waits = it - source
+                    whole = false
+                }
+            }
+            view.addOnDidFinishRenderingFrameListener { full, _, _ ->
+                whole = full
+                if (whole && waits?.isEmpty() == true) middle.drawn = true
+            }
             view.getMapAsync { m ->
+                if (view.isDestroyed) return@getMapAsync
                 m.uiSettings.isLogoEnabled = false
                 m.uiSettings.isAttributionEnabled = false // the page shows the picture's credit itself, always
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.addOnCameraMoveListener { flat = isFlat(m.cameraPosition.tilt) }
                 m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) settled = true }
-                m.addOnMapClickListener { at ->
-                    settled = true
-                    onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { tap(at.latitude, at.longitude) }
+                m.addOnMapClickListener { _ ->
+                    act(m, touch.tap())
                     true
                 }
                 middle.at = { use ->
@@ -337,40 +370,27 @@ internal object MapLibreFenceMap : FenceMap {
                 map = m
             }
             // On the flat view, a corner's touch box (48 dp across): dragged, the corner moves; tapped, it is picked. Elsewhere the map
-            // pans and a tap adds a corner.
-            val handle = 24 * view.resources.displayMetrics.density
-            var held = -1
-            var down: PointF? = null
-            var dragged = false
+            // pans and a tap adds a corner. The rules are core [MapTouch]'s.
             view.setOnTouchListener { v, e ->
                 val m = map ?: return@setOnTouchListener false
-                fun at(i: Int) = m.projection.toScreenLocation(LatLng(shown.corners[i].latitude, shown.corners[i].longitude))
+                val finger = Spot(e.x, e.y)
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        val here = PointF(e.x, e.y)
-                        held = if (shown.closed || !isFlat(m.cameraPosition.tilt)) -1 else shown.corners.indices.minByOrNull { dist(at(it), here) }?.takeIf { dist(at(it), here) <= handle } ?: -1
-                        down = here
-                        dragged = false
-                        held >= 0
+                        settled = true
+                        val corners = if (shown.closed) emptyList() else shown.corners.map { c -> m.projection.toScreenLocation(LatLng(c.latitude, c.longitude)).let { Spot(it.x, it.y) } }
+                        val place = m.projection.fromScreenLocation(PointF(e.x, e.y)).let { FenceShape.Corner(it.latitude, it.longitude) }
+                        touch.down(finger, place, isFlat(m.cameraPosition.tilt), corners, ringed, Spot(v.width / 2f, v.height / 2f))
                     }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (held < 0) return@setOnTouchListener false
-                        if (dist(down ?: PointF(e.x, e.y), PointF(e.x, e.y)) > handle / 3) dragged = true
-                        true
-                    }
+                    MotionEvent.ACTION_MOVE -> touch.holds.also { touch.move(finger) }
                     MotionEvent.ACTION_UP -> {
-                        if (held < 0) return@setOnTouchListener false
-                        val i = held
-                        held = -1
+                        if (!touch.holds) return@setOnTouchListener false
                         v.performClick()
-                        // Tilted while the finger was down: nothing moves.
-                        if (isFlat(m.cameraPosition.tilt)) {
-                            if (dragged) m.projection.fromScreenLocation(PointF(e.x, e.y)).let { move(i, it.latitude, it.longitude) } else pick(i)
-                        }
+                        val credit = middle.credit.let { Area(it.left, it.top, it.right, it.bottom) }
+                        act(m, touch.up(isFlat(m.cameraPosition.tilt), finger in Area(0f, 0f, v.width.toFloat(), v.height.toFloat()) && finger !in credit), e.x, e.y)
                         true
                     }
-                    MotionEvent.ACTION_CANCEL -> (held >= 0).also { held = -1 }
-                    else -> held >= 0
+                    MotionEvent.ACTION_CANCEL -> touch.holds.also { touch.cancel() }
+                    else -> touch.holds
                 }
             }
         }
@@ -384,14 +404,15 @@ internal object MapLibreFenceMap : FenceMap {
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(at.latitude, at.longitude)).zoom(16.0).tilt(0.0).build()
             }
             style = null
-            m.setStyle(Style.Builder().fromJson(styleJson(site.file, look)).withImage("pin", pin(context, look))) { style = it }
+            m.setStyle(Style.Builder().fromJson(styleJson(site.file, look, given(site).keys)).withImage("pin", pin(context, look))) { style = it }
         }
         LaunchedEffect(style) {
             // Read by the engine off the main thread.
-            val shapes = site.shapes ?: return@LaunchedEffect
-            for ((source, shape) in listOf("green" to shapes.green, "water" to shapes.water, "roads" to shapes.roads, "blocks" to shapes.buildings)) {
-                if (shape != null) style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(shape)
-            }
+            val s = style ?: return@LaunchedEffect
+            val shapes = given(site)
+            waits = shapes.keys
+            for ((source, shape) in shapes) s.addSource(GeoJsonSource(source, shape))
+            if (whole && shapes.isEmpty()) middle.drawn = true
         }
         LaunchedEffect(style, photo, flat) { style?.let { show(it, layersOn(photo, flat)) } }
         LaunchedEffect(map, onIt) {
@@ -444,7 +465,6 @@ internal object MapLibreFenceMap : FenceMap {
         }
     }
 
-    private fun dist(a: PointF, b: PointF) = kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
 }
 
 /** The strip at the right edge of a map this high that its buttons take, with 12 dp on each side: no panel of the page goes there. */

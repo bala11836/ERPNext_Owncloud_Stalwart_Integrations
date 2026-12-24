@@ -45,8 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -114,12 +116,24 @@ interface FenceMap {
 /**
  * The place under the page's cross, the middle of the map: [at] hands it over (latitude, longitude). On a tilted map nothing
  * is handed over; the map turns flat first, as for a touch. [covered]: the pixels at the map's foot under the page's credit,
- * for a closed shape to be shown above them.
+ * for a closed shape to be shown above them; [credit]: that panel's place on the map. [drawn]: the map was drawn completely once;
+ * until then no corner changes.
  */
 class MapMiddle {
     var at: (use: (Double, Double) -> Unit) -> Unit = {}
     var covered by mutableIntStateOf(0)
+    var credit = Rect.Zero
+    var drawn by mutableStateOf(false)
+
+    /** The map left the page (also when the phone is turned: another one comes): its middle is no place any more. */
+    fun gone() {
+        at = {}
+        drawn = false
+    }
 }
+
+/** After this long without a drawn map the page says so; the map still counts when it comes later. */
+internal const val MAP_LATE_MS = 10_000L
 
 /** The map of a real build (Google's maps left out: their terms forbid tracing outlines from their pictures). */
 internal fun buildFenceMap(): FenceMap? = MapLibreFenceMap
@@ -178,6 +192,9 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     private var proposalId: String? = null
     val sending: Boolean get() = proposal != null
 
+    /** From the fingerprint question to the answer: what was signed is what is shown, so nothing changes. */
+    private val fixed: Boolean get() = sending || keyAsking
+
     init {
         restore()
     }
@@ -200,35 +217,35 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     }
 
     fun tap(latitude: Double, longitude: Double) {
-        if (sending) return
+        if (fixed) return
         picked = null
         drawing = drawing.add(latitude, longitude, limits)
     }
 
     fun move(index: Int, latitude: Double, longitude: Double) {
-        if (sending) return
+        if (fixed) return
         picked = null
         drawing = drawing.move(index, latitude, longitude)
     }
 
     fun undo() {
-        if (sending) return
+        if (fixed) return
         picked = null
         drawing = drawing.undo()
     }
 
     fun remove(index: Int) {
-        if (sending) return
+        if (fixed) return
         picked = null
         drawing = drawing.remove(index)
     }
 
     fun pick(index: Int) {
-        if (!sending && index in drawing.corners.indices) picked = index
+        if (!fixed && index in drawing.corners.indices) picked = index
     }
 
     fun clear() {
-        if (sending) return
+        if (fixed) return
         picked = null
         drawing = drawing.clear()
     }
@@ -238,19 +255,22 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     }
 
     fun close() {
+        if (fixed) return
         picked = null
         drawing = drawing.close(limits).first
     }
 
     /** One fingerprint, then the proposal goes; a name and a typed reason are checked first. */
     fun signAndSend(activity: FragmentActivity?) {
-        if (busy || sending || !drawing.closed) return
+        if (busy || fixed || !drawing.closed) return
         val zone = Zones.label(name).takeIf { it.isNotEmpty() } ?: return run { told = "Give the zone a name." }
         Zones.optionalReasonProblem(reason)?.let { told = it; return }
         val user = server.user() ?: return run { told = DRAW_NO_USER }
         told = null
         val id = UUID.randomUUID().toString()
         val corners = drawing.corners
+        val typed = name
+        val why = reason
         val signed = DrawnFence.signed(user, site, id, zone, corners, Attendance.serverTime(LocalDateTime.now(), 0))
         keyAsking = true
         server.signDrawn(activity, signed) { outcome ->
@@ -258,9 +278,9 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
             when (outcome) {
                 is KeyOutcome.Done -> {
                     val signature = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(outcome.value)
-                    proposal = DrawnFence.proposeArgs(site, zone, id, corners, signed, signature, reason)
+                    proposal = DrawnFence.proposeArgs(site, zone, id, corners, signed, signature, why)
                     proposalId = id
-                    keep()
+                    keep(corners, typed, why)
                     send()
                 }
                 KeyOutcome.Cancelled -> told = "Not signed. Nothing was sent."
@@ -325,10 +345,11 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
 
     // ---- The signed proposals kept on the phone, one per request ID (sealed in the safe; ServerWalk.drawnKept).
 
-    private fun keep() {
+    /** [corners], [name] and [reason] exactly as they were signed. */
+    private fun keep(corners: List<FenceShape.Corner>, name: String, reason: String) {
         val args = proposal ?: return
         val json = JSONObject().put("site", site).put("name", name).put("reason", reason).put("args", JSONObject(args))
-            .put("corners", JSONArray(drawing.corners.map { JSONArray().put(it.latitude).put(it.longitude) }))
+            .put("corners", JSONArray(corners.map { JSONArray().put(it.latitude).put(it.longitude) }))
         if (!server.keepDrawn(proposalId ?: return, json)) told = DRAW_NOT_KEPT
     }
 
@@ -441,10 +462,18 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     // The buildings, sharp at every zoom, when the file has them; a site in open land opens on the photo.
     var photo by remember(ready) { mutableStateOf(ready.shapes?.buildings == null) }
     val middle = remember { MapMiddle() }
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(middle.drawn) {
+        late = false
+        if (!middle.drawn) {
+            delay(MAP_LATE_MS)
+            late = true
+        }
+    }
     // The person may have allowed the approximate place only: that says what to switch on.
     val roughOnly = remember(found) { ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     val here = DrawnFence.hereLine(ready.map, found, askedWhere, roughOnly)
-    val offline = if (ready.fromCopy) "No signal: the map saved on this phone." else null
+    val notes = listOfNotNull(DrawnFence.MAP_NOT_READY.takeIf { late }, here, if (ready.fromCopy) "No signal: the map saved on this phone." else null)
     val mapView: @Composable (Modifier) -> Unit = { m ->
         BoxWithConstraints(m) {
             map!!.Show(Modifier.fillMaxSize(), ready, photo, DrawnFence.here(found), run.saved, run.drawing, margin, run.problem != null, run.picked, middle, run::tap, run::move, run::pick) {
@@ -466,14 +495,14 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                     Box(Modifier.weight(1f)) { if (!big) siteName() }
                     if (ready.shapes != null) MapWord(if (photo) SHOW_MAP else SHOW_PHOTO) { photo = !photo }
                     if (!closed) MapMenu(
-                        listOfNotNull(("Clear" to run::clear).takeIf { run.drawing.corners.isNotEmpty() }, "Walk the edge instead" to onWalk, "Remove the saved map from this phone" to remove),
+                        listOfNotNull(("Clear" to run::clear).takeIf { middle.drawn && run.drawing.corners.isNotEmpty() }, "Walk the edge instead" to onWalk, "Remove the saved map from this phone" to remove),
                     )
                 }
                 if (big && !closed) Box(Modifier.padding(end = strip - 12.dp)) { siteName() }
             }
             var sources by remember { mutableStateOf(false) }
             // One button: the credit always, and with a tap on it everything about the map's data.
-            MapPanel(if (low) maxHeight - 24.dp else if (closed) maxHeight - 100.dp else maxHeight / 2 - CROSS, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = strip, bottom = 12.dp).onSizeChanged { middle.covered = it.height }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }) {
+            MapPanel(if (low) maxHeight - 24.dp else if (closed) maxHeight - 100.dp else maxHeight / 2 - CROSS, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = strip, bottom = 12.dp).onGloballyPositioned { middle.covered = it.size.height; middle.credit = it.boundsInParent() }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }) {
                 val words = if (!sources) DrawnFence.shortCredit(ready.map.credit)
                 else listOfNotNull(ready.map.credit, MAP_SOURCES, MAP_BLOCKS.takeIf { ready.shapes?.buildings != null }).joinToString("\n")
                 // Every line equally high, the first and the last too: whole lines also at the end of the scrolling.
@@ -493,7 +522,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                 TopBar(onBack = back)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                    if (closed) signing() else DrawWords(run, listOfNotNull(here, offline), guide = true)
+                    if (closed) signing() else DrawWords(run, notes, guide = true)
                 }
                 if (!closed) DrawButtons(run, middle)
             }
@@ -516,7 +545,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                         } else Column(Modifier.padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val empty = run.drawing.corners.isEmpty()
                             Column(Modifier.heightIn(max = page * if (empty) 0.25f else 0.4f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                DrawWords(run, listOfNotNull(here, offline), guide = empty)
+                                DrawWords(run, notes, guide = empty)
                             }
                             DrawButtons(run, middle)
                         }
@@ -660,18 +689,18 @@ private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean) {
     for (line in words) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }
 
-/** Undo, Add corner, Done; with a corner picked, what can be done with it. In one row; with large text in two. */
+/** Undo, Add corner, Done, once the map was drawn; with a corner picked, what can be done with it. In one row; with large text in two. */
 @Composable
 private fun DrawButtons(run: DrawRun, middle: MapMiddle) {
     val i = run.picked
     // Each with its share of the one row; the widest one ([wide]) stands over the others with large text.
     val buttons: List<Pair<Float, @Composable (Modifier) -> Unit>> = if (i == null) listOf(
-        1f to { m -> OutlineButton("Undo", run::undo, m, enabled = run.drawing.canUndo) },
-        1.45f to { m -> MainButton("Add corner", { middle.at(run::tap) }, m) },
-        1f to { m -> MainButton("Done", run::close, m, enabled = run.drawing.corners.size >= 3 && run.problem == null) },
+        1f to { m -> OutlineButton("Undo", run::undo, m, enabled = middle.drawn && run.drawing.canUndo) },
+        1.45f to { m -> MainButton("Add corner", { middle.at(run::tap) }, m, enabled = middle.drawn) },
+        1f to { m -> MainButton("Done", run::close, m, enabled = middle.drawn && run.drawing.corners.size >= 3 && run.problem == null) },
     ) else listOf(
-        1.4f to { m -> OutlineButton("Delete corner ${i + 1}", { run.remove(i) }, m, danger = true) },
-        1f to { m -> OutlineButton("Move", { middle.at { latitude, longitude -> run.move(i, latitude, longitude) } }, m) },
+        1.4f to { m -> OutlineButton("Delete corner ${i + 1}", { run.remove(i) }, m, danger = true, enabled = middle.drawn) },
+        1f to { m -> OutlineButton("Move", { middle.at { latitude, longitude -> run.move(i, latitude, longitude) } }, m, enabled = middle.drawn) },
         1.1f to { m -> OutlineButton("Cancel", run::unpick, m) },
     )
     if (bigText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -726,9 +755,11 @@ private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, mayDeci
     DrawnFence.marginWords(run.limits)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     Text(DrawnFence.CONFIRM_ON_SITE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+    // Read again before signing (agreed: owner, 24 December 2026 (#225, 8032500598)).
+    Text(DrawnFence.ROUGH_OFF, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     if (run.busy) Status(StatusKind.WAIT, "Sending.")
     else {
         MainButton("Save with your fingerprint", { run.signAndSend(activity) }, enabled = Zones.label(run.name).isNotEmpty() && !run.keyAsking)
-        OutlineButton("Change the shape", run::undo)
+        OutlineButton("Change the shape", run::undo, enabled = !run.keyAsking)
     }
 }

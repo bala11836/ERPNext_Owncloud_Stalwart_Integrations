@@ -15,11 +15,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -29,6 +33,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
@@ -141,6 +147,10 @@ class DrawFenceScreenTest {
     private var during: (() -> Unit)? = null
     private var walked = 0
 
+    /** The fingerprint question stays open until [finger] is called. */
+    private var fingerWaits = false
+    private var finger: (() -> Unit)? = null
+
     /** Which sign-in this is (null: nobody's), and the lock a sign-out's wipe takes. */
     @Volatile
     private var signIn: Int? = 1
@@ -173,7 +183,11 @@ class DrawFenceScreenTest {
     private val server = ServerWalk(
         reader, writer, Tracer(), user = { "admin@example.com" }, grants = { emptyList() }, load = { null }, save = { true },
         sign = { _, _, _ -> error("the walk's question is never asked here") },
-        signDrawn = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
+        signDrawn = { _, signed, done ->
+            signedDocs += signed
+            val answer = { done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) }
+            if (fingerWaits) finger = answer else answer()
+        },
         loadDrawn = { onRead?.invoke(); if (locked || sealBroken) null else stored }, saveDrawn = { text ->
             onSave?.invoke()
             // As the real safe: removing needs no key (works while locked); writing does.
@@ -207,9 +221,11 @@ class DrawFenceScreenTest {
 
     /**
      * The stand-in map: one button per place to tap, one that moves corner 1, one that taps corner 2. Its middle is [MIDDLE],
-     * behind the real map's own rule for a tilted view ([tilt], degrees).
+     * behind the real map's own rule for a tilted view ([tilt], degrees). [draws]: it gets drawn, as a map whose file is good.
      */
-    private class StandIn(private val taps: List<Pair<Double, Double>>, var tilt: Double = 0.0) : FenceMap {
+    private class StandIn(private val taps: List<Pair<Double, Double>>, var tilt: Double = 0.0, draws: Boolean = true) : FenceMap {
+        var draws by mutableStateOf(draws)
+
         override fun ready(context: Context) = true
 
         @Composable
@@ -217,6 +233,8 @@ class DrawFenceScreenTest {
             modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
             middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
+            if (draws) SideEffect { middle.drawn = true }
+            DisposableEffect(Unit) { onDispose { middle.gone() } }
             middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { use(MIDDLE.first, MIDDLE.second) } }
             Column(modifier.verticalScroll(rememberScrollState())) {
                 Text("The phone at ${here?.latitude}")
@@ -643,7 +661,10 @@ class DrawFenceScreenTest {
         override fun Show(
             modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
             middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
-        ) = Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
+        ) {
+            SideEffect { middle.drawn = true }
+            Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
+        }
     }
 
     // Found on a phone, 24 Dec 2026: the panels lie over the map; a touch on one is never a corner behind it.
@@ -838,6 +859,80 @@ class DrawFenceScreenTest {
         assertEquals(MIDDLE.second, first.getDouble("longitude"), 1e-9)
     }
 
+    /** Until the map was drawn once no corner changes; when that takes long the page says so, and goes on when it comes. */
+    @Test
+    fun noCornerChangesBeforeTheMapIsDrawn() {
+        val map = StandIn(square, draws = false)
+        show(map)
+        waitFor("Corners: 0")
+        compose.onNodeWithText("Add corner").assertIsNotEnabled()
+        // Waiting it is readable, never faded: the pale ground of the pair LookTest asserts.
+        val button = compose.onNodeWithText("Add corner").captureToImage().toPixelMap()
+        assertEquals(0xFF000000 or Palettes.LIGHT.soft, button[button.width / 2, button.height / 6].toArgb().toLong() and 0xFFFFFFFF)
+        assertEquals(0, compose.onAllNodesWithText(DrawnFence.MAP_NOT_READY).fetchSemanticsNodes().size)
+        compose.mainClock.advanceTimeBy(MAP_LATE_MS + 500)
+        shown(DrawnFence.MAP_NOT_READY)
+        press("Menu")
+        shown("Walk the edge instead")
+        compose.runOnIdle { map.draws = true }
+        gone(DrawnFence.MAP_NOT_READY)
+        compose.onNodeWithText("Add corner").assertIsEnabled()
+    }
+
+    /** From the fingerprint question on, what was signed is what is shown, kept and sent. */
+    @Test
+    fun nothingChangesWhileTheFingerprintIsAsked() {
+        fingerWaits = true
+        val run = DrawRun(server, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), "SITE-A")
+        for ((lat, lon) in square) run.tap(lat, lon)
+        run.close()
+        run.name = "Yard"
+        run.signAndSend(null)
+        val signed = run.drawing
+        assertTrue(signed.closed)
+        for ((what, change) in listOf<Pair<String, () -> Unit>>(
+            "undo" to run::undo, "clear" to run::clear, "close" to run::close, "a tap" to { run.tap(LAT, LON) }, "a move" to { run.move(0, LAT + 0.002, LON) },
+            "a delete" to { run.remove(0) }, "a pick" to { run.pick(1) }, "a second signature" to { run.signAndSend(null) },
+        )) {
+            change()
+            assertEquals(what, signed, run.drawing)
+            assertNull(what, run.picked)
+        }
+        assertEquals("asked once", 1, signedDocs.size)
+        run.name = "Another name"
+        var keptThen: String? = null
+        during = { keptThen = stored }
+        finger!!()
+        compose.waitUntil(WAIT_MS) { run.done != null }
+        val entry = JSONObject(keptThen!!).let { it.getJSONObject(it.keys().next()) }
+        assertEquals("Yard", entry.getString("name"))
+        assertEquals(square.map { DrawnFence.corner(it.first, it.second) }, entry.getJSONArray("corners").let { a -> a.indices().map { FenceShape.Corner(a.getJSONArray(it).getDouble(0), a.getJSONArray(it).getDouble(1)) } })
+    }
+
+    @Test
+    fun theShapeCannotBeOpenedWhileTheFingerprintIsAsked() {
+        fingerWaits = true
+        drawAndClose()
+        compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Yard")
+        tap("Save with your fingerprint")
+        for (button in listOf("Save with your fingerprint", "Change the shape")) reach(compose.onNodeWithText(button)).assertIsNotEnabled()
+        compose.runOnIdle { finger!!() }
+        shown("Saved.")
+    }
+
+    /** The largest number of corners is said, not silently kept to: the one past it stands until Undo. */
+    @Test
+    fun oneCornerTooManyIsSaid() {
+        drawnZones = """{"min_area_m2": 100.0, "max_area_m2": 50000000.0, "max_points": 3}"""
+        show(StandIn(square))
+        for (i in square.indices) tap("Map place ${i + 1}")
+        shown(FenceShape.tooMany(3))
+        compose.onNodeWithText("Done").assertIsNotEnabled()
+        tap("Undo")
+        gone(FenceShape.tooMany(3))
+        shown("Corners: 3")
+    }
+
     /** On a tilted map Add corner and Move change nothing: the map turns flat first, the next tap counts. */
     @Test
     fun onATiltedMapNoCornerChanges() {
@@ -902,6 +997,9 @@ class DrawFenceScreenTest {
         shown(Zones.REASON_OPTIONAL)
         assertEquals("the reason starts empty", listOf("", ""), compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config[SemanticsProperties.EditableText].text })
         shown(DrawnFence.CONFIRM_ON_SITE)
+        val off = "A line drawn on this picture can be 10 to 20 m off."
+        val said = reach(compose.onNodeWithText(off)).assertIsDisplayed().fetchSemanticsNode().positionInRoot.y
+        assertTrue("above the signature", said < compose.onNodeWithText("Save with your fingerprint").fetchSemanticsNode().positionInRoot.y)
         reach(compose.onNodeWithText("Save with your fingerprint")).assertIsNotEnabled()
         reach(compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true))).performTextInput("Yard")
         nothingCutOff()
@@ -916,6 +1014,15 @@ class DrawFenceScreenTest {
         tap("Save with your fingerprint")
         shown("Saved.")
         assertEquals(square.map { DrawnFence.corner(it.first, it.second) }, JSONArray(proposals().single().args["points"]).let { a -> a.indices().map { FenceShape.Corner(a.getJSONObject(it).getDouble("latitude"), a.getJSONObject(it).getDouble("longitude")) } })
+    }
+
+    /** Once the map is gone nothing answers for its middle. */
+    @Test
+    fun aMapThatIsGoneHasNoMiddle() {
+        val middle = MapMiddle().apply { at = { use -> use(0.0, 0.0) }; drawn = true }
+        middle.gone()
+        middle.at { _, _ -> error("a corner from a map that is gone") }
+        assertFalse(middle.drawn)
     }
 
     private fun JSONArray.indices() = 0 until length()
@@ -988,6 +1095,10 @@ class DrawFenceScreenTest {
         shown("Corners: 3")
         compose.runOnIdle { window = upright }
         shown("Corners: 3")
+        // The cross stands on the new map: a corner goes to its middle, never to the old one's.
+        tap("Add corner")
+        shown("Corners: 4")
+        tap("Undo")
         tap("Done")
         shown("The shape is closed.")
     }

@@ -118,7 +118,11 @@ class DrawnFenceTest {
     fun f7MoreCornersThanAllowed() {
         val small = limits.copy(maxPoints = 3)
         val three = Drawing().add(lat, lon, small).add(lat, lon + 0.001, small).add(lat + 0.001, lon, small)
-        assertSame("no fourth corner", three, three.add(lat + 0.002, lon + 0.002, small))
+        // The one past the limit is taken, so that the page can say the limit; Undo leads back, and there is never a second.
+        val four = three.add(lat + 0.001, lon + 0.001, small)
+        assertEquals(FenceShape.tooMany(3), four.close(small).second)
+        assertSame("no fifth corner", four, four.add(lat + 0.002, lon + 0.002, small))
+        assertNull(four.undo().close(small).second)
         assertEquals(FenceShape.tooMany(3), FenceShape.problem(square().corners, small))
     }
 
@@ -200,6 +204,60 @@ class DrawnFenceTest {
 
         // P298's own codes have their own words, never the general refusal.
         for (code in listOf("point_invalid", "request_id_mismatch", "request_id_needed", "token_expired")) assertNotEquals(code, BoundaryWalk.REFUSED, DrawnFence.refusal(code))
+    }
+
+    private val touch = MapTouch(48f)
+    private val here = FenceShape.Corner(12.9, 77.5)
+    private val cross = Spot(360f, 600f)
+    private val far = listOf(Spot(100f, 100f), Spot(600f, 900f))
+
+    /** F23: the engine tells a tap late; the map may have moved, another finger may hold a corner by then. */
+    @Test
+    fun f23ALateTapMeansThePlaceWhereTheFingerCameDown() {
+        assertFalse(touch.down(Spot(300f, 300f), here, true, far, null, cross))
+        assertEquals(MapTouch.Act.Add(here), touch.tap())
+        assertFalse("the map moves", touch.holds)
+        // Before the word for that tap comes, the next finger takes a corner.
+        assertTrue(touch.down(Spot(110f, 100f), FenceShape.Corner(1.0, 1.0), true, far, null, cross))
+        assertEquals(MapTouch.Act.Add(here), touch.tap())
+        touch.cancel()
+        assertEquals("taken away by the phone", MapTouch.Act.Nothing, touch.up(flat = true, seen = true))
+        assertFalse(touch.down(Spot(110f, 100f), here, false, far, null, cross))
+        assertEquals("a tilted map turns flat first", MapTouch.Act.Flatten, touch.tap())
+    }
+
+    @Test
+    fun f23ACornerIsDraggedOrPicked() {
+        fun hold() = assertTrue(touch.down(Spot(610f, 890f), here, true, far, null, cross))
+        hold()
+        touch.move(Spot(612f, 892f))
+        assertEquals("a shaking finger still taps", MapTouch.Act.Pick(1), touch.up(flat = true, seen = true))
+        hold()
+        touch.move(Spot(500f, 700f))
+        assertEquals(MapTouch.Act.Drop(1), touch.up(flat = true, seen = true))
+        assertEquals("once", MapTouch.Act.Nothing, touch.up(flat = true, seen = true))
+        hold()
+        touch.move(Spot(500f, 700f))
+        assertEquals("tilted meanwhile", MapTouch.Act.Nothing, touch.up(flat = false, seen = true))
+        hold()
+        touch.move(Spot(500f, 1300f))
+        assertEquals("let go under the dock or the credit", MapTouch.Act.Nothing, touch.up(flat = true, seen = false))
+        val credit = Area(24f, 1100f, 560f, 1180f)
+        assertTrue(Spot(100f, 1150f) in credit)
+        assertFalse(Spot(600f, 1150f) in credit)
+    }
+
+    /** Where a person starts to move the map, no corner comes along; a tap there still picks it. */
+    @Test
+    fun f23TheCornerUnderTheCrossAndAPickedOneStayWhenTheMapIsMoved() {
+        val added = far + Spot(370f, 610f)
+        assertFalse("under the cross", touch.down(Spot(365f, 640f), here, true, added, null, cross))
+        assertEquals(MapTouch.Act.Pick(2), touch.tap())
+        assertFalse("one is picked", touch.down(Spot(100f, 100f), here, true, added, 2, cross))
+        assertEquals(MapTouch.Act.Pick(0), touch.tap())
+        touch.move(Spot(300f, 300f))
+        assertEquals(MapTouch.Act.Nothing, touch.up(flat = true, seen = true))
+        assertTrue("the others are dragged as before", touch.down(Spot(100f, 100f), here, true, added, null, cross))
     }
 
     @Test

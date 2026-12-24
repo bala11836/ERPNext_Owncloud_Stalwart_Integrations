@@ -1076,7 +1076,11 @@
         "tools/migrate_asset_references.py",
         "tools/verify_erp_assets.py",
         "tools/check_repository.py",
+        "tools/build_code_atlas.py",
         "tools/check_client_identity.py",
+        "tools/code_atlas_requirements.txt",
+        "tests/test_atlas_parity.py",
+        "tests/endpoint_classes.txt",
         "tests/test_client_identity.py",
         "tools/check_foreign_commits.py",
         "tests/test_foreign_commits.py",
@@ -1152,7 +1156,8 @@
         "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
         "tests/test_upstream_posts.py",
-        "tests/test_decisions_documented.py"
+        "tests/test_decisions_documented.py",
+        "tests/test_atlas_parity.py"
       ],
       "upstream": [
         {

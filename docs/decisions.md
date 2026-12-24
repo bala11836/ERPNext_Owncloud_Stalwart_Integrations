@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A map of the code, and a test that holds the app's calls and the server's together — P390 (24 December 2026)
+
+- **Decided:** ordered by the MD, 24 December 2026; registered as P390 by the owner the same day ("go").
+- **The map:** `tools/build_code_atlas.py` reads the source and writes one page and one data file: which app call reaches
+  which server function, record, role, phone storage and test, and what depends on a function when it changes. A developer's
+  tool: nothing of it is in the server's image or in the app. The map is made on one's own computer and is not published;
+  it goes to `.build/code-atlas/`, which git ignores.
+- **The test:** `tests/test_atlas_parity.py` reads the source itself, not the map, with Python's own library only (about two
+  seconds, in the offline checks). It fails when the app names a call of ours that the server does not have, also one put
+  together from a prefix and a name, or one that stands only in the table of the outbox.
+- **The list:** `tests/endpoint_classes.txt` holds the names of the server functions that do not stand in the app's source, one
+  a line. A new server function gets its line there, or its call in the app; otherwise the test fails. So nobody adds, renames
+  or removes one by accident.
+- **Corrected on the way:** the outbox table named the heartbeat call in the wrong module (row C49). Nothing changes for a person.
+- **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`; `mobile-native` core
+  `Outbox.kt`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

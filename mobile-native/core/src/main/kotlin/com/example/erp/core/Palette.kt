@@ -85,6 +85,20 @@ object Palettes {
     fun pick(phoneIsDark: Boolean, outdoor: Boolean): Palette = if (outdoor) OUTDOOR else if (phoneIsDark) DARK else LIGHT
 }
 
+/**
+ * The fence map's own colours for the drawn view (the site's buildings as blocks on a plain ground; the designer's spec 13,
+ * section 1): [block] is drawn over the ground at [blockAlpha], [blockEdge] is the line around each block's foot.
+ */
+data class MapLook(val ground: Long, val block: Long, val blockAlpha: Double, val blockEdge: Long) {
+    companion object {
+        fun of(look: Palette): MapLook = when (look) {
+            Palettes.DARK -> MapLook(look.ground, block = 0x394252, blockAlpha = 0.80, blockEdge = look.muted)
+            Palettes.OUTDOOR -> MapLook(look.ground, block = 0x69707B, blockAlpha = 0.75, blockEdge = look.line)
+            else -> MapLook(look.ground, block = 0x8D949E, blockAlpha = 0.75, blockEdge = look.muted)
+        }
+    }
+}
+
 object Contrast {
     private fun channel(value: Long): Double {
         val c = value / 255.0

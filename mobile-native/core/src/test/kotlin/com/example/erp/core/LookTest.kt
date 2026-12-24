@@ -136,6 +136,29 @@ class PaletteTest {
         }
     }
 
+    /**
+     * The fence map's drawn view: the fence, the problem line and the corners' accent stand off the plain ground and the
+     * blocks without help from their casing; a block's edge off both. The engine's light makes a roof up to 1.5 times
+     * lighter than its colour, so both ends are held.
+     */
+    @Test
+    fun theFenceStandsOffTheDrawnMap() {
+        fun mixed(top: Long, alpha: Double, under: Long, light: Double) = listOf(16, 8, 0).fold(0L) { all, shift ->
+            val lit = minOf(255.0, (top shr shift and 0xFF) * light)
+            all or ((lit * alpha + (under shr shift and 0xFF) * (1 - alpha)).toLong() shl shift)
+        }
+        for (look in Palettes.all) {
+            val map = MapLook.of(look)
+            for ((where, under) in listOf(
+                "the ground" to map.ground,
+                "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0),
+                "a lit roof" to mixed(map.block, map.blockAlpha, map.ground, 1.5),
+            )) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
+                assertTrue("${look.name}: $what on $where", Contrast.ratio(ink, under) >= 3.0)
+            }
+        }
+    }
+
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */
     @Test
     fun okAndFailedDifferWithoutColour() {

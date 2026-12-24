@@ -1,26 +1,33 @@
 package com.example.erp.app
 
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Drawing
 import com.example.erp.core.DrawnFence
@@ -154,11 +161,12 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
             onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
         ) {
             Column(modifier.verticalScroll(rememberScrollState())) {
                 Text("Map around ${start?.latitude}")
+                Text(if (photo) "The photo is shown" else "The blocks are shown")
                 taps.forEachIndexed { i, (lat, lon) -> MainButton("Map place ${i + 1}", { onTap(lat, lon) }) }
                 MainButton("Drag corner 1", { onMove(0, LAT - 0.0002, LON) })
                 MainButton("Tap corner 2", { onPick(1) })
@@ -511,6 +519,64 @@ class DrawFenceScreenTest {
         tap("Map place 1")
         shown("Band 1")
         assertEquals(listOf("open SITE-A"), mapCalls)
+    }
+
+    /** A map file with one building (made-up places), as the server's map-maker writes it. */
+    private fun withBuildings() = SiteMapGot.Ready(java.io.File("site.pmtiles"), siteMap, false, SiteShapes.read(SiteShapesTest.file(SiteShapesTest.ONE)))
+
+    @Test
+    fun aSiteWithBuildingsOpensOnThemAndThePhotoIsOneTapAway() {
+        gotMaps += withBuildings()
+        show(StandIn(square))
+        shown("The blocks are shown")
+        tapTargets("blocks")
+        assertEquals("said only under Map data", 0, compose.onAllNodesWithText(MAP_BLOCKS).fetchSemanticsNodes().size)
+        tap("Map data")
+        shown(MAP_BLOCKS)
+        shown(siteMap.credit)
+        tap(SHOW_PHOTO)
+        shown("The photo is shown")
+        tap(SHOW_MAP)
+        shown("The blocks are shown")
+    }
+
+    @Test
+    fun aSiteWithoutBuildingsOpensOnThePhotoAsBefore() {
+        show(StandIn(square))
+        shown("The photo is shown")
+        tap("Map data")
+        for (words in listOf(SHOW_PHOTO, SHOW_MAP, MAP_BLOCKS)) assertEquals(words, 0, compose.onAllNodesWithText(words).fetchSemanticsNodes().size)
+    }
+
+    /** A map that adds a corner wherever it is touched. */
+    private object TouchMap : FenceMap {
+        override fun ready(context: Context) = true
+
+        @Composable
+        override fun Show(
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
+        ) = Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
+    }
+
+    // Found on a phone, 24 Dec 2026: the panels lie over the map; a touch on one is never a corner behind it.
+    @Test
+    fun aTouchOnAPanelNeverAddsACorner() {
+        gotMaps += withBuildings()
+        show(TouchMap)
+        waitFor("Corners: 0")
+        fun touch(text: String) = reach(compose.onAllNodesWithText(text, substring = true).onFirst()).performTouchInput { click() }.also { compose.waitForIdle() }
+        touch(siteMap.credit)
+        touch("Photo from")
+        touch("Map data")
+        touch(MAP_BLOCKS.take(20))
+        // The panel's own rim, beside its words.
+        compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(16.dp.toPx(), height - 20.dp.toPx())) }
+        compose.waitForIdle()
+        shown("Corners: 0")
+        touch("Map data")
+        compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), 4.dp.toPx())) }
+        shown("Corners: 1")
     }
 
     @Test

@@ -33,6 +33,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.core.Drawing
 import com.example.erp.core.FenceShape
+import com.example.erp.core.MapLook
 import com.example.erp.core.Palette
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,17 +45,19 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
  * The fence map on MapLibre Native (b144; BSD-2, the OpenGL ES build): the site's own map file from the server (a
- * raster PMTiles file, opened from the page's plain copy, so the engine fetches nothing), and the fence drawn by our own
+ * raster PMTiles file, opened from the page's plain copy, so the engine fetches nothing), or, sharp at every zoom, the
+ * site's buildings from the same file as blocks on a plain ground ([SiteShapes]); on it the fence drawn by our own
  * code in the designer's M2 styling (spec 13, section 1): the line cased in white (night: the dark page), a light fill,
  * the extra-room band with a dashed edge, a dashed red line while the shape has a problem, 32 dp corner discs (36 dp
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
  * is picked (the page then offers "Delete corner N"). 52 dp zoom, tilt and "Where am I" buttons: no pinch with gloves.
- * Left out: corner numbers on the map (an offline map carries no font; the page counts them) and grey 3D buildings
- * (the server's file holds the picture only for now).
+ * Left out: corner numbers and place names on the map (an offline map carries no font; the page counts the corners).
  */
 internal object MapLibreFenceMap : FenceMap {
     /** MapLibre draws with OpenGL ES 3.0. */
@@ -71,14 +74,35 @@ internal object MapLibreFenceMap : FenceMap {
     private fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).also { if (filter != null) it.put("filter", filter) }
 
-    /** The style: the site's picture, then the band, the fence and the corners in the colours of [look]. */
+    /** The layers of the drawn view, shown instead of the picture ("site"). */
+    private val drawn = listOf("ground", "block-edge", "blocks")
+
+    /** A line's width that grows with the zoom, from [far] at zoom 13 to [near] at 16. */
+    private fun growing(far: Double, near: Double) =
+        JSONArray().put("interpolate").put(JSONArray().put("linear")).put(JSONArray().put("zoom")).put(13).put(far).put(16).put(near)
+
+    /**
+     * The style: the site's picture and the blocks (one of them shown, [show]), then the band, the fence and the corners
+     * in the colours of [look]. The edge lies under the blocks, so a tilted block hides the edge behind it; the engine
+     * draws every layer after the blocks on top of them.
+     */
     private fun styleJson(file: java.io.File, look: Palette): String {
+        val map = MapLook.of(look)
         val outdoor = look.name == "outdoor"
         val dark = look.name == "dark"
         val casing = hex(if (dark) look.ground else 0xFFFFFF)
         val line = if (outdoor) 4.0 else 3.0
         val layers = JSONArray()
             .put(layer("site", "raster", "site", JSONObject()))
+            .put(JSONObject().put("id", "ground").put("type", "background").put("paint", JSONObject().put("background-color", hex(map.ground))))
+            .put(layer("block-edge", "line", "blocks", JSONObject().put("line-color", hex(map.blockEdge)).put("line-width", growing(0.5, if (outdoor) 4.0 else 3.0))))
+            .put(
+                layer(
+                    "blocks", "fill-extrusion", "blocks",
+                    JSONObject().put("fill-extrusion-color", hex(map.block)).put("fill-extrusion-opacity", map.blockAlpha)
+                        .put("fill-extrusion-height", JSONArray().put("get").put("height")),
+                ),
+            )
             .put(layer("band", "fill", "band", JSONObject().put("fill-color", rgba(look.soft, if (outdoor) 0.52 else if (dark) 0.45 else 0.42))))
             .put(layer("band-casing", "line", "band", JSONObject().put("line-color", casing).put("line-width", if (outdoor) 5.0 else 4.0)))
             .put(
@@ -115,9 +139,16 @@ internal object MapLibreFenceMap : FenceMap {
             )
         val sources = JSONObject()
             .put("site", JSONObject().put("type", "raster").put("url", "pmtiles://file://" + file.absolutePath).put("tileSize", 256))
+            .put("blocks", JSONObject().put("type", "geojson").put("data", empty()))
             .put("band", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
         return JSONObject().put("version", 8).put("sources", sources).put("layers", layers).toString()
+    }
+
+    /** The picture, or the drawn view: each layer of the other one is off. */
+    private fun show(style: Style, photo: Boolean) {
+        style.getLayer("site")?.setProperties(PropertyFactory.visibility(if (photo) Property.VISIBLE else Property.NONE))
+        for (id in drawn) style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (photo) Property.NONE else Property.VISIBLE))
     }
 
     private fun empty() = JSONObject().put("type", "FeatureCollection").put("features", JSONArray())
@@ -147,7 +178,7 @@ internal object MapLibreFenceMap : FenceMap {
     @SuppressLint("ClickableViewAccessibility")
     @Composable
     override fun Show(
-        modifier: Modifier, site: SiteMapGot.Ready, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
         onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
     ) {
         val context = LocalContext.current
@@ -235,6 +266,11 @@ internal object MapLibreFenceMap : FenceMap {
             style = null
             m.setStyle(Style.Builder().fromJson(styleJson(site.file, look))) { style = it }
         }
+        LaunchedEffect(style) {
+            // Read by the engine off the main thread.
+            site.shapes?.let { style?.getSourceAs<GeoJsonSource>("blocks")?.setGeoJson(it.buildings) }
+        }
+        LaunchedEffect(style, photo) { style?.let { show(it, photo) } }
         LaunchedEffect(style, drawing, margin, wrong, picked) {
             val s = style ?: return@LaunchedEffect
             s.getSourceAs<GeoJsonSource>("fence")?.setGeoJson(fence(drawing, wrong, picked))

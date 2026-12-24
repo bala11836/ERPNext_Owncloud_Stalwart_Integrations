@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,12 +71,12 @@ interface FenceMap {
     fun ready(context: android.content.Context): Boolean
 
     /**
-     * [site]'s map over [modifier], around [start] when it lies on it; [drawing] and its extra-room band [margin] on it,
+     * [site]'s map over [modifier], its [photo] or its buildings drawn, around [start] when it lies on it; [drawing] and its extra-room band [margin] on it,
      * its line dashed red while [wrong], corner [picked] ringed.
      */
     @Composable
     fun Show(
-        modifier: Modifier, site: SiteMapGot.Ready, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
         onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
     )
 }
@@ -384,9 +385,11 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     KeepOffScreenshots()
     BackHandler(onBack = leave)
     val margin = remember(run.drawing, run.limits) { FenceShape.grown(run.drawing.corners, run.limits.marginM ?: DRAW_BAND_M) }
+    // The buildings, sharp at every zoom, when the file has them; a site in open land opens on the photo.
+    var photo by remember(ready) { mutableStateOf(ready.shapes == null) }
     val mapView: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
-            map!!.Show(Modifier.fillMaxSize(), ready, start, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick)
+            map!!.Show(Modifier.fillMaxSize(), ready, photo, start, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick)
             // M2: the site and the photo's date at the top, the picture's credit at the bottom, always on solid panels.
             MapPanel(Modifier.align(Alignment.TopStart).padding(12.dp)) {
                 Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -395,10 +398,15 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             }
             MapPanel(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
                 var sources by remember { mutableStateOf(false) }
-                Text(ready.map.credit, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
-                if (sources) Text(MAP_SOURCES, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
-                TextButton({ sources = !sources }, Modifier.heightIn(min = 48.dp)) {
-                    Text("Map data", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = Look.Accent, textDecoration = TextDecoration.Underline)
+                // Words taller than the map scroll; the buttons under them always stay in reach.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(ready.map.credit, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                    if (sources) Text(MAP_SOURCES, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                    if (sources && ready.shapes != null) Text(MAP_BLOCKS, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PanelButton("Map data") { sources = !sources }
+                    if (ready.shapes != null) PanelButton(if (photo) SHOW_MAP else SHOW_PHOTO) { photo = !photo }
                 }
             }
         }
@@ -427,6 +435,18 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
 
 /** "Map data": where the picture comes from (M2). */
 internal const val MAP_SOURCES = "Picture: Copernicus Sentinel-2, made into one file per site by the company system."
+
+/** "Map data", for a file with buildings: whose outlines they are, and that the height is mostly not a real one. */
+internal const val MAP_BLOCKS = "Buildings: outlines from Microsoft, found by computer in satellite pictures. Some may be missing or old. " +
+    "Where the real height is not known, a building is drawn ${SiteShapes.LOW_BLOCK_M} m high."
+internal const val SHOW_PHOTO = "Show the photo"
+internal const val SHOW_MAP = "Show the map"
+
+/** A button in words on a map panel (M2): 48 dp or more, underlined. */
+@Composable
+private fun PanelButton(words: String, onClick: () -> Unit) = TextButton(onClick, Modifier.heightIn(min = 48.dp)) {
+    Text(words, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = Look.Accent, textDecoration = TextDecoration.Underline)
+}
 
 /** A solid panel over the map photo (M2): never text straight on the picture. */
 @Composable

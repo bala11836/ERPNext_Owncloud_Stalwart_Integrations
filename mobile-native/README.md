@@ -1006,7 +1006,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
   app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
   gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
-  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. The building outlines in the file's
+  details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn as 3D blocks on a plain ground, sharp at every zoom, and the page
+  opens on them, looking straight down; "Show the photo" and "Show the map" switch. A height the file does not give is drawn 6 m and
+  said so under "Map data". A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
   the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",

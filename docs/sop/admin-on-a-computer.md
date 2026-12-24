@@ -1,8 +1,7 @@
 # Admin work on a computer
 
-*Draft, applies when built (P364): the server part is there; the computer's page and the phone's screens follow.*
-
-*The phone's part is built (P364, part 3): see "On the phone" below.*
+*Draft, applies when built (P364): the server part and the phone's part are there (see "On the phone" below); the
+computer's page follows.*
 
 **Purpose:** let an admin read the admin lists and prepare a settings change at a desk, while every change is still
 confirmed on the admin's own key phone.
@@ -30,8 +29,9 @@ have checked in today, as for every approval.
    computer sign-in.
 4. "Confirm with fingerprint", or "Not me". After "Not me" tap "End all other sign-ins" if you do not know who was at the
    computer.
-5. It needs signal the whole time. Stay on the page until it says "Saved.": after "No answer yet" it asks again by itself,
-   but only while the page is open. The computer also shows if it was saved.
+5. It needs signal the whole time. Stay on the page until it is answered ("Saved.", or "Stopped." after "Not me"): after
+   "No answer yet" it asks again by itself, but only while the page is open. For a change it stops asking when the code's
+   time is over: tap "Try again" once there is signal, or look at the computer, which also shows if it was saved.
 
 ## Rules
 - Never scan a code somebody sends you or shows you on another computer. A code from another person's account is refused

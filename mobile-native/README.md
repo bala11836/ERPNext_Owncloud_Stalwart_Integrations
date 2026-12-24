@@ -1073,8 +1073,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sign-in (`computer_change`) and shown on the settings change's own page: the setting, Now, After, the reason and when it
   was started; one fingerprint signs exactly that (`admin_setting_set` with `computer_request`). It is read once more just
   before the fingerprint, never kept in the outbox (SignedDecision SD20), and asked again by the open page after a lost
-  answer, with the same request ID. "Not me" (`computer_change_stop`) stops it without a fingerprint and leads to "Sign out
-  other devices". No alert, link or other app opens it; no screenshot in any build.
+  answer, with the same request ID, until the code's time is over (then "Try again"); each scan has its own request ID. "Not me" (`computer_change_stop`) stops it without a fingerprint and leads to "Sign out
+  other devices". No alert, link or other app opens it; no screenshot by the phone.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone

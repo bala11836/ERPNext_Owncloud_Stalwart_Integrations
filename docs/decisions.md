@@ -641,19 +641,25 @@ discussion that led to a decision is not repeated here.
 - **Agreed by the owner on 22 December 2026 (#225, comments 7940393148, 7946785891, 7950051848 and 7950514077):** the
   admin scans the computer's one-time QR code with the app on the key phone, reads the setting, the value now and after,
   the reason and when it was started, and confirms with the fingerprint or taps "Not me".
-- **What:** a row "Confirm a change from the computer" under More, Admin (and under Settings of the admin's start page),
-  only for the admin, on the phone that holds their key, on a server that has the calls. Nothing else opens it: no link,
-  no alert, no other app. No screenshot in any build.
+- **What:** a row "Confirm a change from the computer" under More, Admin, only for the admin, on the phone that holds
+  their key, on a server that has the calls. Nothing else opens it: no link, no alert, no other app. No screenshot by the
+  phone.
 - **What is signed is what is shown:** page, setting, value, value before, reason and the change's ID go as the server
   sent them, in the settings call the phone already uses, with one fingerprint and one request ID. A value of several
   lines is shown line by line. The key, the signature format, the fingerprint question and the sign-in are unchanged.
-- **Never kept to be sent later:** the change is read once more just before the fingerprint; without signal nothing is
-  signed. After a lost answer the open page sends the same request again by itself, with the same request ID and
-  signature; the outbox never holds it. Once the page is left nothing is sent any more.
+- **Never kept to be sent later:** without signal nothing is signed. After a lost answer the open page sends the same
+  request again by itself, with the same request ID and signature; the outbox never holds it.
 - **"Not me"** needs no fingerprint, is sent again by itself until it is answered, and leads to "End all other sign-ins".
 - **One reader for two codes:** the app's QR reader takes the kind of code its caller names; a computer's sign-in code
-  is refused here and a change's code at the sign-in. It stays in the sign-in's folder, whose words and tests it shares;
-  the note there on removing that route now says that the reader stays.
+  is refused here and a change's code at the sign-in.
+- **Chosen while building (not part of what was agreed):**
+  - The change is read once more just before the fingerprint, so a change that is gone or different is never signed.
+  - The row also stands under Settings of the admin's start page.
+  - The reader stays in the sign-in's folder, whose words and tests it shares; the note there on removing that route now
+    says that the reader stays.
+  - Once the page is left nothing is sent any more, and the same code scanned again is a new request with a new
+    fingerprint. When the code's time is over the page stops asking by itself and shows "Try again", which sends the same
+    request: the server still gives the first answer if it was saved.
 - **Alternatives:** the outbox, as for the phone's own settings changes (a change that lives a few minutes would be sent
   long after the admin left the computer); a second reader (two cameras' code to keep right).
 - **Where:** `mobile-native/core/src/main/kotlin/com/example/erp/core/ComputerChange.kt`, `SignedDecision.kt` (SD20), and in

@@ -633,7 +633,7 @@ class ChatLinkTest {
                         com.example.erp.core.Palettes.LIGHT, testBuild = false, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f,
                         screens = screens.value, chat = chatHere.takeIf { real.value }, mail = mailHere.takeIf { real.value },
                     ),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = wish.value?.first, goTool = wish.value?.second, onWent = { wish.value = null },
                 )
             }

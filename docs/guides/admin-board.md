@@ -48,7 +48,8 @@ The Admin board links to it. It is read only as well, and made for a desk: searc
 
 - **Nothing is saved here.** "Change it with your key phone" and "Change back" open `/admin-computer` with the form filled in;
   the reason is typed there, and only the key phone saves ([admin work on a computer](../sop/admin-on-a-computer.md)).
-- **"Could not be read"** means exactly that; it is never shown as nothing waiting. "Read it again" asks once more.
+- **"Could not be read"** means exactly that; it is never shown as nothing waiting. "Read it again" asks once more. A list that is
+  not set up here, or not for this person, is not shown.
 - **A job "on your key phone"** has no link, because the computer cannot do it.
 - When the alert inbox is switched off, the page is closed for everybody and says so.
 

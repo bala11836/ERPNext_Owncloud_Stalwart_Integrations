@@ -35,6 +35,8 @@ is assisted by AI agents (Claude Code).
 - The admin alert inbox (`admin_alerts`) switched on; without it the entry and the page are not offered.
 - For the device totals: the private network's settings and a reachable control server (see
   `private_network/README.md`). When the control server does not answer, the board says so and shows the rest.
+- For the console: the modules `custom_hr` (settings, sites, problems, changes from a computer), `phone_app` (new phones) and,
+  for its link, `thinclient_sessions`. A waiting list that is not set up, or not for this person, is not shown.
 
 ## Configuration
 
@@ -50,8 +52,8 @@ Node (skipped without Node).
 
 ## Reuse
 
-Depends on the admin alert inbox and, optionally, on the Devices module. `rules.py` takes plain rows and can be used
-by another app as it is.
+The board depends on the admin alert inbox and, optionally, on the Devices module; the console also on the modules named
+under Requirements. `rules.py` takes plain rows and can be used by another app as it is.
 
 ## Licenses
 

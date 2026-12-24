@@ -49,8 +49,8 @@ GAPS = (
                                                       'Thin Client Profile Settings.'),
     ('Thin Client Restricted Hours', 'Hours of the thin clients', 'Changes are not shown here. They are in the history '
                                                                   'of the page Thin Client Profile Settings.'),
-    ('Response Rule', 'Who may send and approve response links', 'No history is kept. Nobody can see who changed it or '
-                                                                 'what it was before.'),
+    ('Response Rule', 'Who may send and approve response links', 'No history is kept. Only who changed it last can be '
+                                                                 'seen, not what it was before.'),
 )
 
 ADDRESS = re.compile(r'[^\s<>()",;:]+@[^\s<>()",;:]+')
@@ -189,8 +189,20 @@ def _saved(read, scope, ref, until, limit):
     return rows, out, 'creation'
 
 
+def _parts(changes):
+    """[(field, before, after), ...] of a list of changed fields. Frappe keeps a text's line breaks as <br>."""
+    return [(entry[0], *(re.sub(r'<br\s*/?>', '\n', v) if isinstance(v, str) else v for v in entry[1:]))
+            for entry in _pairs(changes) if len(entry) == 3 and isinstance(entry[0], str)]
+
+
 def _changed(data):
-    return [entry for entry in _pairs(data.get('changed')) if len(entry) == 3 and isinstance(entry[0], str)]
+    return _parts(data.get('changed'))
+
+
+def _rows_changed(data):
+    """[(table, the row's number as the Desk shows it, field, before, after), ...]: rows edited where they stand."""
+    return [(entry[0], entry[1] + 1, *part) for entry in _pairs(data.get('row_changed'))
+            if len(entry) == 4 and isinstance(entry[1], int) for part in _parts(entry[3])]
 
 
 def _page(read, row, data):
@@ -211,6 +223,11 @@ def _page(read, row, data):
         for role, found in sorted(roles.items()):
             yield dict(scope='setting', what=('app', app_settings.MODULE_RULES, role), page='app', ref='app',
                        title=_('Modules shown to the role {0}').format(role), before=found.get(-1), after=found.get(1))
+        for table, number, field, before, after in _rows_changed(data):  # says which row, not which role
+            if table == app_settings.MODULE_RULES:
+                yield dict(scope='setting', what=('app', table, number, field), page='app', ref='app',
+                           title=_('Modules by role, row {0}: {1}').format(number, _label('Phone App Module Rule', field)),
+                           before=admin_phone.as_text(before), after=admin_phone.as_text(after))
 
 
 def _label(doctype, field):
@@ -254,13 +271,9 @@ def _site(read, row, data):
         yield entry(_label(SITE, 'members'), None if sign > 0 else text, text if sign > 0 else None)
     for values, sign in _table(data, 'assets', ('asset',)):
         yield entry(_label(SITE, 'assets'), None if sign > 0 else values['asset'], values['asset'] if sign > 0 else None)
-    for changed in _pairs(data.get('row_changed')):
-        if len(changed) != 4:
-            continue
-        for part in _pairs(changed[3]):
-            if len(part) == 3:
-                yield entry(_('{0}, row {1}').format(_label(SITE, changed[0]), changed[1]),
-                            *(read.plain(admin_phone.as_text(v)) for v in part[1:]))
+    for table, number, _field, before, after in _rows_changed(data):
+        yield entry(_('{0}, row {1}').format(_label(SITE, table), number),
+                    *(read.plain(admin_phone.as_text(v)) for v in (before, after)))
 
 
 # ---------- the records with reasons ----------
@@ -362,20 +375,32 @@ def _number(text):
 
 # ---------- one list ----------
 
+def _other_value(record, line):
+    """Whether both name a number as the new value, and not the same one: then they are two changes."""
+    try:
+        one, other = (float(str(i['after']).replace(',', '')) for i in (record, line))
+    except ValueError:
+        return False
+    return one != other
+
+
 def _merge(records, *told):
     """`records` with the reasons of `told` (lists of items, the surest first): a line about the same thing, by the same
-    person, at most NEAR away is that change itself; one without a record stands alone."""
+    person, at most NEAR away is that change itself; one without a record stands alone. Two lines of one list are always
+    two changes.
+    ponytail: a site saved on the phone without any change leaves only its line; a change of that site in the Desk by the
+    same person within NEAR then shows the line's reason. The line would have to name what changed to tell them apart."""
     index = {}
     for item in records:
         index.setdefault((item['scope'], item['what']), []).append(item)
     out = list(records)
     for lines in told:
+        alone = []
         for line in lines:
             same = [r for r in index.get((line['scope'], line['what']), ()) if abs(r['at'] - line['at']) <= NEAR
-                    and str(r['user']).casefold() == str(line['user']).casefold()]
+                    and str(r['user']).casefold() == str(line['user']).casefold() and not _other_value(r, line)]
             if not same:
-                out.append(line)
-                index.setdefault((line['scope'], line['what']), []).append(line)
+                alone.append(line)
                 continue
             nearest = min(same, key=lambda r: abs(r['at'] - line['at']))['at']
             for record in same:
@@ -385,6 +410,9 @@ def _merge(records, *told):
                         record['source'] = line['source']
                     if record['after'] is None:
                         record['before'], record['after'] = line['before'], line['after']
+        for line in alone:
+            out.append(line)
+            index.setdefault((line['scope'], line['what']), []).append(line)
     return out
 
 

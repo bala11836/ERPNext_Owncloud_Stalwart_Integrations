@@ -85,7 +85,7 @@ _NOW = {
         check_code_tries rekey_match_percent rekey_turn_percent rekey_face_tries_day rekeys_before_hr_alert
         rekey_window_days rekey_fallback_hours rekey_auto rekey_auto_match_percent rekey_signin_minutes
         rekey_auto_passkey rekey_prove_minutes rekey_auto_cooldown_days link_refetch_minutes number_check_tries_day
-        number_check_inbound_per_sender_hour number_check_receivers_max number_check_late_hours vendor_check_tries_day
+        number_check_inbound_per_sender_hour number_check_receivers_max vendor_check_tries_day
         vendor_check_per_address_hour vendor_check_status_per_address_hour vendor_check_token_minutes
         photo_views_per_hour photo_detail_views_per_hour photo_orphan_hours''',
     'approvals': '''team_setup_approver team_change_approver away_check_in_approver supervisor_review_approver

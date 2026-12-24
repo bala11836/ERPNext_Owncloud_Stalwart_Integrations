@@ -941,7 +941,10 @@
       "depends_on": [
         "erp-addon-shell",
         "admin-alerts",
-        "private-network-devices"
+        "private-network-devices",
+        "custom-hr",
+        "phone-app-server",
+        "thinclient-sessions"
       ],
       "tests": [
         "tests/test_admin_board.py",

@@ -8,7 +8,7 @@ themselves, the rest from `setting_facts`. What is not known is null, and a coun
 import frappe
 from frappe import _
 
-from erpnext_drive_integrations.admin_board import setting_facts
+from erpnext_drive_integrations.admin_board import console_history, setting_facts
 from erpnext_drive_integrations.custom_hr import (
     access, admin_phone, app_settings, approval_rules, computer_changes, face_settings)
 
@@ -59,12 +59,16 @@ def settings(page=None):
     """Every setting (or those of one `page`). `rollout` is null: no record says which settings version a phone has."""
     computer_changes.require_admin_computer()
     pages = admin_phone.read_settings(page)['pages']
-    items = []
+    items, people = [], None
     for each in pages:
         for item in each['items']:
             why, kind, choices = _shape(each['page'], item['key'], item['default'])
+            value = item['value']
+            if kind == 'users' and item['owner_only']:  # by name, as the history shows them; nobody starts a change from it
+                people = people or console_history._Reader()
+                value = people.text(each['page'], item['key'], value)
             items.append(dict(setting_facts.facts(each['page'], item['key']), page=each['page'], key=item['key'],
-                              label=item['label'], why=why, value=item['value'], default=item['default'],
+                              label=item['label'], why=why, value=value, default=item['default'],
                               range=item['range'], kind=kind, choices=choices, owner_only=item['owner_only'],
                               changed=_changed(item['value'], item['default'])))
     problems = _problems({each['page'] for each in pages}) if page is None else [

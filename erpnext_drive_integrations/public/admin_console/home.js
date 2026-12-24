@@ -69,14 +69,16 @@
       }
     }
     function drawNeeds() {
-      const read = (queue) => queue.state !== 'failed' && typeof queue.count === 'number';
+      const read = (queue) => typeof queue.count === 'number';
       const oldest = (queue) => String(queue.oldest || '9999');
       const waiting = needs.queues.filter((queue) => read(queue) && queue.count > 0).sort((a, b) => (oldest(a) < oldest(b) ? -1 : oldest(a) > oldest(b) ? 1 : 0));
-      const failed = needs.queues.filter((queue) => !read(queue));
+      const failed = needs.queues.filter((queue) => queue.state === 'failed');
       const nothing = needs.queues.filter((queue) => read(queue) && queue.count === 0);
-      const all = !waiting.length && !failed.length;
+      // One that is neither is not set up here, or not for this person: it is not shown, and never called a failure.
+      const all = !waiting.length && !failed.length && nothing.length > 0;
       needsBox.replaceChildren(
         ...(all ? [line('check', 'Nothing waits for you.', 'ac-ok ac-calm')] : []),
+        ...(!all && !waiting.length && !failed.length && !nothing.length ? [line('lock', 'Your roles do not show you any waiting list here.')] : []),
         ...waiting.map(waits),
         ...failed.map((queue) => el('div', {className: 'ac-row'}, icon(iconOf(queue)), text(queue.title),
           pill('warning', 'Could not be read', 'ac-warn'), button('Try again', readNeeds))),

@@ -299,10 +299,18 @@ class TheScripts(unittest.TestCase):
     def test_nothing_waits_only_when_every_count_was_read(self):
         none = dict(NEEDS, failed=[], queues=[queue('a', 'One', 0), queue('b', 'Two', 0)])
         self.assertIn('Nothing waits for you.', self.run_page(needs=[none])[0]['list'])
-        unread = dict(none, queues=[queue('a', 'One', 0), queue('b', 'Two', None)])
+        unread = dict(none, queues=[queue('a', 'One', 0), dict(queue('b', 'Two', None), state='failed')])
         seen = self.run_page(needs=[unread])[0]['list']
         self.assertNotIn('Nothing waits for you.', seen)
         self.assertIn('TwoCould not be read', seen)
+        # Not set up here, or not for this person: not shown, and no failure.
+        kept = dict(none, queues=[queue('a', 'One', 0), queue('b', 'Two', None)])
+        seen = self.run_page(needs=[kept])[0]['list']
+        self.assertIn('Nothing waits for you.', seen)
+        self.assertNotIn('Two', seen)
+        seen = self.run_page(needs=[dict(none, queues=[queue('b', 'Two', None)])])[0]['list']
+        self.assertNotIn('Nothing waits for you.', seen)
+        self.assertIn('Your roles do not show you any waiting list here.', seen)
 
     def test_read_again_after_a_failure(self):
         fixed = dict(NEEDS, failed=[], queues=[queue('odd', 'Settings that need a look', 2, AT)])

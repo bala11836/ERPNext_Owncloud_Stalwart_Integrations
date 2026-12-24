@@ -149,6 +149,21 @@ class Settings(History):
             ('Days a crash report is kept', '30', '60')])
         self.assertNotIn('private', json.dumps(items), 'no value of a field that is no setting of the console')
 
+    def test_a_row_of_the_modules_by_role_edited_where_it_stands(self):
+        self.save(1, 'Phone App Settings', 'x', row_changed=[
+            ['module_rules', 0, 'abc', [['modules', 'attendance<br>hr', 'attendance<br>hr<br>drive']]], ['other', 0, 'b', [['x', 1, 2]]]])
+        found, = self.items()
+        self.assertEqual((found['title'], found['before'], found['after'], found['undo']),
+                         ('Modules by role, row 1: modules', 'attendance\nhr', 'attendance\nhr\ndrive', None))
+
+    def test_the_reason_of_another_value_is_not_this_changes(self):
+        self.save(1, 'App Crash Settings', 'App Crash Settings', changed=[['retention_days', 30, '1,060']])
+        self.log(1, admin_phone.record, ADMIN, 'setting crash.retention_days: 30 -> 60', 'some reason')
+        self.assertEqual({(i['after'], i['reason']) for i in self.items()}, {('1,060', None), ('60', 'some reason')})
+        self.records.clear()
+        self.log(1, admin_phone.record, ADMIN, 'setting crash.retention_days: 30 -> 1060', 'the right one')
+        self.assertEqual([(i['after'], i['reason']) for i in self.items()], [('1,060', 'the right one')])
+
     def test_people_in_a_setting_are_shown_by_name(self):
         self.version(0, {'hr_link_trusted_users': []})
         self.version(1, {'hr_link_trusted_users': [PERSON, 'gone@x']})
@@ -250,12 +265,17 @@ class PeopleAndSites(History):
         self.log(9, admin_phone.record, ADMIN, f'{PERSON}: add role HR User', 'new task')
         self.assertEqual(len(self.items()), 3)
 
+    def test_two_lines_within_seconds_are_two_changes(self):
+        for minutes, reason in ((1, 'first try'), (1.1, 'second try')):
+            self.log(minutes, admin_phone.record, ADMIN, 'save_site North', reason)
+        self.assertEqual([i['reason'] for i in self.items()], ['second try', 'first try'])
+
     def test_a_site_whose_list_was_written_again_shows_only_what_changed(self):
         kept = {'user': ADMIN2, 'team_role': 'Approver', 'enabled': 1}
         self.save(1, 'Field Site', 'North', changed=[['radius_m', 100.0, 150.0]], added=[
             ['members', dict(kept, name='b')], ['members', {'user': PERSON, 'team_role': 'Supervisor', 'department': 'Civil', 'enabled': 1}],
             ['assets', {'asset': 'Crane 1'}]], removed=[['members', dict(kept, name='a')]],
-            row_changed=[['members', 2, 'c', [['enabled', 1, 0]]]])
+            row_changed=[['members', 1, 'c', [['enabled', 1, 0]]]])  # Frappe counts rows from 0
         self.log(1, admin_phone.record, ADMIN, 'save_site North', 'new supervisor')
         items = self.items('site', 'North')
         self.assertEqual({(i['title'], i['before'], i['after']) for i in items}, {

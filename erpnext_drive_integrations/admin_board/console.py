@@ -157,7 +157,7 @@ def _pages():
     from erpnext_drive_integrations.custom_hr import admin_phone
     from erpnext_drive_integrations.private_network import desk as network
     from erpnext_drive_integrations.thinclient_sessions import desk as sessions
-    found = {'/admin-alerts', '/admin-console#/support'}
+    found = {'/admin-alerts'}
     for module in (network, sessions):
         try:
             found |= {entry['url'] for entry in module.entries()}

@@ -7,6 +7,7 @@
   const SAY = {
     reading: 'Reading the history.',
     nothing: 'No change found.',
+    further: 'No change found among the newest ones. There may be older ones.',
     one: 'Only the changes of one setting are shown.',
     gaps: 'These keep no change history of their own',
   };
@@ -34,12 +35,12 @@
         list.append(...found.items.map(entry));
         list.hidden = !list.firstChild;
         none.hidden = !list.hidden;
+        AC.state(none, 'empty', {words: found.next ? SAY.further : SAY.nothing});
         if (found.next) {
           more.replaceChildren(AC.button('Show older changes', () => read(more, SAY.reading,
             () => AC.call(HISTORY, Object.assign({}, args, {cursor: found.next})), add)));
         }
       };
-      AC.state(none, 'empty', {words: SAY.nothing});
       box.append(none, list, more);
       add(first);
       if ((first.gaps || []).length) {
@@ -76,7 +77,7 @@
   /** The last three changes of one setting, for the settings view. */
   window.AdminViews.recent = (box, item) => read(box, SAY.reading,
     () => AC.call(HISTORY, {scope: 'setting', ref: item.page + '.' + item.key}), (found) => {
-      box.append(found.items.length ? el('ul', {className: 'av-list'}, found.items.slice(0, 3).map(entry)) : el('p', {textContent: SAY.nothing}),
+      box.append(found.items.length ? el('ul', {className: 'av-list'}, found.items.slice(0, 3).map(entry)) : el('p', {textContent: found.next ? SAY.further : SAY.nothing}),
         el('a', {className: 'ac-button', textContent: 'See history',
           href: '#/history/' + [item.page, item.key].map(encodeURIComponent).join('/')}));
     });

@@ -172,6 +172,16 @@ class Settings(Console):
         self.keep()
         self.assertEqual([k for k, i in self.items().items() if i['changed']], [('app', 'remind_hours')])
 
+    def test_accounts_in_a_setting_are_shown_by_name(self):
+        self.singles['Phone App Settings'].update(hr_link_trusted_users=f'{PERSON}\ngone@x')
+        self.keep()
+        people = [gates.Bag(name=PERSON, full_name='Pavan Manager')]
+        whole = self.get_all
+        with mock.patch.object(fake, 'get_all', side_effect=lambda doctype, *args, **more:
+                               people if doctype == 'User' else whole(doctype, *args, **more)):
+            found = self.items()['app', 'hr_link_trusted_users']
+        self.assertEqual((found['value'], found['changed'], found['owner_only']), ('Pavan Manager\nName not known', True, True))
+
     def test_no_phone_is_said_to_have_a_version(self):
         answer = self.read()
         self.assertIsNone(answer['rollout'])

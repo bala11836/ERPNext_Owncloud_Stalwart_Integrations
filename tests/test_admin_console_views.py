@@ -369,7 +369,7 @@ class TheViews(unittest.TestCase):
 
     def test_an_empty_page_with_older_ones_after_it(self):
         seen = self.run_view('history', ('press', 'Show older changes'), history=[dict(PAST, items=[], next='c1'), dict(PAST, items=[BLOCKED])])
-        self.assertIn('[empty] No change found.', seen[0]['text'])
+        self.assertIn('[empty] No change found among the newest ones. There may be older ones.', seen[0]['text'])
         self.assertIn('Block this', seen[1]['text'])
         self.assertNotIn('No change found.', seen[1]['text'])
 

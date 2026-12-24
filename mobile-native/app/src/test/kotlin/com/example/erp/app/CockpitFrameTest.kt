@@ -213,12 +213,25 @@ class CockpitFrameTest {
         }
     }
 
+    /** The page under the line [words] ends above it. Until Cockpit's data came ("Reading your day.") no page scrolls yet, so there is nothing to measure: waited for. */
     private fun endsAbove(words: String) {
-        val line = compose.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        // SD22: the lines scroll too when they are many; they are not the screen.
-        val lines = androidx.compose.ui.test.hasAnyDescendant(hasText(words))
-        val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction() and !lines).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
-        assertTrue("$screens end above $line", screens.isNotEmpty() && screens.all { it <= line })
+        var measured = ""
+        fun holds(): Boolean {
+            val line = compose.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+            // SD22: the lines scroll too when they are many; they are not the screen.
+            val lines = androidx.compose.ui.test.hasAnyDescendant(hasText(words))
+            val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction() and !lines).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
+            measured = "$screens end above $line"
+            return screens.isNotEmpty() && screens.all { it <= line }
+        }
+        try {
+            compose.waitUntil(WAIT_MS) { holds() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError(measured, e)
+        }
+        // Not only for a moment: once the page is at rest too.
+        compose.waitForIdle()
+        assertTrue(measured, holds())
     }
 
     /** P370: the same for a site entry or exit time that cannot be read, which nothing else shows. */

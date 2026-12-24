@@ -106,9 +106,12 @@ jobs:
       - name: JDK 17 (installed on the runner)
         if: steps.changed.outputs.build == 'true'
         run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      # Only main's run saves: a pull request's copy (1.6 GB) can be read by no other one, and takes the room of main's
+      # copies in GitHub's 10 GB.
       - name: Gradle's downloads kept between runs (P312)
+        id: gradle-kept
         if: steps.changed.outputs.build == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.gradle/caches
           key: gradle-${{ runner.os }}-${{ hashFiles('mobile-native/**/*.gradle.kts', 'mobile-native/gradle.properties', 'mobile-native/gradle/verification-metadata.xml') }}
@@ -116,13 +119,14 @@ jobs:
       - name: Gradle 9.9.2, checksum checked (9.9.2 fixes the Gradle advisories published up to 19 November 2026)
         if: steps.changed.outputs.build == 'true'
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-9.9.2-bin.zip
+          curl -sSfL --retry 5 --retry-all-errors --retry-max-time 600 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-9.9.2-bin.zip
           echo "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.9.2/bin" >> "$GITHUB_PATH"
       - name: Robolectric's Android jars kept between runs (P312)
+        id: jars-kept
         if: steps.changed.outputs.build == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/robolectric-jars
           key: robolectric-${{ hashFiles('mobile-native/gradle/robolectric-jars.sha256') }}
@@ -142,7 +146,19 @@ jobs:
           done < "$RUNNER_TEMP/jars.sha256"
           (cd "$dir" && sha256sum -c "$RUNNER_TEMP/jars.sha256")
           echo "ORG_GRADLE_PROJECT_erpRobolectricJars=$HOME/robolectric-jars" >> "$GITHUB_ENV"
+      - name: Main's run keeps Robolectric's Android jars for every later run
+        if: steps.changed.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.jars-kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/robolectric-jars
+          key: ${{ steps.jars-kept.outputs.cache-primary-key }}
       - name: gradle checkAll
         if: steps.changed.outputs.build == 'true'
         working-directory: mobile-native
         run: gradle checkAll --no-daemon --stacktrace
+      - name: Main's run keeps Gradle's downloads for every later run
+        if: steps.changed.outputs.build == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.gradle/caches
+          key: ${{ steps.gradle-kept.outputs.cache-primary-key }}

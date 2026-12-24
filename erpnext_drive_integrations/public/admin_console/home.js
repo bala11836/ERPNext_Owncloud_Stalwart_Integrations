@@ -125,11 +125,11 @@
     const groupRow = (group, card) => el('a', {className: card ? 'ac-row ac-group' : 'ac-row', href: '#/home/' + encodeURIComponent(group.id)},
       el('span', {className: 'ac-tile'}, icon(group.id)), text(group.title, group.subtitle),
       card ? el('span', {className: 'ac-soft', textContent: group.jobs.length === 1 ? '1 job' : AC.number(group.jobs.length) + ' jobs'}) : icon('chevron'));
-    /** The row of "Needs you" whose job is open beside it. */
+    /** The row of "Needs you" whose job is open beside it, and the row of its group. */
     function mark() {
-      const here = '#/home/' + chosen.map(encodeURIComponent).join('/');
-      for (const row of needsBox.querySelectorAll('a.ac-row')) {
-        if (row.getAttribute('href') === here) row.setAttribute('aria-current', 'true');
+      const here = ['#/home/' + chosen.map(encodeURIComponent).join('/'), '#/home/' + encodeURIComponent(chosen[0])];
+      for (const row of [...needsBox.querySelectorAll('a.ac-row'), ...mapBox.querySelectorAll('a.ac-row')]) {
+        if (here.includes(row.getAttribute('href'))) row.setAttribute('aria-current', 'true');
         else row.removeAttribute('aria-current');
       }
     }

@@ -32,19 +32,22 @@
   const tabs = document.getElementById('ac-tabs');
   let view = '', turn = 0;       // what is shown; `turn` counts the screens, so a late answer never draws over a newer one
   let tab = 'settings', page = '', pages = [];
+  const choose = document.getElementById('ac-look');
   let asked = fromAddress();      // the setting the admin console opened this page for, until the settings are read
   let change = null;             // the one started change: its ID, its code and what was typed
   let sending = false, asking = false, askAt = 0, used = Date.now();
 
   // ---------- small helpers ----------
-  /** '#page/key/value' of the address (admin console), each part encoded; no value: the present one; an empty one: the
-      default. It is only what a form is filled in with. Taken out of the address, so a reload does not fill it in again. */
+  /** '#page/key/value/look' of the address (admin console), each part encoded; no value: the present one; an empty one: the
+      default; the look is the one chosen there. It is only what a form is filled in with. Taken out of the address, so a reload does not fill it in again. */
   function fromAddress() {
     const parts = location.hash.slice(1).split('/');
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    const look = parts.length === 4 && ['light', 'dark', 'outdoor'].includes(parts[3]) ? parts.pop() : '';
     if (parts.length < 2 || parts.length > 3) return null;
     try {
       const [name, key, value] = parts.map(decodeURIComponent);
+      if (choose && look) choose.value = look;
       return {page: name, key, value};
     } catch (e) { return null; } // a broken escape: the ordinary list
   }
@@ -316,6 +319,10 @@
 
   for (const name of ['settings', 'people']) document.getElementById('ac-' + name).onclick = () => { tab = name; asked = null; load(); };
   document.getElementById('ac-again').onclick = load;
+  if (choose) {
+    choose.onchange = () => { if (choose.value) document.documentElement.setAttribute('data-look', choose.value); else document.documentElement.removeAttribute('data-look'); };
+    choose.onchange();
+  }
   load();
   setInterval(tick, 1000);
 }());

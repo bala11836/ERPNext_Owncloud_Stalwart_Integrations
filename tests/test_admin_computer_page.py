@@ -98,7 +98,7 @@ class TheFiles(unittest.TestCase):
         for text in (JS, CSS, HTML):
             self.assertEqual(re.findall(r'(?:https?:)?//[\w.-]+\.\w+[^\s\'"]*', text.replace('http://www.w3.org/2000/svg', '')), [])
         for address in re.findall(r'(?:src|href)="([^"]+)"', HTML):
-            self.assertRegex(address, r'^(/assets/erpnext_drive_integrations/|#ac-i-)')
+            self.assertRegex(address, r'^(/assets/erpnext_drive_integrations/|#ac-i-|/admin-console#/settings$)')
         self.assertNotIn('url(', CSS)
         self.assertNotIn('@import', CSS)
 
@@ -165,17 +165,18 @@ class Node {
   get textContent() { return this.children.map((c) => c.textContent).join(''); }
   set textContent(text) { this.children = [new Text(text)]; }
   setAttribute(name, value) { this.attrs[name] = value; }
+  removeAttribute(name) { delete this.attrs[name]; }
   focus() { focused = this; }
   * all() { for (const c of this.children) if (c instanceof Node) { yield c; yield* c.all(); } }
 }
 let focused = null, now = 1e12, ticker = null;
 const heard = {}, calls = [];
 const location = {hash, pathname: '/admin-computer', search: ''}, history = {replaceState: (s, t, url) => { location.hash = ''; location.now = url; }};
-const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again'].map((n) => ['ac-' + n, new Node(n)]));
-const main = fixed['ac-main'];
+const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again', 'look'].map((n) => ['ac-' + n, new Node(n)]));
+const main = fixed['ac-main'], root = new Node('html');
 const find = (test) => [...main.all()].find(test);
 const context = {
-  document: {createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t),
+  document: {documentElement: root, createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t),
     getElementById: (id) => fixed[id] || find((n) => n.id === id), querySelector: () => ({content: 'csrf-1'}), addEventListener() {}},
   window: {scrollTo() {}}, location, history, Date: {now: () => now}, AbortSignal: {timeout: () => null}, URLSearchParams,
   addEventListener: (kind, fn) => { heard[kind] = fn; }, setInterval: (fn) => { ticker = fn; },
@@ -207,7 +208,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
     await settle();
     seen.push({say: fixed['ac-say'].textContent, main: main.textContent, tabs: !fixed['ac-tabs'].hidden, focus: focused && focused.textContent,
       buttons: [...main.all()].filter((x) => ['button', 'a'].includes(x.tag)).map((x) => x.textContent),
-      fields: [...main.all()].filter((x) => ['input', 'textarea'].includes(x.tag)).map((x) => x.value), address: location.now || null,
+      fields: [...main.all()].filter((x) => ['input', 'textarea'].includes(x.tag)).map((x) => x.value), address: location.now || null, look: root.attrs['data-look'] || '',
       qr: [...main.all()].filter((x) => x.tag === 'img').map((x) => x.src), calls: calls.length});
   }
   process.stdout.write(JSON.stringify({seen, calls}), () => process.exit(0));
@@ -286,6 +287,13 @@ class TheScript(unittest.TestCase):
                              (fields, ['Show the code', 'Back'], '', False), hash)
             self.assertEqual([(c['method'], c['http']) for c in self.calls], [('list', 'GET')], 'nothing was sent')
             self.assertEqual(seen['address'], '/admin-computer', 'a reload does not fill it in again')
+
+    def test_the_look_chosen_on_the_console_comes_along_and_nothing_else_does(self):
+        for look, wanted in (('dark', 'dark'), ('outdoor', 'outdoor'), ('light', 'light')):
+            seen = self.last([('wait', 1)], hash='#exceptions/late_after/20/' + look)
+            self.assertEqual((seen['look'], seen['fields']), (wanted, ['20', '']))
+        for hash in ('#exceptions/late_after/20/red', '#exceptions/late_after/dark', '#exceptions/late_after/20'):
+            self.assertEqual(self.last([('wait', 1)], hash=hash)['look'], '', hash)
 
     def test_the_admin_still_gives_the_reason_and_goes_back_to_the_list(self):
         at = '#exceptions/late_after/20'

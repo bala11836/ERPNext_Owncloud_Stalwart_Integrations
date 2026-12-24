@@ -32,6 +32,8 @@ h1:focus,h2:focus{outline:none}
 
 /* header */
 .ac-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px;padding:12px max(16px,calc((100% - 1352px)/2));background:var(--nav);border-bottom:var(--edge) solid var(--line)}
+/* As wide as the longest title, so the bar keeps its place from view to view. */
+.ac-head h1{min-width:6rem}
 #ac-nav{display:flex;flex-wrap:wrap;gap:4px;flex:1 1 auto}
 #ac-nav a{display:inline-flex;align-items:center;min-height:48px;min-width:48px;padding:0 14px;border-radius:14px;color:var(--muted);text-decoration:none;font-weight:600}
 #ac-nav a:hover{background:var(--track);color:var(--text)}
@@ -54,7 +56,8 @@ h1:focus,h2:focus{outline:none}
   .ac-split[data-open]>.ac-list,.ac-split:not([data-open])>.ac-detail{display:block}
   /* The detail stays in sight beside a long list; the room around it keeps the focus ring whole. */
   .ac-detail{position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:4px;margin:-4px}
-  .ac-back,.ac-narrow{display:none!important}
+  /* The groups are on the right until one is open; then they stand in the list, the open one marked. */
+  .ac-back,.ac-split:not([data-open])>.ac-list .ac-narrow{display:none!important}
 }
 
 /* cards and rows */
@@ -81,6 +84,7 @@ a.ac-row:hover,button.ac-row:hover{background:var(--track)}
 .ac-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 10px;border-radius:14px;background:var(--track);color:var(--text);font-size:.9375rem;font-weight:600}
 .ac-pill .ac-icon{width:18px;height:18px}
 .ac-pill.ac-ok{background:var(--ok-soft)}.ac-pill.ac-warn{background:var(--warn-soft)}.ac-pill.ac-bad{background:var(--bad-soft)}
+@media (max-width:599.98px){.ac-row:has(>.ac-pill)>.ac-row-text{flex-basis:100%}}
 .ac-line{display:flex;gap:10px;align-items:flex-start}
 .ac-ok{color:var(--ok)}.ac-warn{color:var(--warn)}.ac-bad{color:var(--bad)}
 .ac-state{display:grid;gap:12px;justify-items:start}

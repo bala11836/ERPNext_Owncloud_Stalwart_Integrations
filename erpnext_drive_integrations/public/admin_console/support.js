@@ -8,8 +8,10 @@
   function job(each) {
     const parts = [el('span', {className: 'ac-row-text'}, el('strong', {textContent: each.title}),
       each.note ? el('span', {className: 'ac-soft', textContent: each.note}) : null),
-    each.where === 'key_phone' ? pill('phones', 'On your key phone') : null,
-    each.where === 'not_ready' ? pill('clock', 'Not ready yet', 'ac-warn') : null];
+    each.where === 'key_phone' ? pill('phones', each.badge || 'Only on your key phone') : null, // the words of the start page
+    each.where === 'not_ready' ? pill('clock', each.badge || 'Not ready yet', 'ac-warn') : null,
+    each.where === 'page' ? pill('page', 'Opens its own page') : null,
+    each.where === 'desk' ? pill('desk', 'On the Desk') : null];
     // Only a page of this site, and only one the server gave: never an address of another place.
     const link = ['page', 'desk'].includes(each.where) && /^\/(?![/\\])[^\s\\]*$/.test(each.url || '');
     return el('li', {}, link ? el('a', {className: 'ac-row', href: each.url}, parts, AC.icon('chevron')) : el('div', {className: 'ac-row'}, parts));
@@ -25,5 +27,5 @@
       else AC.state(out, 'empty', {words: 'There is nothing here for you.'});
     });
   }
-  AC.register('support', {title: 'Alerts and support', nav: 'Support', open});
+  AC.register('support', {title: 'Support', open});
 }());

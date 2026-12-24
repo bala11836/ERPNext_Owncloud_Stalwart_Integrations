@@ -44,7 +44,8 @@ GROUPS = (
              doctype='Thin Client Profile Settings'),
     )),
     ('approvals', 'Approvals', 'Who approves what, attendance problems', (
-        _job('approval_rules', 'Approval rules', 'Who approves what.', CONSOLE, '/admin-console#/settings'),
+        _job('approval_rules', 'Approval rules', 'Who approves what.', CONSOLE,
+             '/admin-console#/settings/approvals'),
         _job('exceptions', 'Attendance problems', 'Rejected days, and days marked by hand or without a location.',
              DESK, doctype='Field Attendance Exception'),
         _job('presence', 'Away-day incidents', 'People away who used the app that day.', KEY_PHONE),
@@ -66,7 +67,7 @@ GROUPS = (
         _job('faces', 'Faces of the team', 'Register the faces of the workers, with their consent.', KEY_PHONE),
         _job('face_checks', 'Faces to check', 'New faces and team photos to confirm.', KEY_PHONE),
         _job('face_settings', 'Face check settings', 'How strict the face check is, and its limits.', CONSOLE,
-             '/admin-console#/settings'),
+             '/admin-console#/settings/faces'),
     )),
     ('settings', 'Settings', 'Every setting of the app, by topic', (
         _job('settings', 'All settings', 'Search a setting and see its value.', CONSOLE, '/admin-console#/settings'),

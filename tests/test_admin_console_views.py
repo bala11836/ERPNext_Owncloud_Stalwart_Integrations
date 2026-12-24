@@ -118,7 +118,7 @@ HARNESS = r"""
 const vm = require('vm'), fs = require('fs');
 const [given, ...scripts] = process.argv.slice(1);
 const {view, parts, answers, steps} = JSON.parse(given);
-let focused = null;
+let focused = null, brought = null;
 class Text { constructor(text) { this.text = String(text); } get textContent() { return this.text; } }
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.parent = null; this.hidden = false; this.value = ''; this.className = ''; }
@@ -133,6 +133,7 @@ class Node {
   removeAttribute(name) { delete this.attrs[name]; }
   toggleAttribute(name, on) { if (on) this.attrs[name] = ''; else delete this.attrs[name]; }
   focus() { focused = this; }
+  scrollIntoView() { brought = this.textContent; }
   * all() { for (const c of this.children) if (c instanceof Node && !c.hidden) { yield c; yield* c.all(); } }
   querySelectorAll(what) { const [tag, name] = what.split('.'); return [...this.all()].filter((n) => n.tag === tag && (!name || n.className.split(' ').includes(name))); }
   querySelector(what) { return this.querySelectorAll(what)[0] || null; }
@@ -147,7 +148,7 @@ const el = (tag, props, ...children) => {
 const icon = (name) => el('svg', {name}), line = (name, words) => el('p', {}, icon(name), words);
 const button = (words, onclick) => el('button', {textContent: words, onclick});
 const state = (box, kind, {words, again} = {}) => box.replaceChildren(el('div', {}, '[' + kind + '] ' + words), ...(again ? [button('Try again', again)] : []));
-const AdminConsole = {el, icon, line, button, state, register: (name, v) => { views[name] = v; }, date: (t) => t, number: (n) => (typeof n === 'number' ? String(n) : 'Could not be read'),
+const AdminConsole = {el, icon, line, button, state, register: (name, v) => { views[name] = v; }, date: (t) => t, number: (n) => (typeof n === 'number' ? n.toLocaleString('en-IN') : 'Could not be read'),
   problem: (box, error, again) => state(box, error.code === 'not_allowed' ? 'refused' : 'failed', {words: error.message, again: error.code === 'not_allowed' ? null : again}),
   call: (method, args) => new Promise((done, stop) => {
     calls.push({method, args: args || {}});
@@ -177,7 +178,7 @@ const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setI
     const all = [...box.all()];
     seen.push({text: box.textContent, buttons: all.filter((n) => n.tag === 'button').map((n) => n.textContent.split('|').pop()),
       links: all.filter((n) => n.tag === 'a').map((n) => n.href), inputs: all.filter((n) => ['input', 'textarea'].includes(n.tag)).map((n) => n.type || n.tag),
-      chosen: all.filter((n) => n.attrs['aria-current']).map((n) => n.href), focus: focused && focused.textContent, went: location.href});
+      chosen: all.filter((n) => n.attrs['aria-current']).map((n) => n.href), focus: focused && focused.textContent, brought, went: location.href});
   }
   process.stdout.write(JSON.stringify({seen, calls}));
 })().catch((e) => { process.stderr.write(String(e.stack)); process.exit(1); });
@@ -350,6 +351,22 @@ class TheViews(unittest.TestCase):
         seen, = self.one('nothing')
         self.assertIn('This setting was not found.', seen['text'])
         self.assertIn('Late <b>after</b>', seen['text'])
+
+    def test_an_address_with_a_topic_alone_opens_that_topic(self):
+        seen = self.run_view('settings', ('press', ''), parts=('checkins',))  # a topic's button ends with its arrow
+        self.assertNotIn('This setting was not found.', seen[0]['text'])
+        self.assertEqual((seen[0]['brought'], seen[0]['chosen']), ('Check-ins', []))
+        self.assertEqual(seen[1]['brought'], 'Security and locking')
+        self.assertIn('This setting was not found.', self.run_view('settings', parts=('nothing',))[0]['text'])
+
+    def test_a_large_number_is_grouped_to_read_but_goes_on_as_it_is(self):
+        big = setting('most_hours', value='150000', default=7)
+        seen = self.one('most_hours', ('press', 'More'), ('press', CHANGE), settings=[dict(FOUND, items=[big])],
+                        impact=[TOUCHED, dict(TOUCHED, after='150001')])
+        for words in ('Now|1,50,000', 'Check-ins already open keep 1,50,000 hours.'):
+            self.assertIn(words, seen[0]['text'])
+        self.assertEqual([a['value'] for m, a in self.calls if m == IMPACT], ['150000', '150001'])
+        self.assertEqual(seen[2]['went'], '/admin-computer#exceptions/most_hours/150001')
 
     def test_the_history_with_change_back_only_where_the_server_offers_it(self):
         seen = self.run_view('history', ('press', 'People'), ('type', 'Search the history', ' block '), ('send',))

@@ -40,7 +40,8 @@
     }
   }
   /** The page that starts a change, filled in. It shows the code for the key phone; it saves nothing either. */
-  const changeUrl = (page, key, value) => '/admin-computer#' + [page, key, value].map(encodeURIComponent).join('/');
+  const changeUrl = (page, key, value) => '/admin-computer#' + [page, key, value].map(encodeURIComponent).join('/')
+    + (AC.look && AC.look() ? '/' + AC.look() : '');
   const pill = (icon, words, tone) => el('span', {className: 'ac-pill ' + (tone || '')}, AC.icon(icon), el('span', {textContent: words}));
   const search = (field) => el('div', {className: 'ac-search'}, AC.icon('search'), field, el('kbd', {textContent: '/', 'aria-hidden': 'true'}));
   window.AdminViews = {read, changeUrl, pill, search};
@@ -57,6 +58,7 @@
   /** What applies: the stored value, or the default when nothing is stored. */
   const inForce = (item) => plain(item, item.value) || plain(item, item.default);
   function shown(item, text) {
+    if (item.kind === 'number' && text !== '' && Number.isFinite(Number(text))) return AC.number(Number(text)); // 25,000
     if (item.kind === 'yes_no') return ['1', 'yes'].includes(text) ? 'Yes' : ['0', 'no'].includes(text) ? 'No' : text;
     return lines(text).join(', ');
   }
@@ -104,7 +106,8 @@
   /** Settings that need a look, in the server's own words. */
   const problems = (data) => ((data.problems || []).length ? el('div', {className: 'ac-card'},
     AC.line('warning', 'Settings that need a look', 'ac-warn'),
-    el('ul', {className: 'av-notes'}, data.problems.map((each) => el('li', {textContent: typeof each === 'string' ? each : each.message})))) : null);
+    el('ul', {className: 'av-notes'}, data.problems.map((each) => el('li', {textContent: typeof each === 'string' ? each
+      : (each.key || !PAGES[each.page] ? '' : PAGES[each.page] + ': ') + each.message})))) : null);
 
   function list(pane) {
     const rows = el('div', {}), only = new Set();
@@ -125,7 +128,7 @@
     }
     function show() {
       const found = groups(data, data.items.filter(matches));
-      if (!found.length) AC.state(rows, 'empty', {words: SAY.nothing});
+      if (!found.length) AC.state(rows, 'empty', {words: SAY.nothing, icon: 'search'});
       else {
         rows.replaceChildren(...found.map((group) => el('section', {}, el('h2', {className: 'av-topic', textContent: group.title}),
           el('ul', {className: 'ac-card av-list'}, group.items.map(row)))));
@@ -175,7 +178,8 @@
   // When a change counts: from the server's own field, never from the label.
   const WHEN = {
     now: () => 'Works from now.',
-    next_checkin: (item) => 'Counts for new check-ins. Check-ins already open keep ' + shown(item, inForce(item)) + '.',
+    next_checkin: (item) => 'Counts for new check-ins. Check-ins already open keep ' + shown(item, inForce(item))
+      + (item.key.endsWith('_hours') ? ' hours' : '') + '.',
     next_sync: () => 'Each phone gets it when it next has signal.',
     server_now_phone_later: () => 'The server uses it from now. Each phone shows it when it next has signal.',
     new_ones: () => 'Counts for new ones. Those already waiting keep the old time.',
@@ -266,6 +270,17 @@
       else link.removeAttribute('aria-current');
     }
   }
+  /** Brings one topic's part of the long list to the top. */
+  function toTopic(title) {
+    const at = [...left.querySelectorAll('h2')].find((each) => each.textContent === title);
+    if (at && at.scrollIntoView) at.scrollIntoView({block: 'start'});
+  }
+  /** The topics beside the long list, until a setting is picked. */
+  function topics() {
+    return el('section', {className: 'ac-card av-topics'}, groups(data, data.items).map((group) => el('button', {type: 'button', className: 'ac-row',
+      onclick: () => toTopic(group.title)}, el('span', {className: 'ac-row-text'}, el('strong', {textContent: group.title})),
+    el('span', {className: 'av-value', textContent: AC.number(group.items.length)}), AC.icon('chevron'))));
+  }
   /** The wanted setting beside the list; the list itself stays as it is. `moved`: from one to the other on this view. */
   function choose(moved) {
     const before = chosen;
@@ -273,8 +288,10 @@
     split.toggleAttribute('data-open', Boolean(chosen));
     mark();
     if (chosen) detail(right, chosen);
-    else right.replaceChildren(el('div', {className: 'ac-card'}, el('p', {textContent: SAY.pick})));
-    missing.hidden = Boolean(chosen) || !wanted.length;
+    else right.replaceChildren(el('div', {className: 'ac-card ac-state av-pick'}, AC.icon('shield'), el('p', {textContent: SAY.pick})), topics());
+    const topic = wanted.length === 1 && (data.topics || []).find((each) => each.id === wanted[0]); // '#/settings/<topic>': a job of the start page
+    missing.hidden = Boolean(chosen || topic) || !wanted.length;
+    if (topic) toTopic(topic.title);
     if (!moved) return;
     right.scrollTop = 0;
     if (chosen) {
@@ -295,6 +312,8 @@
       box.append(missing, split);
       list(left);
       choose(false);
+      const row = chosen && rowOf(chosen); // opened by its address: its place in the long list is on the screen too
+      if (row && row.scrollIntoView) row.scrollIntoView({block: 'center'});
     });
   }
   function change(_box, parts) {

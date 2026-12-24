@@ -18,7 +18,7 @@
     const out = el('div', {});
     const field = el('input', {type: 'search', maxLength: 100, autocomplete: 'off', placeholder: 'Search by name', 'aria-label': 'Search by name'});
     const find = () => read(out, SAY.reading, () => AC.call(LIST, {list_name: 'people', search: field.value.trim()}), (found) => {
-      if (!found.items.length) { AC.state(out, 'empty', {words: SAY.nothing}); return; }
+      if (!found.items.length) { AC.state(out, 'empty', {words: SAY.nothing, icon: 'search'}); return; }
       if (found.count >= found.limit) {
         out.append(el('p', {className: 'av-above', textContent: 'Only the first ' + AC.number(found.limit) + ' are shown. Search by name to find someone.'}));
       }

@@ -172,4 +172,4 @@ def job_map():
     _require()
     pages = _pages()
     return {'groups': jobs.job_map(lambda job: bool(frappe.has_permission(job['doctype'], 'read')) if job['doctype']
-                                   else job['url'] in pages)}
+                                   else '/'.join(job['url'].split('/')[:3]) in pages)}  # a topic of the settings: as the settings

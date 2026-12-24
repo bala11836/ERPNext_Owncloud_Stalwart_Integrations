@@ -4,6 +4,8 @@
 <header><h1>{{ title|e }}</h1>{% if refusal %}</header>
 <main><p class="ac-line ac-bad"><svg class="ac-icon" aria-hidden="true"><use href="#ac-i-bad"/></svg><span>{{ refusal|e }}</span></p></main>
 {% else %}<p>You can read the settings here. To change one, you confirm it with your key phone.</p>
+<div class="ac-top"><a class="ac-button" href="/admin-console#/settings">Back to settings</a>
+<label class="ac-look">Look <select id="ac-look" autocomplete="off"><option value="">Follow the computer</option><option value="light">Light</option><option value="dark">Dark</option><option value="outdoor">Outdoor</option></select></label></div>
 <nav id="ac-tabs" hidden><button type="button" id="ac-settings">Settings</button><button type="button" id="ac-people">People</button><button type="button" id="ac-again">Read again</button></nav></header>
 <div id="ac-say" role="status"></div>
 <main id="ac-main"></main>

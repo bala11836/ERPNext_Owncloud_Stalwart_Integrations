@@ -64,9 +64,9 @@
     el('button', {type: 'button', textContent: words, onclick, className: ('ac-button ' + (className || '')).trim()});
 
   /** One of the agreed states in place of what `box` holds. `again` is a function: a button; when busy it is called
-      by itself, without a button. */
-  function state(box, kind, {words, again} = {}) {
-    const [name, tone] = KINDS[kind];
+      by itself, without a button. `icon`: another picture, for a search that found nothing (a tick says all is well). */
+  function state(box, kind, {words, again, icon: other} = {}) {
+    const [name, tone] = other ? [other, ''] : KINDS[kind];
     const card = el('div', {className: 'ac-card ac-state'}, line(name, words || SAY[kind] || '', tone),
       again && !['reading', 'busy'].includes(kind) ? button(kind === 'empty' ? 'Read it again' : 'Try again', again) : null);
     box.replaceChildren(card);
@@ -236,5 +236,6 @@
   }
   document.addEventListener('DOMContentLoaded', start); // after every deferred script has registered its view
 
-  window.AdminConsole = {register, go, call, el, icon, line, button, state, problem, date, number};
+  const look = () => document.documentElement.getAttribute('data-look') || ''; // the look chosen in the header
+  window.AdminConsole = {register, go, call, look, el, icon, line, button, state, problem, date, number};
 }());

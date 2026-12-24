@@ -15,12 +15,12 @@
   const text = (value) => String(value).trim().split('\n').join(', ') || 'Not set';
   const known = (value) => value !== null && value !== undefined;
 
-  /** One change. What the server does not know (a value, a reason) is left out. */
-  function entry(item) {
+  /** One change. What the server does not know (a value, a reason) is left out; so is a title that stands above it (`under`). */
+  function entry(item, under) {
     const values = [item.before, item.after].filter(known).map(text).join(' -> ');
     return el('li', {className: 'av-entry'},
       el('p', {className: 'av-meta ac-soft'}, el('span', {textContent: AC.date(item.at)}), item.source ? pill('history', item.source) : null),
-      el('h3', {textContent: item.title}),
+      item.title === under ? null : el('h3', {textContent: item.title}),
       values ? el('p', {className: 'av-diff', textContent: values}) : null,
       el('p', {textContent: [item.by ? 'By ' + item.by : '', item.reason || ''].filter(Boolean).join(' · ')}),
       item.undo ? el('a', {className: 'ac-button', href: changeUrl(item.undo.page, item.undo.key, item.undo.value ?? '')},
@@ -32,10 +32,10 @@
     read(box, SAY.reading, () => AC.call(HISTORY, args), (first) => {
       const none = el('div', {}), list = el('ul', {className: 'ac-card av-list'}), more = el('div', {className: 'av-more'});
       const add = (found) => { // a page may be empty and still have older ones after it
-        list.append(...found.items.map(entry));
+        list.append(...found.items.map((item) => entry(item)));
         list.hidden = !list.firstChild;
         none.hidden = !list.hidden;
-        AC.state(none, 'empty', {words: found.next ? SAY.further : SAY.nothing});
+        AC.state(none, 'empty', {words: found.next ? SAY.further : SAY.nothing, icon: 'search'});
         if (found.next) {
           more.replaceChildren(AC.button('Show older changes', () => read(more, SAY.reading,
             () => AC.call(HISTORY, Object.assign({}, args, {cursor: found.next})), add)));
@@ -77,7 +77,7 @@
   /** The last three changes of one setting, for the settings view. */
   window.AdminViews.recent = (box, item) => read(box, SAY.reading,
     () => AC.call(HISTORY, {scope: 'setting', ref: item.page + '.' + item.key}), (found) => {
-      box.append(found.items.length ? el('ul', {className: 'av-list'}, found.items.slice(0, 3).map(entry)) : el('p', {textContent: found.next ? SAY.further : SAY.nothing}),
+      box.append(found.items.length ? el('ul', {className: 'av-list'}, found.items.slice(0, 3).map((each) => entry(each, item.label))) : el('p', {textContent: found.next ? SAY.further : SAY.nothing}),
         el('a', {className: 'ac-button', textContent: 'See history',
           href: '#/history/' + [item.page, item.key].map(encodeURIComponent).join('/')}));
     });

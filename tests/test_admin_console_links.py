@@ -36,6 +36,7 @@ def page_module(path):
 
 class EveryTarget(unittest.TestCase):
     def test_the_views_are_the_five_and_every_route_names_one(self):
+        from erpnext_drive_integrations.admin_board import setting_facts
         self.assertEqual(VIEWS, {'home', 'settings', 'people', 'history', 'support'})
         for name, script in JS.items():
             for route in re.findall(r"'#/(\w+)", script):
@@ -45,7 +46,10 @@ class EveryTarget(unittest.TestCase):
                 if job['where'] == jobs.CONSOLE:
                     page, _hash, route = job['url'].partition('#/')
                     self.assertTrue(page_module(page), job['id'])
-                    self.assertIn(route, VIEWS, job['id'])
+                    view, _slash, topic = route.partition('/')
+                    self.assertIn(view, VIEWS, job['id'])
+                    if topic:  # one topic of the settings, by the server's own ID
+                        self.assertIn((view, topic), {('settings', each) for each, _title in setting_facts.TOPICS})
 
     def test_the_addresses_written_in_the_scripts_are_these(self):
         """A new one must be added here, and so be looked at."""

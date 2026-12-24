@@ -2970,7 +2970,7 @@ class MobileNativeTests(unittest.TestCase):
                 if re.search(r'"[^"]*[Tt]ouch the (fingerprint )?sensor', line):
                     sentences.append(path.name)
         # AppKey's one stands inside Android's box.
-        self.assertEqual(sentences, ['AppKey.kt', 'ComputerSignInScreen.kt', 'ComputerSignInScreen.kt'])
+        self.assertEqual(sentences, ['AppKey.kt'])
         welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         self.assertNotIn('FingerprintMark', welcome)
         self.assertNotIn('KeyMark', welcome)

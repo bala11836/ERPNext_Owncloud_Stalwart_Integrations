@@ -15497,13 +15497,14 @@ check themselves in keep their existing workflows.
 ### The fingerprint picture is not a button: it goes, and the pages say what happens next — P386 (24 December 2026)
 
 - **Decided:** the MD, 24 December 2026, after testers tapped the large fingerprint picture instead of the button; agreed:
-  owner, 24 December 2026 (#225, 8032846936): both tables of 8032558192.
+  owner, 24 December 2026 (#225, 8032846936): both tables of 8032558192; the computer sign-in page's two sentences
+  (8033295542).
 - **Now:** "Make your sign-in key", "Make your key" and "Welcome back" have no picture. They name the button to tap and say
   that the phone's own fingerprint box opens then. With an invitation the box opens twice (the key, then the sign-in), so
-  that page does not say "once". "No key was made" names the button of the page it stands on.
+  that page does not say "once". "No key was made" names the button of the page it stands on. "Sign in on a computer" speaks of the box too.
 - **Other pictures:** the key on five pages (72 dp on a filled square) and the one on the ringing page (96 dp) are 32 dp
   without a square; the ringing page shows a bell.
 - **Not changed:** the keys, the lock and its times, when Android's box opens, the words inside that box, every button.
 - **Where:** `mobile-native` `WelcomeScreen.kt`, `Parts.kt` (`PageMark`), `RingActivity.kt`, `SignUp.kt` (`notMade`),
-  `MainActivity.kt`; guide `docs/guides/phone-app.md`; tests in `ScreensTest` and
+  `MainActivity.kt`, `hybrid/ComputerSignInScreen.kt`; guide `docs/guides/phone-app.md`; tests in `ScreensTest` and
   `test_no_picture_looks_like_a_button_or_a_sensor`. AI-assisted by Claude Code.

@@ -2947,7 +2947,7 @@ class AccountTest {
         assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
         assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
         assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
-        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+        assertFalse("nothing is left due", eraseDue())
         assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED)), account.door)
     }
 
@@ -2966,7 +2966,7 @@ class AccountTest {
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(com.example.erp.core.Outbox.UNCOUNTED), retry = false), account.door)
         assertNull("the outbox goes", Safe(app).sealed(OutboxStore.NAME))
         assertFalse("the marks with the workers' photos go", com.example.erp.face.TeamMarks.anyWaiting(app))
-        assertFalse("nothing is left due", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false))
+        assertFalse("nothing is left due", eraseDue())
     }
 
     /** P370 row 7: an erase left due by a deactivation found while locked (the mark is set by hand here): nothing goes while locked, all of it at the next opening. */
@@ -2987,7 +2987,7 @@ class AccountTest {
         account.opened()
         assertNull(Safe(app).sealed(OutboxStore.NAME))
         assertFalse(com.example.erp.face.TeamMarks.anyWaiting(app))
-        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+        assertFalse(eraseDue())
     }
 
     private val keptWalk = """{"label":"Site B","points":[[1,2,3,"t"]],"signed":null}"""
@@ -3004,7 +3004,8 @@ class AccountTest {
 
     private fun walkAndLeave() = listOf(ServerWalk.KEPT, ServerHr.DRAFT).map { Safe(app).sealed(it) != null }
 
-    private fun eraseDue() = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean("outbox-erase-due", false)
+    /** Due, unless the safe says that this very erase is done; as the app reads it. */
+    private fun eraseDue() = plain(Account.FILE)["outbox-erase-due"]?.toString().let { it != null && it !in stored("outbox-erase-done")?.split(" ").orEmpty() }
 
     private fun erased(count: Int) = SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(count)
 
@@ -3203,6 +3204,100 @@ class AccountTest {
             assertEquals("said once", emptyList<Any>(), OutboxStore.of(app).told)
             account.signOut(null)() // the next round starts with an empty phone
         }
+    }
+
+    /** The storage is full for these files: Android's own store keeps each change in the memory of the app only. What the returned step leaves is what stood on the storage before. */
+    private fun storageFull(vararg names: String): () -> Unit {
+        val before = names.associateWith { prefsFile(it).readBytes() }
+        val ends = names.map { refusing(it) }
+        return {
+            ends.forEach { it() }
+            before.forEach { (name, bytes) -> prefsFile(name).writeBytes(bytes) }
+        }
+    }
+
+    /** The app ends and starts again: only what reached the storage is left. */
+    private fun appEndsAndStarts(server: Pretend): Account {
+        Session.lock()
+        for (name in listOf(Safe.FILE, Account.FILE)) {
+            val stored = prefsFile(name).readBytes()
+            app.deleteSharedPreferences(name) // Android drops its copy in memory only this way
+            prefsFile(name).writeBytes(stored)
+        }
+        OutboxStoreTest.newStore()
+        return account(server)
+    }
+
+    /** Access is refused while the app is locked: the erase is due. */
+    private fun refusedWhileLocked(server: Pretend, account: Account) {
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val before = server.gateWaits.get()
+        server.gate = ping to gate
+        val call = thread { account.reader.call(ping, emptyMap(), callId) }
+        until("the call is held") { server.gateWaits.get() > before }
+        Session.lock()
+        gate.countDown()
+        call.join(5_000)
+        server.gate = null
+        server.tokenCode = null
+        assertTrue("the erase is due", eraseDue())
+        assertEquals("locked: nothing goes", listOf(true, true), walkAndLeave())
+    }
+
+    /** The owner's review of #523 (8032160299): refused while locked, let in again on a full phone, then new work: no later start answer of the open app takes it. */
+    @Test
+    fun p370_c3_workKeptAfterBeingLetInOnAFullPhoneIsNeverErasedByALaterStartAnswer() = letInOnAFullPhone(appEnds = false)
+
+    /** The same, and the app ends before a later start answer: nor does the next unlock. */
+    @Test
+    fun p370_c3_workKeptAfterBeingLetInOnAFullPhoneIsNeverErasedAtTheNextUnlock() = letInOnAFullPhone(appEnds = true)
+
+    private fun letInOnAFullPhone(appEnds: Boolean) = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val first = signedInAndOpen(server)
+        until("the start answer is used") { first.door is Door.In }
+        keepWalkAndLeave(first)
+        refusedWhileLocked(server, first)
+        val room = storageFull(Safe.FILE, Account.FILE)
+        open(first)
+        signIn(first, server)
+        until("let in again", 30_000) { first.door is Door.In }
+        assertEquals("the old work is gone", listOf(false, false), walkAndLeave())
+        room()
+        keepWalkAndLeave(first)
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        val account = if (appEnds) appEndsAndStarts(server).also { assertTrue("still signed in", open(it)) } else first
+        repeat(2) { account.start() } // as every 5 minutes while the app is open
+        assertTrue(account.door is Door.In)
+        assertEquals("the new work is still there", listOf(true, true), walkAndLeave())
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+        assertFalse(eraseDue())
+    }
+
+    /** The other way round: the storage took everything but the erase itself, and the app ended: the old work is on the phone again and still goes before the door opens. */
+    @Test
+    fun p370_c3_oldWorkWhoseErasureNeverReachedTheStorageStillGoes() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        keepWalkAndLeave(account)
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        refusedWhileLocked(server, account)
+        val room = storageFull(Safe.FILE)
+        open(account)
+        signIn(account, server)
+        until("let in again", 30_000) { account.door is Door.In }
+        room()
+        val next = appEndsAndStarts(server)
+        assertEquals("on the phone again", listOf(true, true), walkAndLeave())
+        open(next)
+        signIn(next, server)
+        until("let in once more", 30_000) { next.door is Door.In }
+        assertEquals(listOf(false, false), walkAndLeave())
+        assertEquals("nothing of it is left to send", 0, OutboxStore.of(app).waiting.size)
+        assertFalse(eraseDue())
     }
 
     private fun unsaid() = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getInt("outbox-erase-unsaid", 0)
@@ -3460,18 +3555,18 @@ class AccountTest {
         Session.lock()
         server.gate!!.second.countDown()
         call.join(5_000)
-        assertTrue("the erase is due", prefs.getBoolean("outbox-erase-due", false))
+        assertTrue("the erase is due", eraseDue())
         assertNotNull("nothing erased uncounted", Safe(app).sealed(OutboxStore.NAME))
         // The next opening erases it, clears the mark and says how much went.
         Session.open(ByteArray(32) { 7 })
         account.opened()
         assertNull(Safe(app).sealed(OutboxStore.NAME))
-        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+        assertFalse(eraseDue())
         assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
         // Sign-out clears a mark still due.
         prefs.edit().putBoolean("outbox-erase-due", true).commit()
         account.signOut(null)()
-        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+        assertFalse(eraseDue())
     }
 
     /** Opus M1: a write's bare 401 whose read says no code: the usual renewal, one read only, never a loop. */

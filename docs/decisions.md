@@ -15433,10 +15433,13 @@ check themselves in keep their existing workflows.
     team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing
     goes until the next unlock. Stopped half way, it goes on: the server refuses again, or the note of the erase still
     stands. When the phone cannot write the removal (storage full), how many went is said only once the erase is
-    done, with the server's next refusal when the sign-in is still held ("no access"). The note stays until then; while a
-    sign-in is held it goes as soon as the open app holds nothing of the old work, and a server that still refuses erases
-    again. Somebody let in again: an erase still due is finished before the app opens, so it does not take work kept after
-    that (one exception under "Known limits"). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
+    done, with the server's next refusal when the sign-in is still held ("no access"). The note stays until then. Somebody let in again: an erase still due is finished before the app opens, and it
+    never takes work kept after that, also on a full phone (found in the owner's review of #523, 24 December 2026): the note
+    has a number, and the write that takes the work out leaves the same number beside it, in the same file. A due erase
+    whose number stands there is done. So when a full phone refuses the write and the app ends, the storage holds either the old
+    work, and it still goes before the app opens, or only what was kept later, and that stays. Not taken: keeping the app
+    closed while the phone is full (a person with signal could not work, and it needs a new sentence), or refusing new
+    work until then (the same). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
     before.
   - **What that sentence counts** (review of the pull request, 23 December 2026): also the site entry and exit times and the
     unsent chat messages, which go at the same moment. When one part is not known (chat's number is missing, a list is damaged as
@@ -15465,10 +15468,10 @@ check themselves in keep their existing workflows.
   saved number and the erase of chat or the site times counts those once more at the next refusal. When the
   server ended a person's sign-in, their unsent work stays for them; another person who then signs in on that phone and is
   refused ("no access") before the server named them has that work erased and reads how many things went (as before this
-  change; a small rule for it is with the owner, #225). The note of a due erase is in another file than the work:
-  when that file cannot be written either as the person is let in again, new work is saved after that, and the app ends
-  before it writes the file once more, the next unlock takes the new work. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
-  stays after "account disabled": it was not among the four points.
+  change; a small rule for it is with the owner, #225). Refused while locked on a phone so full that it refuses the note of the
+  erase too, and the app then ends: after the restart nothing is due until the server refuses again (as before). That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
+  stays after "account disabled" and after "no access": it was not among the four points, and the question is with the owner
+  (#225, 7995174572). The same person let in again: it is sent by itself, and the server checks it anew.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) on 24 December 2026 (#225, 8016488260, point 7).
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tellErased`, `OutboxLines`, `forget`),

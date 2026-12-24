@@ -465,7 +465,7 @@ class Account(
 
     /** No sign-out asked for or done since, and no erase of the outbox done or due (`no_access`, `account_disabled`). */
     private fun stillTheirs(begun: Begun) =
-        !signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)
+        !signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !eraseDue
 
     /**
      * [OutboxStore.keepDecision], asked and written under this account's lock: [wipe] and this class's erases of the outbox
@@ -775,7 +775,23 @@ class Account(
     }
 
     /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). [now], [withOutbox]: see [forgetUnsent]. */
-    private fun eraseOutbox(now: Int, withOutbox: Int = 0): Int = forgetUnsent(now, withOutbox) ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
+    private fun eraseOutbox(now: Int, withOutbox: Int = 0): Int = forgetUnsent(now, withOutbox) ?: 0.also { noteErase() }
+
+    /** P370: an erase is due from now on, under a number of its own ([eraseDue]). */
+    private fun noteErase() = prefs.edit(commit = true) { putString(ERASE_DUE, id()) }
+
+    /**
+     * P370: an erase is due ([noteErase]) and the safe does not say that this one is done ([ERASE_DONE], put there by the
+     * very write that takes the work out). So on a full phone the note and the work never contradict each other, also when
+     * the app ends in between: either the old work is still on the storage and the erase is due, or both are gone and what
+     * is there now was kept later. An earlier build's note is a plain `true`: a number like any other.
+     */
+    private val eraseDue: Boolean get() = dueErase().let { it != null && it !in erasesDone() }
+
+    private fun dueErase(): String? = prefs.all[ERASE_DUE]?.toString()
+
+    /** All of them until the wipe, not the last alone: a full phone may still have an earlier note on its storage. While locked none can be read: an erase noted then counts as due. */
+    private fun erasesDone(): List<String> = safe.get(ERASE_DONE)?.split(" ").orEmpty()
 
     /**
      * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
@@ -797,8 +813,8 @@ class Account(
     /**
      * P370 (the owner's C3 of 23 Dec 2026): the outbox, the team's waiting marks before it ([OutboxStore.forget]), then
      * the kept site walk and the leave request sealed as a draft. How many went, as [OutboxStore.forget]; null while
-     * locked: nothing goes. Stopped half way: whoever asked asks again (the server refuses again, or [ERASE_DUE] still
-     * stands), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
+     * locked: nothing goes. Stopped half way: whoever asked asks again (the server refuses again, or the erase is
+     * still due, [eraseDue]), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
      * outbox behind this erase. Null too when the phone could not write the removal (storage full), so it is not said to
      * be done and stays due; how many went is said once it is ([unsaid]).
      * [now]: how many things the caller erases itself right after this, also while locked. [withOutbox]: how many go with
@@ -813,7 +829,9 @@ class Account(
         val gone = outbox.forget() ?: return locked()
         val erased = sum(gone, words.size, withOutbox, now)
         // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
-        val written = safe.put(emptyMap(), removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
+        // The due erase's number with it: from this write on it is done, and what is kept later is never taken for it.
+        val done = dueErase()?.let { mapOf(ERASE_DONE to (erasesDone() - it + it).joinToString(" ")) }.orEmpty()
+        val written = safe.put(done, removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
         when {
             !written -> null.also { unsaid = sum(unsaid, erased) }
             // A new sign-in the server has not named yet may be another person's: they never read the earlier number.
@@ -831,16 +849,16 @@ class Account(
         set(count) { if (count != unsaid) prefs.edit(commit = true) { putInt(ERASE_UNSAID, count) } }
 
     /**
-     * P370: an erase still due ([ERASE_DUE]) is done now. How many went; null when it could not be done or written. While
-     * a pair is held (let in again, or `no_access`, which keeps it) the due mark goes as soon as the open app holds nothing
-     * of the old work: later it would take what the person keeps from now on. A server that still refuses erases again.
+     * P370: an erase still due ([eraseDue]) is done now. How many went; null when it could not be done or written. Not
+     * written (storage full), the open app holds nothing of the old work any more. With a pair held (let in again, or
+     * `no_access`, which keeps it) this run never erases for it again: it would take what the person keeps from now on (a
+     * server that still refuses erases again). With nobody in it is due anew, so the next opening says how many went.
      */
     private fun finishErase(): Int? {
-        if (!prefs.getBoolean(ERASE_DUE, false)) return null
+        if (!eraseDue) return null
         val erased = forgetUnsent(now = 0, withOutbox = counted(chat = false).second)
         val held = tokens() != null
-        val left = listOf(OutboxStore.NAME, ServerWalk.KEPT, ServerHr.DRAFT).any { safe.sealed(it) != null }
-        if (erased != null || (held && !left)) prefs.edit(commit = true) { remove(ERASE_DUE) }
+        if (erased != null) prefs.edit(commit = true) { remove(ERASE_DUE) } else if (!held && !eraseDue) noteErase()
         if (erased != null && held) unsaid = sum(unsaid, erased) // the next answer replaces the page at once: said with a refusal
         return erased
     }
@@ -1664,6 +1682,9 @@ class Account(
          */
         private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
+
+        /** In the safe: the numbers of the due erases that are done ([eraseDue]). */
+        private const val ERASE_DONE = "outbox-erase-done"
         private const val ERASE_UNSAID = "outbox-erase-unsaid"
 
         /** P370: how long an erase waits for [counted]; a test sets its own. */

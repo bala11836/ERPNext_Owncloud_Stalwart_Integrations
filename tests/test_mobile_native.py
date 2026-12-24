@@ -1114,7 +1114,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
         # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
         self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
-        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
+        # P370: done, the numbers of the due erases that are done, sealed too.
+        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS', 'done'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
         # Fingerprints of what waits and of chats with something unread, and two plain counts: nothing readable.
@@ -1899,7 +1900,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('        val expect = begun.signIn\n', account.split('private fun decided(')[1])
         self.assertIn('        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }\n', account)
         self.assertEqual(account.count('outbox.keepDecision('), 1)
-        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)\n', account)
+        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !eraseDue\n', account)
         transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)

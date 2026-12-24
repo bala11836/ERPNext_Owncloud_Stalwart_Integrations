@@ -78,6 +78,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
     P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
     unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
     (one try counted per door change, planned only in front, nothing runs while locked).
+  - `StartAgain` (24 Dec 2026): the open, unlocked app asks for the start answer by itself, so Chat, Mail and the kept
+    copies hidden by the offline hours (B46) come back without an unlock: when the network is back, at half of the hours,
+    and past them at Recovery's passes (`MainActivity.askStart`); before the hours by itself at most once in 5 minutes; never
+    while the network is known to be lost. From half of the hours on, with the network up and no answer, it asks every 5
+    minutes while it is in front. A failed question changes nothing on the screen; an answer works as at an
+    unlock, but is no use of the app (S34): it checks `key_unused_days` and does not renew them. An unlock's own question waits for one on its way and then goes (`OneAtATime`).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

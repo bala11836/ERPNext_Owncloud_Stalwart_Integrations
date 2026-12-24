@@ -150,7 +150,13 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
   off by default, that only the admin switches on. An open Chat or Mail page is hidden when the offline limit ends, also
   when it ends just while the page asks for it (owner, 23 December 2026); in Mail, once a reading under way has ended. When the app comes back to the front, both
-  look at the limit again at once (owner, 24 December 2026).
+  look at the limit again at once (owner, 24 December 2026). Hidden, they open again by themselves when the signal is back:
+  the open, unlocked app asks the server for the start answer when the signal returns, at half of the limit, and past it at
+  the automatic recovery (about 5, 15 and 60 seconds, then every 5 minutes); before the limit by itself at most once in
+  5 minutes. From half of the limit on, with the network up and no answer, it asks every 5 minutes while it is in front.
+  These questions are no use of the app: on the phone only an opening renews the days a key
+  may stay unused; the server counts them as a request of the open app (owner and the MD, 24 December 2026). An answer
+  that finds those days passed signs the person out as at an unlock, also while the app is open (review of #548).
 - **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
 - **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
   page wherever the app is live, 30 November 2026).

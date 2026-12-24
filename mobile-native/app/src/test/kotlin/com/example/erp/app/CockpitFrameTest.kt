@@ -229,9 +229,9 @@ class CockpitFrameTest {
             assertTrue(SendSafe.ready(app))
             assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
             show()
-            waitFor(com.example.erp.core.Outbox.CANNOT_READ)
+            waitFor("Site times saved on this phone cannot be read. Open More, then This phone, to remove them.")
             compose.waitForIdle()
-            endsAbove(com.example.erp.core.Outbox.CANNOT_READ)
+            endsAbove("Site times saved on this phone cannot be read. Open More, then This phone, to remove them.")
         } finally {
             SendSafe.wipe(app)
             SendSafe.chip = before

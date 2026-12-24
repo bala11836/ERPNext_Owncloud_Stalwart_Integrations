@@ -2178,30 +2178,45 @@ class OutboxStoreTest {
     private fun removedAfterAQuestion(kept: String, left: List<String>) {
         val before = SendSafe.chip
         SendSafe.chip = PlayedChip()
+        var phone: FullPhone? = null
         fun waitFor(words: String, there: Boolean = true) = compose.waitUntil(30_000) { compose.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty() == there }
-        val said = "A site entry or exit time saved on this phone cannot be read, so it cannot be sent. Times that can be read are still sent."
-        val ask = "Remove the time that cannot be read"
+        val said = "Site entry or exit times saved on this phone cannot be read, so they cannot be sent. Times that can be read are still sent."
+        val line = "Site times saved on this phone cannot be read. Open More, then This phone, to remove them."
+        val ask = "Remove the times that cannot be read"
         try {
             assertTrue(SendSafe.ready(app))
             assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, kept))
             compose.setContent {
-                ErpTheme(Palettes.LIGHT) {
-                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                        com.example.erp.app.fence.FenceCard()
-                        OutboxLines(store())
+                phone = phone ?: FullPhone(androidx.compose.ui.platform.LocalContext.current)
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides phone!!) {
+                    ErpTheme(Palettes.LIGHT) {
+                        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                            com.example.erp.app.fence.FenceCard()
+                            OutboxLines(store())
+                        }
                     }
                 }
             }
             waitFor(said)
-            waitFor(Outbox.CANNOT_READ)
+            waitFor(line)
+            compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
             compose.onNodeWithText(ask).performScrollTo().performClick()
-            compose.onNodeWithText("Remove it from this phone? It was not sent, and it cannot be sent any more.").assertExists()
-            compose.onNodeWithText("No, keep it").performScrollTo().performClick()
+            compose.onNodeWithText("Remove them from this phone? They were not sent, and they cannot be sent any more.").assertExists()
+            compose.onNodeWithText("No, keep them").performScrollTo().performClick()
             assertEquals("nothing goes without a yes", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
+            // A full phone cannot write it: still said, and the button is there again.
             compose.onNodeWithText(ask).performScrollTo().performClick()
-            compose.onNodeWithText("Yes, remove it").performScrollTo().performClick()
+            compose.onNodeWithText("Yes, remove them").performScrollTo().performClick()
+            compose.waitUntil(30_000) { phone!!.refused.get() >= 2 }
+            compose.waitForIdle()
+            compose.onNodeWithText(said).assertExists()
+            compose.onNodeWithText(line).assertExists()
+            assertEquals("nothing went", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
+            phone!!.full = false
+            compose.onNodeWithText(ask).performScrollTo().performClick()
+            compose.onNodeWithText("Yes, remove them").performScrollTo().performClick()
             waitFor(said, there = false)
-            waitFor(Outbox.CANNOT_READ, there = false)
+            waitFor(line, there = false)
             assertEquals("the readable one stays to be sent", left, com.example.erp.app.fence.FenceWatch.events(app)!!.map { it.id })
             assertFalse(com.example.erp.app.fence.FenceWatch.unreadable(app))
         } finally {
@@ -2219,8 +2234,30 @@ class OutboxStoreTest {
             assertTrue(SendSafe.ready(app))
             assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
             compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
-            compose.waitUntil(30_000) { compose.onAllNodesWithText(Outbox.CANNOT_READ).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("Site times saved on this phone cannot be read. Open More, then This phone, to remove them.").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
             assertEquals(listOf("Site entry and exit times that cannot be read"), otherUnsent(app, emptyList()))
+        } finally {
+            SendSafe.wipe(app)
+            SendSafe.chip = before
+        }
+    }
+
+    /** The outbox cannot be read either: only the line that says not to sign out, never the one about the site times. */
+    @Test
+    fun p370_row6_theOutboxsLineComesBeforeTheSiteTimes() {
+        val before = SendSafe.chip
+        SendSafe.chip = PlayedChip()
+        try {
+            assertTrue(SendSafe.ready(app))
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, """[{"id":"e-1"}]"""))
+            Safe(app).put(OutboxStore.NAME, "not an outbox")
+            var said: String? = null
+            compose.setContent { said = keptUnreadable(store()); ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
+            compose.waitUntil(30_000) { compose.waitForIdle(); com.example.erp.app.fence.FenceWatch.unreadable(app) && said != null }
+            assertEquals(Outbox.CANNOT_READ, said)
+            compose.onNodeWithText(Outbox.CANNOT_READ).assertExists()
+            compose.onNodeWithText("Site times saved on this phone", substring = true).assertDoesNotExist()
         } finally {
             SendSafe.wipe(app)
             SendSafe.chip = before

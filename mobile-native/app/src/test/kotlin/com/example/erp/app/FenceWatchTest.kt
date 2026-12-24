@@ -21,6 +21,28 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+/** A phone that cannot write its plain files while [full], as Android's own: the copy in memory changes, the file does not, and the write says so. */
+internal class FullPhone(base: Context) : android.content.ContextWrapper(base) {
+    @Volatile var full = true
+    val refused = java.util.concurrent.atomic.AtomicInteger()
+
+    override fun getApplicationContext(): Context = this
+
+    override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences {
+        val real = super.getSharedPreferences(name, mode)
+        return object : android.content.SharedPreferences by real {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val edit = real.edit()
+                return object : android.content.SharedPreferences.Editor by edit {
+                    override fun putString(key: String?, value: String?) = apply { edit.putString(key, value) }
+                    override fun remove(key: String?) = apply { edit.remove(key) }
+                    override fun commit(): Boolean = edit.commit() && !full.also { if (it) refused.incrementAndGet() }
+                }
+            }
+        }
+    }
+}
+
 /** P288 on the phone (core FenceTimes F1, F3, F5, F8): the sealed plan and events, the job's pass, permission off. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -183,6 +205,74 @@ class FenceWatchTest {
         assertTrue(FenceWatch.heard(app, "SITE-A", true, ms("2026-12-16T08:50:00"), 10f))
         assertEquals(1, FenceWatch.events(app)!!.size)
         assertTrue(FenceWatch.unreadable(app))
+    }
+
+    private val bad = """{"id":"e-bad","entered":"later"}"""
+
+    /** One time that can be read and one that cannot; the list as it is stored. */
+    private fun oneOfEach(): String {
+        planned()
+        assertTrue(FenceWatch.heard(app, "SITE-A", true, ms("2026-12-16T08:45:00"), 10f))
+        val mixed = "[$bad," + SendSafe.get(app, SendSafe.FENCE_EVENTS)!!.drop(1)
+        assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, mixed))
+        return mixed
+    }
+
+    /** The owner's yes of 24 Dec 2026: a chip that does not answer now: nothing goes, and nothing is called removed. */
+    @Test
+    fun p370_p2_aChipThatDoesNotAnswerRemovesNothing() {
+        val mixed = oneOfEach()
+        val changes = FenceWatch.changes
+        (SendSafe.chip as PlayedChip).made = false
+        assertFalse(FenceWatch.dropUnreadable(app))
+        (SendSafe.chip as PlayedChip).made = true
+        assertEquals(mixed, SendSafe.get(app, SendSafe.FENCE_EVENTS))
+        assertEquals(changes, FenceWatch.changes)
+        assertTrue(FenceWatch.dropUnreadable(app))
+        assertFalse(FenceWatch.unreadable(app))
+        assertEquals("the readable one stays", 1, FenceWatch.events(app)!!.size)
+    }
+
+    /** A full phone: with and without readable times beside it, what cannot be read is still there and still said, without a restart. */
+    @Test
+    fun p370_p2_aFullPhoneRemovesNothingAndStillSaysSo() {
+        val mixed = oneOfEach()
+        for (kept in listOf(mixed, "[$bad]", "not a list")) {
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, kept))
+            val phone = FullPhone(app)
+            assertFalse(kept, FenceWatch.dropUnreadable(phone))
+            assertEquals("as the file still holds it", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
+            assertTrue(kept, FenceWatch.unreadable(app))
+            phone.full = false
+            assertTrue(kept, FenceWatch.dropUnreadable(phone))
+            assertFalse(kept, FenceWatch.unreadable(app))
+        }
+        assertFalse("nothing is left", SendSafe.has(app, SendSafe.FENCE_EVENTS))
+    }
+
+    /** A new time noted while the unreadable one is removed is never lost. */
+    @Test
+    fun p370_p2_aNewTimeKeptAtTheSameMomentStays() {
+        val mixed = oneOfEach()
+        val good = FenceWatch.events(app)!!.single()
+        val chip = SendSafe.chip as PlayedChip
+        repeat(200) { round ->
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, mixed))
+            var other: Thread? = null
+            // While the removal reads the list, the new time already waits to be written.
+            chip.onUnwrap = {
+                if (other == null) {
+                    other = kotlin.concurrent.thread { FenceWatch.keep(app, good.copy(id = "e-new")) }
+                    val until = System.nanoTime() + 2_000_000_000
+                    while (other!!.state == Thread.State.RUNNABLE && System.nanoTime() < until) Thread.yield()
+                }
+            }
+            assertTrue(FenceWatch.dropUnreadable(app))
+            other!!.join(10_000)
+            chip.onUnwrap = {}
+            assertEquals("round $round", setOf(good.id, "e-new"), FenceWatch.events(app)!!.map { it.id }.toSet())
+            assertFalse("round $round", FenceWatch.unreadable(app))
+        }
     }
 
     /** P370, point 2: the sealed list itself is damaged: said, and new times are kept and sent; a chip that does not answer now is no damage. */

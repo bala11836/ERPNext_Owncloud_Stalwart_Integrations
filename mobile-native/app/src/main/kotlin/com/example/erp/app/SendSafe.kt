@@ -149,9 +149,23 @@ object SendSafe {
     /** True when something is stored under [name] (read without the key). */
     fun has(context: Context, name: String): Boolean = prefs(context).contains(name)
 
-    /** One value goes; needs no key. */
+    /** One value goes; needs no key. False when the phone could not write it: the file still holds it. */
+    @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
     @Synchronized
-    fun remove(context: Context, name: String) = prefs(context).edit(commit = true) { remove(name) }
+    fun remove(context: Context, name: String): Boolean = prefs(context).edit().remove(name).commit()
+
+    /**
+     * P370: [put], or [remove] without a [value], for what a screen then says is done. Not written: the copy in memory
+     * holds again what the file still holds, so nothing reads as gone that is back at the app's next start.
+     */
+    @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
+    @Synchronized
+    fun replace(context: Context, name: String, value: String?): Boolean {
+        val before = prefs(context).getString(name, null)
+        val written = if (value == null) remove(context, name) else put(context, name, value)
+        if (!written) prefs(context).edit().putString(name, before).commit()
+        return written
+    }
 
     /**
      * Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works

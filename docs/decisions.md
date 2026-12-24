@@ -15196,7 +15196,8 @@ check themselves in keep their existing workflows.
   - **Site entry and exit times:** the others are sent and new ones are kept, also when the whole sealed list is damaged
     (`SendSafe.read` tells that from a key that does not answer now). One that cannot be read stays until the person
     removes it on This phone after a question (the owner, 24 December 2026; its sentences go to him with the pull request) or
-    until the sign-out, is named there, and the line for unreadable kept work shows meanwhile. When the server ends the send-only token, the
+    until the sign-out, and is named there. Meanwhile a line says where to remove it; with an outbox that cannot be read
+    either, only the line that says not to sign out. A phone that cannot write the removal keeps the time and goes on saying so. When the server ends the send-only token, the
     whole list goes at once, as before (P288).
   - **After "account disabled" or "no access"** the kept site walk and the leave request kept as a draft go too: after the
     team's waiting marks and the outbox, counted in the same sentence, one that cannot be read as one. Locked, nothing
@@ -15230,8 +15231,7 @@ check themselves in keep their existing workflows.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
   it; a damaged result of a team mark becomes a result that says so, until OK. Before, both went unsaid with the next
   write.
-- **Known limits:** the line about saved work that cannot be read does not say that a site time can be removed on This
-  phone (a suggestion for the owner). Switched off while locked, or on a full phone: an app that ends between the
+- **Known limits:** switched off while locked, or on a full phone: an app that ends between the
   saved number and the erase of chat or the site times counts those once more at the next refusal. When the
   server ended a person's sign-in, their unsent work stays for them; another person who then signs in on that phone and is
   refused ("no access") before the server named them has that work erased and reads how many things went (as before this
@@ -15243,7 +15243,7 @@ check themselves in keep their existing workflows.
   second part (drawn fences and the four points) go to him with the pull request.
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tellErased`, `OutboxLines`, `forget`),
   `Parts.kt` (`SignOutDialog`, `unsentParts`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
-  `FenceWatch.kt` (`unsentCount`, `dropUnreadable`), `FenceScreens.kt` (`UnreadableTimes`), `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
+  `SendSafe.kt` (`replace`), `FenceWatch.kt` (`unsentCount`, `dropUnreadable`), `FenceScreens.kt` (`UnreadableTimes`), `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row
   numbers are those of the agreed table of sentences, `c3` the four points) in `OutboxStoreTest`, `AccountTest`,
   `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,

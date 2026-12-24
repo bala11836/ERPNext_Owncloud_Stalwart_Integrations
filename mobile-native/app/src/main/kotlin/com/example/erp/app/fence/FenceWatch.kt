@@ -110,8 +110,8 @@ object FenceWatch {
     private fun waits(kept: Kept?): Boolean = kept?.events?.isEmpty() != true
 
     /**
-     * P370: an entry or exit time is kept that cannot be read: it is never sent. It stays until the sign-out, or until the
-     * server ends the send-only token, which takes the whole list ([SendBox.forgetToken], P288).
+     * P370: an entry or exit time is kept that cannot be read: it is never sent. It stays until the person removes it
+     * ([dropUnreadable]), until the sign-out, or until the server ends the send-only token, which takes the whole list ([SendBox.forgetToken], P288).
      */
     fun unreadable(context: Context): Boolean = kept(context)?.bad?.isNotEmpty() == true
 
@@ -147,10 +147,12 @@ object FenceWatch {
     internal var changes by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
-    /** P370: what cannot be read goes, on the person's yes only; what can be read stays to be sent. False: not written, or locked. */
+    /** P370: what cannot be read goes, on the person's yes only; what can be read stays to be sent. False: not written, or the key does not answer; then all of it is as before. */
     @Synchronized
-    internal fun dropUnreadable(context: Context): Boolean =
-        (kept(context)?.let { write(context, it.events, emptyList()) } ?: false).also { if (it) changes++ }
+    internal fun dropUnreadable(context: Context): Boolean {
+        val good = kept(context)?.events ?: return false
+        return SendSafe.replace(context, SendSafe.FENCE_EVENTS, if (good.isEmpty()) null else eventsText(good, emptyList())).also { if (it) changes++ }
+    }
 
     /** The list as stored: the [events] that can be sent, and the rows that cannot be read ([bad], as they are; P370). */
     private class Kept(val events: List<FenceTimes.Event>, val bad: List<Any>)
@@ -174,7 +176,7 @@ object FenceWatch {
     }
 
     private fun write(context: Context, events: List<FenceTimes.Event>, bad: List<Any>): Boolean =
-        if (events.isEmpty() && bad.isEmpty()) { SendSafe.remove(context, SendSafe.FENCE_EVENTS); true } else SendSafe.put(context, SendSafe.FENCE_EVENTS, eventsText(events, bad))
+        if (events.isEmpty() && bad.isEmpty()) SendSafe.remove(context, SendSafe.FENCE_EVENTS) else SendSafe.put(context, SendSafe.FENCE_EVENTS, eventsText(events, bad))
 
     /**
      * F5, F6: the job's pass for [user]'s waiting events through the token's [transport]. Another person's events and

@@ -721,14 +721,14 @@ internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) =
  * the person has not read yet, with OK. Shown only inside the open app (rule 7: past the offline hours nothing is).
  */
 @Composable
-fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online, unreadable: Boolean = keptUnreadable(outbox)) {
+fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online, unreadable: String? = keptUnreadable(outbox)) {
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && !unreadable) return
+    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && unreadable == null) return
     Column(modifier) {
         // P370: said for as long as it is so; the store itself is left as it is.
-        if (unreadable) Notice(StatusKind.WARN, Outbox.CANNOT_READ, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        if (unreadable != null) Notice(StatusKind.WARN, unreadable, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         // P298 (M1): a fence drawn on the map, signed, waiting to be sent (it goes by itself).
         if (DrawnWaiting.count > 0) Notice(StatusKind.WAIT, com.example.erp.core.DrawnFence.WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
@@ -745,16 +745,16 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
 }
 
 /**
- * P370: kept work cannot be read: the outbox, or a site entry or exit time (its store needs no fingerprint; read off the
+ * P370: the line while kept work cannot be read, null when all can: the outbox, or else a site entry or exit time (its store needs no fingerprint; read off the
  * main thread). The frame reads it once, for [OutboxLines] and for the space it leaves for them, so both change together.
  */
 @Composable
-internal fun keptUnreadable(outbox: OutboxStore): Boolean {
+internal fun keptUnreadable(outbox: OutboxStore): String? {
     val context = LocalContext.current
     val times by androidx.compose.runtime.produceState(false, outbox.changes, com.example.erp.app.fence.FenceWatch.changes) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.erp.app.fence.FenceWatch.unreadable(context) }
     }
-    return outbox.unreadable || times
+    return if (outbox.unreadable) Outbox.CANNOT_READ else Outbox.CANNOT_READ_TIMES.takeIf { times }
 }
 
 /** Whether the phone has a network now, drawn again when the phone's default network comes or goes. */

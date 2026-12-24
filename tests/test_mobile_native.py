@@ -3063,6 +3063,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('http.callWithSendToken(it.token, com.example.erp.core.BackgroundSend.REVOKE, emptyMap(), id())', account)
         self.assertIn('private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")', rules)
 
+    def test_hr_is_offered_the_cancel_on_this_repositorys_own_server(self):
+        # P24: a known contract that the list leaves out hides "Approved days" without a word, so a renewal must add itself.
+        server = (ROOT / 'erpnext_drive_integrations/custom_hr/contract.py').read_text(encoding='utf-8')
+        now = re.search(r"^FINGERPRINT = '([0-9a-f]{12})'", server, re.M)[1]
+        days = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ApprovedDays.kt').read_text(encoding='utf-8')
+        self.assertIn(f'"{now}"', re.search(r'val CONTRACTS = setOf\((.*?)\)', days, re.S)[1])
+
     def test_no_picture_looks_like_a_button_or_a_sensor(self):
         # P386 (MD and owner, 24 December 2026): people tapped a large fingerprint drawing instead of the button. A picture
         # that is not a button is 48 dp at most, a fingerprint stands only small beside words, and no page sends the

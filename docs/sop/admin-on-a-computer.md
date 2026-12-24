@@ -1,6 +1,7 @@
 # Admin work on a computer
 
-*Draft, applies when built (P364): the server part is there; the computer's page and the phone's screens follow.*
+*Draft, applies when built (P364): the server part and the computer's page are there; the phone's screens follow. Until
+then the page can be read and shows a code, but nothing can be saved from it.*
 
 **Purpose:** let an admin read the admin lists and prepare a settings change at a desk, while every change is still
 confirmed on the admin's own key phone.
@@ -10,8 +11,9 @@ confirmed on the admin's own key phone.
 **When:** a setting is easier to look up or type at a desk; the phone alone works as before.
 
 ## Changing a setting
-1. Sign in on your own computer and open the admin page.
-2. Pick the setting, type the new value and the reason, and press the button. A QR code appears. Nothing is changed yet.
+1. Sign in on your own computer and open `/admin-computer` on the ERP's address.
+2. Pick the setting, press Change, type the new value and the reason, and press Show the code. A QR code appears. Nothing
+   is changed yet. One change at a time: Cancel stops it.
 3. On your key phone, open the app and scan the code.
 4. Read the phone, not the computer: the setting, "now", "after", the reason and when the computer was signed in.
 5. Right? Confirm with your fingerprint. Not right, or you did not start it? Tap "Not me".
@@ -21,6 +23,7 @@ The code works for a few minutes (`computer_change_minutes`, 5 by default, 2 to 
 have checked in today, as for every approval.
 
 ## Rules
+- The values leave the screen after 5 minutes without use; Show again brings them back. Sign out all the same.
 - Never scan a code somebody sends you or shows you on another computer. A code from another person's account is refused
   on your phone, and the try is written down.
 - Sign out when you leave the computer. Somebody at an open computer can read the lists and start a change; a change

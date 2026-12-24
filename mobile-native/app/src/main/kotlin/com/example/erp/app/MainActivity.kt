@@ -167,6 +167,12 @@ class MainActivity : FragmentActivity() {
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
                 else keySigned(SIGN_DRAWN, null, AppKey.Purpose.DRAWN_ZONE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
             },
+            // #225: one fingerprint for a new zone and its approval; the question shows all that is approved.
+            signApproval = { activity, drawn, what, signed, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else keySigned(SIGN_APPROVE, what, if (drawn) AppKey.Purpose.DRAWN_ZONE_APPROVE else AppKey.Purpose.BOUNDARY_APPROVE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
+            },
+            clockOffsetS = { outbox.clockOffsetS },
             loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
             saveDrawn = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)

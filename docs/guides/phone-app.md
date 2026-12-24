@@ -55,6 +55,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **The lock and the offline window** (owner, 27 November 2026): the fingerprint again after 3 minutes away, 5 misses,
   12 hours without a connection; photos kept offline at most 200 MB and 7 days, of the person's own sites.
   The time the phone slept counts as time away, measured with clocks nobody can set (24 December 2026).
+- **Fingerprint pages** (P386, 24 December 2026): no page draws a fingerprint to touch. The page names its button; the
+  phone's own fingerprint box opens after the tap and shows where the sensor is.
 - **Sign-up** (owner, 27 November 2026): the user name is the full mail address; 6-digit codes by our own mail and
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Call limits and lanes** (P333, 22 December 2026): each server call has its own limit (20 s a read, 60 s a save,
@@ -143,6 +145,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
   "22-Dec" where the year is this one. The admin can choose another of the five forms in Phone App Settings
   (`date_format`). The month names are fixed English ones, whatever the phone's language.
+- **Every date is picked the same way** (owner, 20 December 2026; P314): one tap on "Today", "Tomorrow" and the like, or
+  "Pick a day", which opens a month calendar; for several days, tap the first and then the last. The chosen day always
+  stands with its weekday. A day that cannot be picked is struck through with a lock, and a line says why.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,

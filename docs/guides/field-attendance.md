@@ -214,12 +214,13 @@ the online face checks went, by day and site or one failed check at a time:
   follow-up: the exception opens **Closed** at once and nobody reviews it; the HR Heads and the site's HR Execs, who
   may still record that worked day, get one silent notice "A rejected day was closed as the supervisor's mistake. If
   the worker worked that day, record it before payroll." (P325; owner and MD, 21 December 2026): bell, Inbox "For my
-  information" (web and app), the 4-hour notice mail; none after that day's payroll, and a failure to tell never
-  fails the rejection. **Two sites, one day** (P325; owner, 22 December 2026): when a worker has problems at two
+  information" (web and app), and the 4-hour notice mail unless it was read in the bell or the Inbox; none after
+  that day's payroll, and a failure to tell never fails the rejection. **Two sites, one day** (P325; owner, 22 December 2026): when a worker has problems at two
   sites on the same day, each site's HR Exec is told of, and records, the day of their own site's problem:
   `record_day` checks that one exception, and the Desk's Attendance form accepts any matching problem of that worker
   and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
-  any of that worker's entries of that day, at any site, is refused (`own_record`) on the phone and in the Desk,
+  any of that worker's entries of that day, at any site, also an earlier version that was captured or sent again
+  since (`Field Attendance Earlier Verifier`, 22 December 2026), is refused (`own_record`) on the phone and in the Desk,
   whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
   shown to them); an HR Head, or another HR Exec of the site, who did neither records it. In the
   Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status

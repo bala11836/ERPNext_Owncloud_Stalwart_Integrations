@@ -1106,6 +1106,25 @@ Made against: v16.60.2 (`2df0425`).
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 
+### FRAPPE-41 Our calls stand in front of Frappe's two "mark as read" calls of the bell (P325)
+
+- **What:** `override_whitelisted_methods` maps `mark_as_read` and `mark_all_as_read` of
+  `frappe.desk.doctype.notification_log.notification_log` to `notifications/entry_points.py`
+  (`bell_mark_as_read`, `bell_mark_all_as_read`). Each runs Frappe's own function first, then marks the signed-in
+  person's `inform` record of the same notice (same document, same sentence) read, so the 4-hour notice mail does not
+  follow.
+- **How:** hooks only; nothing of Frappe's is patched.
+  An error of ours is rolled back to a savepoint and logged; Frappe's own mark stays.
+- **Relies on:** Frappe 16.60.2 and 16.63.1 (both read): in 16.60.2 the bell calls the server only for "Mark all as
+  read"; opening one notice marks nothing. From 16.63.1 opening one notice calls `mark_as_read`. Both functions exist
+  in both versions and write `read` with `frappe.db.set_value`, so no document event of Notification Log runs; the
+  DocType gives no role write.
+- **Upgrade:** **re-check** the two names and their arguments (`docname`; none). **Silent** if Frappe's bell calls
+  another function: a notice read there would be mailed after 4 hours again.
+- **While a migrate runs ahead of the deploy:** the new hooks may already be in the shared cache, and the old image has
+  neither function. **Check on the test site** that "Mark all as read" still works with the old image serving.
+- **Tests:** `tests/test_notification_service.py` (`NoticeMail`, on a fake of Frappe's two functions).
+
 ### ERPNEXT-1 Custom fields on Task, Supplier and Contact
 
 - **What:** `hov_baseline_*` after Task `exp_end_date`; the KYC and vendor
@@ -1180,6 +1199,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
   `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for On Leave or a Half Day with a leave
   type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
+  Also on Frappe loading the stored entry before a save (`get_doc_before_save`, read in `on_update`), by which
+  `FieldAttendanceEntry` keeps earlier verifiers (P325).
 - **The other half of a submitted Half Day (P325, v16.60.2):** `override_whitelisted_methods` puts
   `guards.mark_employee_attendance` in place of the Employee Attendance Tool's `mark_employee_attendance`; it asks our
   two rules, then calls HRMS's own with everything it was sent. An approved Attendance Request is caught at `Attendance`

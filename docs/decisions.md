@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
+
+- **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
+  client becomes one more module in it, next to the phone app (`mobile-native`) and the thin client (`thinclient`).
+  Asked "Do you want to keep one repository with the Windows client as a module, and should I add the one-module
+  download tool to the list?", the owner answered "go" (24 December 2026). This keeps the owner's principle "Prefer one
+  modular repository so others can reuse a single module."
+- **Why:** the phone app and the server change their contract together, in one pull request that is tested as one;
+  the Windows client reuses the thin client's parts (LocalSend, the allowed-sites list, the sign-in) without a copy;
+  and one client-identity check, one public copy of the working agreements, one work list and one set of guides and
+  SOPs serve all parts. Picking one part already works: `modules.json` gives every file to exactly one module, with
+  its dependencies, tests and upstream licences (`tests/test_module_manifest.py`), and each module README says how to
+  reuse it on its own. The checks already run per part (the app build runs only when the app changes).
+- **Considered and set aside:** a public and a private repository for each of the phone app, the thin client and the
+  Windows client. **Revisit if** outside contributors work on one part only, one part's checks or releases hold the
+  others up, or one part needs another licence.
+- **Next (P375, built only on the owner's "build"):** a small tool that takes one module and the modules it depends
+  on out of `modules.json` as a download, so a single part can be taken without the rest.
+- **Where:** `README.md` (Modules); `modules.json`. AI-assisted by Claude Code.
+
 ### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
 
 - **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the

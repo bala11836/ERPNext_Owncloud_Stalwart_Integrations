@@ -67,6 +67,7 @@ discussion that led to a decision is not repeated here.
 - **What:** the app declares no SMS permission and has no SMS listener. "Receive number checks" stays under More on a
   phone the admin made a receiver and says: "This version of the app cannot receive number checks." A person whose entry
   just disappeared would not know why. **Replaces** the SMS listener built with that page (S6, b88).
+- **Its texts:** agreed: owner, 24 December 2026 (#225, 8016488260).
 - **Why:** in India, Google Play Protect blocks installing an app from a web page as soon as its manifest declares
   `RECEIVE_SMS`, `READ_SMS`, a notification listener or an accessibility service. That would stop everyone's install for
   the sake of the few receiver phones.

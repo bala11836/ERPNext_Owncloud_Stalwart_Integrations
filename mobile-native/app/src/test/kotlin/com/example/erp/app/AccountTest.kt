@@ -3301,7 +3301,7 @@ class AccountTest {
                     holder.join()
                     call.join(20_000)
                 }
-                val says = erased(com.example.erp.core.Outbox.UNCOUNTED)
+                val says = SignInFailure.NOT_ALLOWED.sentence + " At least 3 things saved on this phone and not sent were erased."
                 assertEquals(round, if (code == "no_access") Door.Stuck(says, retry = false) else Door.Out(says), account.door)
                 assertFalse(ChatStore.dir(app).exists())
                 assertFalse(eraseDue())
@@ -3329,28 +3329,30 @@ class AccountTest {
 
     private val twoTimes = """[{"id":"e-1"},{"id":"e-2"}]"""
 
-    /** The owner's agent's review of 3de434d2b: the site times and the chat messages go too, so they are counted; one not known: no number is claimed. The erase itself is the same. */
+    /** The owner's agent's review of 3de434d2b: the site times and the chat messages go too, so they are counted; one not known: at least the rest (row 12; the owner, 24 Dec 2026), and with nothing else counted no number. The erase itself is the same. */
     @Test
     fun p370_c3_theErasedCountHoldsTheSiteTimesAndTheChatMessages() {
-        val unknown = com.example.erp.core.Outbox.UNCOUNTED
-        for ((times, chat, says) in listOf(Triple(twoTimes, 3, 7), Triple("[]", 0, 2), Triple(twoTimes, null, unknown), Triple("not a list", 3, unknown), Triple("[]", null, unknown))) {
+        val unknown = "What this phone had saved to send later could not be read and was erased. Some of it may not have been sent."
+        fun things(n: String) = "$n things saved on this phone and not sent were erased."
+        for ((times, chat, words) in listOf(Triple(twoTimes, 3, things("7")), Triple("[]", 0, things("2")), Triple(twoTimes, null, things("At least 4")), Triple("not a list", 3, things("At least 5")), Triple("[]", null, unknown))) {
+            val says = SignInFailure.NOT_ALLOWED.sentence + " " + words
             for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
                 OutboxStoreTest.newStore()
                 val account = signedInAndOpen(server)
                 until("the start answer is used") { account.door is Door.In }
-                // The last one: nothing kept, only Chat not opened since the update: no number either (row 12 of the texts).
+                // The last one: nothing kept, only Chat not opened since the update: no number.
                 if (times != "[]" || chat != null) keepWalkAndLeave(account)
                 timesAndChat(times, chat) {
                     if (code == "no_access") {
                         server.bootstrapStatus = 403
                         server.bootstrapCode = code
                         account.start()
-                        assertEquals("$code $says", Door.Stuck(erased(says), retry = false), account.door)
+                        assertEquals("$code $says", Door.Stuck(says, retry = false), account.door)
                     } else {
                         server.valid.clear()
                         server.tokenCode = code
                         account.reader.call(ping, emptyMap(), callId)
-                        assertEquals("$code $says", Door.Out(erased(says)), account.door)
+                        assertEquals("$code $says", Door.Out(says), account.door)
                     }
                     assertEquals(listOf(false, false), walkAndLeave())
                     assertFalse(SendSafe.has(app, SendSafe.FENCE_EVENTS))
@@ -3364,34 +3366,36 @@ class AccountTest {
 
     /** Locked: the site times and chat go at once and the rest at the next unlock, also in a restarted app: all of it is counted there, once. */
     @Test
-    fun p370_c3_whatWentWhileLockedIsCountedAtTheNextUnlock() = Pretend().use { server ->
-        OutboxStoreTest.newStore()
-        val account = signedInAndOpen(server)
-        until("the start answer is used") { account.door is Door.In }
-        keepWalkAndLeave(account)
-        timesAndChat(twoTimes, 3) {
-            server.valid.clear()
-            server.tokenCode = "account_disabled"
-            val gate = java.util.concurrent.CountDownLatch(1)
-            val before = server.gateWaits.get()
-            server.gate = ping to gate
-            val call = thread { account.reader.call(ping, emptyMap(), callId) }
-            until("the call is held") { server.gateWaits.get() > before }
-            Session.lock()
-            gate.countDown()
-            call.join(5_000)
-            server.gate = null
-            assertTrue("the erase is due", eraseDue())
-            assertFalse("the times go at once", SendSafe.has(app, SendSafe.FENCE_EVENTS))
-            assertFalse("chat too", ChatStore.dir(app).exists())
-            assertEquals("kept as a number for the next unlock", 5, unsaid())
-            assertEquals("nothing claimed yet", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
-            val restarted = account(server)
-            Session.open(ByteArray(32) { 7 })
-            restarted.opened()
-            assertFalse(eraseDue())
-            assertEquals(Door.Out(erased(7)), restarted.door)
-            assertEquals(0, unsaid())
+    fun p370_c3_whatWentWhileLockedIsCountedAtTheNextUnlock() {
+        for ((chat, kept, words) in listOf(Triple(3, 5, "7 things"), Triple(null, -3, "At least 4 things"))) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            keepWalkAndLeave(account)
+            timesAndChat(twoTimes, chat) {
+                server.valid.clear()
+                server.tokenCode = "account_disabled"
+                val gate = java.util.concurrent.CountDownLatch(1)
+                val before = server.gateWaits.get()
+                server.gate = ping to gate
+                val call = thread { account.reader.call(ping, emptyMap(), callId) }
+                until("the call is held") { server.gateWaits.get() > before }
+                Session.lock()
+                gate.countDown()
+                call.join(5_000)
+                server.gate = null
+                assertTrue("the erase is due", eraseDue())
+                assertFalse("the times go at once", SendSafe.has(app, SendSafe.FENCE_EVENTS))
+                assertFalse("chat too", ChatStore.dir(app).exists())
+                assertEquals("kept as a number for the next unlock", kept, unsaid())
+                assertEquals("nothing claimed yet", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
+                val restarted = account(server)
+                Session.open(ByteArray(32) { 7 })
+                restarted.opened()
+                assertFalse(eraseDue())
+                assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " $words saved on this phone and not sent were erased."), restarted.door)
+                assertEquals(0, unsaid())
+            }
         }
     }
 

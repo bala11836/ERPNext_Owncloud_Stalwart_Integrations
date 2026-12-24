@@ -203,6 +203,9 @@ class OutboxTest {
         assertEquals(Outbox.TASK_CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 50_000, 4), Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED))
         assertEquals("1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(1))
         assertEquals("3 things saved on this phone and not sent were erased.", Outbox.erasedWords(3))
+        // Row 12 (owner, 24 Dec 2026): a part could not be counted, the rest could. Kept as a number below [Outbox.UNCOUNTED].
+        assertEquals("At least 4 things saved on this phone and not sent were erased.", Outbox.erasedWords(-5))
+        assertEquals("At least 1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(-2))
         assertEquals("What this phone had saved to send later could not be read and was erased. Some of it may not have been sent.", Outbox.erasedWords(Outbox.UNCOUNTED))
     }
 

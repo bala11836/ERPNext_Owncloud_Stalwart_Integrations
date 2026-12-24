@@ -759,7 +759,7 @@ class Account(
     private fun disabled(of: Int) {
         if (of != generation) return
         val (chat, times) = counted()
-        val erased = eraseOutbox(now = sum(chat, times))
+        val erased = eraseOutbox(now = Outbox.sum(chat, times))
         // BG-1: the send copies, the token and the job go now, also while locked (the outbox's own erase may wait for it).
         SendSafe.wipe(app)
         grantedBy++
@@ -768,7 +768,7 @@ class Account(
         if (erased != 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
-    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now ([Outbox.UNCOUNTED]: it could not be read). [now], [withOutbox]: see [forgetUnsent]. */
+    /** S-b: the unsent work goes now; while locked, at the next opening ([opened]), never uncounted. How many went now (below 0: a part could not be counted, [Outbox.sum]). [now], [withOutbox]: see [forgetUnsent]. */
     private fun eraseOutbox(now: Int, withOutbox: Int = 0): Int = forgetUnsent(now, withOutbox) ?: 0.also { prefs.edit(commit = true) { putBoolean(ERASE_DUE, true) } }
 
     /**
@@ -785,9 +785,6 @@ class Account(
         read.get(countWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     }.onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }.getOrDefault(Outbox.UNCOUNTED to Outbox.UNCOUNTED)
 
-    /** One part not known: no number is claimed for the whole. */
-    private fun sum(vararg counts: Int): Int = if (Outbox.UNCOUNTED in counts) Outbox.UNCOUNTED else counts.sum()
-
     /**
      * P370 (the owner's C3 of 23 Dec 2026): the outbox, the team's waiting marks before it ([OutboxStore.forget]), then
      * the kept site walk and the leave request sealed as a draft. How many went, as [OutboxStore.forget]; null while
@@ -799,20 +796,20 @@ class Account(
      * the outbox's send copies ([SendSafe.wipe]).
      */
     private fun forgetUnsent(now: Int, withOutbox: Int): Int? = synchronized(ServerHr.InFlight) {
-        fun locked(): Int? = null.also { unsaid = sum(unsaid, now) }
+        fun locked(): Int? = null.also { unsaid = Outbox.sum(unsaid, now) }
         // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
         val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return locked() }
         val waiting = outbox.waiting
         val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
         val gone = outbox.forget() ?: return locked()
-        val erased = sum(gone, words.size, withOutbox, now)
+        val erased = Outbox.sum(gone, words.size, withOutbox, now)
         // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
         val written = safe.put(emptyMap(), removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
         when {
-            !written -> null.also { unsaid = sum(unsaid, erased) }
+            !written -> null.also { unsaid = Outbox.sum(unsaid, erased) }
             // A new sign-in the server has not named yet may be another person's: they never read the earlier number.
             fresh != null && freshOwner == null -> erased
-            else -> sum(erased, unsaid).also { unsaid = 0 }
+            else -> Outbox.sum(erased, unsaid).also { unsaid = 0 }
         }
     }
 
@@ -835,7 +832,7 @@ class Account(
         val held = tokens() != null
         val left = listOf(OutboxStore.NAME, ServerWalk.KEPT, ServerHr.DRAFT).any { safe.sealed(it) != null }
         if (erased != null || (held && !left)) prefs.edit(commit = true) { remove(ERASE_DUE) }
-        if (erased != null && held) unsaid = sum(unsaid, erased) // the next answer replaces the page at once: said with a refusal
+        if (erased != null && held) unsaid = Outbox.sum(unsaid, erased) // the next answer replaces the page at once: said with a refusal
         return erased
     }
 

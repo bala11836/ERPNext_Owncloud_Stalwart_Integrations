@@ -413,11 +413,17 @@ object Outbox {
     fun erasedWords(count: Int): String = when (count) {
         UNCOUNTED -> "What this phone had saved to send later could not be read and was erased. Some of it may not have been sent."
         1 -> "1 thing saved on this phone and not sent was erased."
-        else -> "$count things saved on this phone and not sent were erased."
+        else -> if (count < 0) "At least " + erasedWords(count.inv()) else "$count things saved on this phone and not sent were erased."
     }
 
-    /** P370: [erasedWords] of an outbox that could not be read, so not counted. */
+    /**
+     * P370: a count of what was erased when a part of it could not be counted: "at least n" is kept as `n.inv()`
+     * (-1: nothing else was counted, -5: at least 4), so it stays one number, also over a restart.
+     */
     const val UNCOUNTED = -1
+
+    /** P370 (the owner, 24 Dec 2026): parts added up; with one not known the known ones are still said, as "at least". */
+    fun sum(vararg counts: Int): Int = counts.sumOf { if (it < 0) it.inv() else it }.let { known -> if (counts.any { it < 0 }) known.inv() else known }
 
     /**
      * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made

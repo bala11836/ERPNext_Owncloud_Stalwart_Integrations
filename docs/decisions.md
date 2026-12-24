@@ -15208,7 +15208,8 @@ check themselves in keep their existing workflows.
     before.
   - **What that sentence counts** (review of the pull request, 23 December 2026): also the site entry and exit times and the
     unsent chat messages, which go at the same moment. When one part is not known (chat's number is missing, a list is damaged as
-    a whole), no number is said, only the sentence agreed for work that could not be read. The unsent phone reports go too
+    a whole), the rest is still said (the owner, 24 December 2026): "At least 4 things saved on this phone and not sent were
+    erased."; with nothing else counted, the sentence agreed for work that could not be read. The unsent phone reports go too
     and are not counted: they are not the person's work. Counting only reads, on a thread of its own and for at most
     1.5 seconds in all, and it holds no lock the erase needs; what is not counted by then is "not known", and the erase goes on. How many went and was not said yet is kept as a number only, also across a restart: said with
     the next refusal, or to the same person let in again as a line inside the app, once, until OK. The wipe clears it, and a

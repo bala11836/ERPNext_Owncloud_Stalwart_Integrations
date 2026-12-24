@@ -154,7 +154,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **Notices are read in the Inbox, not in a chat room** (owner, 29 November 2026). ~~Inform goes to the person's
   read-only Notices room in chat~~ (28 November 2026).
 - **A notice not read in the Inbox is mailed once, after 4 hours** (owner, 29 November 2026, evening; decision "A
-  notice not read in the Inbox is mailed once", P108). The numbers were the agent's, and the owner may change them.
+  notice not read in the Inbox is mailed once", P108). Read in Frappe's own bell counts as read too, when
+  the bell had that same notice (P325, 22 and 23 December 2026). The numbers were the agent's, and the owner may change them.
 - **The service's times are admin settings with defaults and limits** (owner, 30 November 2026). A wrong stored
   value falls back to its default and is logged.
 - **Alerts go directly to Google FCM, data only; one phone per person** (owner, 26 November 2026; decision "Mobile

@@ -373,7 +373,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   once they have lasted 3 s. They are sounds in the app (`res/raw/check_in_*.ogg`, 213 kB together), made once by
   `tools/make_check_in_sounds.py` with the voice Heart; a changed sentence fails a test until its sound is made again.
   A frame still under way when the app goes to the back starts no sentence. At large text on a small phone the ring keeps
-  160 dp and Back stays whole; the words between them scroll. The judging, the photo and what is sent did not change. Not
+  164 dp and Back stays whole; the words between them scroll. The judging, the photo and what is sent did not change. Not
   tried on a real phone yet.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path

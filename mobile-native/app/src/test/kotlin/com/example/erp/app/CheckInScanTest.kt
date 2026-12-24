@@ -184,12 +184,14 @@ class CheckInScanTest {
             EMPTY_RING to "Look at the camera.",
             scan(Cue.TURN_LEFT, lean = 0.6f) to "Once more. Turn your head to your left.",
             scan(null, problem = "More light, please.") to "Too bright. Move out of the direct light.",
+            // The ring at its widest beside words as long as any.
+            scan(null, problem = "Come a little closer.") to "Once more. Turn your head to your right.",
             GREEN_RING to "Taking the photo.",
         )) {
             look = now
             guide = picture
             words = said
-            compose.mainClock.advanceTimeBy(300)
+            compose.mainClock.advanceTimeBy(1000) // the ring has reached its width
             compose.onNodeWithText(said).assertIsDisplayed()
             val back = compose.onNodeWithText("Back").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("${now.name}: Back is whole: $back", back.height >= 48.dp && back.bottom <= compose.onRoot().getUnclippedBoundsInRoot().bottom)
@@ -198,7 +200,7 @@ class CheckInScanTest {
             compose.onAllNodesWithText(Attendance.SOUND_OFF).assertCountEquals(if (soundOff) 1 else 0)
             val ring = compose.onNodeWithContentDescription("Camera").assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("${now.name}: the ring is ${ring.height} high", ring.height >= least.dp)
-            if (soundOff && picture.problem == null) { // the hint's sign stands at the top edge
+            if (soundOff && picture.problem != "More light, please.") { // that hint's sign stands at the top edge
                 val map = compose.onNodeWithContentDescription("Camera").captureToImage().toPixelMap()
                 for (y in listOf(0, map.height - 1)) assertTrue("\"$said\": the ring stays inside its white ground", (0 until map.width).all { map[it, y].toArgb() == Look.ScreenLight.toArgb() })
             }
@@ -215,10 +217,10 @@ class CheckInScanTest {
     @Test @Config(fontScale = 2.0f) fun thePageAtDoubleFontSize() = everyLook(240)
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2.0f) fun thePageOnASmallPhoneAtDoubleFontSize() = everyLook(140)
     @Test @Config(qualifiers = "w1280dp-h800dp-land", fontScale = 2.0f) fun thePageOnATabletAtDoubleFontSize() = everyLook(300)
-    // Media volume 0 at double font size: the ring keeps 160 dp (164 with its margin), the words scroll, Back stays whole.
-    @Test @Config(fontScale = 2.0f) fun soundOffAtDoubleFontSize() = everyLook(164, soundOff = true)
-    @Test @Config(qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun soundOffOnAShortPhoneAtDoubleFontSize() = everyLook(164, soundOff = true)
-    @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2.0f) fun soundOffOnASmallPhoneAtDoubleFontSize() = everyLook(164, soundOff = true)
+    // Media volume 0 at double font size: the ring keeps 164 dp (172 with its margin), the words scroll, Back stays whole.
+    @Test @Config(fontScale = 2.0f) fun soundOffAtDoubleFontSize() = everyLook(172, soundOff = true)
+    @Test @Config(qualifiers = "w360dp-h640dp", fontScale = 2.0f) fun soundOffOnAShortPhoneAtDoubleFontSize() = everyLook(172, soundOff = true)
+    @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2.0f) fun soundOffOnASmallPhoneAtDoubleFontSize() = everyLook(172, soundOff = true)
     @Test @Config(qualifiers = "w1280dp-h800dp-land", fontScale = 2.0f) fun soundOffOnATabletAtDoubleFontSize() = everyLook(300, soundOff = true)
 
     /** Off the own check-in the page keeps its plain picture. */

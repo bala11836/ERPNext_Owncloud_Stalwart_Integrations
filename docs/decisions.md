@@ -15559,12 +15559,12 @@ check themselves in keep their existing workflows.
   the app already uses (Kokoro-82M, voice Heart; Apache-2.0) and ship as sounds (213 kB). A test reads the sentences from
   the code that shows them and fails when one has no sound of its own.
 - **For the owner to see (follows from the voice on silent; not in the table posted before):** on a phone with the face
-  files the result of the own check is spoken too, so now also on silent and vibrate: "Recognised. Thank you.", "This does
+  files the result of the own check is spoken too, so now also on silent and vibrate, for example: "Recognised. Thank you.", "This does
   not look like a live face.", "Sent. It counts as a failed attempt.", "Your face is not registered on this phone. The
   photo is sent and the company system checks it.", "Not sent: the phone recognised someone else. Tell your project
   manager and HR.", "Not sent as you: the photo does not resemble your registered face. Tell your project manager.",
   "Something went wrong. Nothing was saved." No name is spoken. People standing near can hear it.
-- **Large text on a small phone:** the ring keeps 160 dp and Back stays whole; the words between them scroll.
+- **Large text on a small phone:** the ring keeps 164 dp and Back stays whole; the words between them scroll.
 - **Not changed:** how the step is judged, the photo, the signature, the time limits, what is sent, the server's match;
   a worker's photo, team marking, face registration and the new phone's step.
 - **Known limits:** without the face files the ring turns green while the photo is taken, so for a moment it can be green

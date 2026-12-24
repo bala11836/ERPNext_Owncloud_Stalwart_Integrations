@@ -77,13 +77,16 @@ internal fun RoundScan(guide: Guide, picture: @Composable () -> Unit) {
     val context = LocalContext.current
     val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     // The room at the sides is the arrow's, which stands outside the ring (a phone 320 dp wide still shows all of it).
-    Box(Modifier.fillMaxSize().background(Look.ScreenLight).semantics { contentDescription = "Camera" }.padding(horizontal = 30.dp, vertical = 8.dp)) {
+    Box(Modifier.fillMaxSize().background(Look.ScreenLight).semantics { contentDescription = "Camera" }.padding(horizontal = 30.dp, vertical = 12.dp)) {
         FaceGuide(guide, front = true, success = null, dark = false, reduced = reduced, preview = picture)
     }
 }
 
-/** The least height kept for the round scan: the ring is then 160 dp across and still inside its white ground. */
-private val RING_ROOM = 164.dp
+/**
+ * The least height kept for the round scan. `FaceGuide`'s ring is 0.7 of the height left by [RoundScan]'s 12 dp above and
+ * below, plus 60 dp of strokes: 164 dp across, and 169 at its widest ("Come a little closer." makes it 5 % wider).
+ */
+private val RING_ROOM = 172.dp
 
 /**
  * The camera's page: its title, the [picture], what to do now ([line]) and Back. [scan]: the round scan of the own

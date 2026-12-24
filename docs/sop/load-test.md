@@ -1,7 +1,7 @@
 # The launch load test on the test site
 
 **Status:** draft, applies when built (P144; on #218's line, not yet on main) · **Owner of this SOP:** operator ·
-**Last reviewed:** 1 December 2026
+**Last reviewed:** 24 December 2026
 
 ## Purpose
 
@@ -44,6 +44,29 @@ server's size.
 6. Close the run: `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.remove_keys`. It
    takes the load accounts' keys away, disables them, and takes the face part from every stand-in phone (they wipe).
 7. Remove the site config key and delete the keys file on the host.
+
+## The morning (up to 200 phones)
+
+`tools/load_test_field.py` above starts at most 60 supervisors at the same moment and times the face sync.
+`tools/load_test_morning.py` plays a whole morning of up to 200 phones instead: the start answer with the site list, the
+cards, the Inbox, the alerts address, the check-in's step, the own check-in and a team face check with a photo, the site
+map and its file, an approval, and quiet reads of the Inbox. Every save goes twice under one request ID.
+
+1. Rehearse on your own computer, without any server: `python3 tools/load_test_morning.py --practise --phones 20
+   --ramp 20 --pause 0.5 --quiet 20 --quiet-gap 5`.
+2. Steps 1 to 4 above, with `"count": 200`.
+3. Ten phones first, then 50, then 200, each with the server's load noted: `python3 tools/load_test_morning.py --base
+   <address> --keys <keys file> --phones 10`. The address is a loopback one on the test server (`--site <test site>`
+   sends the site's name), or `https://<test site>` with `--i-may-load <test site>`. By the public proxy file the
+   gateway takes an API key nowhere (only the app's own `Bearer` sign-in), so the public address is expected to
+   be refused at the first call; the loopback address leaves the gateway out of the numbers.
+4. After every run that stopped early: the same command with `--clean-up`, then steps 6 and 7 above.
+
+It stops by itself at too many errors or slow answers, refuses other addresses and real accounts, and begins with one
+call that only a server with the made-up accounts answers. **What it cannot measure:** the made-up accounts are no key
+phone and have no employee record, so the check-in's step, the own check-in and the approval are refused by the rules
+(`phone_only`, `no_employee`); the team face check carries the weight of the photo and the face engine, and needs a
+made-up face (`--photo`) to reach the comparison. Doubles count as proved only on request IDs that were kept.
 
 ## Checks
 

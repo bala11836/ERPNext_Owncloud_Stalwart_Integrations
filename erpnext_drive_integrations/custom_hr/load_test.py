@@ -30,7 +30,7 @@ WORKER = 'Load Worker'
 QA_SITE = 'Mobile Attendance QA'  # the private seed tool's site label (tools/seed_mobile_attendance_qa.py)
 KEYS_DIR = '/var/lib/cloud-integration'  # bind-mounted from <runtime>/mounts/erp_configurator_1 (erp.compose.json)
 KEYS_FILE = 'p144-load-keys.json'
-MAX_ACCOUNTS = 60
+MAX_ACCOUNTS = 200  # tools/load_test_morning.py plays up to 200 phones; tools/load_test_field.py takes 60
 # P220: the domain before; remove_keys also closes load accounts left there, on a marked test copy only.
 OLD_QA_DOMAIN = 'attendance-qa.example.invalid'
 

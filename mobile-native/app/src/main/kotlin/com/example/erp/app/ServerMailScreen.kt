@@ -134,6 +134,30 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
     // Every opened attachment goes when Mail goes (Back, the frame at lock or sign-out).
     DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }
 
+    // Back in front (the owner, 24 Dec 2026): only the look at the gate, on this thread, so the mail goes before it is drawn
+    // again. The loop below is left alone: starting it again would read mail, or stop a reading under way.
+    var returned by remember { mutableIntStateOf(0) }
+    fun look() {
+        val now = if (gate == MailGate.RUN) current.gate() else return
+        if (now != MailGate.RUN) {
+            gate = now
+            clear()
+        }
+    }
+    OnReturn {
+        look()
+        returned++
+    }
+    // The loop's wait goes on where it stood when the phone fell asleep: a limit that ends sooner is waited for here.
+    LaunchedEffect(returned) {
+        while (returned > 0) {
+            val left = withContext(Dispatchers.IO) { current.hiddenIn() }
+            look() // after the question: a limit that ended just before it answers "nothing to wait for"
+            if (left > MAIL_RECHECK_MS) break
+            delay(left.coerceAtLeast(MIN_WAKE_MS))
+        }
+    }
+
     LaunchedEffect(here.version, tick, chosenAccount) {
         // b80 (cleanup 3.50 b): the repeat every minute is a background read (lane 3, core `Lanes` L11): at most two at
         // once, none during the busy hold (the list on screen stays and is read again at the next minute). Opening Mail,

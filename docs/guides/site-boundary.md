@@ -33,6 +33,8 @@
 12. **Site maps (P298):** a map-maker job (any Linux machine; the owner decides where) builds each site's small map
    file from the newest clear Sentinel-2 picture, open building outlines and the ground's relief, and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
+   The app opens on the buildings, drawn as blocks from the outlines (6 m high where the height is not known); the
+   picture is one tap away, and shown first at a site without buildings.
    **Privacy:** to build a site's map the map-maker sends that site's area (a box around it) to Earth Search (run
    on AWS) to find the pictures, and fetches the picture, relief and building tiles from public storage on AWS S3 and
    Microsoft Azure. No person's location goes anywhere new: check-ins and walks stay on the company system.

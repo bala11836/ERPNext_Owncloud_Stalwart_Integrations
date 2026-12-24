@@ -153,9 +153,15 @@ class PaletteTest {
                 "the ground" to map.ground,
                 "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0),
                 "a lit roof" to mixed(map.block, map.blockAlpha, map.ground, 1.5),
+                "a road" to map.road,
+                "water" to map.water,
+                "a green area" to map.green,
             )) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
                 assertTrue("${look.name}: $what on $where", Contrast.ratio(ink, under) >= 3.0)
             }
+            for ((what, edge, inside) in listOf(
+                Triple("a road's edge", map.roadEdge, map.road), Triple("the water's edge", map.waterEdge, map.water), Triple("a green area's edge", map.greenEdge, map.green),
+            )) for ((where, under) in listOf("the ground" to map.ground, "its inside" to inside)) assertTrue("${look.name}: $what on $where", Contrast.ratio(edge, under) >= 3.0)
         }
     }
 

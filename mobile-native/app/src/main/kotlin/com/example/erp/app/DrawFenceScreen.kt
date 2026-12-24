@@ -387,7 +387,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     BackHandler(onBack = leave)
     val margin = remember(run.drawing, run.limits) { FenceShape.grown(run.drawing.corners, run.limits.marginM ?: DRAW_BAND_M) }
     // The buildings, sharp at every zoom, when the file has them; a site in open land opens on the photo.
-    var photo by remember(ready) { mutableStateOf(ready.shapes == null) }
+    var photo by remember(ready) { mutableStateOf(ready.shapes?.buildings == null) }
     val mapView: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
             map!!.Show(Modifier.fillMaxSize(), ready, photo, start, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick)
@@ -406,7 +406,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(ready.map.credit, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
                     if (sources) Text(MAP_SOURCES, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
-                    if (sources && ready.shapes != null) Text(MAP_BLOCKS, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
+                    if (sources && ready.shapes?.buildings != null) Text(MAP_BLOCKS, style = MaterialTheme.typography.bodySmall, color = Look.Ink)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PanelButton("Map data") { sources = !sources }

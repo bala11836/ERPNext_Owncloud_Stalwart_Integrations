@@ -551,6 +551,19 @@ class DrawFenceScreenTest {
         for (words in listOf(SHOW_PHOTO, SHOW_MAP, MAP_BLOCKS)) assertEquals(words, 0, compose.onAllNodesWithText(words).fetchSemanticsNodes().size)
     }
 
+    /** Roads and water but no building: the photo first, the drawn map one tap away, nothing said about buildings. */
+    @Test
+    fun aSiteWithRoadsButNoBuildingOpensOnThePhoto() {
+        val road = SiteShapesTest.outline("[[10.0,20.0],[10.1,20.0]]", type = "LineString")
+        gotMaps += SiteMapGot.Ready(java.io.File("site.pmtiles"), siteMap, false, SiteShapes.read(SiteShapesTest.file("""{"roads":{"features":[$road]}}""")))
+        show(StandIn(square))
+        shown("The photo is shown")
+        tap("Map data")
+        assertEquals(0, compose.onAllNodesWithText(MAP_BLOCKS).fetchSemanticsNodes().size)
+        tap(SHOW_MAP)
+        shown("The blocks are shown")
+    }
+
     /** A map that adds a corner wherever it is touched. */
     private object TouchMap : FenceMap {
         override fun ready(context: Context) = true

@@ -11,11 +11,13 @@ import java.nio.ByteOrder
 import java.util.zip.GZIPInputStream
 
 /**
- * What a site's map file carries to draw beside its picture: the building outlines in the file's own details (P298,
- * `tools/site_map/make_site_map.py`: PMTiles v3, gzip JSON, `buildings`). [buildings] is GeoJSON written again by us from the
- * places that were read, every block with a `height` in metres: the known one (`height_m`), else [LOW_BLOCK_M].
+ * What a site's map file carries to draw beside its picture, in the file's own details (P298,
+ * `tools/site_map/make_site_map.py`: PMTiles v3, gzip JSON): the building outlines, and the roads, water and green areas when
+ * the map-maker gives them (`buildings`, `roads`, `water`, `green`). Each is GeoJSON written again by us from the places that
+ * were read, null when there are none. A building has a `height` in metres: the known one (`height_m`), else
+ * [LOW_BLOCK_M]. A road has a `class`: major, path, else minor.
  */
-class SiteShapes private constructor(val buildings: String) {
+class SiteShapes private constructor(val buildings: String?, val roads: String?, val water: String?, val green: String?) {
     companion object {
         /** The most the details may unpack to (the server's site_map.MAX_DETAILS); nothing past it is unpacked. */
         const val MAX_DETAILS = 8 shl 20
@@ -26,6 +28,7 @@ class SiteShapes private constructor(val buildings: String) {
         private const val HEADER = 127
         private const val MAX_HEIGHT_M = 1000.0
         private const val MAX_NESTING = 4
+        private val KINDS = setOf("buildings", "roads", "water", "green")
 
         /**
          * The shapes of the map [file]; null when it has none, or its details are missing, damaged or too large: the page
@@ -56,10 +59,10 @@ class SiteShapes private constructor(val buildings: String) {
         }
 
         private fun shapes(json: JsonReader): SiteShapes? {
-            var buildings: String? = null
-            json.fields { name -> if (name == "buildings") buildings = json.collection() else json.skipValue() }
-            if (json.peek() != JsonToken.END_DOCUMENT) return null
-            return buildings?.let(::SiteShapes)
+            val found = mutableMapOf<String, String?>()
+            json.fields { name -> if (name in KINDS) found[name] = json.collection(name) else json.skipValue() }
+            if (json.peek() != JsonToken.END_DOCUMENT || found.values.all { it == null }) return null
+            return SiteShapes(found["buildings"], found["roads"], found["water"], found["green"])
         }
 
         /** Every field of an object ([each] reads its value); anything else is stepped over. */
@@ -70,32 +73,38 @@ class SiteShapes private constructor(val buildings: String) {
             endObject()
         }
 
-        private fun JsonReader.collection(): String? {
+        private fun JsonReader.collection(kind: String): String? {
             val out = StringBuilder()
             fields { name ->
                 if (name == "features" && peek() == JsonToken.BEGIN_ARRAY) {
                     beginArray()
-                    while (hasNext()) feature()?.let { out.append(if (out.isEmpty()) "" else ",").append(it) }
+                    while (hasNext()) feature(kind)?.let { out.append(if (out.isEmpty()) "" else ",").append(it) }
                     endArray()
                 } else skipValue()
             }
             return if (out.isEmpty()) null else """{"type":"FeatureCollection","features":[$out]}"""
         }
 
-        private fun JsonReader.feature(): String? {
+        private fun JsonReader.feature(kind: String): String? {
             var type: String? = null
             var places: Any? = null
             var height: Double? = null
+            var road: String? = null
             fields { part ->
                 when (part) {
                     "geometry" -> fields { name -> if (name == "type") type = text() else if (name == "coordinates") places = numbers() else skipValue() }
-                    "properties" -> fields { name -> if (name == "height_m") height = numbers() as? Double else skipValue() }
+                    "properties" -> fields { name -> if (name == "height_m") height = numbers() as? Double else if (name == "class") road = text() else skipValue() }
                     else -> skipValue()
                 }
             }
-            val outline = places.takeIf { type == "Polygon" }?.let(::polygon) ?: return null
-            val high = height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: LOW_BLOCK_M
-            return """{"type":"Feature","properties":{"height":$high},"geometry":{"type":"Polygon","coordinates":$outline}}"""
+            val wanted = if (kind == "roads") "LineString" else "Polygon"
+            val drawn = places.takeIf { type == wanted }?.let { if (kind == "roads") line(it, 2) else polygon(it) } ?: return null
+            val properties = when (kind) {
+                "buildings" -> """"height":${height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: LOW_BLOCK_M}"""
+                "roads" -> """"class":"${road?.takeIf { it == "major" || it == "path" } ?: "minor"}""""
+                else -> ""
+            }
+            return """{"type":"Feature","properties":{$properties},"geometry":{"type":"$wanted","coordinates":$drawn}}"""
         }
 
         private fun JsonReader.text(): String? = if (peek() == JsonToken.STRING) nextString() else null.also { skipValue() }

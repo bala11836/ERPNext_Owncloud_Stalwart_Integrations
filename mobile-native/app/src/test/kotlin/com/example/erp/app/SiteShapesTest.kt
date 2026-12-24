@@ -39,7 +39,8 @@ class SiteShapesTest {
                 .put("PMTiles".toByteArray()).put(3).putLong(24, at).putLong(32, length).put(97, packing).position(130).put(packed).array()
     }
 
-    private fun blocks(file: ByteArray) = JSONObject(SiteShapes.read(file)!!.buildings).getJSONArray("features").let { all -> (0 until all.length()).map(all::getJSONObject) }
+    private fun blocks(file: ByteArray) = JSONObject(SiteShapes.read(file)!!.buildings!!).features()
+    private fun JSONObject.features() = getJSONArray("features").let { all -> (0 until all.length()).map(all::getJSONObject) }
     private fun JSONObject.height() = getJSONObject("properties").getDouble("height")
 
     @Test
@@ -61,6 +62,20 @@ class SiteShapesTest {
         )
         assertEquals(1, blocks(file(details(*odd.toTypedArray(), outline(SQUARE)))).size)
         assertNull(SiteShapes.read(file(details(*odd.toTypedArray()))))
+    }
+
+    @Test
+    fun roadsWaterAndGreenAreasAreEachOptional() {
+        fun part(name: String, vararg features: String) = """"$name":{"type":"FeatureCollection","features":[${features.joinToString(",")}]}"""
+        val way = "[[10.0,20.0],[10.1,20.0]]"
+        fun road(kind: String) = outline(way, """{"class":"$kind"}""", "LineString")
+        val roads = part("roads", road("major"), road("minor"), road("path"), road("motorway\\\""), outline(way, type = "LineString"), outline("[[10.0,20.0]]", type = "LineString"), outline(SQUARE))
+        val all = SiteShapes.read(file("{$roads,${part("water", outline(SQUARE), outline(way, type = "LineString"))},${part("green", outline(SQUARE))},${part("buildings", outline(SQUARE))}}"))!!
+        assertEquals(listOf("major", "minor", "path", "minor", "minor"), JSONObject(all.roads!!).features().map { it.getJSONObject("properties").getString("class") })
+        for (one in listOf(all.water, all.green, all.buildings)) assertEquals(1, JSONObject(one!!).features().size)
+        val only = SiteShapes.read(file("{$roads,\"water\":7}"))!!
+        assertNotNull(only.roads)
+        for (none in listOf(only.water, only.green, only.buildings)) assertNull(none)
     }
 
     @Test

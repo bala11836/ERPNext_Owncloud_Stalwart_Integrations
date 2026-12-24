@@ -87,14 +87,27 @@ object Palettes {
 
 /**
  * The fence map's own colours for the drawn view (the site's buildings as blocks on a plain ground; the designer's spec 13,
- * section 1): [block] is drawn over the ground at [blockAlpha], [blockEdge] is the line around each block's foot.
+ * section 1): [block] is drawn over the ground at [blockAlpha], [blockEdge] is the line around each block's foot. A road
+ * is the card colour between two edges; water and green areas (our own colours, the designer gave none) have an edge too.
  */
-data class MapLook(val ground: Long, val block: Long, val blockAlpha: Double, val blockEdge: Long) {
+data class MapLook(
+    val ground: Long, val block: Long, val blockAlpha: Double, val blockEdge: Long,
+    val road: Long, val roadEdge: Long, val water: Long, val waterEdge: Long, val green: Long, val greenEdge: Long,
+) {
     companion object {
         fun of(look: Palette): MapLook = when (look) {
-            Palettes.DARK -> MapLook(look.ground, block = 0x394252, blockAlpha = 0.80, blockEdge = look.muted)
-            Palettes.OUTDOOR -> MapLook(look.ground, block = 0x69707B, blockAlpha = 0.75, blockEdge = look.line)
-            else -> MapLook(look.ground, block = 0x8D949E, blockAlpha = 0.75, blockEdge = look.muted)
+            Palettes.DARK -> MapLook(
+                look.ground, block = 0x394252, blockAlpha = 0.80, blockEdge = look.muted, road = look.surface, roadEdge = look.line,
+                water = 0x12293B, waterEdge = 0x5C8FB5, green = 0x18261A, greenEdge = 0x6E9468,
+            )
+            Palettes.OUTDOOR -> MapLook(
+                look.ground, block = 0x69707B, blockAlpha = 0.75, blockEdge = look.line, road = look.surface, roadEdge = 0x69707B,
+                water = 0xD3E8F7, waterEdge = 0x00497A, green = 0xE0EED2, greenEdge = 0x2F5A14,
+            )
+            else -> MapLook(
+                look.ground, block = 0x8D949E, blockAlpha = 0.75, blockEdge = look.muted, road = look.surface, roadEdge = look.line,
+                water = 0xCFE3F2, waterEdge = 0x3F6F96, green = 0xDCE8CF, greenEdge = 0x4F6E32,
+            )
         }
     }
 }

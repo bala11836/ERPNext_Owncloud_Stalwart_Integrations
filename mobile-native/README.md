@@ -1009,7 +1009,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   engine (MapLibre Native, OpenGL ES build) lives only while the page is open. The building outlines in the file's
   details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn as 3D blocks on a plain ground, sharp at every zoom, and the page
   opens on them, looking straight down; "Show the photo" and "Show the map" switch. A height the file does not give is drawn 6 m and
-  said so under "Map data". A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
+  buildings, without names; each may be missing. A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
   the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",

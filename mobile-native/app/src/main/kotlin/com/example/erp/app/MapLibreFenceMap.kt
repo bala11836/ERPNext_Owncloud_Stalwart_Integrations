@@ -52,7 +52,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 /**
  * The fence map on MapLibre Native (b144; BSD-2, the OpenGL ES build): the site's own map file from the server (a
  * raster PMTiles file, opened from the page's plain copy, so the engine fetches nothing), or, sharp at every zoom, the
- * site's buildings from the same file as blocks on a plain ground ([SiteShapes]); on it the fence drawn by our own
+ * site's buildings from the same file as blocks on a plain ground, over its roads, water and green areas ([SiteShapes]); on it the fence drawn by our own
  * code in the designer's M2 styling (spec 13, section 1): the line cased in white (night: the dark page), a light fill,
  * the extra-room band with a dashed edge, a dashed red line while the shape has a problem, 32 dp corner discs (36 dp
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
@@ -75,11 +75,19 @@ internal object MapLibreFenceMap : FenceMap {
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).also { if (filter != null) it.put("filter", filter) }
 
     /** The layers of the drawn view, shown instead of the picture ("site"). */
-    private val drawn = listOf("ground", "block-edge", "blocks")
+    private val drawn = listOf("ground", "green", "green-edge", "water", "water-edge", "road-edge", "road", "path", "block-edge", "blocks")
 
-    /** A line's width that grows with the zoom, from [far] at zoom 13 to [near] at 16. */
-    private fun growing(far: Double, near: Double) =
-        JSONArray().put("interpolate").put(JSONArray().put("linear")).put(JSONArray().put("zoom")).put(13).put(far).put(16).put(near)
+    /** A line's width that grows with the zoom: [far] at zoom 13 to [near] (a number, or one by the road's class) at [to]. */
+    private fun growing(far: Any, near: Any, to: Int = 16, how: JSONArray = JSONArray().put("linear")) =
+        JSONArray().put("interpolate").put(how).put(JSONArray().put("zoom")).put(13).put(far).put(to).put(near)
+
+    /** A road's width on the ground, about 10 m for a major one and 5 m for the others, plus [edge] on both sides together. */
+    private fun roadWidth(edge: Double): JSONArray {
+        fun by(major: Double, minor: Double) = JSONArray().put("case").put(isRoad("major")).put(major + edge).put(minor + edge)
+        return growing(by(1.5, 0.8), by(34.0, 17.0), to = 18, how = JSONArray().put("exponential").put(2))
+    }
+
+    private fun isRoad(kind: String, yes: Boolean = true) = JSONArray().put(if (yes) "==" else "!=").put(JSONArray().put("get").put("class")).put(kind)
 
     /**
      * The style: the site's picture and the blocks (one of them shown, [show]), then the band, the fence and the corners
@@ -95,6 +103,13 @@ internal object MapLibreFenceMap : FenceMap {
         val layers = JSONArray()
             .put(layer("site", "raster", "site", JSONObject()))
             .put(JSONObject().put("id", "ground").put("type", "background").put("paint", JSONObject().put("background-color", hex(map.ground))))
+            .put(layer("green", "fill", "green", JSONObject().put("fill-color", hex(map.green))))
+            .put(layer("green-edge", "line", "green", JSONObject().put("line-color", hex(map.greenEdge)).put("line-width", 1.0)))
+            .put(layer("water", "fill", "water", JSONObject().put("fill-color", hex(map.water))))
+            .put(layer("water-edge", "line", "water", JSONObject().put("line-color", hex(map.waterEdge)).put("line-width", 2.0)))
+            .put(layer("road-edge", "line", "roads", JSONObject().put("line-color", hex(map.roadEdge)).put("line-width", roadWidth(2.0)), isRoad("path", false)))
+            .put(layer("road", "line", "roads", JSONObject().put("line-color", hex(map.road)).put("line-width", roadWidth(0.0)), isRoad("path", false)))
+            .put(layer("path", "line", "roads", JSONObject().put("line-color", hex(map.roadEdge)).put("line-width", 2.0).put("line-dasharray", dashes(3.0, 2.0)), isRoad("path")))
             .put(layer("block-edge", "line", "blocks", JSONObject().put("line-color", hex(map.blockEdge)).put("line-width", growing(0.5, if (outdoor) 4.0 else 3.0))))
             .put(
                 layer(
@@ -139,6 +154,9 @@ internal object MapLibreFenceMap : FenceMap {
             )
         val sources = JSONObject()
             .put("site", JSONObject().put("type", "raster").put("url", "pmtiles://file://" + file.absolutePath).put("tileSize", 256))
+            .put("green", JSONObject().put("type", "geojson").put("data", empty()))
+            .put("water", JSONObject().put("type", "geojson").put("data", empty()))
+            .put("roads", JSONObject().put("type", "geojson").put("data", empty()))
             .put("blocks", JSONObject().put("type", "geojson").put("data", empty()))
             .put("band", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
@@ -268,7 +286,10 @@ internal object MapLibreFenceMap : FenceMap {
         }
         LaunchedEffect(style) {
             // Read by the engine off the main thread.
-            site.shapes?.let { style?.getSourceAs<GeoJsonSource>("blocks")?.setGeoJson(it.buildings) }
+            val shapes = site.shapes ?: return@LaunchedEffect
+            for ((source, shape) in listOf("green" to shapes.green, "water" to shapes.water, "roads" to shapes.roads, "blocks" to shapes.buildings)) {
+                if (shape != null) style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(shape)
+            }
         }
         LaunchedEffect(style, photo) { style?.let { show(it, photo) } }
         LaunchedEffect(style, drawing, margin, wrong, picked) {

@@ -65,6 +65,15 @@ discussion that led to a decision is not repeated here.
   `ZoneApproval`; tests `tests/test_site_zones.py`, `ZonesTest`, `DrawFenceScreenTest`, `WalkScreenTest`.
   AI-assisted by Claude Code.
 
+### Phone app: the fingerprint lock measures the time away more strictly (24 December 2026)
+
+- **Decided:** approved by the MD, 24 December 2026.
+- **Now:** the time away is measured from when the app was last in front, with clocks nobody can set. The lock comes at
+  the same moment as before or earlier, never later. The setting `lock_away_minutes`, the misses and the question do not
+  change.
+- **Where:** `mobile-native` `PhoneLock.kt` (`Session`), `MainActivity.kt`; guide `docs/guides/phone-app.md`; tests in
+  `LockSettingsTest`. AI-assisted by Claude Code.
+
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
 
 - **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows

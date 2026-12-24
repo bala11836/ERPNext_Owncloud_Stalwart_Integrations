@@ -31,6 +31,11 @@ import java.time.LocalDateTime
  * | Z13 | a step's reason (S8   | approve, decline, stop using, settings: `reason` 5 to 1,000   | shorter, longer or blank: not sent, its problem in |
  * |     | owner review, P172)   | (Presence's count), trimmed; a circle's reason optional       | words; a circle's reason typed but too short: not  |
  * |     |                       | (with it a decider's zone is in use at once)                  | sent; the key-phone codes in Presence's words      |
+ * | Z14 | one fingerprint for a | [ZoneApproval]: name, reason and time once, for the question, | `approve_signed` missing or not true: the plain    |
+ * |     | new zone and its      | the signature and what is sent; the question names the zone,  | signature, never an approval's                     |
+ * |     | approval (#225)       | the site, the area, that it approves, the time, the reason    |                                                    |
+ * | Z15 | a new zone only saved | Proposed and `may_decide` true (a drawing, a zone walk):      | false or missing, or a circle: today's words       |
+ * |     | (#225)                | [Zones.APPROVE_IT]                                            |                                                    |
  */
 
 enum class ZoneState(val server: String?, val word: String, val tone: Tone) {
@@ -91,7 +96,28 @@ data class Zone(
 data class ZoneSettings(val approver: ZoneApprover?, val outside: OutsideRule?, val maxKm: BigDecimal?)
 
 /** [walked]: the site has a walked boundary (`main_boundary`), which counts as one approved zone. */
-data class SiteZones(val site: String, val zones: List<Zone>, val settings: ZoneSettings, val mayDecide: Boolean, val maxZones: Int?, val walked: Boolean = false)
+data class SiteZones(val site: String, val zones: List<Zone>, val settings: ZoneSettings, val mayDecide: Boolean, val maxZones: Int?, val walked: Boolean = false, val approveSigned: Boolean = false)
+
+/**
+ * Z14 (owner, 24 December 2026, #225): what one fingerprint signs beside a drawn or walked new zone, so that it approves
+ * the zone too: its name and the typed reason as they are sent, and when. Taken once, before the question, and used for
+ * the question, the signature and what is sent. Its own first line on the key (`Purpose.DRAWN_ZONE_APPROVE`,
+ * `BOUNDARY_APPROVE`) makes it an approval; the server checks every field and the time again.
+ */
+data class ZoneApproval(private val name: String, private val why: String, private val atMs: Long, private val zone: java.time.ZoneId, private val clockOffsetS: Long?) {
+    val label: String = Zones.label(name)
+    val reason: String = why.trim()
+
+    /** The signed fields, after the drawing's or the walk's own; the time as in a signed decision (SD2). */
+    val fields: Map<String, Any?>
+        get() = mapOf("label" to label, "reason" to reason, "signed_at" to SignedDecision.signedAt(atMs, zone)) + (clockOffsetS?.let { mapOf("clock_offset_s" to it) } ?: emptyMap())
+
+    /** The question at the fingerprint: the name, the site, the area, that it approves, the time, the whole reason last. */
+    fun question(siteLabel: String, areaM2: Double): String {
+        val at = java.time.Instant.ofEpochMilli(atMs).atZone(zone).toLocalDateTime()
+        return "Zone \"$label\" at $siteLabel\nArea: ${FenceShape.areaWords(areaM2)}\nYou approve it now.\nTime: ${Format.date(at.toLocalDate())}, ${Format.time(at)}\nWhy: $reason"
+    }
+}
 
 /** A zone step of the approver. [decision] is what `decide_zone` takes; Stop using is `retire_zone`. */
 enum class ZoneStep(val button: String, val decision: String?) {
@@ -187,7 +213,7 @@ object Zones {
         val km = fields["zone_max_distance_km"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return null }
         val max = fields["max_zones"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull()?.toInt() ?: return null }
         val decide = flag(fields["may_decide"]) ?: return null
-        return SiteZones(site, rows, ZoneSettings(ZoneApprover.of(fields["zone_approver"]), OutsideRule.of(fields["outside_zones"]), km), decide, max, (main as? List<*>).orEmpty().isNotEmpty())
+        return SiteZones(site, rows, ZoneSettings(ZoneApprover.of(fields["zone_approver"]), OutsideRule.of(fields["outside_zones"]), km), decide, max, (main as? List<*>).orEmpty().isNotEmpty(), flag(fields["approve_signed"]) == true)
     }
 
     /** Z1: what the zone is, in a line: its kind, size and who proposed and decided it. */
@@ -318,6 +344,12 @@ object Zones {
         ZoneState.RETIRED -> "Done. The zone is no longer used; it stays in the list as history."
         ZoneState.UNKNOWN -> null
     }
+
+    /** Z15 (owner, 24 December 2026, #225): a new zone only saved, said to a person who may approve it. */
+    const val APPROVE_IT = "Saved. The zone is not in use yet. Approve it in the list of zones."
+
+    /** Z15: [APPROVE_IT] when the server says that this person may approve the waiting zone; null: today's words. */
+    fun approveIt(status: String?, mayDecide: String?): String? = APPROVE_IT.takeIf { ZoneState.of(status) == ZoneState.PROPOSED && flag(mayDecide) == true }
 
     const val ANSWER_UNREADABLE = "The answer could not be read. Read the list again to see what was saved."
 

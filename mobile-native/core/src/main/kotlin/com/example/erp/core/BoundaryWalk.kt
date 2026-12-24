@@ -180,7 +180,8 @@ object BoundaryWalk {
 
         /**
          * W20: a zone walk kept open because its name cannot be used ([sentence] says why): ask for a new name, then
-         * send the same signed close again with it ([closeArgs] with `zone`). Nothing walked is lost.
+         * send the same signed close again with it ([closeArgs] with `zone`), or sign once more when the name was signed
+         * with the zone's approval (Z14). Nothing walked is lost.
          */
         data class NewName(val session: String, val sentence: String) : Next
     }
@@ -250,9 +251,9 @@ object BoundaryWalk {
 
     /**
      * `close`'s arguments. The screen keeps [signed] and [signature] of the first close and sends exactly these again
-     * (W18, W20; cleanup 3.53 c): the signature covers the points, never the zone's name, so a new [zone] needs no new
-     * fingerprint. W26 (b92, S8 owner review): a zone walk's optional [reason] (unsigned, like the name) is sent as
-     * `reason` when typed; with it a walker who may approve zones has the zone in use at once.
+     * (W18, W20; cleanup 3.53 c): the plain signature covers the points, never the zone's name, so a new [zone] needs no
+     * new fingerprint. W26 (b92, S8 owner review): a zone walk's optional [reason] is sent as `reason` when typed. Signed
+     * as the zone's approval too (Z14), the signature covers both: they are sent as signed, and a new name asks again.
      */
     fun closeArgs(session: String, signed: String, signature: String, zone: String? = null, reason: String = ""): Map<String, String?> =
         mapOf("session" to session, "signed" to signed, "signature" to signature) + (zone?.let(Zones::label)?.takeIf { it.isNotEmpty() }?.let { mapOf("zone" to it) + Zones.reasonField(reason) } ?: emptyMap())
@@ -367,7 +368,7 @@ object BoundaryWalk {
         if (answer.status in 200..299) return Next.Done(
             when (answer.fields["zone_status"]) {
                 "Approved" -> ZONE_APPROVED
-                "Proposed" -> ZONE_PROPOSED
+                "Proposed" -> Zones.approveIt("Proposed", answer.fields["may_decide"]) ?: ZONE_PROPOSED
                 else -> if (zoneWalk) ZONE_SAVED else CLOSED
             },
         )
@@ -497,12 +498,13 @@ object BoundaryWalk {
     /**
      * W25 (N16): `signed` for [session]: base64url without padding of the UTF-8 JSON `{user, site, session, points:
      * [[seq, latitude, longitude, accuracy_m, device_captured_at], ...], closed_at}`, `seq` 1..n in walking order and
-     * each value as `add_points` sent it. [user] is the sign-in ID (`bootstrap` `user`).
+     * each value as `add_points` sent it. [user] is the sign-in ID (`bootstrap` `user`). With [approval] (Z14, a new
+     * zone's walk, signed under its own first line) the fields of the zone's approval follow, its name among them.
      */
-    fun signed(user: String, site: String, session: String, points: List<Point>, closedAt: String): String {
+    fun signed(user: String, site: String, session: String, points: List<Point>, closedAt: String, approval: ZoneApproval? = null): String {
         // W29: a typed corner's row carries its distance and direction too, as `add_points` sent them.
         val rows = points.mapIndexed { i, p -> listOf(i + 1, p.latitude, p.longitude, p.accuracyM, p.capturedAt) + if (p.typed) listOf(p.offsetM!!, p.bearing!!, p.by!!) else emptyList() }
-        val json = Attendance.json(mapOf("user" to user, "site" to site, "session" to session, "points" to rows, "closed_at" to closedAt))
+        val json = Attendance.json(mapOf("user" to user, "site" to site, "session" to session, "points" to rows, "closed_at" to closedAt) + approval?.fields.orEmpty())
         return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
     }
 

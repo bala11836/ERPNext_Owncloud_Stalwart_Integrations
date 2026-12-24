@@ -1411,8 +1411,8 @@ rejection.
 
 ### `attendance_day_cancelled` (GET)
 
-(P24; owner, 23 December 2026.) The one day the worker's notice names. Takes `name` (the notice's document). Answers one
-row as in `attendance_days_approved`, without `shift`, with `state` `Cancelled`. Only to the worker whose day it is (the Employee's user), also
+(P24; owner, 23 December 2026; the shift since 24 December 2026.) The one day the worker's notice names. Takes `name` (the notice's document). Answers one
+row as in `attendance_days_approved` (also its `shift`), with `state` `Cancelled`. Only to the worker whose day it is (the Employee's user), also
 when a supervisor marked it, and only while the entry is `Cancelled`. No photo, no place, no reason, not who cancelled it. For anybody
 else, any other state and an unknown name the answer is the same: `not_allowed` (403).
 

@@ -536,8 +536,10 @@ class Streets(unittest.TestCase):
                                   ('no version', world_file({TILE: CITY}, version=None), 'not a Protomaps basemap of version 4'),
                                   ('a renamed layer', world_file({TILE: CITY}, vector_layers=renamed), 'the layers this tool knows'),
                                   ('a renamed key', world_file({TILE: CITY}, vector_layers=no_kind), 'the layers this tool knows'),
-                                  ('a missing tile', world_file({TILE: CITY}, filled=None), 'lacks the tile 15/'),
-                                  ('cut off', good[:-9], 'cut off'), ('empty', b'', 'larger than it may be'),
+                                  ('none of its tiles', world_file({(15, 0, 0): CITY}, filled=None), 'none of the .* tiles'),
+                                  ('cut off', good[:-9], 'cut off'), ('empty', b'', 'is empty'),
+                                  ('cut off behind the box', world_file({TILE: CITY, (15, 32767, 0): CITY})[:-9], 'file is cut off'),
+                                  ('an extract that was stopped', bytes(20000), form),
                                   ('another file', b'<html>'.ljust(20000), form),
                                   ('not vector tiles', good[:99] + b'\x03' + good[100:], form)):
             with self.subTest(why=why), self.assertRaisesRegex(m.Refused, words):
@@ -548,6 +550,16 @@ class Streets(unittest.TestCase):
             m.unpacked(gzip.compress(b' ' * 100_000), 'a tile')
         with self.assertRaises((ValueError, IndexError)):
             list(m.tile_features(CITY[:-3]))
+
+    def test_a_tile_that_is_not_there_is_nothing_here_and_said(self):
+        # The owner's review of 0443848f1: one missing tile refused the whole map.
+        tiles = len(m.tiles_for(BOX, 15, 15))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(len(self.read(world_file({TILE: CITY}, filled=None))['roads']['features']), 3)
+        self.assertIn(f'{tiles - 1} of the {tiles} tiles of the box are not in the OpenStreetMap file', said.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.read(world_file({TILE: CITY}))
+        self.assertEqual(said.getvalue(), '')
 
     def test_an_endless_number_is_refused(self):
         # The review of 6015d6718: a number had no limit, so a hostile tile of one long number took hours.
@@ -704,7 +716,8 @@ class Extras(unittest.TestCase):
                       'CC BY 4.0, https://creativecommons.org/licenses/by/4.0/'):
             self.assertIn(words, credit)
 
-    def made(self, streets, heights, outlines=None, *options, switches=('--basemap', 'roads.pmtiles', '--google-heights')):
+    def made(self, streets, heights, outlines=None, *options, 
+             switches=('--basemap', 'roads.pmtiles', '--google-heights', 'https://ERP.example.org:443/')):
         """make() with these sources: the file's details, what was said, and whether the scene was kept as done."""
         args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org',
                                       *switches, *options])
@@ -743,7 +756,8 @@ class Extras(unittest.TestCase):
         self.assertFalse({'roads', 'water', 'green', 'heights_source', 'streets_source'} & set(meta))
         self.assertEqual([f['properties'] for f in meta['buildings']['features']], [{'height_m': 7.2}, {}, {}])
         self.assertTrue(kept, 'a scheduled job of before goes on as it was')
-        for switches, there in ((('--basemap', 'roads.pmtiles'), (True, False)), (('--google-heights',), (False, True))):
+        for switches, there in ((('--basemap', 'roads.pmtiles'), (True, False)), 
+                                (('--google-heights', 'https://erp.example.org'), (False, True))):
             with self.subTest(switches=switches):
                 meta, said, kept = self.made({'return_value': self.streets} if there[0] else never,
                                              {'return_value': ('2023', {1: 12.5})} if there[1] else never, switches=switches)
@@ -949,6 +963,28 @@ class Upload(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
+    def refused(self, *options):
+        """What main() says when it refuses these options; no download was tried."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), mock.patch.object(m, 'stac_search', side_effect=AssertionError('too late')):
+            self.assertEqual(m.main(['--site', 'S', '--center', '17.4,78.4', *options]), 2)
+        return err.getvalue()
+
+    def test_googles_heights_go_to_the_test_site_only(self):
+        # The owner's condition of 24 December 2026, held by the tool: another --server is refused before any download.
+        test = 'http://test.example.org:8000'
+        for server in ('http://erp.example.org:8000', 'https://test.example.org:8000', 'http://test.example.org',
+                       'http://test.example.org:8001', 'http://test.example.org.example.net:8000'):
+            with self.subTest(server=server):
+                self.assertIn('for the test site only', self.refused('--google-heights', test, '--server', server))
+        for wrong in ('', 'yes', 'test.example.org:8000', 'http://test.example.org:x'):
+            with self.subTest(address=wrong):
+                self.assertIn('a full address', self.refused('--google-heights', wrong, '--no-upload'))
+        self.assertEqual(m.address('HTTP://Test.example.org:80/'), m.address('http://test.example.org'))
+
+    def test_a_wrong_roads_file_fails_before_any_download(self):
+        self.assertIn('no roads, water and green areas: ', self.refused('--basemap', 'not/there.pmtiles', '--no-upload'))
+
     def test_a_zoom_above_16_is_refused(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

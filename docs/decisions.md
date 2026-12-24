@@ -678,7 +678,8 @@ discussion that led to a decision is not repeated here.
   are read from our own regional copy of the Protomaps file (`--basemap`, made with `pmtiles extract`), never from Protomaps'
   servers; without a copy the map has none; (2) building heights from Google Open Buildings 2.5D Temporal 2023 (CC BY 4.0),
   **for the test site only**, so the MD can judge them by eye; production only on the owner's separate word. They come only
-  with `--google-heights`, off by default; without it nothing is asked of Google Cloud. This changes "no Google" of
+  with `--google-heights <address of the test site>`, off by default, and the tool stops when the map goes to another address;
+  without it nothing is asked of Google Cloud. This changes "no Google" of
   19 December 2026 for the test site. When a source the tool was told to use fails, the server keeps its map, unless the
   operator allows a map without that part.
 - **About the heights:** 0 of 2,235 Microsoft outlines at the test site had one. They are Google's model estimates (its

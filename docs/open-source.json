@@ -1963,7 +1963,7 @@
       "also": [
         "https://arxiv.org/abs/2310.11622"
       ],
-      "note": "on trial, for the test site only (`--google-heights`, off by default), agreed: owner, 24 December 2026 (#225, 8029228636); production only on his separate word; building heights (model estimates for 2023, at most 100 m; its 1.5 m error was checked in North America, Europe and Japan only), read inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
+      "note": "on trial, for the test site only (`--google-heights <address of the test site>`, off by default; the tool stops at any other address), agreed: owner, 24 December 2026 (#225, 8029228636); production only on his separate word; building heights (model estimates for 2023, at most 100 m; its 1.5 m error was checked in North America, Europe and Japan only), read inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
       "not_watched": "open data read at each run with the switch; the newest year in the bucket is used"
     },
     {

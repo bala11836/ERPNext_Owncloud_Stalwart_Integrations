@@ -66,8 +66,10 @@ boundary changes.
    may read.
 3. Make our own copy of the roads once for all sites, as `tools/site_map/README.md` ("The roads copy") says, and again about
    every three months. Then run `tools/site_map/make_site_map.py` once for each site with its centre (or box), the copy
-   (`--basemap`) and the ERP's private address. Never use `--google-heights` for production (owner, 24 December 2026);
-   then add one cron line per site, every five days. When there is no newer clear picture (the monsoon) it says so
+   (`--basemap`) and the ERP's private address. `--google-heights` takes the address of the test site, and the tool stops
+   when the map goes to another one: never give production's address there (owner, 24 December 2026).
+   Then add one cron line per site, every five days, with `--basemap` too: a line without it replaces a map that has roads by one
+   without them. When there is no newer clear picture (the monsoon) it says so
    and the server keeps the last map.
 4. Open the draw page for the site in the app and check that the map shows the right place. If the tool refuses a
    picture (its checksum does not match), run it again later; the old map stays meanwhile. If it stops with "no

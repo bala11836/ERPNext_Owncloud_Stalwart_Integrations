@@ -60,7 +60,6 @@ UPLOAD = '/api/method/erpnext_drive_integrations.custom_hr.site_map.upload'
 MAX_ZOOM = 16  # past this Sentinel-2 (10 m) adds nothing but bytes
 TILE = 256
 WORLD = 20037508.342789244  # half the web-map world in metres (EPSG:3857)
-EARTH_M = 6378137.0
 
 CREDIT_SENTINEL = 'Contains modified Copernicus Sentinel data {year}'
 CREDIT_DEM = ('produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH '
@@ -436,12 +435,16 @@ def read_directory(raw):
 def basemap_reader(read, total, bbox, zoom):
     """(a function (z, x, y) -> the unpacked vector tile; the date of its OpenStreetMap data). `read(at, length, what)`
     gives a part of the file. Refused, as they would pass for "no roads here": a file that does not reach the zoom or
-    cover the box, one of another version or without the layers this tool reads, and a tile that is not in it (these
-    files have every tile, also of open sea)."""
+    cover the box, one that is cut off, or one of another version or without the layers this tool reads. A tile that the
+    file's own list does not name gives None (the list is packed with a checksum: a damaged one cannot be read)."""
+    if not total:
+        raise Refused('the OpenStreetMap file is empty')
     head = read(0, min(16384, total), 'the start of the OpenStreetMap file')  # holds the header and the root directory
     if len(head) < 127 or head[:8] != b'PMTiles\x03' or tuple(head[97:100]) != (2, 2, 1):  # gzip, gzip, vector tiles
         raise Refused('the OpenStreetMap file is not in the form this tool knows')
-    root_at, root_len, meta_at, meta_len, leaf_at, _, data_at = struct.unpack_from('<7Q', head, 8)
+    root_at, root_len, meta_at, meta_len, leaf_at, _, data_at, data_len = struct.unpack_from('<8Q', head, 8)
+    if total < data_at + data_len:
+        raise Refused('the OpenStreetMap file is cut off')
     west, south, east, north = (v / 1e7 for v in struct.unpack_from('<4i', head, 102))
     if head[101] < zoom or not (west <= bbox[0] and south <= bbox[1] and bbox[2] <= east and bbox[3] <= north):
         raise Refused(f'the OpenStreetMap file does not cover the whole box up to zoom {zoom}')
@@ -463,7 +466,7 @@ def basemap_reader(read, total, bbox, zoom):
             first, run, length, offset = found[max(bisect.bisect_right(found, tile_id, key=lambda e: e[0]) - 1, 0)]
             if run:
                 if not first <= tile_id < first + run:
-                    raise Refused(f'the OpenStreetMap file lacks the tile {z}/{x}/{y} of the box')
+                    return None
                 what = 'a tile of the OpenStreetMap file'
                 return unpacked(read(data_at + offset, length, what), what)
             found = entries(leaf_at + offset, length)
@@ -633,7 +636,9 @@ def streets_of(tiles, bbox):
 
 def read_streets(bbox, copy):
     """The box's roads, water and green areas, and the date of the data (`streets_source`), out of `copy`: our own copy of
-    a part of Protomaps' file, made with `pmtiles extract` (README.md). Nothing is asked of their servers."""
+    a part of Protomaps' file, made with `pmtiles extract` (README.md). Nothing is asked of their servers. A tile that is
+    not in the copy counts as "nothing here", and is said; a copy with none of the box's tiles does not cover the box, whatever
+    it states (one made for a wider box out of a smaller copy; real ones have a tile even for open sea)."""
     zoom = next(z for z in range(BASEMAP_ZOOM, -1, -1) if len(tiles_for(bbox, z, z)) <= BASEMAP_TILES)
     with open(copy, 'rb') as file:
         def read(at, length, what):
@@ -645,7 +650,13 @@ def read_streets(bbox, copy):
                 raise Refused(f'{what} is cut off')
             return data
         tile, date = basemap_reader(read, os.path.getsize(copy), bbox, zoom)
-        tiles = {key: tile(*key) for key in tiles_for(bbox, zoom, zoom)}
+        read_tiles = {key: tile(*key) for key in tiles_for(bbox, zoom, zoom)}
+    tiles = {key: data for key, data in read_tiles.items() if data is not None}
+    if not tiles:
+        raise Refused(f'the OpenStreetMap file has none of the {len(read_tiles)} tiles of the box')
+    if len(tiles) < len(read_tiles):
+        print(f'{len(read_tiles) - len(tiles)} of the {len(read_tiles)} tiles of the box are not in the OpenStreetMap file: '
+              'no roads, water or green areas there')
     return {**streets_of(tiles, bbox), 'streets_source': STREETS_SOURCE.format(date=date)}
 
 
@@ -1167,8 +1178,30 @@ def add_heights(buildings, bbox):
     return year if found else None
 
 
+def address(text):
+    """(scheme, host, port) of a server's address, to compare two of them."""
+    try:
+        parts = urllib.parse.urlsplit(text)
+        port = parts.port or {'http': 80, 'https': 443}[parts.scheme]
+    except (ValueError, KeyError):
+        port = None
+    if not port or not parts.hostname:
+        raise Refused('--server and --google-heights take a full address, such as http://10.0.0.5:8000')
+    return parts.scheme, parts.hostname, port
+
+
 def make(args, today=None):
+    if args.google_heights is not None:
+        test_site = address(args.google_heights)
+        if args.server and address(args.server) != test_site:
+            raise Refused('--google-heights is for the test site only, and --server is another address: nothing was asked of '
+                          'Google, the server keeps its current map')
     bbox = parse_bbox(args.bbox) if args.bbox else bbox_from_center(*_center(args.center), args.size_km)
+    missing, allowed, streets = [], args.allow_missing, None
+    if args.basemap is None:
+        print('no --basemap: the map is made without roads, water and green areas')
+    else:  # before any download: a wrong path fails at once
+        streets = part('roads, water and green areas', lambda: read_streets(bbox, args.basemap), missing, allowed)
     keys = tiles_for(bbox, args.min_zoom, args.max_zoom)
     state = load_state(args.state_dir, args.site)
     scene = pick_scene(stac_search(bbox, args.days, args.max_cloud), args.max_cloud, state)
@@ -1185,16 +1218,11 @@ def make(args, today=None):
         picture = checked_download(scene['assets']['visual'], Path(folder) / 'visual.tif')
         tiles = render(keys, picture_reader(str(picture), lat),
                        relief_reader(dem_urls(bbox), lat, heights) if args.hillshade else None, args.hillshade)
-    missing, allowed = [], args.allow_missing
     buildings = None if args.no_buildings else \
         part('building outlines', lambda: fetch_buildings(bbox, args.buildings_index), missing, allowed)
     buildings = buildings or {'type': 'FeatureCollection', 'features': []}
-    streets = heights_year = None
-    if args.basemap is None:
-        print('no --basemap: the map is made without roads, water and green areas')
-    else:
-        streets = part('roads, water and green areas', lambda: read_streets(bbox, args.basemap), missing, allowed)
-    if args.google_heights:
+    heights_year = None
+    if args.google_heights is not None:
         with _gdal_env():
             heights_year = part('building heights', lambda: add_heights(buildings, bbox), missing, allowed)
     elevation = (round(min(heights), 1), round(max(heights), 1)) if heights else None
@@ -1244,8 +1272,9 @@ def parser():
     p.add_argument('--buildings-index', default=BUILDINGS_INDEX)
     p.add_argument('--basemap', help="our own copy of OpenStreetMap's roads, water and green areas: a local file made with "
                    '`pmtiles extract` (README.md); without it the map has none')
-    p.add_argument('--google-heights', action='store_true', help="add Google's estimated building heights: for the TEST SITE "
-                   'ONLY (owner, 24 December 2026); production only on his separate word. Asks Google Cloud for the area')
+    p.add_argument('--google-heights', metavar='TEST_SITE_ADDRESS', help="add Google's estimated building heights: for the "
+                   'TEST SITE ONLY (owner, 24 December 2026); production only on his separate word. Takes the address of the test '
+                   'site and stops when --server is another one. Asks Google Cloud for the area')
     p.add_argument('--allow-missing', action='store_true', help='when the source of the buildings, roads or heights fails, '
                    'make the map without them instead of keeping the current one')
     p.add_argument('--state-dir', help='keeps which scene the server has, per site')

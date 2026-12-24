@@ -15,9 +15,10 @@ What is in the file (one PMTiles v3 file, a few MB for a box of 2 km x 2 km, zoo
   ("The roads copy" below), so the app can draw a sharp map: `roads` (lines, `class` major, minor or path; roads in tunnels
   and railways left out), `water` and `green` (polygons), cut to the box. A road that crosses the edge of a source tile
   (about 1 km) comes as two lines that meet. Without `--basemap` the map has none, and the tool says so;
-- with `--google-heights`, **building heights** (`height_m`) where Microsoft has none, from **Google Open Buildings 2.5D
+- with `--google-heights <address of the test site>`, **building heights** (`height_m`) where Microsoft has none, from **Google Open Buildings 2.5D
   Temporal**, the newest year (2023). **For the test site only** (owner, 24 December 2026, #225): production only on his
-  separate word. Off by default; without it nothing is asked of Google. See "Heights".
+  separate word. Off by default; without it nothing is asked of Google. It takes the address of the test site, and the tool
+  stops before any download when `--server` is another address (scheme, host and port are compared). See "Heights".
 
 A run takes three to four minutes, most of it the Sentinel-2 download.
 
@@ -73,7 +74,10 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
   most 20 times that. More, a part over 512 MB, one without a listed size, or a part or index (64 MB at most) that arrives
   cut off or cannot be read: no map is made, the server keeps its map (unless `--allow-missing`).
 - The roads copy is a local file: it is refused when it is not basemap version 4 with the layers the tool reads, does not
-  cover the whole box, lacks a tile of it, or holds a part over 4 MB (32 MB unpacked). Nothing is asked of Protomaps.
+  cover the whole box, is empty or cut off, has none of the box's tiles, or holds a part over 4 MB (32 MB unpacked). It is
+  read before any download, so a wrong path fails at once. When only some tiles of the box are not in it, the map is made
+  without roads there and the tool says how many; copies made as below have them all, also of desert, forest and open sea
+  (24 December 2026: none of 3,451 missing). Nothing is asked of Protomaps.
 - With `--google-heights`, Google's lists of height files are checked against the size and MD5 the bucket publishes. Of the height files (hundreds
   of MB each) only the parts under the outlines are read, by HTTPS range requests through GDAL, as for the relief.
 - Every address of a picture or of buildings must be https; any other is refused.
@@ -101,11 +105,23 @@ the gateway's redirect, which would carry the token to the sign-in page).
 ### The roads copy
 
 Our own copy of a part of OpenStreetMap, made once for all sites by a person, on any computer (owner, 24 December 2026: never
-Protomaps' servers on each run; Protomaps asks the same). `pmtiles` is one program,
-https://github.com/protomaps/go-pmtiles/releases ; the newest daily file is named on https://maps.protomaps.com/builds :
+Protomaps' servers on each run; Protomaps asks the same). `pmtiles` is one program, version 1.31.2 of
+https://github.com/protomaps/go-pmtiles/releases/tag/v1.31.2 . For a Linux x86_64 server take
+`go-pmtiles_1.31.2_Linux_x86_64.tar.gz`; the SHA-256 is the one GitHub publishes for that file (read 24 December 2026):
 
 ```
-pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roads.new --bbox=<W,S,E,N around all sites>
+cd "$(mktemp -d)" &&
+curl -fLO https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz &&
+echo "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f  go-pmtiles_1.31.2_Linux_x86_64.tar.gz" | sha256sum -c - &&
+tar -xzf go-pmtiles_1.31.2_Linux_x86_64.tar.gz pmtiles &&
+install -D -m 755 pmtiles /opt/site-map/bin/pmtiles
+```
+
+Then the copy; the newest daily file is named on https://maps.protomaps.com/builds . The `&&` keeps the old copy when the new
+one stops partway:
+
+```
+/opt/site-map/bin/pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roads.new --bbox=<W,S,E,N around all sites> &&
 mv /opt/site-map/roads.new /opt/site-map/roads.pmtiles
 ```
 
@@ -123,7 +139,8 @@ every map file says from which day its roads are (`streets_source`).
 
 `--bbox W,S,E,N` instead of `--center` (and `--size-km`, default 2); `--max-cloud 20` (percent); `--days 120`;
 `--min-zoom 10 --max-zoom 16` (16 at most); `--out file.pmtiles` to keep a copy; `--no-upload` to only write it;
-`--no-buildings`; `--allow-missing` and `--google-heights` (above). Every five days, by cron (one line per site):
+`--no-buildings`; `--allow-missing` and `--google-heights <address of the test site>` (above). Every five days, by cron (one line
+per site; a line without `--basemap` replaces a map that has roads by one without them):
 
 ```
 17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --basemap /opt/site-map/roads.pmtiles --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state

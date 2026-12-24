@@ -3342,6 +3342,18 @@ class CancelDay(Base):
                          'only its own writes undone, logged')
         self.assertEqual([b[0] for b in self.bells], ['worker@x', 'pm@x', 'sup@x'], 'everybody is still told')
 
+    def test_a_savepoint_that_cannot_be_made_never_undoes_the_cancel(self):
+        def broken(name):
+            if name == 'cancelled_day_notice':
+                raise RuntimeError('no savepoint')
+        rolled, errors = [], []
+        self.patch(self.frappe.db, 'savepoint', broken)
+        self.patch(self.frappe.db, 'rollback', lambda **kw: rolled.append(kw.get('save_point')))
+        self.patch(self.frappe, 'log_error', lambda *a, **kw: errors.append(kw.get('title')))
+        self.assertEqual(self.act()['state'], 'Cancelled')
+        self.assertEqual((rolled, len(errors), self.records), ([], 1, {}), 'nothing to go back to: no record written, logged')
+        self.assertEqual([b[0] for b in self.bells], ['worker@x', 'pm@x', 'sup@x'], 'everybody is still told')
+
     def inbox_of(self, user, logs):
         """(notices, unread on the phone's home) of the real `team_tasks.inbox.items` and `phone_app.home`, for a person
         without any read right on the Desk; only the task list and the person's level are stood in."""

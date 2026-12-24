@@ -882,12 +882,19 @@ def cancel_day(name, what=None, cause=None, reason=None, revision=None):
                                'attendance_record': record, 'exception': exception})
 
 
+WORKER_CANNOT_OPEN = 'Notice of a cancelled day cannot be opened by the worker'
+
+
 def _tell_worker(worker, doc, text):
     """The one word by which the app opens this notice as the one cancelled day (`cancelled_day`), as P325's
     (`tell_hr`): a failure here never undoes the cancel; what it wrote is rolled back and logged."""
     if not _feature('notifications'):
         return
-    frappe.db.savepoint('cancelled_day_notice')
+    try:
+        frappe.db.savepoint('cancelled_day_notice')
+    except Exception:  # noqa: BLE001  no savepoint: no record, and said (as tell_hr)
+        frappe.log_error(title=WORKER_CANNOT_OPEN)
+        return
     try:
         from erpnext_drive_integrations.notifications import rules as notice_rules
         from erpnext_drive_integrations.notifications import service as notices
@@ -895,7 +902,7 @@ def _tell_worker(worker, doc, text):
                        state=doc.state, text=text)
     except Exception:
         frappe.db.rollback(save_point='cancelled_day_notice')
-        frappe.log_error(title='Notice of a cancelled day cannot be opened by the worker')
+        frappe.log_error(title=WORKER_CANNOT_OPEN)
 
 
 # What the list of approved days and the worker's cancelled day answer (owner, 23 and 24 December 2026, #225): worker, site,

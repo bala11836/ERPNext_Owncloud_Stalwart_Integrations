@@ -26,6 +26,23 @@ CHANGE = 'Change it with your key phone'
 SAME = 'This is the value now. Change it first.'
 
 
+class TheSeams(unittest.TestCase):
+    """What the server's files send and what these scripts read must be the same words."""
+
+    def test_every_time_a_change_counts_from_has_its_sentence(self):
+        facts = (APP / 'admin_board/setting_facts.py').read_text(encoding='utf-8')
+        sent = set(re.findall(r"'(\w+)'", ' '.join(re.findall(r'^(?:NOW|NEW_ONES), .*$', facts, re.M))))
+        when = re.search(r'const WHEN = \{(.*?)\n  \};', JS['settings'], re.S).group(1)
+        self.assertEqual(sent, set(re.findall(r'^    (\w+): \(', when, re.M)))
+        self.assertEqual(len(sent), 6)
+
+    def test_every_call_of_the_page_is_a_read_of_the_server(self):
+        for call in (SETTINGS, IMPACT, HISTORY, MAP, BOARD + 'console.needs_you'):
+            module, _dot, name = call.removeprefix('erpnext_drive_integrations.').rpartition('.')
+            code = (APP / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8')
+            self.assertRegex(code, r"@frappe\.whitelist\(methods=\['GET'\]\)\n(?:@.*\n)?def " + name + r'\(', call)
+
+
 class TheFiles(unittest.TestCase):
     def test_nothing_is_written_as_html_kept_sent_or_fetched_elsewhere(self):
         for name, script in JS.items():

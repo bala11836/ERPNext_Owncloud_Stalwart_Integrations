@@ -177,6 +177,8 @@
     now: () => 'Works from now.',
     next_checkin: (item) => 'Counts for new check-ins. Check-ins already open keep ' + shown(item, inForce(item)) + '.',
     next_sync: () => 'Each phone gets it when it next has signal.',
+    server_now_phone_later: () => 'The server uses it from now. Each phone shows it when it next has signal.',
+    new_ones: () => 'Counts for new ones. Those already waiting keep the old time.',
     stricter_of_both: () => 'For a check-in made before the change, the stricter of the old and the new value counts.',
   };
   /** Where, who, when and the warning, each only when the server knows it. */

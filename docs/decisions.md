@@ -15572,7 +15572,9 @@ check themselves in keep their existing workflows.
     never takes work kept after that, also on a full phone (found in the owner's review of #523, 24 December 2026): the note
     has a number, and the write that takes the work out leaves the same number beside it, in the same file. A due erase
     whose number stands there is done. The note keeps every number not finished yet, never only the last, and one erase
-    finishes all of them, so a number that a full phone kept on its storage never erases later work. So when
+    finishes all of them, so a number that a full phone kept on its storage never erases later work. When the storage
+    refuses to let a finished number go and the key is then erased and made anew, which empties the safe, the running app
+    still knows that number is done and writes it into the new safe before the app opens. So when
     a full phone refuses the write and the app ends, the storage holds either the old
     work, and it still goes before the app opens, or only what was kept later, and that stays. Not taken: keeping the app
     closed while the phone is full (a person with signal could not work, and it needs a new sentence), or refusing new

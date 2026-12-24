@@ -196,7 +196,8 @@ class AccountTest {
                     else -> 400 to """{"error": "unsupported_grant_type"}"""
                 }
             }
-            if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            // A hold that ran out is a 503, never a usual answer: else a slow machine plays another story than the test's.
+            if (method == "frappe.ping" && pingGate?.await(60, java.util.concurrent.TimeUnit.SECONDS) == false) return 503 to refused
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
             gate?.let { (held, latch) -> if (method.substringBefore('?') == held) { gateWaits.incrementAndGet(); latch.await(gateS, java.util.concurrent.TimeUnit.SECONDS) } }
@@ -1926,8 +1927,7 @@ class AccountTest {
         server.pingGate = gate
         var reply: Reply? = null
         val call = thread { reply = account.transport.call(ping, mapOf("photo" to "A's selfie"), callId) }
-        val until = System.currentTimeMillis() + 5_000
-        while (ping !in server.asked && System.currentTimeMillis() < until) Thread.sleep(10)
+        until("A's call is on its way", 30_000) { ping in server.asked }
         // While A's call is on its way, A signs out and B signs in: the server now accepts only B's token.
         account.signOut(null)
         server.user = "b@example.com"
@@ -1935,7 +1935,7 @@ class AccountTest {
         assertEquals("b@example.com", person(account.door))
         server.pingGate = null
         gate.countDown() // A's call is answered 401
-        call.join(5_000)
+        call.join(30_000)
         assertFalse("A's call was not resent with B's token", server.requests.any { it.path.endsWith(ping) && it.bearer == "access-2" })
         assertEquals(1, server.requests.count { it.path.endsWith(ping) })
         assertEquals("A's call answers as A's: refused, not \"no connection\" to try again", Reply.Answer(401), (reply as Reply.Answer).let { Reply.Answer(it.status) })
@@ -3363,6 +3363,55 @@ class AccountTest {
         assertEquals("the new work is still there", listOf(true, true), walkAndLeave())
         assertEquals(1, OutboxStore.of(app).waiting.size)
         assertFalse(eraseDue())
+    }
+
+    /**
+     * Opus review of 2b391d2c9: the erase ran, and the storage refused to take its note away. The key is erased and made anew,
+     * and the safe's word that the erase is done goes with the old one. After a restart that note never takes the work kept
+     * since; also when one more refusal was noted in between ([again]).
+     */
+    @Test
+    fun p370_c3_aNoteTheStorageKeptNeverErasesWorkKeptUnderANewKey() {
+        for (again in listOf(false, true)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            keepWalkAndLeave(account)
+            refusedWhileLocked(server, account)
+            val first = plain(Account.FILE)["outbox-erase-due"]
+            val room = storageFull(Account.FILE)
+            fun letIn() {
+                signIn(account, server)
+                open(account)
+                account.start()
+                assertTrue("again $again: let in", account.door is Door.In)
+                assertFalse("no erase holds up a signed decision", eraseDue())
+            }
+            letIn()
+            assertEquals("the erase ran", listOf(false, false), walkAndLeave())
+            if (again) {
+                keepWalkAndLeave(account)
+                refusedWhileLocked(server, account)
+            }
+            var erased = false
+            repeat(20) { if (!erased) erased = PhoneLock(app).countMiss() }
+            assertTrue("the key went", erased)
+            assertNull("the safe's word with it", Safe(app).sealed("outbox-erase-done"))
+            letIn() // the same person, a new key
+            keepWalkAndLeave(account)
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            account.start()
+            room()
+            val next = appEndsAndStarts(server)
+            assertEquals("the storage kept the note", first, plain(Account.FILE)["outbox-erase-due"])
+            assertTrue("still signed in", open(next))
+            next.start()
+            assertTrue(next.door is Door.In)
+            assertEquals("again $again: the new work is still there", listOf(true, true), walkAndLeave())
+            assertEquals(1, OutboxStore.of(app).waiting.size)
+            assertNull("the note goes once the storage takes it", plain(Account.FILE)["outbox-erase-due"])
+            next.signOut(null)() // the next round starts with an empty phone
+        }
     }
 
     /** A note stands already, an earlier build's plain yes or one whose erase is done: a refusal while locked is due under a number of its own beside it, and one erase finishes both. */

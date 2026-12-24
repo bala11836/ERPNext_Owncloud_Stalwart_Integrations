@@ -782,7 +782,21 @@ class Account(
      * that refuses this write keeps the earlier note, so the next erase must mark that one's numbers as done too. Only what
      * the safe says is done leaves the note (locked: nothing), so it does not grow with each refusal on a full phone.
      */
-    private fun noteErase() = prefs.edit(commit = true) { putString(ERASE_DUE, (dueErases() - erasesDone().orEmpty() + id()).joinToString(" ")) }
+    private fun noteErase() = writeNote(dueErases() - erasesDone().orEmpty() + id())
+
+    /**
+     * P370: done numbers the storage may still hold: it refused the write that took them out of the note. A key erase takes
+     * the safe's word that they are done ([ERASE_DONE]), so this run keeps it too, and [finishErase] writes it again.
+     */
+    @Volatile
+    private var stillStored = emptySet<String>()
+
+    @SuppressLint("UseKtx") // the suggested form hides whether the note was written
+    private fun writeNote(numbers: Set<String>) {
+        val before = dueErases() + stillStored
+        val edit = prefs.edit().apply { if (numbers.isEmpty()) remove(ERASE_DUE) else putString(ERASE_DUE, numbers.joinToString(" ")) }
+        stillStored = if (edit.commit()) emptySet() else before - numbers
+    }
 
     /**
      * P370: an erase is due ([noteErase]) and the safe does not say that each one noted is done ([ERASE_DONE], put there by the
@@ -796,7 +810,7 @@ class Account(
     private fun dueErases(): Set<String> = prefs.all[ERASE_DUE]?.toString()?.split(" ")?.toSet().orEmpty()
 
     /** All of them until the wipe, not the last alone: a full phone may still have an earlier note on its storage. Null while the app is locked and some are there: nobody knows then, so nothing is erased. */
-    private fun erasesDone(): Set<String>? = if (safe.sealed(ERASE_DONE) == null) emptySet() else safe.read(ERASE_DONE)?.split(" ")?.toSet()
+    private fun erasesDone(): Set<String>? = if (safe.sealed(ERASE_DONE) == null) stillStored else safe.read(ERASE_DONE)?.split(" ")?.toSet()?.plus(stillStored)
 
     /**
      * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
@@ -862,16 +876,16 @@ class Account(
      * server that still refuses erases again). With nobody in it is due anew, so the next opening says how many went.
      */
     private fun finishErase(): Int? {
-        val due = dueErases().ifEmpty { return null }
+        val due = (dueErases() + stillStored).ifEmpty { return null }
         val done = erasesDone() ?: return null // locked just now: asked again at the unlock
         if (done.containsAll(due)) {
-            // Done already. Its note goes only once that is surely on the storage (this write holds the whole file).
-            if (safe.put(emptyMap())) prefs.edit(commit = true) { remove(ERASE_DUE) }
+            // Done already. Its note goes only once that is surely on the storage, in a new key's empty safe too.
+            if (safe.put(mapOf(ERASE_DONE to done.joinToString(" ")))) writeNote(emptySet())
             return null
         }
         val erased = forgetUnsent(now = 0, withOutbox = counted(chat = false).second)
         val held = tokens() != null
-        if (erased != null) prefs.edit(commit = true) { remove(ERASE_DUE) } else if (!held && !eraseDue) noteErase()
+        if (erased != null) writeNote(emptySet()) else if (!held && !eraseDue) noteErase()
         if (erased != null && held) unsaid = sum(unsaid, erased) // the next answer replaces the page at once: said with a refusal
         return erased
     }

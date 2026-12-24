@@ -107,7 +107,7 @@ data class MapLook(
             )
             else -> MapLook(
                 look.ground, block = 0x8D949E, blockAlpha = 0.75, blockEdge = look.muted, road = look.surface, roadEdge = look.line,
-                water = 0xCFE3F2, waterEdge = 0x3F6F96, green = 0xDCE8CF, greenEdge = 0x4F6E32, here = 0x0B57D0,
+                water = 0xCFE3F2, waterEdge = 0x3F6F96, green = 0xDCE8CF, greenEdge = 0x4F6E32, here = 0x0846AA,
             )
         }
     }

@@ -145,16 +145,24 @@ qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { err
  * Why a test build with its own number must not be made, or null (P387; the owner, 24 Dec 2026). Such a build goes to
  * people's phones, so with a server set it also has chat, mail and alerts: one was handed out without them, and Chat and
  * Mail could not open. Its server is the test site's (erpTestServer, compared by host, as for the QR route), never
- * production's. A build without a number (the checks) or without a server needs none. Names settings, never values.
+ * production's, and so is every other address in it: each host is erpTestServer's or stands in erpTestHosts (private: the
+ * test site's hosts, spaces or commas between them), so no production address left behind opens production's mail or chat
+ * (the owner's agent, 24 Dec 2026). A build without a number (the checks) or without a server needs none. Names settings,
+ * never values.
  */
 fun testBuildProblem(numbered: Boolean, value: (String) -> String): String? {
     if (!numbered || value("erpServer").isEmpty()) return null
     val empty = listOf(
         "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl", "erpChatAlertsApp",
-        "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer",
+        "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer", "erpTestHosts",
     ).filter { value(it).isEmpty() }
     if (empty.isNotEmpty()) return "A test build with its own number (erpVersionCode) goes to people's phones and needs these private settings, empty now: $empty"
-    return if (hostOf(value("erpServer")).let { it != null && it == hostOf(value("erpTestServer")) }) null else "A test build with its own number (erpVersionCode) is for the test site only: erpServer must be the test site (erpTestServer)"
+    val site = hostOf(value("erpTestServer"))
+    if (site == null || hostOf(value("erpServer")) != site) return "A test build with its own number (erpVersionCode) is for the test site only: erpServer must be the test site (erpTestServer)"
+    val hosts = value("erpTestHosts").split(' ', ',').filter { it.isNotEmpty() }.map(::hostOf).toSet() + site
+    val elsewhere = listOf("erpSignInHost", "erpAppLinkHost", "erpChatServer", "erpChatIssuer", "erpChatAlertsUrl", "erpMailSession")
+        .filter { hostOf(value(it).ifEmpty { value("erpServer") }).let { host -> host == null || host !in hosts } } // only erpAppLinkHost may be empty here: the server's
+    return if (elsewhere.isEmpty()) null else "A test build with its own number (erpVersionCode) is for the test site only: the host in these settings is not one of the test site's (erpTestHosts): $elsewhere"
 }
 
 testBuildProblem(testVersionCode != null) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
@@ -228,7 +236,7 @@ tasks.register("checkProductionGuard") {
         // P387: a numbered test build with a server and an empty chat, mail or alert value is refused, naming the setting only.
         val phoneTest = listOf(
             "erpServer", "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl",
-            "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer",
+            "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer", "erpTestHosts",
         ).associateWith { "set" }
         check(testBuildProblem(true) { phoneTest[it].orEmpty() } == null) { "Test build guard: complete values are enough" }
         check(testBuildProblem(true) { "" } == null && testBuildProblem(false) { if (it == "erpServer") "set" else "" } == null) { "Test build guard: without a server or a number none is needed" }
@@ -237,6 +245,20 @@ tasks.register("checkProductionGuard") {
             check(got != null && got.endsWith("empty now: [$left]")) { "Test build guard: an empty $left must be refused by name" }
         }
         check(testBuildProblem(true) { if (it == "erpServer") "elsewhere" else phoneTest[it].orEmpty() }?.contains("test site only") == true) { "Test build guard: a server that is not the test site must be refused" }
+        // Every other address too: one that production has, or none at all, is refused by the setting's name alone.
+        val testSite = phoneTest + mapOf(
+            "erpServer" to web("test.example.com"), "erpTestServer" to web("TEST.example.com:443/x"), "erpSignInHost" to "test-sso.example.com",
+            "erpChatServer" to web("test-chat.example.com"), "erpChatIssuer" to web("test-chat-sso.example.com/a/"), "erpChatAlertsUrl" to web("alerts:5000/b", "http"),
+            "erpMailSession" to web("test-mail.example.com/c"), "erpTestHosts" to "test-sso.example.com, Test-Chat.example.com. test-chat-sso.example.com,alerts test-mail.example.com",
+        )
+        check(testBuildProblem(true) { testSite[it].orEmpty() } == null) { "Test build guard: every address of the test site is accepted" }
+        check(testBuildProblem(true) { (testSite + ("erpAppLinkHost" to "test.example.com"))[it].orEmpty() } == null) { "Test build guard: the test site as link host is accepted" }
+        for (address in listOf("erpSignInHost", "erpAppLinkHost", "erpChatServer", "erpChatIssuer", "erpChatAlertsUrl", "erpMailSession")) {
+            for (bad in listOf("live.example.com", web("live.example.com/test.example.com"), web("x.test.example.com"), web("/x"))) {
+                val got = testBuildProblem(true) { (testSite + (address to bad))[it].orEmpty() }
+                check(got != null && got.endsWith("(erpTestHosts): [$address]") && "live" !in got) { "Test build guard: $address with a host that is not the test site's must be refused by name" }
+            }
+        }
         // The reports' contact: needed by every build with a server, by no other; its value is never repeated.
         val server = web("erp.example.com")
         check(reportsContactProblem("", "") == null) { "Reports contact: a build without a server needs none" }
@@ -831,7 +853,7 @@ tasks.register("checkReleaseContents") {
         check(runTool(tool(tools, "apksigner"), "verify", "--min-sdk-version", "$minSdk", apk.path).first != 0) { "apksigner accepts an unsigned APK: checkSignedApk cannot rely on it" }
         val badging = runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second
         val label = Regex("""^application-label:'(.*)'""", RegexOption.MULTILINE).find(badging)?.groupValues?.get(1)
-        check(label != null && label.endsWith(" TEST") == (testNumber != null)) { "Only the phone test's release has TEST after its name (P387); this one is called ${label ?: "nothing"}" }
+        check(label != null && label.endsWith(" TEST") == (testNumber != null)) { "Only the phone test's release has TEST after its name (P387); this one ${if (label == null) "has no name" else if (testNumber == null) "has it" else "has not"}" }
         check(badgingVersion(badging) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
         val sample = "Signer #1 certificate SHA-256 digest: " + "ab".repeat(32) + "\nSigner (minSdkVersion=33) certificate SHA-256 digest: " + "CD".repeat(32) + "\n"
         check(signerDigests(sample) == setOf("ab".repeat(32), "cd".repeat(32))) { "checkSignedApk misreads apksigner's signer lines" }

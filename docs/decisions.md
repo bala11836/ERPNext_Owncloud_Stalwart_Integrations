@@ -15606,6 +15606,10 @@ check themselves in keep their existing workflows.
 - **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
   its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, when
   that server is not the test site's, and when the app's ID or a sign-in, chat, mail or alert setting is empty.
+- **Every other address must be the test site's too** (the owner's agent, 24 December 2026, #225, 8041561218): the sign-in,
+  the return link, chat, its sign-in, its alerts and mail. A host that is neither the test site's own nor in the private
+  list `erpTestHosts` stops the build, which names the setting and never the value. One production address left in the
+  private values would else have opened production's chat or mail in an app called TEST.
 - **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
   builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
   the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production

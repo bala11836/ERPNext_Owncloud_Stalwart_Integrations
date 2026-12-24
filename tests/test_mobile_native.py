@@ -2611,7 +2611,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('check(links.containsAll(want))', build)
         self.assertIn('if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res")', build)
         self.assertTrue((NATIVE / 'app/src/testRelease/res/drawable/ic_launcher_foreground.xml').is_file())
-        for name in ('erpTestServer', 'erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):
+        for name in ('erpTestServer', 'erpTestHosts', 'erpAppId', 'erpSignInHost', 'erpAppLinkHost', 'erpChatServer', 'erpChatIssuer', 'erpChatAlertsUrl', 'erpChatClientId', 'erpMailClientId',
+                     'erpMailSession'):
             self.assertIn(f'"{name}"', build.split('fun testBuildProblem(')[1].split('\n}\n')[0])
         self.assertIn('versionCode = 10000\n        versionName = "1.0.0"\n', build)
         self.assertIn('check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2])))', build)

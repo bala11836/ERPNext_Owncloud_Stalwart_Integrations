@@ -1644,7 +1644,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
   release key, which only the key holder has, and `checkSignedApk` refuses every file whose version says `-test`.
 - **A test build with its own number** (debug or release) stops without a server, when that server is not the test site
-  (`erpTestServer`, compared by host), together with `-PerpProduction=true`, and when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
+  (`erpTestServer`, compared by host), when any other address in it (sign-in, return link, chat, chat's alerts, mail) has a host that is neither that one nor in `erpTestHosts` (the test site's hosts, private, spaces or commas between them), together with `-PerpProduction=true`, and when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
   settings, and neither page could open. `checkProductionGuard` tries it with each of them empty.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).

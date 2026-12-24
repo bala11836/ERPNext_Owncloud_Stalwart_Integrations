@@ -1008,7 +1008,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `approve_signed`; #225): the question names the zone, the site, the area, the time and the whole reason, these go as
   they were signed at every resend, and a new name asks for a new fingerprint. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
-- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F22 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F23 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
   site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
@@ -1020,12 +1020,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   opens on them, looking straight down (plain outlines, so no roof leans over the ground). Tilted, they are 3D blocks, each in one of three close shades taken from its own outline, so that buildings wall to wall do not look like one, under one fixed light; a touch on the tilted
   map changes no corner, it turns the map flat first. "Photo" and "Map" switch. A height the file does not give is drawn 6 m and
   said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
-  buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. While the fence is drawn on a phone the app's bottom bar
+  buildings, without names; each may be missing. A file without buildings, or whose details cannot be read, opens on the photo. While the fence is drawn on a phone the app's bottom bar
   is away (`MapRoom`); it is back however the page is left. The map then fills the page over a dock: the corners, the area and what is
   wrong or missing, then "Undo", "Add corner" (a corner under the cross in the middle of the map) and "Done"; for a tapped
   corner "Delete corner N", "Move" (to the cross) and "Cancel". Walking instead, clearing and removing the saved map are in the menu.
   "Done" opens the name, the reason and the signature under the closed shape; Back leads to the same corners. From 840 dp, and on a
-  phone lying down, the same words and buttons stand at the left (40 %). The phone's place is a
+  phone lying down, the same words and buttons stand at the left (40 %; on such a phone with large text, half). The phone's place is a
   blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept
   or sent; a made-up place never counts), and "Where am I" is always there; without a place one line says what to do (also when only the approximate place is allowed). The map opens on the
   phone's place when that lies on it, else on the site's saved point, else on its middle. The saved point is a pin with its radius as a

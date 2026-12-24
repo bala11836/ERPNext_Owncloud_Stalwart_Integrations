@@ -63,7 +63,8 @@ discussion that led to a decision is not repeated here.
 
 - **Fault:** `outside_chat.service.settings` read each number with Frappe's `get_single_value`, which answers 0 for a
   number that has no stored row. For `working_start_hour` and `move_messages_max` 0 is a value of its own, so on a site
-  where the page was never saved the working hours counted from midnight and no message could go along with a move.
+  where the page was never saved, or saved before these settings existed, the working hours counted from midnight and no
+  message could go along with a move.
 - **Now:** it reads the page's stored rows, as our other pages do. No row means the setting's default: 9 and 10, the
   values the owner chose for these two (24 December 2026, #225, 8016835840). A stored 0 stays.
 - **A saved end of the working hours is kept:** if it is 9 or before and no start was ever stored, the hours count from

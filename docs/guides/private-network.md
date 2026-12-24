@@ -196,6 +196,8 @@ the admin key: without the service configured phones never join, whatever else i
 2. The owner sets **Phones connect through the company's private network** (`private_network`) to yes in Phone App
    Settings. `bootstrap` tells the phones yes only while the phones' values are valid. The admin may name roles in
    `private_network_roles`; empty means everyone with the app on their key phone.
+   Until the owner has decided the open question of P384 (`docs/decisions.md`), do not use the hold rule
+   (`private_network_fallback` "no") together with a required app update: a phone that has not joined could not download it.
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
    across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves and a later sign-in asks again.

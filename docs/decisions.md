@@ -15573,10 +15573,14 @@ check themselves in keep their existing workflows.
 - **Joined with the P325 follow-ups (24 December 2026; the owner's decisions of 22 December 2026 on #225):** who marked or checked the
   worker that day is one rule for recording and for cancelling a day. So who verified an earlier version of an entry of that day, or
   took a face capture of the worker that the project manager rejected, does not cancel it either. The closed exception of a cancel
-  starts no notice to HR, and an older problem of the cancelled entry is no day to record, so HR is not told of it. The worker's notice
-  read in Frappe's own bell is read in the Inbox too.
+  starts no notice to HR, and an older problem of the cancelled entry is no day to record, so it starts no new notice to HR. The
+  daily reminder of that problem, while it is open, stays until the project manager closes it. The worker's notice read in Frappe's
+  own bell is read in the Inbox too.
 - **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
   presence rule sees no check-in. The SOP says to do it after the shift.
+- **Known and left so:** a face capture of the same worker and day that the project manager rejects after the cancel opens its own
+  problem. It names no entry, so nothing ties it to the cancelled day: HR is told "If the worker worked that day, record it before
+  payroll", and could record in the Desk a day that HR has just cancelled. A rule for it would be the owner's to decide.
 - **Chosen while building:** only a day approved as Present, and only while its Attendance is as the approval left it. A leave
   or request approved later may have changed it, and cancelling it here would take that leave's day away. When the entry
   already has an exception (a check-out HR refused), the new one leaves its `entry` empty, because the link is unique in the

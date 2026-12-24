@@ -232,6 +232,10 @@ class ApprovalsTest {
             Approvals.cautions(page.copy(flagged = true, flagRemarks = "Not on site", locationMissing = true, chosenBy = "by_hand", photoCheck = "Does not match")),
         )
         assertEquals(listOf("The name was picked after the face was not recognised."), Approvals.cautions(page.copy(chosenBy = "picked", photoCheck = "Matches")))
+        assertEquals(listOf("The photo shows no clear face."), Approvals.cautions(page.copy(chosenBy = "matched", photoCheck = "No clear face")))
+        assertEquals(emptyList<String>(), Approvals.cautions(page.copy(chosenBy = "matched", photoCheck = "Not checked")))
+        // A value this app does not know, in one field or both: said once.
+        assertEquals(listOf(Approvals.VALUE_NOT_KNOWN), Approvals.cautions(page.copy(chosenBy = "something_new", photoCheck = "Something new")))
         // L5 (P215, S8): outside every zone (which carries `outside_fence` too) is said once, in the zone's words.
         assertEquals(listOf("Outside every zone of the site."), Approvals.cautions(page.copy(outsideFence = true, outsideZones = true)))
         assertEquals(listOf("Checked in outside the site."), Approvals.cautions(page.copy(outsideFence = true)))
@@ -613,5 +617,44 @@ class ApprovalsTest {
         assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to null))!!).contains("Marked by Supervisor Gone, who no longer marks at this site."))
         assertTrue(Approvals.cautions(Attendance.entryPage(row - "captured_by_name" + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by someone who no longer marks here."))
         assertNull("a name that is not text: unreadable", Attendance.entryPage(row + ("captured_by_name" to listOf("x"))))
+    }
+
+    // b129: "Done today".
+
+    @Test
+    fun b129_doneTodaySaysWhatWasDecidedAndWhen_andForgetsYesterday() {
+        val morning = LocalDateTime.of(2026, 12, 17, 10, 42)
+        val one = DoneHere("a".repeat(32), "Attendance to approve", "Approved", true, morning)
+        assertEquals("Approved 10:42", one.line)
+        val two = DoneHere("b".repeat(32), "Attendance to approve", "Rejected", false, morning.plusMinutes(3))
+        val kept = DoneToday.add(DoneToday.add(emptyList(), one), two)
+        assertEquals(listOf(two, one), DoneToday.of(kept, morning.plusHours(1)))
+        // The same thing again replaces its row.
+        val again = one.copy(word = "Rejected", at = morning.plusMinutes(5))
+        assertEquals(listOf(again, two), DoneToday.of(DoneToday.add(kept, again), morning.plusHours(1)))
+        // After midnight: nothing of yesterday is shown, nor kept once something new is added.
+        val tomorrow = morning.plusDays(1)
+        assertEquals(emptyList<DoneHere>(), DoneToday.of(kept, tomorrow))
+        val next = one.copy(mark = "c".repeat(32), at = tomorrow)
+        assertEquals(listOf(next), DoneToday.add(kept, next))
+        assertEquals(DoneToday.MAX, (1..DoneToday.MAX + 5).fold(emptyList<DoneHere>()) { list, n -> DoneToday.add(list, one.copy(mark = "%032x".format(n))) }.size)
+    }
+
+    @Test
+    fun b129_theWordsOfADecisionDone() {
+        assertEquals("Approved" to true, DoneToday.word(Verdict.APPROVE))
+        assertEquals("Rejected" to false, DoneToday.word(Verdict.REJECT))
+        assertEquals("Verified" to true, DoneToday.word(Verdict.VERIFY))
+        assertEquals("Flagged" to false, DoneToday.word(Verdict.FLAG))
+        assertEquals("Approved" to true, DoneToday.word(Verdict.HR_APPROVE))
+        assertEquals("Rejected" to false, DoneToday.word(Verdict.HR_REJECT))
+        // The mark comes from the server's intents, never from the label (Opus review of P320).
+        assertEquals("Approved" to true, DoneToday.word("Approve", OtherApprovals.POSITIVE))
+        assertEquals("Rejected" to false, DoneToday.word("Reject", OtherApprovals.NEGATIVE))
+        assertEquals("Decline: done" to false, DoneToday.word("Decline", OtherApprovals.NEGATIVE))
+        assertEquals("Submit for payment: done" to true, DoneToday.word("Submit for payment", OtherApprovals.POSITIVE))
+        assertEquals("Approve: done" to null, DoneToday.word("Approve", null))
+        assertEquals("Reject: done" to null, DoneToday.word("Reject", "neutral"))
+        assertEquals("Approve: done" to false, DoneToday.word("Approve", OtherApprovals.NEGATIVE))
     }
 }

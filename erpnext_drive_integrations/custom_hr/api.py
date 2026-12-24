@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, site_zones, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, computer_changes, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, site_zones, teams
 
 
 def data(value):
@@ -213,7 +213,8 @@ def entry_photo(name):
 
 def can_review(doc, user):
     return (approval_access(doc, user) and doc.captured_by != user and doc.verified_by != user
-            and frappe.db.get_value('Employee', doc.employee, 'user_id') != user)
+            and frappe.db.get_value('Employee', doc.employee, 'user_id') != user
+            and not service.verified_before([doc.name], user))
 
 
 @frappe.whitelist()
@@ -235,6 +236,7 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'photo',  # P315: read only for the `has_photo` flag below; the file path is never sent
         'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
@@ -245,6 +247,7 @@ def approvals(site,shift=None):
         service.with_names(docs, field, cache=people)
     for doc in docs:
         doc.can_review = can_review(doc, user)
+        doc['has_photo'] = bool(doc.pop('photo', None))  # P315 (owner): a photo flag per row, never thumbnails
     return docs
 
 
@@ -340,10 +343,20 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision, remarks='', request_id=None, cause=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, cause),
-                            content=dict(names=data(names), decision=decision, remarks=remarks,
-                                         **({'cause': cause} if cause else {})))
+def review_many(names, decision=None, remarks='', request_id=None, cause=None, site=None):
+    """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
+    `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
+    2026): the list is of that site only; an entry of another site that the caller may approve refuses the whole call
+    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review). P316: `cause`, only with
+    Reject, answers every rejection's exception."""
+    content = dict(names=data(names), decision=decision, remarks=remarks)
+    if cause:
+        content['cause'] = cause  # P316: only when given, so a request kept from before keeps its fingerprint
+    if site:
+        content['site'] = site  # only when sent: an older app's request is the same as before
+    return request_log.once('review_many', request_id,
+                            lambda: service.review_many(data(names), decision, remarks, cause=cause, site=site),
+                            content=content)
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
@@ -985,17 +998,84 @@ def admin_settings(page=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def admin_setting_set(page, key, value=None, reason=None, request_id=None, before=None):
+def admin_setting_set(page, key, value=None, reason=None, request_id=None, before=None, computer_request=None):
     """The admin changes one setting (`page`, `key`, `value`; empty means the default), with a `reason`, through the
     page's own checks; `before` (the value as read, as text) when sent must still be the stored one. Answers `code`
     `done`, `page`, `key`, `value`. On the admin's key phone; a security setting by the owner only. Refusals:
     not_allowed, reason_needed, page_unknown, setting_unknown, owner_only, setting_invalid, stale_decision, phone_only,
-    no_check_in, away_today, key_suspended."""
+    no_check_in, away_today, key_suspended. `computer_request` (P364): the ID scanned from the admin's computer; only
+    exactly that waiting change is then saved, once (`computer_changes.confirm`). Refusals then also: change_gone,
+    change_not_yours, change_mismatch, computer_signed_out, signature_needed, not_saved."""
     from erpnext_drive_integrations.custom_hr import admin_phone
     require_user()
+    if computer_request is not None:
+        return request_log.once(
+            'admin_setting_set', request_id,
+            lambda: computer_changes.confirm(computer_request, page, key, value, reason, before),
+            content=dict(page=page, key=key, value=value, reason=reason, before=before,
+                         computer_request=computer_request))
     return request_log.once('admin_setting_set', request_id,
                             lambda: admin_phone.change_setting(page, key, value, reason, before),
                             content=dict(page=page, key=key, value=value, reason=reason, before=before))
+
+
+# Admin work on a computer, confirmed on the key phone (P364): see computer_changes.py. None of these saves a setting.
+@frappe.whitelist(methods=['GET'])
+def computer_list(list_name, page=None, search=None):
+    """For the admin's computer, read only: `settings` (`pages` as `admin_settings`; `page` optional; `may_change` false
+    for every security setting) or `people` (as `admin_users`; `search`). Refusals: computer_only, sign_in_again,
+    not_allowed, list_unknown, page_unknown."""
+    require_user()
+    return computer_changes.lists(list_name, page, search)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(60, 'POST')
+def computer_change_start(page, key, value=None, reason=None):
+    """The admin's computer starts a change of one setting: `change` (the one-time ID), `qr` (the code as SVG), `state`,
+    `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`,
+    `reason` (as stored). No setting is saved. Refusals: computer_only, sign_in_again, not_allowed, reason_needed,
+    text_not_allowed, page_unknown, setting_unknown, owner_only, setting_invalid, nothing_to_change, qr_unavailable,
+    signature_needed, in_progress, limit_reached."""
+    require_user()
+    return computer_changes.start(page, key, value, reason)
+
+
+@frappe.whitelist(methods=['GET'])
+def computer_change_status(change):
+    """For the computer that started it: `state` (waiting, done, cancelled, expired), `because` (saved, cancelled,
+    replaced, not_me), `expires_in_s`, `page`, `key`, `value`, `before`. Refusals: computer_only, sign_in_again,
+    not_allowed, change_unknown."""
+    require_user()
+    return computer_changes.status(change)
+
+
+@frappe.whitelist(methods=['POST'])
+def computer_change_cancel(change):
+    """For the computer that started it, Cancel; answers as `computer_change_status`. Same refusals, and in_progress."""
+    require_user()
+    return computer_changes.cancel(change)
+
+
+@frappe.whitelist(methods=['GET'])
+@computer_changes.limited(120, 'GET')
+def computer_change(change):
+    """For the admin's key phone, read only: the change scanned from the computer: `page`, `key`, `label`, `before`,
+    `value`, `default`, `range`, `reason`, `started_at`, `computer_signed_in_at`, `expires_in_s`. To confirm it, call
+    `admin_setting_set` with exactly these values and `computer_request`. Refusals: phone_only, not_allowed,
+    change_gone, change_not_yours, computer_signed_out, stale_decision, limit_reached."""
+    require_user()
+    return computer_changes.show(change)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(120, 'POST')
+def computer_change_stop(change, request_id=None):
+    """The admin's key phone, "Not me": the change is stopped and the admins and the owners are told. Answers `code`
+    `done`. Refusals: phone_only, not_allowed, change_gone, change_not_yours, in_progress, limit_reached."""
+    require_user()
+    return request_log.once('computer_change_stop', request_id, lambda: computer_changes.stop(change),
+                            content=dict(change=change))
 
 
 # Approve on the phone, started on a computer (P183): see phone_requests.py.

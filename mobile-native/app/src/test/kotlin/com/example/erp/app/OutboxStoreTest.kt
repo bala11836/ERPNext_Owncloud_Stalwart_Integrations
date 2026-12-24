@@ -511,8 +511,11 @@ class OutboxStoreTest {
     @Test
     fun p336_everyWayOutOfTheQueueIsOneRow() {
         fun uuid() = java.util.UUID.randomUUID().toString()
+        store().keepClock(0)
+        val clock = store().phoneClock
+        store().phoneClock = { com.example.erp.core.ClockMark(T0 - 20_000, 30_000, 3) } // the recording begins before the taps
         SpeedCatcher(app).use { speed ->
-            store().keepClock(0)
+            store().phoneClock = clock
             val steady = com.example.erp.core.ClockMark(T0, 50_000, 3)
             fun kept(made: Long = T0, tried: Boolean = false) = checkIn(uuid(), at = made, tried = tried).copy(mark = steady.copy(sinceBootMs = 40_000)).also { assertTrue(store().keep(it)) }
             val sent = kept()
@@ -2067,7 +2070,7 @@ class OutboxStoreTest {
     fun s16_aKeptSheetSaysHowManyWereNotChanged() {
         val sheet = com.example.erp.core.SheetReview.METHOD
         val args = mapOf("names" to """[{"name":"FAE-1","revision":2},{"name":"FAE-2","revision":5}]""", "decision" to "Approve", "request_id" to ID)
-        val results = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
+        val results = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
         val words = "Sent. 1 worker was not changed. Read the sheet again."
         // Sent now by the outbox.
         val box = store()
@@ -2086,9 +2089,36 @@ class OutboxStoreTest {
         box.dismiss(ID)
         // Every entry approved: the usual words.
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
-        val all = """[{"name": "FAE-1", "ok": true, "code": "done"}, {"name": "FAE-2", "ok": true, "code": "done"}]"""
+        val all = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]"""
         flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
         assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+    }
+
+    /** S16 (P315): a kept step with a Reject is told by each entry's own decision, sent now or found to have arrived. */
+    @Test
+    fun s16_aKeptStepWithARejectIsToldByItsOwnDecisions() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        val args = mapOf("names" to """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"}]""", "site" to "SITE-A", "request_id" to ID)
+        val approved = """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}"""
+        val cases = mapOf(
+            """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}, $approved]""" to com.example.erp.core.Told(ID, "Done: 1 approved, 1 rejected.", ok = true),
+            """[{"name": "FAE-1", "ok": false, "code": "refused", "rule": "not_ready"}, $approved]""" to com.example.erp.core.Told(ID, "Sent. 1 worker was not changed. Read the sheet again.", ok = false),
+            "not a list" to com.example.erp.core.Told(ID, com.example.erp.core.SheetReview.SENT_NOT_KNOWN_REJECTS, ok = false),
+        )
+        val box = store()
+        for ((results, told) in cases) {
+            val now = Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID)))
+            val arrived = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+                "found" to if (results.startsWith("[")) """[{"what": "call", "method": "review_many", "answer": $results}]""" else "[]")))
+            for (server in listOf(now, arrived)) {
+                assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+                flush(box, server)
+                assertEquals(results, listOf(told), box.told)
+                assertTrue(box.waiting.isEmpty())
+                box.dismiss(ID)
+            }
+            assertEquals("had arrived: never sent again", 0, arrived.count(sheet))
+        }
     }
 
     /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */

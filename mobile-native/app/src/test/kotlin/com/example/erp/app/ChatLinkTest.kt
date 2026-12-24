@@ -588,7 +588,7 @@ class ChatLinkTest {
             ErpTheme(com.example.erp.core.Palettes.LIGHT) {
                 AppFrame(
                     FrameState(com.example.erp.core.Palettes.LIGHT, testBuild = true, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = STAND_IN_SETTINGS.settings, chat = here),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = wish.value?.let { Place.CHAT }, goItem = wish.value, onWent = { wish.value = null },
                 )
             }
@@ -813,19 +813,136 @@ class ChatLinkTest {
     fun theOfflineLimitHidesChatAtItsMoment() {
         val chat = link()
         assertTrue(signIn(chat))
-        var offline = false
-        // The account says the limit ends in 5 seconds; once it has, there is nothing more to wait for.
-        showChat(chat, offline = { offline }, hiddenIn = { if (offline) Long.MAX_VALUE else 5_000 })
+        // As the account: the limit ends 5 seconds after it is first asked for once chat is seen, by the clock the page waits
+        // on; once it has, there is nothing more to wait for. The question also comes back from an IO thread, so it counts
+        // from its own moment.
+        val seen = java.util.concurrent.atomic.AtomicBoolean()
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        showChat(chat, offline = { compose.mainClock.currentTime >= ends.get() }, hiddenIn = {
+            val now = compose.mainClock.currentTime
+            if (seen.get()) ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
+            if (!seen.get() || now >= ends.get()) Long.MAX_VALUE else ends.get() - now
+        })
         compose.waitUntil(5_000) { shows("Site A") }
-        offline = true
-        var moved = 0L
-        compose.waitUntil(5_000) {
-            compose.mainClock.advanceTimeBy(1_000)
-            moved += 1_000
+        seen.set(true)
+        made.single().changes.value++ // the page asks again
+        hiddenSoonAfter(ends)
+    }
+
+    /** Chat goes soon after [ends] on the page's clock, not at its next look a minute later, and never before. The 30 seconds are room for a slow computer. */
+    private fun hiddenSoonAfter(ends: java.util.concurrent.atomic.AtomicLong) {
+        compose.waitUntil(30_000) {
+            compose.mainClock.advanceTimeBy(50)
             shows(ChatGate.OFFLINE_TOO_LONG.sentence!!)
         }
-        assertTrue("hidden after $moved ms", moved <= 10_000)
+        val late = compose.mainClock.currentTime - ends.get()
+        assertTrue("hidden $late ms after the limit", late in 0..30_000)
         assertFalse(shows("Site A"))
+    }
+
+    /**
+     * The limit ends just while the page asks how long until then, so the answer is already "nothing to wait for" (the
+     * owner, 23 Dec 2026): before the gate's look, which then says so, or right after it ([afterTheGate]).
+     */
+    private fun theLimitEndsWhileItIsAskedFor(afterTheGate: Boolean) {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val seen = java.util.concurrent.atomic.AtomicBoolean()
+        val gated = java.util.concurrent.atomic.AtomicBoolean()
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        showChat(chat, offline = { gated.set(seen.get()); compose.mainClock.currentTime >= ends.get() }, hiddenIn = {
+            val now = compose.mainClock.currentTime
+            when {
+                !seen.get() || now >= ends.get() -> Long.MAX_VALUE
+                afterTheGate && !gated.get() -> 200 // nearly there
+                else -> { ends.set(now); Long.MAX_VALUE }
+            }
+        })
+        compose.waitUntil(5_000) { shows("Site A") }
+        seen.set(true)
+        made.single().changes.value++ // the page asks again
+        hiddenSoonAfter(ends)
+    }
+
+    @Test
+    fun chatIsHiddenAtOnceWhenTheLimitEndsWhileItIsAskedFor() = theLimitEndsWhileItIsAskedFor(afterTheGate = false)
+
+    @Test
+    fun chatIsHiddenAtOnceWhenTheLimitEndsRightAfterTheGate() = theLimitEndsWhileItIsAskedFor(afterTheGate = true)
+
+    /**
+     * Chat shown and waiting its minute, then another app in front and back again, with the page's clock standing still (as
+     * while the phone sleeps); [away] is what happened meanwhile. One frame after the return the result can be read.
+     */
+    private fun backInFront(offline: () -> Boolean, hiddenIn: () -> Long, away: () -> Unit) {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        showChat(chat, offline = offline, hiddenIn = { hiddenIn().also { asked.incrementAndGet() } })
+        compose.waitUntil(5_000) { shows("Site A") && asked.get() >= 2 }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val before = compose.mainClock.currentTime
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        away()
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("the page's clock stood still", compose.mainClock.currentTime - before < 100)
+    }
+
+    /** The owner, 24 Dec 2026: the limit ended while the phone slept with Chat open: hidden at the return, before the page's own wait is over. */
+    @Test
+    fun chatIsHiddenAtTheReturnWhenTheLimitEndedMeanwhile() {
+        val ended = java.util.concurrent.atomic.AtomicBoolean()
+        backInFront(offline = ended::get, hiddenIn = { if (ended.get()) Long.MAX_VALUE else 600_000 }) { ended.set(true) }
+        assertTrue(shows(ChatGate.OFFLINE_TOO_LONG.sentence!!))
+        assertFalse(shows("Site A"))
+        assertTrue("the store is closed", made.single().closed)
+    }
+
+    @Test
+    fun aReturnBeforeTheLimitLeavesChatAsItWas() {
+        backInFront(offline = { false }, hiddenIn = { 600_000 }) {}
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(shows("Site A"))
+        assertFalse("the same client", made.single().closed)
+    }
+
+    /** The wait goes on where it stood when the phone fell asleep, so it is measured again at the return. */
+    @Test
+    fun chatIsHiddenAtTheLimitThatEndsSoonAfterTheReturn() {
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        backInFront(
+            offline = { compose.mainClock.currentTime >= ends.get() },
+            hiddenIn = { if (compose.mainClock.currentTime >= ends.get()) Long.MAX_VALUE else ends.get() - compose.mainClock.currentTime },
+        ) { ends.set(compose.mainClock.currentTime + 5_000) }
+        assertTrue("not yet", shows("Site A"))
+        hiddenSoonAfter(ends)
+    }
+
+    /** The owner and the MD, 24 Dec 2026: with the offline sentence shown, Chat looks again after each recovery pass, long before its own minute. */
+    @Test
+    fun chatHiddenByTheLimitLooksAgainAtAPass() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val hidden = java.util.concurrent.atomic.AtomicBoolean(true)
+        Recover.reset()
+        try {
+            showChat(chat, offline = hidden::get)
+            compose.waitUntil(5_000) { shows(ChatGate.OFFLINE_TOO_LONG.sentence!!) }
+            passNow()
+            compose.waitForIdle()
+            assertTrue("still past the hours", shows(ChatGate.OFFLINE_TOO_LONG.sentence!!))
+            hidden.set(false)
+            val before = compose.mainClock.currentTime
+            passNow()
+            compose.waitUntil(5_000) { shows("Site A") }
+            assertTrue("not its own minute", compose.mainClock.currentTime - before < 30_000)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
     }
 
     /** The owner, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */

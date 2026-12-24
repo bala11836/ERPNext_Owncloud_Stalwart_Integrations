@@ -4,10 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -94,6 +96,12 @@ class ServerApprovalsTest {
     @Volatile
     private var currency: String? = "INR"
 
+    /** b132 (review): the server's `intents` (JSON), or none. */
+    private var intents: String? = null
+
+    /** The server's `actions` (JSON). */
+    private var actions = """["Approve", "Reject"]"""
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
@@ -102,24 +110,28 @@ class ServerApprovalsTest {
         "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
         "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to currency,
-        "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
+        "actions" to actions, "own" to "false", "others" to "[]", "intents" to intents,
     )
 
     /** b80: set, the list's read waits until the test lets it go. */
     @Volatile
     private var hang: java.util.concurrent.CountDownLatch? = null
+
+    /** Set: `request_status` waits until the test lets it go. */
+    @Volatile
+    private var statusHang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
             Approvals.WAITING -> Reply.Answer(200, fields = mapOf("items" to "[" + kinds.joinToString(",") { row(it.first, it.second, it.third) } + "," +
                 row("f0000000000000000000000000000000", "Journal Entry", null) + "]"))
             OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[" + kinds.take(2).joinToString(",") { (mark, doctype, about) ->
-                org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others")) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
+                org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others", "intents") && v != null) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
                     .put("mark", mark).toString()
             } + "]", "more" to "false", "next" to null))
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             ApprovalDocument.READ -> documentReply ?: Reply.Answer(200, fields = document(args["doctype"]!!, args["name"]!!))
-            Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            Requests.STATUS -> statusHang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { statuses.poll() } ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
@@ -145,10 +157,17 @@ class ServerApprovalsTest {
 
     /** A document is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
     @org.junit.Before
-    fun unlocked() = Session.open(ByteArray(32) { 7 })
+    fun unlocked() {
+        Recover.reset()
+        Session.open(ByteArray(32) { 7 })
+    }
 
     @org.junit.After
-    fun locked() = Session.lock()
+    fun locked() {
+        Session.lock()
+        Recover.reset()
+        Recover.clock = android.os.SystemClock::elapsedRealtime
+    }
 
     /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
     @Volatile
@@ -180,8 +199,12 @@ class ServerApprovalsTest {
         Fetched.Whole
     }
 
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
+    @Volatile
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
+        beforeAnswer(method, args)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to args["doctype"], "name" to args["name"], "action" to args["action"], "state" to "Approved", "version" to "v2"))
     }
 
@@ -196,7 +219,7 @@ class ServerApprovalsTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
-                    AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null },
                     onSignOut = { signOuts++ },
                 )
@@ -215,8 +238,10 @@ class ServerApprovalsTest {
         }
     }
 
-    private fun waitFor(text: String) = try {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until(text) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun until(what: String, there: () -> Boolean) = try {
+        compose.waitUntil(WAIT_MS, there)
     } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
         // What the screen said instead, so a failure names it.
         val said = mutableListOf<String>()
@@ -225,14 +250,15 @@ class ServerApprovalsTest {
             node.children.forEach(::walk)
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
-        throw AssertionError("not shown: $text; shown: $said", e)
+        // GitHub's log prints one line number and no message: the caller's, not this helper's.
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
     /** b62: the button is waited for first; a list still being read has no row to tap yet. */
     private fun tap(label: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        until("$label, to tap") { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 
@@ -268,9 +294,9 @@ class ServerApprovalsTest {
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
-        // The amount first in each row; then the title.
-        waitFor("₹1,50,000.00 · Title of payment · From A. Example")
-        assertEquals(2, compose.onAllNodesWithText("₹1,50,000.00", substring = true).fetchSemanticsNodes().size)
+        // b132: the amount on its own first line of each row; the title and the sender under it.
+        waitFor("Title of payment · From A. Example")
+        assertEquals("the amount, on its own line, in the payment row and the purchase row", 2, compose.onAllNodesWithText("₹1,50,000.00").fetchSemanticsNodes().size)
         shown("Payment to approve")
         shown("Purchase to approve")
         shown("Leave to approve")
@@ -305,7 +331,7 @@ class ServerApprovalsTest {
         // The list is read again.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 2 }
         tap("Back to the list")
-        shown("Waiting for me")
+        shown("Needs you now")
     }
 
     @Test
@@ -323,7 +349,7 @@ class ServerApprovalsTest {
             assertEquals(doctype, sent.single().args["doctype"])
             sent.clear()
             tap("Back to the list")
-            waitFor("Waiting for me")
+            waitFor("Needs you now")
         }
     }
 
@@ -368,7 +394,7 @@ class ServerApprovalsTest {
         waitFor("Supplier: Supplier A")
         assertEquals(mapOf("doctype" to "Payment Entry", "name" to "DOC-payment"), read.last { it.method == ApprovalDocument.READ }.args)
         shown("Paid Amount: 1,50,000.00")
-        shown("Amount: ₹1,50,000.00")
+        shown("Amount: ₹1,50,000.00") // the document page names it so
         shown("Now: Submitted · Pending")
         absent("Amounts in")
         // Not cancelled: no corrected copy offered.
@@ -642,7 +668,7 @@ class ServerApprovalsTest {
         absent("Decide later")
         // The page scrolled down to the switch: Back is at its top.
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         shown("Payment to approve")
         assertEquals(0, sent.size)
         assertEquals(emptyList<String>(), signed)
@@ -657,7 +683,7 @@ class ServerApprovalsTest {
         // One short line, the hidden character gone: it reads as the title it is, under it the real amount.
         shown("Cement 50 bags ₹4,500.00")
         // The real amount is named, and stands above the title.
-        shown("Amount: ₹1,50,000.00")
+        reach(compose.onNodeWithText("Amount: ₹1,50,000.00")).assertIsDisplayed() // main's words, in its own block
         assertEquals(1, compose.onAllNodesWithText("Cement 50 bags ₹4,500.00").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\n", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\u202E", substring = true).fetchSemanticsNodes().size)
@@ -713,7 +739,7 @@ class ServerApprovalsTest {
         version = "2026-12-01 09:30:00.000009"
         state = "Pending level 2"
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor("Done: Approve. It is now “Pending level 2”.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
@@ -746,7 +772,7 @@ class ServerApprovalsTest {
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             assertTrue(box.keepDecision(OtherApprovals.DECIDE, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             tap("Back to the list")
-            waitFor("Waiting for me")
+            waitFor("Needs you now")
             tap("Payment to approve")
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             absent("Approve with your fingerprint")
@@ -766,7 +792,7 @@ class ServerApprovalsTest {
         approve()
         waitFor(NO_ANSWER)
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
         absent("did not reach the company system")
@@ -806,7 +832,7 @@ class ServerApprovalsTest {
         approve()
         waitFor(NO_ANSWER)
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
@@ -1224,6 +1250,20 @@ class ServerApprovalsTest {
         assertEquals("the same request", sent[0].args["request_id"], sent[1].args["request_id"])
     }
 
+    /**
+     * The app's own seconds (its watcher's tick), one at every look, until `request_status` was asked [n] times. Not one
+     * forced pass: "Checking by itself" shows from the first ask on, and a pass while that ask is on its way asks nothing.
+     * "Try again" is never offered meanwhile, also after an answer that says the server is still at it.
+     */
+    private fun secondsUntilAsked(n: Int) = compose.waitUntil(WAIT_MS) {
+        val at = Recover.clock() + 1_000
+        Recover.clock = { at }
+        Recover.tick(open = true)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        absent("Try again")
+        read.count { it.method == Requests.STATUS } >= n
+    }
+
     /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
     @Test
     fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
@@ -1237,8 +1277,38 @@ class ServerApprovalsTest {
             "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
         statuses += done
         statuses += done
-        passNow()
+        secondsUntilAsked(2)
         waitFor("Done: Approve.")
+        assertEquals(1, sent.size)
+    }
+
+    /** A pass that comes while the first check is still on its way asks nothing twice, and the app asks again by itself later. */
+    @Test
+    fun aPassDuringTheFirstCheckIsNotTheLastOne() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        val gate = java.util.concurrent.CountDownLatch(1)
+        statusHang = gate
+        try {
+            openItem()
+            approve()
+            waitFor(com.example.erp.core.Recovery.ASKING)
+            compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
+            passNow()
+            compose.waitForIdle()
+            // The checks run on the IO threads, which take their work in order: a second one started by the pass is almost certainly counted by now.
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {}
+            assertEquals("the pass asks nothing while the first check is on its way", 1, read.count { it.method == Requests.STATUS })
+        } finally {
+            gate.countDown()
+        }
+        secondsUntilAsked(2)
+        waitFor("Done: Approve.")
+        assertEquals("the first check, the one after it, and the reading of the first answer", 3, read.count { it.method == Requests.STATUS })
         assertEquals(1, sent.size)
     }
 
@@ -1274,5 +1344,135 @@ class ServerApprovalsTest {
             hang?.countDown()
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
+    }
+
+    /** b129: on a payment's page the look and the server's actions are at the foot, on screen; a decision done is in "Done today". */
+    @Test
+    fun b129_thePaymentsDecisionsAreInTheBar_andADecisionDoneIsInDoneToday() {
+        openItem()
+        absent("with your fingerprint")
+        compose.onNode(hasText("I have looked at everything above") and hasClickAction()).assertIsDisplayed().performClick()
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).assertIsDisplayed()
+        // Not offered by this frame (no reminders given): no reminder on the page.
+        absent(AlertCenter.remindLabel())
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).performClick()
+        waitSent(1)
+        waitFor("Done: Approve.")
+        tap("Back to the list")
+        waitFor("Done today")
+        // No `intents` from the server: the action's own name and a neutral mark, never a tick read from the label.
+        shown("Approve: done ")
+        absent("Reject with your fingerprint")
+    }
+
+    /** Opus review of P320: "Done today" takes its mark from the server's `intents`: a negative "Decline" is a cross, "Decline: done". */
+    @Test
+    fun p320_aNegativeIntentOnDeclineIsDoneWithTheCross() {
+        actions = """["Approve", "Decline"]"""
+        intents = """{"Approve": "positive", "Decline": "negative"}"""
+        openItem()
+        look()
+        compose.onNode(hasText("Decline with your fingerprint") and hasClickAction()).performScrollTo().performClick()
+        waitSent(1)
+        tap("Back to the list")
+        waitFor("Done today")
+        shown("Decline: done ")
+        assertEquals(false, InboxIds.doneToday(java.time.LocalDateTime.now()).single().ok)
+    }
+
+    /** Review of 628e1cdd (7): a button's look never comes from its words. Without the server's `intents` every action is the same outlined button. */
+    @Test
+    fun b132_actionButtonsLookAlikeWithoutIntents() {
+        openItem()
+        look() // the buttons come after the tick
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTag(ACTION_PLAIN).fetchSemanticsNodes().size == 2 }
+        assertEquals(0, compose.onAllNodesWithTag(ACTION_PRIMARY).fetchSemanticsNodes().size + compose.onAllNodesWithTag(ACTION_DANGER).fetchSemanticsNodes().size)
+        shown("Reject with your fingerprint")
+        shown("Approve with your fingerprint")
+    }
+
+    /** Review of 628e1cdd (7): with `intents`, positive is the primary button and negative the outlined danger one. */
+    @Test
+    fun b132_intentsPickThePrimaryAndTheDangerLook() {
+        intents = """{"Approve": "positive", "Reject": "negative"}"""
+        openItem()
+        look()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTag(ACTION_PRIMARY).fetchSemanticsNodes().size == 1 }
+        assertEquals(1, compose.onAllNodesWithTag(ACTION_DANGER).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag(ACTION_PLAIN).fetchSemanticsNodes().size)
+        compose.onAllNodesWithTag(ACTION_PRIMARY)[0].assert(hasText("Approve with your fingerprint", substring = true))
+    }
+
+    /** R15: the page's own corrected copy, held by the outbox for a moment after a `busy`: its result stays, with no second form. */
+    @Test
+    fun r15_aCorrectedCopyAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to "Payment Entry", "name" to "DOC-payment-1", "amended_from" to "DOC-payment", "state" to "Draft", "version" to "v2"))
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        waitFor("Done: the corrected copy DOC-payment-1 is made as a draft.")
+        waitFor("Now: Cancelled")
+        absent("Make a corrected copy with your fingerprint")
+        assertEquals(1, sent.size)
+        // A later hold that ends still reads the page again.
+        val before = read.count { it.method == ApprovalDocument.READ }
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        absent("Done: the corrected copy")
+    }
+
+    /** R15: the page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: read again, once. */
+    @Test
+    fun r15_aKeptCorrectedCopyTheOutboxFinishedUnseenIsReadAgain() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        val before = read.count { it.method == ApprovalDocument.READ }
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        waitFor("Now: Cancelled")
+        absent(ApprovalDocument.KEPT)
+        assertEquals("read again once", before + 1, read.count { it.method == ApprovalDocument.READ })
+        assertEquals(1, sent.size)
+    }
+
+    /** P320 with P319: a `busy` decision the page sends again by itself is in "Done today" once, with the intent it was first sent with. */
+    @Test
+    fun p320_aBusyDecisionThePageSentAgainIsInDoneTodayOnce() {
+        intents = """{"Approve": "positive", "Reject": "negative"}"""
+        answers += Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+        openItem()
+        approve()
+        waitFor("Someone else is deciding this right now.")
+        assertEquals("not done yet", 0, InboxIds.doneToday(java.time.LocalDateTime.now()).size)
+        passNow()
+        waitFor("Done: Approve.")
+        val done = InboxIds.doneToday(java.time.LocalDateTime.now()).single()
+        assertEquals("Approved" to true, done.word to done.ok)
+    }
+
+    /** P320 with b137: a decision whose first answer the page found by its own check is in "Done today", with its intent. */
+    @Test
+    fun p320_anAnswerFoundByThePagesOwnCheckIsInDoneToday() {
+        intents = """{"Approve": "positive", "Reject": "negative"}"""
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        repeat(2) {
+            statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+                "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        }
+        openItem()
+        approve()
+        waitFor("Done: Approve. It is now “Approved”.")
+        assertEquals("sent once", 1, sent.size)
+        val done = InboxIds.doneToday(java.time.LocalDateTime.now()).single()
+        assertEquals("Approved" to true, done.word to done.ok)
     }
 }

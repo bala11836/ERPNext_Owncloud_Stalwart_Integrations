@@ -340,7 +340,7 @@ def _check_other_halves(employees, day, value):
             refused.setdefault(why, {})[row.employee] = row.employee_name or row.employee
     from frappe.utils import escape_html
     from erpnext_drive_integrations.custom_hr import domain, hr_writes, service
-    for code, sentence, error in (('own_record', domain.OWN_RECORD, frappe.PermissionError),
+    for code, sentence, error in (('own_record', domain.OWN_MARK, frappe.PermissionError),
                                   ('payroll_done', str(hr_writes.PAYROLL_DONE), None)):
         if refused.get(code):
             service.stop(f'{sentence} {OTHER_HALF_NEXT}{escape_html(", ".join(refused[code].values()))}', code, error)

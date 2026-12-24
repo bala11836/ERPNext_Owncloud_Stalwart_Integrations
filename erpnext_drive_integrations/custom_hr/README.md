@@ -191,12 +191,14 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
-  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`). The guard
-  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; On Leave
-  or a Half Day with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`;
-  On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody submit. The other
-  half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance
-  tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`), also an
+  earlier version: when an entry is captured or sent again its verifier is cleared, and the entry's own save keeps them
+  as a `Field Attendance Earlier Verifier` (`service.keep_verifier`, `verified_before`; they do not approve the entry
+  either). The guard asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or
+  status; On Leave or a Half Day with a leave type is exempt only under an approved leave application for that day
+  (`guards.leave_day`; On Leave: of the whole day). The guide's release checks list the drafts the guard lets nobody
+  submit. The other half of a submitted Half Day (`half_day_status`) follows the own-mark and payroll rules too, through
+  HRMS's attendance tool (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
   (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
@@ -998,6 +1000,8 @@ list.
 | `phone_report_screens` | yes | yes or no | P331 (the owner's agent, 21 December 2026): no: reports carry only the log, stored screens are deleted and none is served (`screens_off`); the log part is untouched. The owner only; every change is in the version history and a settings version. Not in `settings`. |
 | `speed_record` | yes | yes or no | P336, step 1 (owner and the MD, 22 December 2026): phones record the times, sizes and counts of the app's own calls and send them once a day; no: nothing is recorded or taken (`speed_off`), and what a phone has kept is deleted at its next start. The owner only. The phone is told the word that holds for its own person. |
 | `speed_record_people_off` | (empty) | user accounts | P336: people whose phones record no speed (their phone is told `speed_record` no); a name newly put on the list must be an enabled account (`user_unknown`). The owner only. Not in `settings`: the list never goes to a phone. |
+| `computer_change_minutes` (owner) | 5 | 2 to 10 | P364 (the owner's agent, 22 December 2026): minutes in which a settings change started on the admin's computer can be confirmed on the key phone; after that the QR code is dead (`change_gone`) and a new one is needed. Not in `settings`. |
+| `computer_change_keep_days` | 30 | 7 to 90 | P364 (a setting on the owner's agent's word, 22 December 2026; the limits 7 and 90 are the developer's choice): days a change started on a computer that nobody confirmed (run out, cancelled or replaced) is kept, then deleted by the daily job. Saved ones and those stopped with "Not me" stay as the record. The admin. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

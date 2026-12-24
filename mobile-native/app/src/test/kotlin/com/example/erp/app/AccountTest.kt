@@ -4115,6 +4115,12 @@ class AccountTest {
         /** The account's own questions only: the attendance pages read the same function for themselves. */
         fun asked() = tracer.all().count { it.action == "Start" }
 
+        /** A question is not over with its answer: the answer is still used, and the screen told ([OneAtATime]). */
+        private fun onItsWay(): Boolean {
+            val starting = MainActivity::class.java.getDeclaredMethod("getStarting").apply { isAccessible = true }.invoke(screen.get())
+            return synchronized(starting) { OneAtATime::class.java.getDeclaredField("busy").apply { isAccessible = true }.getBoolean(starting) }
+        }
+
         fun idle() = org.robolectric.shadows.ShadowLooper.idleMainLooper()
 
         fun later(ms: Long) {
@@ -4136,7 +4142,7 @@ class AccountTest {
 
         /** The question went, and its end reached the main thread. */
         fun until(count: Int, what: String) {
-            until(what) { idle(); asked() >= count }
+            until(what) { idle(); asked() >= count && !onItsWay() }
             Thread.sleep(200)
             later(1)
             assertEquals(what, count, asked())
@@ -4215,7 +4221,7 @@ class AccountTest {
         assertEquals("not in front", first + 4, asked())
         Session.lock()
         Session.askOnArrival = false
-        screen.start().resume()
+        screen.restart().resume() // as the phone does: after a bare start() the next stop() would not reach the app
         later(minute)
         assertEquals("locked", first + 4, asked())
         assertTrue(shown === account.door)

@@ -192,7 +192,7 @@ class MainActivity : FragmentActivity() {
      */
     private val chatLink by lazy {
         ChatLink(
-            this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
+            this, ChatAttempt.CONFIG, who = { account.signedInAs()?.let { (made, _) -> ChatConnect.chatName(account.keptStart())?.let { ChatWho(made, it) } } }, connect = { MatrixChat(it) },
             round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
         )
     }
@@ -555,7 +555,7 @@ class MainActivity : FragmentActivity() {
      * the way to do something the app does not do (MD, 13 Dec 2026). [address]: one page of the
      * server; without one, its home page.
      * False: no browser on this phone takes it, or the one that would is not allowed to be started, so the caller says
-     * so ([NO_BROWSER]); nothing else is caught, so a real fault still shows.
+     * so; nothing else is caught, so a real fault still shows.
      */
     private fun openWeb(address: String? = null): Boolean = try {
         startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -670,9 +670,6 @@ class MainActivity : FragmentActivity() {
             // A chat sign-in's return goes to chat only, never to the ERP sign-in (the owner, C2).
             intent.dataString?.let { link ->
                 when {
-                    ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
-                    // b61: the mail sign-in's return goes to mail only.
-                    mail.isReturn(link) -> work { mail.returned(link); runOnUiThread { mailVersion++ } }
                     !desk.link(link, keys) -> work { account.returned(link) }
                     // b102 (test builds): an invitation link with no own request opens its test page (b121: signed out
                     // too, in place of the Welcome screens).
@@ -1036,11 +1033,11 @@ class MainActivity : FragmentActivity() {
                         person = (now as? Door.In)?.person?.shownName,
                         // P387: Chat and Mail only in test builds and the phone test's release; a production release has neither.
                         chat = if (now is Door.In && BuildConfig.CHAT_AND_MAIL) {
-                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
+                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, walk = { _, back -> back(null) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
                         mail = if (now is Door.In && BuildConfig.CHAT_AND_MAIL && mail.config.ready) {
-                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
+                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, walk = { _, back -> back(null) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         holdsKey = desk.hasKey,
                         companyNetwork = companyNetwork,

@@ -79,7 +79,7 @@ discussion that led to a decision is not repeated here.
 - **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
   [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
 
-### Phone app: no SMS permission in the app, so it installs from the download page (P number to be given, owner, 23 December 2026)
+### Phone app: no SMS permission in the app, so it installs from the download page (P377, owner, 23 December 2026)
 
 - **Decided (owner, #225, 23 December 2026, comment 7988372028, on point 1 of the joint proposal in comment
   7987742765):** `RECEIVE_SMS` and its listener are taken out now, as an own small pull request. The number check by SMS

@@ -291,10 +291,10 @@ class MainActivity : FragmentActivity() {
 
     /** The fingerprint and the app's sign-in key for the sign-up, on this screen. */
     private val keys = object : KeyAsk {
-        override fun confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey { problem -> if (problem != null) done(false, problem) else sign(what, done) }
+        override fun confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey(SignupDesk.notMade(CONFIRM_AND_SEND)) { problem -> if (problem != null) done(false, problem) else sign(what, done) }
 
         override fun make(request: com.example.erp.core.CreateRequest, userName: String, done: (KeyOutcome<com.example.erp.core.Created>) -> Unit) =
-            withLockKey { problem ->
+            withLockKey(SignupDesk.NOT_MADE) { problem ->
                 if (problem != null) done(KeyOutcome.Trouble(problem))
                 // The question names the account, so a key for someone else is never made unseen.
                 else appKey.makeCredential(this@MainActivity, request, title = "Make your key for $userName", done = done)
@@ -312,9 +312,9 @@ class MainActivity : FragmentActivity() {
 
     /**
      * The sign-up's fingerprint questions need the lock's key (the sign-in key's misses count in its row): made here
-     * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
+     * first when the phone has none, and the app is then open. [next] gets null, or why it was not made ([notMade]: the person closed the question).
      */
-    private fun withLockKey(next: (String?) -> Unit) {
+    private fun withLockKey(notMade: String, next: (String?) -> Unit) {
         if (signingOut) return // as [readLock], for a sign-up link tapped meanwhile; no answer: its words would stay on the sign-up's page
         if (lock.state() == KeyState.PRESENT) return next(null)
         if (asking) return next("Another fingerprint question is open. Try again.")
@@ -324,7 +324,7 @@ class MainActivity : FragmentActivity() {
             asking = false
             if (result is LockResult.Opened) Session.open(result.dataKey)
             readLock()
-            next(if (result is LockResult.Opened) null else (result as? LockResult.Trouble)?.sentence ?: "No key was made. Touch the sensor to make it.")
+            next(if (result is LockResult.Opened) null else (result as? LockResult.Trouble)?.sentence ?: notMade)
         }
     }
     private var door by mutableStateOf<Door>(Door.Out())

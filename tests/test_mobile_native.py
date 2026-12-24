@@ -2998,6 +2998,30 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('startActivity', card)
         self.assertIn('<receiver android:name=".UpdateReceiver" android:exported="false">', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
 
+    def test_no_picture_looks_like_a_button_or_a_sensor(self):
+        # P386 (MD and owner, 24 December 2026): people tapped a large fingerprint drawing instead of the button. A picture
+        # that is not a button is 48 dp at most, a fingerprint stands only small beside words, and no page sends the
+        # finger to a sensor before Android's own box is open.
+        sentences = []
+        for path in sorted(KOTLIN.parent.rglob('*.kt')):
+            for line in path.read_text(encoding='utf-8').splitlines():
+                for size in re.findall(r'\bIcon\(.*?\bsize\((\d+)\.dp\)', line):
+                    self.assertLessEqual(int(size), 24 if 'ic_fingerprint' in line else 48, f'{path.name}: {line.strip()}')
+                if re.search(r'"[^"]*[Tt]ouch the (fingerprint )?sensor', line):
+                    sentences.append(path.name)
+        # AppKey's one stands inside Android's box.
+        self.assertEqual(sentences, ['AppKey.kt'])
+        welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
+        self.assertNotIn('FingerprintMark', welcome)
+        self.assertNotIn('KeyMark', welcome)
+        self.assertEqual(re.findall(r'PageMark\(R\.drawable\.(\w+)', welcome), ['ic_key'] * 5)
+        # "No key was made" names the button of the page it stands on: the access request's own, and the invitation's.
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey(SignupDesk.notMade(CONFIRM_AND_SEND))', activity)
+        self.assertEqual(activity.count('withLockKey(SignupDesk.NOT_MADE)'), 1)
+        self.assertEqual(welcome.count('MainButton("Make my key"'), 2, 'the steps name this button')
+        self.assertEqual(welcome.count('MainButton("Open with fingerprint"'), 1)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

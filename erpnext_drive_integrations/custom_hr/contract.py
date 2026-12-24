@@ -38,7 +38,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '5d0e217dae26'  # renewed 24 December 2026: `shift` in `attendance_day_cancelled`; 23 December 2026: P24 ('6b6a70fde74a': `attendance_day_cancel`, `attendance_days_approved`, `attendance_day_cancelled`; entry state Cancelled and exception kind Approved day cancelled, sent only to an app that asks (`cancelled_days`); `half_day` in `my_attendance`, `team` and `entry`) merged with P315 on P364, P349 and P298 (#457, 'f23f9c9640d5'); both sides kept, additive, no minimum raised.
+FINGERPRINT = '2e05b45a4edb'  # renewed 24 December 2026: P24 ('5d0e217dae26': `attendance_day_cancel`, `attendance_days_approved`, `attendance_day_cancelled` with `shift`; entry state Cancelled and exception kind Approved day cancelled, sent only to an app that asks (`cancelled_days`); `half_day` in `my_attendance`, `team` and `entry`) merged with one fingerprint for a new zone and its approval ('dae1d1feaab7', #225: `approve_signed` in `zones`, `may_decide` in `propose_drawn` and `close`), both on 'f23f9c9640d5' (#457); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

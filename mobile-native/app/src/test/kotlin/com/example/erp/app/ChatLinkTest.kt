@@ -588,7 +588,7 @@ class ChatLinkTest {
             ErpTheme(com.example.erp.core.Palettes.LIGHT) {
                 AppFrame(
                     FrameState(com.example.erp.core.Palettes.LIGHT, testBuild = true, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = STAND_IN_SETTINGS.settings, chat = here),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = wish.value?.let { Place.CHAT }, goItem = wish.value, onWent = { wish.value = null },
                 )
             }
@@ -919,6 +919,30 @@ class ChatLinkTest {
         ) { ends.set(compose.mainClock.currentTime + 5_000) }
         assertTrue("not yet", shows("Site A"))
         hiddenSoonAfter(ends)
+    }
+
+    /** The owner and the MD, 24 Dec 2026: with the offline sentence shown, Chat looks again after each recovery pass, long before its own minute. */
+    @Test
+    fun chatHiddenByTheLimitLooksAgainAtAPass() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val hidden = java.util.concurrent.atomic.AtomicBoolean(true)
+        Recover.reset()
+        try {
+            showChat(chat, offline = hidden::get)
+            compose.waitUntil(5_000) { shows(ChatGate.OFFLINE_TOO_LONG.sentence!!) }
+            passNow()
+            compose.waitForIdle()
+            assertTrue("still past the hours", shows(ChatGate.OFFLINE_TOO_LONG.sentence!!))
+            hidden.set(false)
+            val before = compose.mainClock.currentTime
+            passNow()
+            compose.waitUntil(5_000) { shows("Site A") }
+            assertTrue("not its own minute", compose.mainClock.currentTime - before < 30_000)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
     }
 
     /** The owner, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */

@@ -2222,6 +2222,11 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
 
+    def test_the_app_never_changes_the_phones_volume(self):
+        # P381 (owner, 24 Dec 2026): a media volume of 0 stays 0; the voice then says nothing.
+        for path in KOTLIN.parent.rglob('*.kt'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'setStreamVolume|adjust\w*Volume|setRingerMode|ringerMode = |setInterruptionFilter', path.name)
+
     def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
         # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
         # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.

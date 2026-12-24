@@ -431,7 +431,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
         screenLight = lit && selfie, slow = slow,
         // b136: calm while reading: a hint, never the error colour.
         kind = if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line = line, onBack = { onDone(null) },
-        below = { if (step != null) SoundOff() },
+        below = { if (calm) SoundOff() },
     ) { AndroidView({ view }, Modifier.fillMaxSize()) }
     LaunchedEffect(autoShot) { if (autoShot > 0) take() }
 }
@@ -456,8 +456,8 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 private const val LOOK_STRAIGHT = "Look straight at the camera."
 
 /**
- * b136: one line when the check starts where the voice will not play (media volume 0, or the phone on silent or
- * vibrate: [soundOff], the voice's own rule), read once; it blocks nothing and is never spoken.
+ * b136: one line when the check starts where the voice will not play ([soundOff], the voice's own rule), read once; it
+ * blocks nothing and is never spoken.
  */
 @Composable
 internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
@@ -471,13 +471,12 @@ internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
 }
 
 /**
- * b136: the phone is set quiet: the media volume at 0, or the ringer on silent or vibrate. The face voice then says
- * nothing at all (`Voice.say`: no step, no worker's name, no phone voice instead).
+ * P381 (owner, 24 Dec 2026): only the media volume at 0 keeps the own check-in's voice quiet (`Voice.say`,
+ * [CheckInVoice]: nothing at all is said then). On silent or vibrate it speaks: the person started the check. The app
+ * never changes the volume.
  */
-internal fun soundOff(context: Context): Boolean {
-    val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return false
-    return audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0 || audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
-}
+internal fun soundOff(context: Context): Boolean =
+    context.getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
 
 /**
  * b136 (O47, O48): a photo taken at [shotAt] goes to [onStepped] with the held step only when that step was answered

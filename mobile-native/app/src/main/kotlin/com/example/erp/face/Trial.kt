@@ -696,7 +696,7 @@ class Session(
     private val stepWatch: com.example.erp.core.StepWatch? = null,
     private val askStep: (() -> Unit)? = null,
     private val waitWords: String = "Hold still.",
-    // P318: the self check-in's voice (media volume, quiet on a silent phone); false elsewhere, as before.
+    // P318, P381: the self check-in's voice (the media volume, also on a silent phone); false elsewhere, as before.
     private val checkInVoice: Boolean = false,
 ) {
     @Volatile private var cue: Step? = cue

@@ -85,6 +85,13 @@ class CheckInVoiceTest {
         assertTrue("a newer sentence stops the older", voice.player !== first)
         voice.stop()
         assertNull(voice.player)
+        // P381: silent and vibrate do not keep it quiet.
+        for (mode in listOf(AudioManager.RINGER_MODE_SILENT, AudioManager.RINGER_MODE_VIBRATE)) {
+            audio.ringerMode = mode
+            voice.shown(if (mode == AudioManager.RINGER_MODE_SILENT) "Blink once." else "Once more. Blink once.", 600)
+            assertTrue("ringer $mode", voice.player!!.isPlaying)
+        }
+        voice.stop()
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
         voice.shown("Turn your head to your left.", 1_000)
         assertNull("media volume 0: silent", voice.player)

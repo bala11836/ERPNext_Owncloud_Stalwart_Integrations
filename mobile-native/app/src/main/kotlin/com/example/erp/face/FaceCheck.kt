@@ -170,7 +170,8 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
             card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null, calm = calm) },
             // b136: a capture to take again is no refusal: no red ring and no buzz (P318: self check-in only).
             outcome = ringOutcome(check.good, check.live, calm), outcomeText = check.headline,
-            below = if (step == null) null else { ink ->
+            // P381: the sound-off line at every own check-in, also without signal; the slim line only with an online step.
+            below = if (!calm) null else { ink ->
                 // O49: little time left: a slim line, no number, no alarm colour.
                 slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
                 SoundOff(ink)

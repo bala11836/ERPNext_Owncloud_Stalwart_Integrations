@@ -217,6 +217,13 @@ class OneSignInTest {
         PhoneLock.hasKey(app),
     )
 
+    /** The app's own calls go on (its reports, its faces): none is a sign-in, and none carries anything of a round. */
+    private fun nothingToTheErpSince(before: Int) {
+        val since = erpAsked.drop(before)
+        assertTrue(since.none { it.first == SignIn.TOKEN || it.first == SignIn.AUTHORISE })
+        for (word in listOf("the-code", state, "mail-client", "chat-client", "mail-access", "mail-refresh")) assertTrue(word, since.none { word in it.second })
+    }
+
     private val signature = Asserted(ByteArray(16) { 1 }, "{}".toByteArray(), ByteArray(37), ByteArray(64), ByteArray(32) { 6 })
 
     /** One tapped round to its end; [answer]: what the fingerprint question comes to. */
@@ -250,7 +257,7 @@ class OneSignInTest {
         assertTrue("the ERP sign-in's own cookies", hops.all { it.jar === jar.cookies && it.cookies > 0 })
         assertTrue("then they are gone", empty(jar.cookies))
         assertEquals("the ERP's sign-in is untouched", before, erpSignIn())
-        assertEquals("and the ERP is asked nothing for them", erp, erpAsked.size)
+        nothingToTheErpSince(erp)
     }
 
     @Test
@@ -379,7 +386,7 @@ class OneSignInTest {
             authorize = null
             assertEquals(before, erpSignIn())
         }
-        assertEquals("nothing of it reaches the ERP", erp, erpAsked.size)
+        nothingToTheErpSince(erp)
     }
 
     /**
@@ -607,7 +614,7 @@ class OneSignInTest {
         assertEquals("mail-client", param("?$fields", "client_id"))
         assertEquals("authorization_code", param("?$fields", "grant_type"))
         assertNotNull(backs.single().second)
-        assertEquals("nothing goes to the ERP", erp, erpAsked.size)
+        nothingToTheErpSince(erp)
         assertTrue("the ERP's own exchange named only its own client", erpAsked.filter { it.first == SignIn.TOKEN }.all { "client-1" in it.second && "mail-client" !in it.second })
         link.forget()
     }

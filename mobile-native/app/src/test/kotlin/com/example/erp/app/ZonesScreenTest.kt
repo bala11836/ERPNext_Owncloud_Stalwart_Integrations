@@ -443,10 +443,11 @@ class ZonesScreenTest {
     }
 
     // #225: one fingerprint approves too only where the server's `zones` says `approve_signed`.
+    // The last kept point is where the phone stands ([here]), so no new point is recorded on the way to the question.
     private fun signAWalkFromTheZones() {
         contract = "015040a7ec2c"
         keptWalk = """{"site": "SITE-A", "label": "Site A", "zone_walk": true, "zone": "Camp", "reason": "New camp opened", "session": "FSBS-1", "accuracy_m": 20.0, "max_points": 500,
-            "points": [[12.97, 77.59, 5.0, "2026-12-10 09:00:00"], [12.971, 77.59, 5.0, "2026-12-10 09:00:10"], [12.971, 77.591, 5.0, "2026-12-10 09:00:20"]], "signed": null, "signature": null}"""
+            "points": [[12.97, 77.59, 5.0, "2026-12-10 09:00:00"], [12.971, 77.59, 5.0, "2026-12-10 09:00:10"], [12.9715987, 77.5945627, 5.0, "2026-12-10 09:00:20"]], "signed": null, "signature": null}"""
         answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "session_open", "yours" to "true", "session" to "FSBS-1", "count" to "3"))
         show()
         tap("Walk a new zone")

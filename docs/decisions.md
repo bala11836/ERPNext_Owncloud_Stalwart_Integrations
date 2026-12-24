@@ -69,8 +69,9 @@ discussion that led to a decision is not repeated here.
 - **A saved end of the working hours is kept:** if it is 9 or before and no start was ever stored, the hours count from
   midnight to that end, as before. The default start would have set the saved end aside.
 - **The step of the entry below** needs no exception for these two any more: it stores what applies.
-- **Where:** `outside_chat/service.py` (`settings`), `outside_chat/rules.py` (`settings_from`), `settings_fill.py`; tests
-  `tests/test_outside_chat_second.py`, `tests/test_settings_fill.py`. AI-assisted by Claude Code.
+- **Where:** guide `docs/guides/outside-communication.md` (Settings); `outside_chat/service.py` (`settings`),
+  `outside_chat/rules.py` (`settings_from`), `settings_fill.py`; tests `tests/test_outside_chat_second.py`,
+  `tests/test_settings_fill.py`. AI-assisted by Claude Code.
 
 ### An update leaves no settings box empty (23 December 2026)
 

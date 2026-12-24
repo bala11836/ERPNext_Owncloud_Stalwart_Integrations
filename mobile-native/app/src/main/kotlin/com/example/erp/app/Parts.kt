@@ -511,6 +511,20 @@ fun ReadAgain(note: String?, onRead: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
+/**
+ * P364: a text whose words must stay whole (a setting's name and its values): where its longest word is wider than the
+ * line, the letters get smaller until it fits, never below 15 sp. A longer word still (a mail address) goes on in the
+ * next line; nothing is ever cut.
+ */
+@Composable
+fun WholeWords(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) = androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val words = text.split(' ', '\n')
+    val largest = style.fontSize.value.toInt()
+    val size = (largest downTo 15).firstOrNull { size -> words.all { measurer.measure(it, style.copy(fontSize = size.sp), softWrap = false).size.width <= constraints.maxWidth } } ?: 15
+    Text(text, style = style.copy(fontSize = size.sp), color = color)
+}
+
 /** One block of rows on one card (the design's grouped surface): [rows] with an inset hairline between them. */
 @Composable
 fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>) {

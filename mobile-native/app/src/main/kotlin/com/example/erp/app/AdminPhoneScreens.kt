@@ -43,6 +43,7 @@ import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminSetting
 import com.example.erp.core.AdminUser
 import com.example.erp.core.BlockLine
+import com.example.erp.core.ComputerChanges
 import com.example.erp.core.Outcome
 import com.example.erp.core.PeopleStep
 import com.example.erp.core.Presence
@@ -68,10 +69,13 @@ import kotlinx.coroutines.withContext
  * the phone; no screenshot in any build (AdminPage).
  */
 
-private typealias Sign = (String, (Boolean, String?) -> Unit) -> Unit
+internal typealias Sign = (String, (Boolean, String?) -> Unit) -> Unit
 
 /** A change ready to sign: [key] finds its request ID, [args] go without it, [says] is the fingerprint question's line. */
 internal class AdminChange(val key: String, val method: String, val label: String, val args: Map<String, String?>, val says: String)
+
+/** The answer of a question already answered (P364: the same request once more; its signature was made with it). */
+private val SIGNED: Sign = { _, done -> done(true, null) }
 
 /**
  * One signed change on its own page: [form] draws the fields and calls its argument with the change (or the reason it
@@ -93,6 +97,11 @@ internal fun ChangePage(
     showId: Boolean = false,
     /** A refusal the caller answers itself (its code and words), leaving this page; false: said here, as usual. */
     onRefused: (code: String?, words: String) -> Boolean = { _, _ -> false },
+    /**
+     * P364: a change the outbox never keeps. While its answer is not clear (core ComputerChanges.lost) the page says these
+     * words and sends the same request again by itself (same ID, same signature, no new question). null: "Try again".
+     */
+    askAgain: String? = null,
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -113,16 +122,16 @@ internal fun ChangePage(
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
     WhenHeldEnds(held, onFresh)
 
-    fun send(change: AdminChange) {
+    fun send(change: AdminChange, question: Sign = sign) {
         if (asking || onWay || AdminListIds.sending) return
         asking = true
-        sign(change.says) { signed, trouble ->
-            if (!shown.get()) return@sign
+        question(change.says) { signed, trouble ->
+            if (!shown.get()) return@question
             asking = false
             if (!signed) {
                 val words = trouble ?: "Not signed. Nothing was sent."
                 if (partly != null) notSigned = words else answer = StatusKind.NONE to words
-                return@sign
+                return@question
             }
             // From this moment, not from the call's own start: nothing beside this page may leave it either.
             AdminListIds.sending = true
@@ -144,6 +153,9 @@ internal fun ChangePage(
                         kept = null
                         done = true
                         answer = StatusKind.WAIT to (keptWords?.invoke() ?: got.sentence)
+                    } else if (askAgain != null && ComputerChanges.lost(got, code)) {
+                        kept = change
+                        answer = StatusKind.WAIT to askAgain
                     } else when (got.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(change.key)
@@ -168,7 +180,7 @@ internal fun ChangePage(
                         } else {
                             AdminListIds.forget(change.key)
                             kept = null
-                            val words = refusal(code, got.sentence)
+                            val words = refusal(code, got.said.takeIf { askAgain != null } ?: got.sentence)
                             if (!onRefused(code, words)) {
                                 stale = AdminPhone.stale(code)
                                 answer = StatusKind.BAD to words
@@ -200,7 +212,11 @@ internal fun ChangePage(
             held -> Notice(StatusKind.WAIT, keptWords?.invoke() ?: SignedDecision.KEPT)
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-                MainButton("Try again", { send(again) })
+                if (askAgain == null) MainButton("Try again", { send(again) })
+                else {
+                    AutoRecover(true) { send(again, SIGNED) }
+                    QuietRetry { send(again, SIGNED) }
+                }
             }
             else -> form { change, problem -> if (change == null) answer = StatusKind.WARN to (problem ?: Presence.REASON_SHORT) else send(change) }
         }
@@ -491,20 +507,21 @@ private fun SettingLimits(item: AdminSetting) {
     if (item.default.isNotEmpty()) Text("Default: ${item.default.replace("\n", ", ")}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }
 
-/** The value now and the one after it, side by side; one above the other for long values and large text. */
 @Composable
-private fun NowAndAfter(item: AdminSetting, value: String) {
-    val now = AdminPhone.valueWords(item)
-    val after = AdminPhone.valueWords(item, value)
+private fun NowAndAfter(item: AdminSetting, value: String) = NowAndAfter(AdminPhone.valueWords(item), AdminPhone.valueWords(item, value))
+
+/** The value now and the one after it, side by side; one above the other for long values, long words and large text. */
+@Composable
+internal fun NowAndAfter(now: String, after: String) {
     val box = @Composable { modifier: Modifier, title: String, words: String, next: Boolean ->
         Surface(modifier, shape = RoundedCornerShape(Look.Control), color = if (next) Look.Soft else Look.Track, border = BorderStroke(Look.LineWidth, if (next) Look.Accent else Look.Line)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyMedium, color = if (next) Look.Accent else Look.Muted)
-                Text(words, style = MaterialTheme.typography.titleMedium, color = if (next) Look.Accent else Look.Ink)
+                WholeWords(words, MaterialTheme.typography.titleMedium, if (next) Look.Accent else Look.Ink)
             }
         }
     }
-    if (LocalDensity.current.fontScale >= 1.5f || maxOf(now.length, after.length) > 16) {
+    if (LocalDensity.current.fontScale >= 1.5f || maxOf(now.length, after.length) > 16 || "$now $after".split(' ').any { it.length > 9 }) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             box(Modifier.fillMaxWidth(), "Now", now, false)
             box(Modifier.fillMaxWidth(), "After", after, true)

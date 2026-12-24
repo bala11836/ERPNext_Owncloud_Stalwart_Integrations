@@ -257,7 +257,7 @@ class OutboxStore private constructor(private val app: Context) {
         /** SD12: the phone's clocks at the first send (its time since boot too, so a wall clock moved never closes it early). */
         mark: ClockMark? = phoneClock(), madeAt: Long = mark?.wallMs ?: System.currentTimeMillis(),
     ): Boolean {
-        if (!SignedDecision.resends(method)) return false
+        if (!SignedDecision.resends(method, args)) return false
         // P311 (SD15): a kind with 0 hours (payments by default), or no table read: never kept.
         val limitMs = SignedDecision.resendMs(SettingsInUse.windows, method, args)
         if (limitMs <= 0) return false

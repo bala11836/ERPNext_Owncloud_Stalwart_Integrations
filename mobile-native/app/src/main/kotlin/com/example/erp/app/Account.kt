@@ -452,7 +452,7 @@ class Account(
         // P319: the sign-in's number last, so a wipe between these reads leaves the others old and nothing is kept.
         val begun = Begun(PhoneLock.keyId(app), outbox.erasures, expect ?: generation)
         val reply = signedOnce(method, args, trackingId, read, expect)
-        if (read || !SignedDecision.resends(method)) return reply
+        if (read || !SignedDecision.resends(method, args)) return reply
         return decided(method, args, trackingId, reply, begun)
     }
 

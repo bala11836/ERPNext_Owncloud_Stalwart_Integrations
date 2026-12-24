@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
+import com.example.erp.app.hybrid.QrScanner
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
 import com.example.erp.core.BatteryStep
@@ -281,6 +282,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** b113 (A4): the admin settings, page by page; the admin only, on a server with these calls. */
     ADMIN_SETTINGS("Settings", "The app, face check, sign-up, approval and reminder settings.", R.drawable.ic_display, Group.ADMIN),
 
+    /** P364: the admin's settings change started on a computer, confirmed here; the admin only, on their key phone, on a server with it. Only this row and the admin's start page lead to it: no alert, no link. */
+    COMPUTER_CHANGE(com.example.erp.core.ComputerChanges.TITLE, "Scan the computer's code, then your fingerprint.", R.drawable.ic_computer, Group.ADMIN),
+
     /** b113 (A2): sites, their people and shifts; the admin only, on a server with these calls. */
     SITES("Site setup", "Make or change a site: its project, shifts, people and machines.", R.drawable.ic_groups, Group.ADMIN),
 
@@ -376,6 +380,8 @@ class FrameState(
     val adminLists: ServerAdminLists? = null,
     /** b113: the server has the admin's phone calls (core AdminPhone.server): People, Settings and Site setup, with [adminLists]. */
     val adminPhone: Boolean = false,
+    /** P364: the server has the changes started on a computer (core ComputerChanges.CONTRACTS). */
+    val computerChange: Boolean = false,
     /** The number of the settings this phone works with (`bootstrap` `settings_version`), said above the admin settings; null: none sent. */
     val settingsVersion: Int? = null,
     /** P215 (S8, b86): Site zones against the server, for the admin and a project manager (core `Access.zones`); null otherwise (never a stand-in). */
@@ -498,7 +504,7 @@ fun AppFrame(
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
-            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
+            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.COMPUTER_CHANGE || (state.adminLists != null && state.computerChange && state.holdsKey)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null) && (it != Tool.TEAMS || state.teams != null) && (it != Tool.HR_PEOPLE || state.hrPeople != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
@@ -1109,6 +1115,14 @@ private fun MoreScreen(
         state.adminLists?.let { AdminSettingsScreen(it, act, onLeave = { onTool(null) }, settingsVersion = state.settingsVersion) }
         return
     }
+    if (tool == Tool.COMPUTER_CHANGE) {
+        state.adminLists?.let { server ->
+            ComputerChangeScreen(server, act, onLeave = { onTool(null) }, onSessions = if (Tool.SESSIONS in shown) ({ onTool(Tool.SESSIONS) }) else null) { onRead ->
+                QrScanner(onRead, takes = { com.example.erp.core.ComputerChanges.id(it) != null }, notTaken = com.example.erp.core.ComputerChanges.NOT_A_CHANGE)
+            }
+        }
+        return
+    }
     if (tool == Tool.SITES) {
         state.adminLists?.let { SiteSetupScreen(it, act, onLeave = { onTool(null) }) }
         return
@@ -1176,7 +1190,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ADMIN_HOME, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.HR_PEOPLE, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ADMIN_HOME, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.COMPUTER_CHANGE, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.HR_PEOPLE, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) }, fence = { com.example.erp.app.fence.FenceCard() })
                 Tool.LICENCES -> LicencesScreen()

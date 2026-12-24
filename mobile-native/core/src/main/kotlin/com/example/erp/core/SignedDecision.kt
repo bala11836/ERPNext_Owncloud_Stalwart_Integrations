@@ -52,6 +52,7 @@ package com.example.erp.core
  * |      |                                              | network returns and once before each window ends ([nextReminder]); |
  * |      |                                              | a sound only from 07:00 to 21:00 ([daytime]); a window that ended  |
  * |      |                                              | leaves the count; when all ended: [endedWords]                     |
+ * | SD20 | a settings change started on a computer      | never kept, whatever its answer ([resends]; core ComputerChange)   |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -85,7 +86,8 @@ object SignedDecision {
 
     fun signs(method: String): Boolean = method in METHODS
 
-    fun resends(method: String): Boolean = method in METHODS && method !in NOT_RESENT
+    /** SD20 (P364): a change started on a computer lives a few minutes only: its page asks again while open, nothing keeps it. */
+    fun resends(method: String, args: Map<String, String?> = emptyMap()): Boolean = method in METHODS && method !in NOT_RESENT && args[ComputerChanges.REQUEST] == null
 
     /** SD7: the hours of a call of no kind by default (`decision_resend_hours`); SD14 decides by kind. */
     const val RESEND_HOURS = 24

@@ -709,6 +709,24 @@ discussion that led to a decision is not repeated here.
   endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
   in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **Added (agreed: owner, 24 December 2026 (#225, 8029228636), with the MD's yes of 8028431577; after the first phone test):**
+  (1) the map file also carries roads, water and green areas from OpenStreetMap (ODbL), so the phone can draw a sharp map; they
+  are read from our own regional copy of the Protomaps file (`--basemap`, made with `pmtiles extract`), never from Protomaps'
+  servers; without a copy the map has none; (2) building heights from Google Open Buildings 2.5D Temporal 2023 (CC BY 4.0),
+  **for the test site only**, so the MD can judge them by eye; production only on the owner's separate word. They come only
+  with `--google-heights <address of the test site>`, off by default, and the tool stops when the map goes to another address;
+  without it nothing is asked of Google Cloud. This changes "no Google" of
+  19 December 2026 for the test site. When a source the tool was told to use fails, the server keeps its map, unless the
+  operator allows a map without that part.
+- **About the heights:** 0 of 2,235 Microsoft outlines at the test site had one. They are Google's model estimates (its
+  1.5 m error was checked in North America, Europe and Japan only): the median inside the outline, or missing when the
+  outline cannot be clearly matched to Google's picture (rows of equal houses, under 30 outlines). Known limit: one move is
+  used for all outlines; when 10 to 35 % of them lie 6 to 16 m differently from the rest, about 8 % of the heights were
+  wrong in a simulation (605 of 7,832); not checked whether real outlines do this. OpenStreetMap's own building heights are
+  not put on Microsoft's outlines: mixing the two in one layer would put it under the share-alike ODbL (our own choice, not
+  part of the owner's answer).
+- **Set aside for the roads:** the Overpass service (one shared public server, and it lacks the sea), Overture's roads
+  (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
 - **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
   it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,

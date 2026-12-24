@@ -40,6 +40,40 @@ discussion that led to a decision is not repeated here.
   `startAnswersWhileAFormIsOpen` and `...OpensWithTheOpenAppsOwnAnswer` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...`, `afterARestart...` in `AccountTest`, `...LooksAgainAtAPass`
   in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
 
+### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
+
+- **Decided (owner):** when a person who may approve zones draws or walks a new zone in the phone app and types a
+  reason, one fingerprint covers both the drawing and its approval. The question at the fingerprint names the zone, the
+  site, the area, that it is approved now, the time and the whole reason. When such a person only saves a zone, the app
+  says: "Saved. The zone is not in use yet. Approve it in the list of zones."
+- **Why:** since the repair of 23 December (entry below) such a zone was saved but waited for a second fingerprint in
+  the list of zones, although the same person had just given the reason.
+- **How it stays safe:** the approval is signed under a first line of its own (`unformat-drawn-zone-approve-v1`,
+  `unformat-boundary-approve-v1`), so no other signature of the key passes for it, and the other way round. The name,
+  the reason, the shape, the site and the person must be exactly what was sent; anything else is refused whole. It counts
+  within `decision_signature_seconds`, once (a drawing by its request ID, a walk by its session). A suspended key, a day
+  away, the key phone and today's check-in count as for every approval. Too late, or with a time that cannot be used,
+  the zone is kept as `Proposed`.
+- **Release condition:** the new app is installed **and opened** on the phones before the server is updated, or at the
+  latest together with it; it knows this server's contract fingerprint. An older app stops recording crossings of the site's edge when it first gets a start
+  answer with the fingerprint it does not know, and records again only when the new app is installed **and opened**.
+  Crossings in between are never recorded; times already kept on the phone are still sent.
+- **Not covered:** a circle (it already carries a signed decision), the corner way and the pages of an invited project
+  manager (no reason box there; the sentence above is said there too), a walk that confirms a drawn zone, the site's edge.
+- **Where:** `custom_hr/site_zones.py` (`statement`), `custom_hr/site_boundary.py`, `custom_hr/presence.py` (`guard`),
+  `custom_hr/API.md` (zones, "One fingerprint"), guide [site boundary](guides/site-boundary.md); in the app core
+  `ZoneApproval`; tests `tests/test_site_zones.py`, `ZonesTest`, `DrawFenceScreenTest`, `WalkScreenTest`.
+  AI-assisted by Claude Code.
+
+### Phone app: the fingerprint lock measures the time away more strictly (24 December 2026)
+
+- **Decided:** approved by the MD, 24 December 2026.
+- **Now:** the time away is measured from when the app was last in front, with clocks nobody can set. The lock comes at
+  the same moment as before or earlier, never later. The setting `lock_away_minutes`, the misses and the question do not
+  change.
+- **Where:** `mobile-native` `PhoneLock.kt` (`Session`), `MainActivity.kt`; guide `docs/guides/phone-app.md`; tests in
+  `LockSettingsTest`. AI-assisted by Claude Code.
+
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
 
 - **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
@@ -114,6 +148,42 @@ discussion that led to a decision is not repeated here.
   site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
 - **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
   [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
+### Phone app: no SMS permission in the app, so it installs from the download page (P377, owner, 23 December 2026)
+
+- **Decided (owner, #225, 23 December 2026, comment 7988372028, on point 1 of the joint proposal in comment
+  7987742765):** `RECEIVE_SMS` and its listener are taken out now, as an own small pull request. The number check by SMS
+  is not part of the four-phone test; the in-person check stays.
+- **What:** the app declares no SMS permission and has no SMS listener. "Receive number checks" stays under More on a
+  phone the admin made a receiver and says: "This version of the app cannot receive number checks." A person whose entry
+  just disappeared would not know why. **Replaces** the SMS listener built with that page (S6, b88).
+- **Its texts:** agreed: owner, 24 December 2026 (#225, 8016488260).
+- **Why:** in India, Google Play Protect blocks installing an app from a web page as soon as its manifest declares
+  `RECEIVE_SMS`, `READ_SMS`, a notification listener or an accessibility service. That would stop everyone's install for
+  the sake of the few receiver phones.
+- **A receiver phone does not check in while it cannot hear:** until now the page checked in whether or not the SMS
+  permission was given. The server takes a check-in as "this phone works" and gives its number to people, whose messages
+  nobody would then read.
+- **What the server sees:** after three missed check-ins the admin is told about that phone, and as critical once no
+  confirmed receiver checks in. **But** with none checking in, the server still names the confirmed receiver heard last,
+  so the messages of people, and of vendors on the public page, to it are lost: every receiver must be switched off.
+  The admin's page says that this version cannot receive number checks and offers only "Switch off". With every receiver switched off a check does not start ("Number checks are not
+  switched on yet."), and then the project manager's list in the app does not show the person either: it shows only who
+  used up the day's tries.
+- **Kept, unused now:** the receiver's key, the signed check-in and hand-over, the sealed messages and their wiping.
+- **What comes next (owner, #225, 23 December 2026, comment 7989826150):** after the four-phone test first the in-person
+  check without failed tries before it, then a one-hour test of SMS Retriever and of a missed call. The way of receiving
+  is not chosen yet: the owner chooses on the results.
+- **An updated phone:** messages an earlier version had sealed are still handed over; each hand-over also counts at the
+  server as a sign of life for three check-ins' time. Sign-out, a wipe and the end of the receiver role empty them.
+  Android drops a permission the new version does not declare; the app no longer names the old listener.
+- **A check stops the return:** no APK or bundle is written when its merged manifest, libraries included, declares one of
+  these, an SMS or MMS permission, or such a service.
+- **Not checked:** the install on a real phone with Play Protect on, and an update over a phone that was a receiver.
+- **Where:** guide `docs/guides/number-verification.md`; SOPs `docs/sop/number-check-receiver-phone.md`,
+  `docs/sop/vendor-number-check.md`; `mobile-native`: `AndroidManifest.xml`, `app/build.gradle.kts`
+  (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
+  `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
@@ -15528,3 +15598,43 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### The fingerprint picture is not a button: it goes, and the pages say what happens next — P386 (24 December 2026)
+
+- **Decided:** the MD, 24 December 2026, after testers tapped the large fingerprint picture instead of the button; agreed:
+  owner, 24 December 2026 (#225, 8032846936): both tables of 8032558192; the computer sign-in page's two sentences
+  (8033295542).
+- **Now:** "Make your sign-in key", "Make your key" and "Welcome back" have no picture. They name the button to tap and say
+  that the phone's own fingerprint box opens then. With an invitation the box opens twice (the key, then the sign-in), so
+  that page does not say "once". "No key was made" names the button of the page it stands on. "Sign in on a computer" speaks of the box too.
+- **Other pictures:** the key on five pages (72 dp on a filled square) and the one on the ringing page (96 dp) are 32 dp
+  without a square; the ringing page shows a bell.
+- **Not changed:** the keys, the lock and its times, when Android's box opens, the words inside that box, every button.
+- **Where:** `mobile-native` `WelcomeScreen.kt`, `Parts.kt` (`PageMark`), `RingActivity.kt`, `SignUp.kt` (`notMade`),
+  `MainActivity.kt`, `hybrid/ComputerSignInScreen.kt`; guide `docs/guides/phone-app.md`; tests in `ScreensTest` and
+  `test_no_picture_looks_like_a_button_or_a_sensor`. AI-assisted by Claude Code.
+
+### One calendar for every date in the phone app (P314, 20 December 2026)
+
+- **Decided:** the owner, 20 December 2026, on #225: "agree" to one calendar for every date, then "go" on its texts as
+  written.
+- **Why:** a date was moved one day at a time with two buttons, so a leave three weeks ahead took 21 taps, and nothing
+  showed the weekday, a holiday or a day already asked for.
+- **What:** a few one-tap choices ("Today", "Tomorrow", ...), then "Pick a day": a month calendar in a full-height sheet.
+  For several days the first and the last are tapped. Used for leave (one's own and by HR for someone), the half day,
+  the days of HR's requests for other people, the day HR marks, the period of leave days given, the end of a delegation
+  and a task's due date (new, moved, from chat). My HR's months are a row of months to tap. A day the
+  page knows cannot be asked for cannot be tapped: a lock, a strike-through and a sentence say why. The server's own
+  checks are unchanged; days before today in one's own leave stay open, because the server does not tell the app whether
+  HR allows them, and are refused there when it does not.
+- **Our own grid, no library:** Material 3's date picker cut off the Sunday column and its header at double text size on
+  a 320 dp wide phone. Ours keeps each day at least 48 dp each way; below 336 dp of width a week stands in two rows.
+- **Half day:** picking new dates never moves the half day by itself; if it falls outside, the existing sentence asks
+  for it.
+- **The words of a day** (owner, 24 December 2026, #225, 8034123876): "Thu 25-Dec", the same way as every other date in
+  the app (P363). What the fingerprint is asked for names the half day's date, for one's own leave and for HR's requests
+  for others: "..., half day 23-Dec-26"; leave of one day: "02-Dec-26, half day". A day also says aloud that it is
+  chosen, its holiday or request, and why it cannot be picked.
+- **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
+  `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
+  `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.

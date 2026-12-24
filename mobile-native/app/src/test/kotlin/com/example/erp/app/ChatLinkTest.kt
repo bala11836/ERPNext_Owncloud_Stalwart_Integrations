@@ -588,7 +588,7 @@ class ChatLinkTest {
             ErpTheme(com.example.erp.core.Palettes.LIGHT) {
                 AppFrame(
                     FrameState(com.example.erp.core.Palettes.LIGHT, testBuild = true, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = STAND_IN_SETTINGS.settings, chat = here),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = wish.value?.let { Place.CHAT }, goItem = wish.value, onWent = { wish.value = null },
                 )
             }

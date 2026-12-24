@@ -184,7 +184,7 @@ class Account(
     var granted: List<Grant> = emptyList()
         private set(value) {
             field = value
-            // S6 (b88): the SMS listener follows every start answer, wipe and ending of the sign-in (ReceiverInbox).
+            // S6 (b88): what waits on a receiver phone follows every start answer, wipe and ending of the sign-in (ReceiverInbox).
             ReceiverInbox.follow(app, value)
         }
 

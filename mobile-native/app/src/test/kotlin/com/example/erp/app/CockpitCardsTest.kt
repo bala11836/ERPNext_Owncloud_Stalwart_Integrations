@@ -438,7 +438,7 @@ class CockpitCardsTest {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, cockpit = server.takeIf { signedIn }, hr = hr.takeIf { signedIn }, attendance = attendance.takeIf { signedIn }),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                 )
             }
         }

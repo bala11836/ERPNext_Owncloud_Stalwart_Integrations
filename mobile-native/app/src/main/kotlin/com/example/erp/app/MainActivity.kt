@@ -167,6 +167,12 @@ class MainActivity : FragmentActivity() {
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
                 else keySigned(SIGN_DRAWN, null, AppKey.Purpose.DRAWN_ZONE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
             },
+            // #225: one fingerprint for a new zone and its approval; the question shows all that is approved.
+            signApproval = { activity, drawn, what, signed, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else keySigned(SIGN_APPROVE, what, if (drawn) AppKey.Purpose.DRAWN_ZONE_APPROVE else AppKey.Purpose.BOUNDARY_APPROVE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
+            },
+            clockOffsetS = { outbox.clockOffsetS },
             loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
             saveDrawn = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
@@ -284,10 +290,10 @@ class MainActivity : FragmentActivity() {
 
     /** The fingerprint and the app's sign-in key for the sign-up, on this screen. */
     private val keys = object : KeyAsk {
-        override fun confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey { problem -> if (problem != null) done(false, problem) else sign(what, done) }
+        override fun confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey(SignupDesk.notMade(CONFIRM_AND_SEND)) { problem -> if (problem != null) done(false, problem) else sign(what, done) }
 
         override fun make(request: com.example.erp.core.CreateRequest, userName: String, done: (KeyOutcome<com.example.erp.core.Created>) -> Unit) =
-            withLockKey { problem ->
+            withLockKey(SignupDesk.NOT_MADE) { problem ->
                 if (problem != null) done(KeyOutcome.Trouble(problem))
                 // The question names the account, so a key for someone else is never made unseen.
                 else appKey.makeCredential(this@MainActivity, request, title = "Make your key for $userName", done = done)
@@ -305,9 +311,9 @@ class MainActivity : FragmentActivity() {
 
     /**
      * The sign-up's fingerprint questions need the lock's key (the sign-in key's misses count in its row): made here
-     * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
+     * first when the phone has none, and the app is then open. [next] gets null, or why it was not made ([notMade]: the person closed the question).
      */
-    private fun withLockKey(next: (String?) -> Unit) {
+    private fun withLockKey(notMade: String, next: (String?) -> Unit) {
         if (signingOut) return // as [readLock], for a sign-up link tapped meanwhile; no answer: its words would stay on the sign-up's page
         if (lock.state() == KeyState.PRESENT) return next(null)
         if (asking) return next("Another fingerprint question is open. Try again.")
@@ -317,7 +323,7 @@ class MainActivity : FragmentActivity() {
             asking = false
             if (result is LockResult.Opened) Session.open(result.dataKey)
             readLock()
-            next(if (result is LockResult.Opened) null else (result as? LockResult.Trouble)?.sentence ?: "No key was made. Touch the sensor to make it.")
+            next(if (result is LockResult.Opened) null else (result as? LockResult.Trouble)?.sentence ?: notMade)
         }
     }
     private var door by mutableStateOf<Door>(Door.Out())
@@ -827,6 +833,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Session.front() // first: what follows asks whether the app is open
         battery.back()
         // P135 P4: the phone's faces are hidden and locked (never deleted) after `wipe_after_days` without an answer,
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
@@ -1062,6 +1069,13 @@ class MainActivity : FragmentActivity() {
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
                         waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
                         noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
+                        reminders = Reminders(
+                            read = { AlertCenter.snoozed(applicationContext) },
+                            // Past the most kept one by one: the list's reminder, as from the ring page.
+                            add = if (AlertCenter.remindOffered()) ({ mark, about -> AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true, item = mark, about = about) }) else null,
+                            drop = { mark -> AlertCenter.unsnooze(applicationContext, mark) },
+                            notListed = { before, listed -> AlertCenter.keepSnoozedOnly(applicationContext, before, listed) },
+                        ),
                     ),
                     goTo = goTo,
                     goTool = goTool,

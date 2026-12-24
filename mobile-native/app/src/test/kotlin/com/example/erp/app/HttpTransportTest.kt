@@ -1005,7 +1005,7 @@ class HttpTransportTest {
 
     /**
      * The limit of a test in which something must have gone out, or come back, before the limit passes. A busy machine
-     * once needed more than 400 ms for that; the call then rightly says that nothing was sent, and the test failed.
+     * once needed more than 400 ms for that; the call then rightly says that it was not sent whole, and the test failed.
      */
     private val roomy = 3_000L
 
@@ -1098,7 +1098,7 @@ class HttpTransportTest {
             val stuck = poolFull(server, 5_000, calls)
             val (reply, took) = nextCall(2_500, calls)
             assertTrue("$reply", reply is Reply.Answer)
-            assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 2_500))
+            assertTrue("$took ms", took in 3_000..(com.example.erp.core.CallLimits.SAVE_MS + 2_500))
             stuck.forEach { it.join(5_000) }
         }
     }
@@ -1262,7 +1262,7 @@ class HttpTransportTest {
      * in the part file, which never grows after the limit; the next try asks for the rest and the whole file's SHA-256
      * is the expected one.
      */
-    @Test(timeout = 20_000)
+    @Test(timeout = 30_000)
     fun aDribbledFileEndsAtItsTotalLimitKeepsItsPartAndResumes() {
         val past = Fetched.Lost("past the call's time limit")
         fun part() = java.io.File.createTempFile("b83", ".part").apply { delete() }

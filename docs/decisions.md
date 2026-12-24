@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
+
+- **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,
+  this one among them: "1-9, go as recommended" (comment 8016488260, point 6). The MD, 24 December 2026, asked "When the
+  signal comes back, may Chat and Mail open again by themselves? I recommend yes.": "this two ok".
+- **Before:** the offline limit (`offline_lock_hours`) counts from the last start answer that names the person, and the app
+  asked for one only at the sign-in and at each unlock. When the limit passed while the app was open, Chat, Mail and the
+  kept copies stayed hidden after the signal was back, until the next unlock; also on a phone that was online all the time.
+- **Now:** the open, unlocked app asks for the start answer by itself: when the signal is back, and otherwise when half of the
+  limit has passed. While Chat or Mail shows the offline sentence, the page joins the app's automatic recovery (after about
+  5, 15 and 60 seconds, then every 5 minutes): each pass asks, and the page looks again. With the answer both open at once.
+- **Without an answer** nothing on the screen changes: before the limit everything stays as it is, after it Chat, Mail and
+  the kept copies stay hidden and the other pages stay open, as before.
+- **No storm of questions:** before the limit at least 5 minutes lie between two questions, and between the last answer
+  and a question, however often the signal comes and goes. After the limit a question never follows a failed one sooner
+  than those waits of the recovery.
+- **Not changed:** the limit, its range, the server and all sentences. An answer that refuses the person works as at every
+  unlock, only sooner; so does every other effect of a start answer. An unlock past the limit without an answer still
+  closes the app to its "without a connection for too long" page.
+- **Where:** `mobile-native` `StartAgain.kt` (core, path table SA1 to SA5), `MainActivity.kt` (`askStart`), `Account.kt`
+  (`start`, `answeredAt`), `AutoRecover.kt` (`returnedAt`), `ServerChatScreen.kt`, `ServerMailScreen.kt`; guide
+  `docs/guides/phone-app.md`; tests `StartAgainTest`, `theOpen...` and `aRefusal...` in `AccountTest`, `...LooksAgainAtAPass`
+  in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
 
 - **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows

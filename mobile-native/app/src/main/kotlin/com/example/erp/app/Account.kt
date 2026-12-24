@@ -852,6 +852,16 @@ class Account(
     private fun offlineDue(now: UseMark): Boolean =
         LockRules.offlineDue(lastAnswer(), now, lastUse()?.wallMs, autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
 
+    /** B46's hours in use on this phone, in milliseconds. */
+    val offlineMs: Long get() = LockRules.offlineMs(prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+
+    /** When the last start answer came, on the clock since the phone started; after a restart by the server's time. Null: not known. */
+    fun answeredAt(): Long? {
+        val answer = lastAnswer() ?: return null
+        val now = mark()
+        return if (SignIn.sameStart(answer, now)) answer.sinceBootMs else answer.serverMs?.let { now.sinceBootMs - (now.wallMs - it) }
+    }
+
     /** b34 (core OfflineCopies OC5, OC6): past the offline hours, by the lock's own rule and clocks: no kept copy is shown. */
     fun copiesHidden(): Boolean = offlineDue(mark())
 
@@ -918,8 +928,9 @@ class Account(
      * Asks the server who this is and what it allows (`bootstrap`, read with GET as API.md says), at sign-in and after
      * every opening of the app (S19 to S27). Without an answer the last one, kept in the safe, stays in use. Then a
      * crash report kept from an earlier run goes, for the signed-in person only (P150, core CrashReport C10).
+     * [byItself]: the open app asks, nobody waits for it (core `StartAgain`): without an answer nothing on the screen changes.
      */
-    fun start() {
+    fun start(byItself: Boolean = false) {
         // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
         val mine = generation
         if (tokens() == null) return
@@ -983,7 +994,8 @@ class Account(
                 val quick = !result.unsafe && !result.paused && (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
-                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
+                    // An app that was open when the hours ended stays as it is, with the copies, Chat and Mail hidden.
+                    if (!byItself || door !is Door.In) show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
                     com.example.erp.face.OwnFaceKeep.check(app) // P349: its days are longer than these hours, so it is looked at here too
                     return
                 }

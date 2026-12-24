@@ -39,6 +39,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Spread
 import com.example.erp.core.Access
@@ -54,6 +55,7 @@ import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
+import com.example.erp.core.StartAgain
 import com.example.erp.core.StartTimer
 import com.example.erp.core.StartWait
 import com.example.erp.core.Trace
@@ -337,7 +339,43 @@ class MainActivity : FragmentActivity() {
 
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
-    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
+    private val onPass: () -> Unit = {
+        if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() }
+        askStart(pass = true)
+    }
+
+    /**
+     * The open app asks for the start answer by itself (core `StartAgain`; the owner and the MD, 24 December 2026): when the
+     * signal is back, at half of the offline hours, and past them at the recovery's passes. Every unlock and every return
+     * to the front is a pass, so the next look is always planned from here; nothing is planned once the app left the front.
+     */
+    private val startAgainRule = StartAgain()
+    private val askLater: Runnable = Runnable { askStart(pass = false) }
+
+    private fun askStart(pass: Boolean) {
+        mainHandler.removeCallbacks(askLater)
+        if (!Session.isOpen || account.door !is Door.In || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val now = SystemClock.elapsedRealtime()
+        val hidden = account.copiesHidden()
+        val wait = startAgainRule.waitMs(now, account.answeredAt(), account.offlineMs, hidden, Recover.returnedAt, pass)
+        if (wait > 0) {
+            mainHandler.postDelayed(askLater, wait + Spread.SHARED.first())
+            return
+        }
+        startAgainRule.asked(now, hidden)
+        val goes = starting {
+            account.start(byItself = true)
+            runOnUiThread {
+                // Hidden and not any more: Chat and Mail look at once, not at their next minute.
+                if (hidden && !account.copiesHidden()) {
+                    chatVersion++
+                    mailVersion++
+                }
+                askStart(pass = false)
+            }
+        }
+        if (!goes) mainHandler.postDelayed(askLater, StartAgain.REST_MS) // another start is on its way
+    }
 
     /** P298 (M1): signed fences drawn on the map go by themselves at every pass, whichever screen is open. */
     private val drawnToken = Any()
@@ -390,6 +428,7 @@ class MainActivity : FragmentActivity() {
             // Review S1: sent at once, after any run on its way (the unlock's send may still run).
             (door as? Door.In)?.takeIf { it !== startSeen }?.let {
                 startSeen = it
+                mainHandler.post(askLater) // the hours count from this answer; after an unlock's own question went
                 followPrivateNetwork() // b94: the start answer carries the setting; first, so its hold rule is kept before anything goes
                 outbox.unpark()
                 sendWaiting(wait = true)
@@ -811,6 +850,7 @@ class MainActivity : FragmentActivity() {
         watch.stop()
         startTimer.stop()
         Recover.unlisten(onPass)
+        mainHandler.removeCallbacks(askLater)
         Recover.mark(onPass, false)
         Recover.unlisten(drawnPass)
         Recover.mark(drawnToken, false)

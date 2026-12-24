@@ -60,7 +60,16 @@ internal object Recover {
     var slow by mutableStateOf(false)
         private set
 
+    /** When a validated network last came back after a lost one, on [clock]; also one that came back while the app was not in front. */
+    var returnedAt: Long? = null
+        private set
+
+    private fun seen(validated: Boolean) {
+        if (validated && online == false) returnedAt = clock()
+    }
+
     fun known(validated: Boolean) {
+        seen(validated)
         rule.known(validated)
         online = rule.isOnline
     }
@@ -70,6 +79,7 @@ internal object Recover {
         private set
 
     fun network(validated: Boolean) {
+        seen(validated)
         rule.network(validated, clock())
         slow = rule.slow
         online = rule.isOnline
@@ -106,6 +116,7 @@ internal object Recover {
     internal fun reset() {
         rule = Recovery()
         online = null
+        returnedAt = null
         failing.clear()
         listeners.clear()
         slow = false

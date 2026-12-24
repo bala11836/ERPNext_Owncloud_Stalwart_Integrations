@@ -32,10 +32,22 @@
   const tabs = document.getElementById('ac-tabs');
   let view = '', turn = 0;       // what is shown; `turn` counts the screens, so a late answer never draws over a newer one
   let tab = 'settings', page = '', pages = [];
+  let asked = fromAddress();      // the setting the admin console opened this page for, until the settings are read
   let change = null;             // the one started change: its ID, its code and what was typed
   let sending = false, asking = false, askAt = 0, used = Date.now();
 
   // ---------- small helpers ----------
+  /** '#page/key/value' of the address (admin console), each part encoded; no value: the present one; an empty one: the
+      default. It is only what a form is filled in with. Taken out of the address, so a reload does not fill it in again. */
+  function fromAddress() {
+    const parts = location.hash.slice(1).split('/');
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    if (parts.length < 2 || parts.length > 3) return null;
+    try {
+      const [name, key, value] = parts.map(decodeURIComponent);
+      return {page: name, key, value};
+    } catch (e) { return null; } // a broken escape: the ordinary list
+  }
   function el(tag, props, ...children) {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children.filter((child) => child !== null));
@@ -123,6 +135,9 @@
   function settings(found) {
     pages = found.map((each) => ({page: each.page, items: each.items.map((item) => Object.assign({}, item, {
       page: each.page, list: Array.isArray(item.default), value: asText(item.value), default: asText(item.default)}))}));
+    const {page: at, key, value} = asked || {};
+    asked = null;
+    if (pages.some((each) => each.page === at)) page = at;
     if (!pages.some((each) => each.page === page)) page = pages.length ? pages[0].page : '';
     const out = el('div', {});
     const choose = el('select', {onchange: () => { page = choose.value; show(); }},
@@ -134,6 +149,9 @@
     }
     main.replaceChildren(el('label', {}, 'Settings page', choose), out);
     show();
+    const item = (pages.find((each) => each.page === at) || {items: []}).items.find((each) => each.key === key);
+    if (item && item.may_change) form(item, value);
+    else if (item) say(SAY.ownerOnly, 'lock');
   }
 
   const limits = (item) => [item.range ? el('p', {className: 'ac-soft', textContent: 'Allowed: ' + item.range}) : null,
@@ -170,8 +188,9 @@
     show(first);
   }
 
-  function form(item) {
-    const value = el(item.list ? 'textarea' : 'input', {value: item.value, maxLength: 4000, autocomplete: 'off', rows: 5});
+  /** `filled`: the value to begin with, when the admin console sent one. */
+  function form(item, filled = item.value) {
+    const value = el(item.list ? 'textarea' : 'input', {value: filled, maxLength: 4000, autocomplete: 'off', rows: 5});
     const reason = el('textarea', {maxLength: 1000, rows: 3});
     const all = el('fieldset', {},
       el('label', {}, item.list ? 'New value (one per line)' : 'New value', value),
@@ -295,7 +314,7 @@
   for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(kind, use, {passive: true, capture: true});
   document.addEventListener('visibilitychange', tick);
 
-  for (const name of ['settings', 'people']) document.getElementById('ac-' + name).onclick = () => { tab = name; load(); };
+  for (const name of ['settings', 'people']) document.getElementById('ac-' + name).onclick = () => { tab = name; asked = null; load(); };
   document.getElementById('ac-again').onclick = load;
   load();
   setInterval(tick, 1000);

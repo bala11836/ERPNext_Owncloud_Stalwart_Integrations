@@ -66,6 +66,7 @@
 | A zone may be drawn on the map by those who may walk the edge; the zone approver approves | MD, owner (yes on #225) | 19 Dec 2026 | Drawing is faster than walking a large site; the same people and approval as a walk |
 | A drawn zone counts only once confirmed on site (corner walk, or a check-in inside it by its drawer or the PM); per-site setting `drawn_needs_site_confirm`, default on | MD (recommendation adopted), owner | 19 Dec 2026 | A line drawn on a 10 m picture can be 20-40 m off; it must not decide pay before someone stood there |
 | A drawing is signed once by the phone key (context `unformat-drawn-zone-v1`) and kept once per request ID | agent | 19 Dec 2026 | Same proof as a walk; a resend after a lost answer makes no second zone |
+| A person who may approve zones gives one fingerprint for a new zone and its approval: the signed drawing or walk also names the zone, the reason and the time, under a first line of its own; too late, the zone waits | owner (#225) | 24 Dec 2026 | One touch instead of two, and nothing is approved that the person did not see and sign |
 | A confirming walk's new shape goes back to the approver unless the walker may approve it | agent | 19 Dec 2026 | The approver approves the shape that counts |
 | A drawn zone is at most 200,000 m² (20 hectares), an admin setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner, MD (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
 | When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner, MD (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
@@ -126,8 +127,10 @@
   proposal meets the same rule (`propose_circle` and a zone walk's `close` take an optional `reason`); otherwise it
   waits as `Proposed`, so proposing from a computer still works (the guard's `no_check_in`, `send_only` and
   `signature_needed` leave it waiting; `away_today`, `key_suspended` and a signed decision that does not hold refuse the
-  proposal). While signed decisions are on, a zone drawn or walked in the phone app waits also with a reason: the app
-  signs the drawing or the walk, not the approval. Approve it in the site's list of zones.
+  proposal). While signed decisions are on, a zone drawn or walked in the phone app is in use at once only when it was
+  signed as an approval too: one fingerprint, with a reason, within `decision_signature_seconds`
+  (`site_zones.statement`, API.md "One fingerprint"). Otherwise it waits; the app tells a person who may approve it:
+  "Saved. The zone is not in use yet. Approve it in the list of zones."
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

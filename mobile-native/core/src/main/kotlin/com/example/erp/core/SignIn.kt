@@ -524,6 +524,8 @@ object SignIn {
         "adeba4b6ab75",
         // 23 Dec 2026 (additive): f23f9c9640d5, P315 (adeba4b6ab75) merged with P364 on P349 and P298 (#496, 015040a7ec2c); both sides kept.
         "f23f9c9640d5",
+        // 24 Dec 2026 (additive): dae1d1feaab7, one fingerprint for a new zone and its approval (#225) on f23f9c9640d5.
+        "dae1d1feaab7",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -652,7 +652,8 @@ class MainActivity : FragmentActivity() {
     /** What AlertCenter tells the open app: an arrival (its line) and, quietly, a `remove` of an Inbox alert (b11). */
     private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
     private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
-    private var askedForAlerts = false
+    /** P382: the app's own page about alerts and the phone's question, each by itself once per install. */
+    private val alertAsk by lazy { AlertAsk(this) }
 
     /** P334: Android's battery question and the maker's card, each once per install. */
     private val battery by lazy { BatteryAsk(this) }
@@ -661,8 +662,9 @@ class MainActivity : FragmentActivity() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
         alerts = alerts.copy(
-            blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
+            blocked = blocked?.first, fix = alertAsk.fix(blocked?.second), fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
             registered = registered(), maker = Maker.of(Build.MANUFACTURER, Build.BRAND), batteryFree = AlertCenter.batteryFree(this),
+            allowed = AlertCenter.allowed(this), approvalsSilent = AlertCenter.approvalsSilent(this),
         )
         // The delivery address goes to the server for the signed-in person (the account says when). Test builds
         // also show it on the Alerts screen, for one test signal from the owner.
@@ -696,17 +698,20 @@ class MainActivity : FragmentActivity() {
         return opened
     }
 
+    /**
+     * The phone's own question, asked the older way. Since fragment 1.8.9 (1 Dec 2026) the newer way would work too; this
+     * one is kept because it works and is tested. Only Android 13 and newer have it ([AlertCenter.blocked] says so).
+     */
+    private fun askPhoneForAlerts() {
+        if (Build.VERSION.SDK_INT >= 33) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
+    }
+
     private fun fixAlerts(fix: Fix) {
         alerts = alerts.copy(noPage = null)
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         when {
-            // The phone shows its own question once or twice; after that only its settings can switch alerts on.
-            fix == Fix.ALLOW && Build.VERSION.SDK_INT >= 33 && !askedForAlerts -> {
-                askedForAlerts = true
-                // The phone's own question, asked the older way. Since fragment 1.8.9 (1 Dec 2026) the newer way
-                // would work too; this one is kept because it works and is tested.
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
-            }
+            // The phone shows its own question once or twice; after that only its settings can switch alerts on (P382: [AlertAsk.fix]).
+            fix == Fix.ALLOW -> alertAsk.button(::askPhoneForAlerts)
             fix == Fix.BATTERY -> opened(batteryPages(packageName), Fix.BATTERY)
             fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()), fix)
             fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()), fix)
@@ -758,7 +763,9 @@ class MainActivity : FragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == ASK_ALERTS) readAlerts()
+        if (requestCode != ASK_ALERTS) return
+        alertAsk.back()
+        readAlerts()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1042,7 +1049,8 @@ class MainActivity : FragmentActivity() {
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux, textSize = textSize,
                         alerts = alerts,
-                        battery = if (now is Door.In) battery.step(alerts) else null,
+                        battery = if (now is Door.In && !alertAsk.inFront) battery.step(alerts) else null,
+                        askAlerts = now is Door.In && alertAsk.pageDue(alerts),
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
@@ -1120,6 +1128,7 @@ class MainActivity : FragmentActivity() {
                         reread = ::readAlerts,
                         askBattery = { battery.ask { opened(batteryQuestion(packageName), Fix.BATTERY) } },
                         batteryCard = { page -> battery.card(!page || opened(batteryPages(packageName), Fix.BATTERY)) },
+                        askAlerts = { allow -> alertAsk.page(allow, ::askPhoneForAlerts) },
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
@@ -1259,5 +1268,5 @@ internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySet
 /** The person's own Outdoor switch, for a page without the light sensor ([EraseActivity]). */
 internal fun keptOutdoor(context: Context): Boolean = displaySettings(context).getBoolean("outdoor-forced", false)
 
-/** The phone's display settings: the two Outdoor switches, the text size and what [BatteryAsk] asked; nothing about a person, kept at sign-out. */
+/** The phone's display settings: the two Outdoor switches, the text size and what [BatteryAsk] and [AlertAsk] asked; nothing about a person, kept at sign-out. */
 internal fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

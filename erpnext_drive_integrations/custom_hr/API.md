@@ -94,7 +94,7 @@ location answers `mock_location` too (P136):
 | `pm_also_marks` | `save_site` (and the Field Site form): one person is the site's project manager and also a supervisor, engineer or HR Exec (owner, 1 December 2026; HR Exec since P159) |
 | `changed` | `review`, `verify`, `self_correct`: the entry changed since the person opened it (417, `TimestampMismatchError`; P158) |
 | `not_allowed` (also) | `verify` (403): not the engineer assigned to the entry's supervisor (P158) |
-| `not_approver`, `own_record` | `review`: not an approver of the site; the person's own attendance, own submission, or an entry they verified (P158) |
+| `not_approver`, `own_record` | `review`: not an approver of the site; the person's own attendance, own submission, or an entry they verified (P158), also an earlier version of it (P325) |
 | `not_pending`, `not_ready` | `verify`: the entry no longer waits for the engineer; `review`: the entry is not ready for approval (P158) |
 | `attendance_exists` | `review` (`Approve`): HR attendance for that worker, date and shift exists already; nothing is overwritten (P158) |
 | `selection_size` | `review_many`: not 1 to 200 entries (P158) |
@@ -1349,8 +1349,8 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 | Code | Why |
 |---|---|
 | `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
-| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
-| `own_record` (403) | the person captured or verified an entry of that worker on that day, at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
+| `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager, or the worker the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
+| `own_record` (403) | the person captured or verified an entry of that worker on that day (the exception's own entry, also an earlier version, sent again since), or took a face capture of them that day that was rejected, at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `version_needed` | no `revision` sent |

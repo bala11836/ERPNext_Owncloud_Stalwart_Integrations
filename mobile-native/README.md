@@ -569,7 +569,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     leave form and new task with their request IDs, the test reports not sent, the kept site maps, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches,
-    the text size, and whether the battery question and card were answered (P334).
+    the text size, whether the battery question and card were answered (P334), and whether the page about alerts was (P382).
   - **An interrupted or failed sign-out wipe (P323):** a note is written before the first step and removed after
     the last; a wipe stopped half-way (the app killed, the phone switched off) is finished at the next start, before
     any screen, job, alert or receiver can use the account. Each step is caught: a failing step never stops the others
@@ -1390,6 +1390,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   only when it does not open. Then, on Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus and Vivo/iQOO, one card on Cockpit with the
   maker's steps, also after "Allow", which does not switch on the maker's Autostart. Each once per install (sign-out
   keeps it), never together, only over the first page.
+  **Alerts asked for by itself (P382), before the battery:** `AlertAsk` keeps what was asked, once per install. Where the
+  phone does not allow the app's alerts (Android 13 and newer), the app's own page comes over the first page after sign-in
+  and "Allow alerts" opens the phone's question. `alertLine` is Cockpit's line while approvals cannot ring (alerts off, the
+  kind "Approvals: ringing" off or silent), for everybody; its button opens the phone's question once more, then the
+  phone's settings. It wins the place of the battery card. The phone's own test has its own two entries and its own "Stop",
+  so it never replaces or silences a real approval's; while one rings, a test shows only its entry.
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -1642,12 +1648,18 @@ Decided by Claude under the project rule "decide tooling yourself":
   number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It
   also shows the real Chat and the real Mail (`CHAT_AND_MAIL`, false in a production release and in a release without a
   number), never their stand-ins; `checkReleaseContents` stops when either page is missing from its file, or is in the
-  file of another release, and when a sign-in's return link is missing. It is
+  file of another release, and when the ERP sign-in's return link is missing or any link but it and an invitation's is there. **One command makes the file:**
+  `gradle :app:checkReleaseContents -PerpVersionCode=<number>`, with the private values set; it builds
+  `app/build/outputs/apk/release/app-release-unsigned.apk` and checks it. `assembleRelease` alone skips these checks of the file. It is
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
   release key, which only the key holder has, and `checkSignedApk` refuses every file whose version says `-test`.
-- **A test build with its own number** (debug or release) stops without a server, together with `-PerpProduction=true`, and
-  when the app's ID or a sign-in, chat, mail or alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
-  settings, and neither page could open. `checkProductionGuard` tries it with each of them empty.
+- **A test build with its own number** (debug or release) stops without a server, when that server is not the test site
+  (`erpTestServer`, compared by host), when any other address in it (sign-in, return link, chat, chat's alerts, mail) has
+  a host that is neither that one nor in `erpTestHosts` (the test site's hosts, private, spaces or commas between them),
+  together with `-PerpProduction=true`, and when `erpTestServer`, `erpTestHosts`, the app's ID or a sign-in, chat, mail or
+  alert setting is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without
+  the chat and mail settings, and neither page could open. `checkProductionGuard` tries it with each of them empty and
+  with each address elsewhere.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
@@ -1657,7 +1669,8 @@ Decided by Claude under the project rule "decide tooling yourself":
   ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
   Chat's engine (matrix-rust-sdk's uniffi bindings) and JNA ship no rules either (P324): both are kept whole, and the
-  check covers JNA's native library too. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
+  check covers JNA's native library too. The check covers the map's library as well (org.maplibre). Chat's native library names
+  none of its Java classes (JNA binds them from the Java side), so every class of its AAR (`org.matrix`, `uniffi`) must be in the file. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
   of the APK (`ignoreAssetsPatterns`).
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
@@ -1710,7 +1723,7 @@ service, also not from a library: Google Play Protect then blocks the install fr
 |:--|:--|
 | `android.permission.INTERNET` | The connection to the one server of the build |
 | `android.permission.ACCESS_NETWORK_STATE` | The face files download by themselves on Wi-Fi only (P135); Google's alerts library checks the connection |
-| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
+| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer, by itself once after sign-in, P382) |
 | `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
 | `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
 | `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Android's own question whether the app may run in the background, asked once after sign-in (P334); Google Play may refuse it if the app is ever published there |

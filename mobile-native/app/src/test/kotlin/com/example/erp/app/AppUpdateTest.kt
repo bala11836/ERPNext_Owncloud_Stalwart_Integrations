@@ -497,21 +497,32 @@ class AppUpdateTest {
         val wiped = CountDownLatch(1)
         val http = object : HttpTransport("https" + "://erp.example.com") {
             override fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
-                began.countDown()
-                wiped.await(10, TimeUnit.SECONDS)
-                part.parentFile!!.mkdirs()
-                part.writeBytes(ByteArray(10))
+                // Written again and again until the wipe is over: it meets a folder that is there.
+                do {
+                    runCatching { part.parentFile!!.mkdirs(); part.writeBytes(ByteArray(10)) }
+                    began.countDown()
+                } while (wiped.count > 0)
                 return if (more(10, size)) error("it went on after the wipe") else Fetched.Lost("stopped")
             }
         }
         AppUpdate.start(app, http, offer, none, mobileData = true)
         assertTrue(began.await(10, TimeUnit.SECONDS))
-        AppUpdate.wipe(app)
+        val done = List(50) { AppUpdate.wipe(app) }
         wiped.countDown()
+        assertFalse("a run on its way does not make the wipe fail: it cleans up itself", false in done)
         until { !AppUpdate.busy }
         assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
         assertFalse(file.parentFile!!.exists())
         for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
+    @Test
+    fun u36_aRunThatIsJustStartingMakesNoFolderAfterAWipe() {
+        val phone = object : UpdatePhone by Phone() {
+            override fun abandon(app: Context) { AppUpdate.wipe(app) }
+        }
+        assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.run(app, nowhere(), offer, none, phone = phone, pause = {}))
+        assertFalse(file.parentFile!!.exists())
     }
 
     @Test

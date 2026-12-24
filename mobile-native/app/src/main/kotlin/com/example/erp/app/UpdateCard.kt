@@ -48,9 +48,6 @@ class UpdateDesk(
     var news by mutableStateOf<UpdateNews?>(null)
     private var later by mutableLongStateOf(prefs.getLong(LATER, -1))
     private var settingOpened by mutableStateOf(false)
-
-    /** The release whose download may use mobile data: a yes is for that one only. */
-    private var mobileFor: String? = null
     private var beganAt = 0L
 
     /** The app was updated since it was last opened: said until the person's OK. */
@@ -78,7 +75,7 @@ class UpdateDesk(
             UpdateTap.NOW -> go(anyway = AppUpdate.now.value.step == UpdateStep.UNSENT)
             UpdateTap.GO_ON, UpdateTap.AGAIN, UpdateTap.WAIT -> go()
             UpdateTap.MOBILE -> {
-                mobileFor = news?.offer?.sha256
+                AppUpdate.mobileFor = news?.offer?.sha256
                 go()
             }
             UpdateTap.WIFI -> putOff()
@@ -104,7 +101,7 @@ class UpdateDesk(
     }
 
     private fun stop() {
-        mobileFor = null
+        AppUpdate.mobileFor = null
         AppUpdate.stop(context)
     }
 
@@ -116,7 +113,7 @@ class UpdateDesk(
     private fun go(anyway: Boolean = false) {
         val offer = news?.offer ?: return
         beganAt = SystemClock.elapsedRealtime()
-        begin(offer, offer.sha256 == mobileFor, anyway)
+        begin(offer, offer.sha256 == AppUpdate.mobileFor, anyway)
     }
 
     /** At every return to the front and once a minute while the app is there: an update the person began goes on (U11). */

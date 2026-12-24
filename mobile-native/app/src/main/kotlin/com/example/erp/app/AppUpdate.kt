@@ -85,13 +85,16 @@ internal object AppUpdate {
     @Volatile internal var stopped = false
 
     /** The session whose answer counts. Null in a fresh process: the answer started it, so it is the last one's. */
-    @Volatile private var session: Int? = null
+    @Volatile internal var session: Int? = null
 
     /** U34: when Android got the file, on the phone's steady clock. */
     @Volatile internal var handedAt = 0L
 
     /** U36: a wipe came during the run: what the run still writes goes when it ends. */
     @Volatile private var wiped = false
+
+    /** The release (its SHA-256) whose download may use mobile data: a yes is for that one, and for the person who gave it. */
+    @Volatile var mobileFor: String? = null
 
     /** How often the update failed at the end since the last one that went in: the second time the page's address is offered too. */
     var failures by mutableIntStateOf(0)
@@ -122,6 +125,7 @@ internal object AppUpdate {
      * Off the main thread, one at a time. [mobileData]: the person agreed to use it (U7). [anyway]: the person chose to
      * update although work is not sent yet (U20).
      */
+    @Synchronized // with [wipe]: a wipe is never taken back by a run that is just starting
     fun start(context: Context, http: HttpTransport, offer: UpdateOffer, work: UnsentWork, mobileData: Boolean = false, anyway: Boolean = false) {
         if (!running.compareAndSet(false, true)) return
         stopped = false
@@ -132,8 +136,13 @@ internal object AppUpdate {
             try {
                 run(app, http, offer, work, mobileData, anyway)?.let { ended(app, it) }
             } finally {
-                if (wiped) forget(app)
-                running.set(false)
+                synchronized(this) {
+                    if (wiped) {
+                        forget(app)
+                        session = NO_SESSION
+                    }
+                    running.set(false)
+                }
             }
         }
     }
@@ -163,14 +172,18 @@ internal object AppUpdate {
         forget(context)
     }
 
-    /** U36: with every wipe of the account (sign-out, another person): nothing of a begun update stays. False: something did. */
+    /**
+     * U36: with every wipe of the account (sign-out, another person): nothing of a begun update stays. False: something
+     * did. A run still on its way does not count: what it writes meanwhile goes when it ends ([wiped]).
+     */
     @SuppressLint("UseKtx") // the suggested form hides whether it was written
+    @Synchronized
     fun wipe(context: Context): Boolean {
         wiped = true
         stopped = true
         session = NO_SESSION
         forget(context)
-        return displaySettings(context).edit().remove(WANTED).remove(SIZE).remove(DONE).remove(UpdateDesk.LATER).commit() && !dir(context).exists()
+        return displaySettings(context).edit().remove(WANTED).remove(SIZE).remove(DONE).remove(UpdateDesk.LATER).commit() && (busy || !dir(context).exists())
     }
 
     /** U37: a start answer offers nothing: a part left over goes, unless a run or Android's question is still on. */
@@ -181,6 +194,7 @@ internal object AppUpdate {
     fun forget(context: Context) {
         dir(context).deleteRecursively()
         want(context, null)
+        mobileFor = null
         failures = 0
         now.value = UpdateNow(UpdateStep.OFFER)
     }
@@ -215,6 +229,7 @@ internal object AppUpdate {
         now.value = UpdateNow(UpdateStep.CHECKING)
         phone.abandon(app) // U11: what an earlier try left with Android, which also takes the space of a whole file
         val file = file(app, offer)
+        if (stopped) return UpdateNow(UpdateStep.OFFER)
         if (!dir(app).isDirectory && !dir(app).mkdirs()) throw IOException("no update folder")
         dir(app).listFiles()?.filter { it != file }?.forEach { it.delete() } // an older release's part
         fun sum() = file.inputStream().use(::sha256Hex)

@@ -202,12 +202,19 @@ class UpdateCardTest {
         desk.news = UpdateNews(next, line, page)
         desk.tap(UpdateTap.NOW)
         assertEquals("another release asks again", "begun", begun.last())
+        // Nor for the next person.
+        desk.tap(UpdateTap.MOBILE)
+        assertEquals("begun mobile", begun.last())
+        AppUpdate.wipe(app)
+        desk.tap(UpdateTap.NOW)
+        assertEquals("after a sign-out it is asked again", "begun", begun.last())
     }
 
     @Test
     fun whenAndroidSaysNothingForThreeMinutesUpdateNowComesBack() {
         val desk = desk()
         step(UpdateStep.HANDED)
+        AppUpdate.session = 7
         AppUpdate.handedAt = SystemClock.elapsedRealtime()
         desk.goOn()
         assertEquals("not too soon", UpdateStep.HANDED, AppUpdate.now.value.step)
@@ -217,7 +224,9 @@ class UpdateCardTest {
         assertTrue("nothing begins by itself", begun.isEmpty())
         // Android's question comes late: it still counts.
         val window = Intent("android.content.pm.action.CONFIRM_INSTALL")
-        AppUpdate.answered(app, -1, PackageInstaller.STATUS_PENDING_USER_ACTION, window)
+        AppUpdate.answered(app, 6, PackageInstaller.STATUS_PENDING_USER_ACTION, window)
+        assertEquals("another session's", UpdateStep.OFFER, AppUpdate.now.value.step)
+        AppUpdate.answered(app, 7, PackageInstaller.STATUS_PENDING_USER_ACTION, window)
         assertEquals(UpdateStep.ASKED, AppUpdate.now.value.step)
     }
 

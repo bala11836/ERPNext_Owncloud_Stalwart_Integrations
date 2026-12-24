@@ -85,8 +85,8 @@ discussion that led to a decision is not repeated here.
   in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
 - **Open, for the owner: words people write themselves.** A picture is still taken on an open mail, in a chat room, on a
   task with its notes, and in Inbox on the rows "For my information"; each can name a person's pay. They are not marked,
-  because errors of Chat and Mail are what this test needs to see. It concerns test versions only, with made-up data and
-  testers who agreed to the notice.
+  because errors of Chat and Mail are what this test needs to see. It concerns test versions only, on a test site, with
+  testers who agreed to the notice; what they write in Chat and Mail is real.
 - **No limit, no report:** when the file with the two limits cannot be read or written, nothing is sent.
 - **Not changed:** the notice and every sentence of the app.
 - **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`, `send`), `Parts.kt` (`reportError`,

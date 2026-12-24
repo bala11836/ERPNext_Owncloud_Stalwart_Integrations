@@ -14502,6 +14502,10 @@ check themselves in keep their existing workflows.
   of a day closed at the rejection. It asks the site's HR Execs first and stops at the first who may; the HR Heads only
   when none may. It is asked once, when the exception opens; nothing after that day's payroll. Accounts are compared,
   not people: someone with two accounts is two.
+- **Also for a rejected face capture:** the HR Heads are told, as built (agreed: owner, 24 December 2026, #225,
+  8016835840).
+- **Many rejections at once:** each opens its own exception and sends its own notice for now. One row per site and day:
+  agreed (the same answer), a follow-up; its text goes to the owner first.
 - **Two paths for one day:** after a rejected face capture the supervisor is told to mark the worker again, and HR may
   record the same day (always when `face_approve_on_phone` is no, because such a capture can only be rejected). Not
   changed here: the day gets one HR attendance, whoever is first.

@@ -3276,6 +3276,34 @@ class AccountTest {
         assertFalse(eraseDue())
     }
 
+    /**
+     * The note of an erase that is done still stands (a full phone). The app locks just before a start answer asks for it and
+     * is unlocked while the count is read: nothing goes, for nobody could tell then that it is done. The note goes once
+     * the storage surely says so, never on a full phone.
+     */
+    @Test
+    fun p370_c3_aLockWhileADoneEraseIsAskedForNeverTakesTheNewWork() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("outbox-erase-due", "erase-1").commit()
+        assertTrue(Safe(app).put("outbox-erase-done", "erase-0 erase-1"))
+        keepWalkAndLeave(account)
+        timesAndChat(twoTimes, 0) {
+            (SendSafe.chip as PlayedChip).onUnwrap = { Session.open(ByteArray(32) { 7 }) }
+            Session.lock()
+            assertNull(Account::class.java.getDeclaredMethod("finishErase").apply { isAccessible = true }.invoke(account))
+            Session.open(ByteArray(32) { 7 })
+            assertEquals("the new work is still there", listOf(true, true), walkAndLeave())
+            assertTrue("the new times too", SendSafe.has(app, SendSafe.FENCE_EVENTS))
+            fullPhone(account) { account.start() }
+            assertEquals("not surely on the storage: the note stays", "erase-1", plain(Account.FILE)["outbox-erase-due"])
+            account.start()
+            assertNull("the note goes", plain(Account.FILE)["outbox-erase-due"])
+            assertEquals(listOf(true, true), walkAndLeave())
+        }
+    }
+
     /** The other way round: the storage took everything but the erase itself, and the app ended: the old work is on the phone again and still goes before the door opens. */
     @Test
     fun p370_c3_oldWorkWhoseErasureNeverReachedTheStorageStillGoes() = Pretend().use { server ->

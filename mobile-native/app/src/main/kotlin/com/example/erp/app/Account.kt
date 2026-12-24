@@ -786,12 +786,12 @@ class Account(
      * the app ends in between: either the old work is still on the storage and the erase is due, or both are gone and what
      * is there now was kept later. An earlier build's note is a plain `true`: a number like any other.
      */
-    private val eraseDue: Boolean get() = dueErase().let { it != null && it !in erasesDone() }
+    private val eraseDue: Boolean get() = dueErase().let { it != null && it !in erasesDone().orEmpty() }
 
     private fun dueErase(): String? = prefs.all[ERASE_DUE]?.toString()
 
-    /** All of them until the wipe, not the last alone: a full phone may still have an earlier note on its storage. While locked none can be read: an erase noted then counts as due. */
-    private fun erasesDone(): List<String> = safe.get(ERASE_DONE)?.split(" ").orEmpty()
+    /** All of them until the wipe, not the last alone: a full phone may still have an earlier note on its storage. Null while the app is locked and some are there: nobody knows then, so nothing is erased. */
+    private fun erasesDone(): List<String>? = if (safe.sealed(ERASE_DONE) == null) emptyList() else safe.read(ERASE_DONE)?.split(" ")
 
     /**
      * P370: how many unsent chat messages and site entry and exit times are kept, only for the sentence, so an erase never
@@ -824,16 +824,18 @@ class Account(
         fun locked(): Int? = null.also { unsaid = sum(unsaid, now) }
         // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
         val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return locked() }
+        val before = erasesDone() ?: return locked()
         val waiting = outbox.waiting
         val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
         val gone = outbox.forget() ?: return locked()
         val erased = sum(gone, words.size, withOutbox, now)
         // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
         // The due erase's number with it: from this write on it is done, and what is kept later is never taken for it.
-        val done = dueErase()?.let { mapOf(ERASE_DONE to (erasesDone() - it + it).joinToString(" ")) }.orEmpty()
+        val done = dueErase()?.let { mapOf(ERASE_DONE to (before - it + it).joinToString(" ")) }.orEmpty()
         val written = safe.put(done, removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
         when {
-            !written -> null.also { unsaid = sum(unsaid, erased) }
+            // Locked just before that write: the walk and the draft are still there and are counted when they go.
+            !written -> null.also { unsaid = if (own.keys.any { safe.sealed(it) != null }) sum(unsaid, gone, withOutbox, now) else sum(unsaid, erased) }
             // A new sign-in the server has not named yet may be another person's: they never read the earlier number.
             fresh != null && freshOwner == null -> erased
             else -> sum(erased, unsaid).also { unsaid = 0 }
@@ -855,7 +857,13 @@ class Account(
      * server that still refuses erases again). With nobody in it is due anew, so the next opening says how many went.
      */
     private fun finishErase(): Int? {
-        if (!eraseDue) return null
+        val due = dueErase() ?: return null
+        val done = erasesDone() ?: return null // locked just now: asked again at the unlock
+        if (due in done) {
+            // Done already. Its note goes only once that is surely on the storage (this write holds the whole file).
+            if (safe.put(emptyMap())) prefs.edit(commit = true) { remove(ERASE_DUE) }
+            return null
+        }
         val erased = forgetUnsent(now = 0, withOutbox = counted(chat = false).second)
         val held = tokens() != null
         if (erased != null) prefs.edit(commit = true) { remove(ERASE_DUE) } else if (!held && !eraseDue) noteErase()

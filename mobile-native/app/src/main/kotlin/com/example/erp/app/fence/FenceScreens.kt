@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,6 +80,7 @@ fun FenceCard() {
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true && Build.VERSION.SDK_INT >= 30) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         version++
     }
+    UnreadableTimes(version)
     val (state, plan) = shown ?: return
     RowCard(R.drawable.ic_timeline, "Site entry and exit times", state.line, pill = kind(state.tone) to state.word)
     if (state != FenceTimes.State.NOT_ALLOWED) return
@@ -96,6 +98,22 @@ fun FenceCard() {
     OutlineButton("Open the phone's settings", {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     })
+}
+
+/** P370: a kept time that cannot be read is said to everyone who has one, with or without a plan, and removed only after a question, as the leave request. */
+@Composable
+private fun UnreadableTimes(version: Int) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val bad by produceState(false, version, FenceWatch.changes) { value = withContext(Dispatchers.IO) { FenceWatch.unreadable(context) } }
+    var removing by remember { mutableStateOf(false) }
+    if (!bad) return
+    Notice(StatusKind.BAD, "A site entry or exit time saved on this phone cannot be read, so it cannot be sent. Times that can be read are still sent.")
+    if (removing) {
+        Notice(StatusKind.WARN, "Remove it from this phone? It was not sent, and it cannot be sent any more.")
+        OutlineButton("Yes, remove it", { removing = false; scope.launch(Dispatchers.IO) { FenceWatch.dropUnreadable(context) } }, danger = true)
+        OutlineButton("No, keep it", { removing = false })
+    } else OutlineButton("Remove the time that cannot be read", { removing = true }, danger = true)
 }
 
 /** What became of a claim: [done] on the server's word; [answered] false: no answer (the same request ID again). */

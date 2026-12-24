@@ -197,7 +197,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   messages, and team marks and drawn fences refused for good, also what cannot be read (past the offline hours only how
   many). While the outbox cannot be read, a line says
   so on every screen; it is left as it is. The same line shows while a site entry or exit time cannot be read; the others
-  are sent. A walk, a leave request or the receiver's messages that cannot be read stay until the person
+  are sent. A walk, a leave request, a site time (on This phone) or the receiver's messages that cannot be read stay until the person
   removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
   result that cannot be read never takes the others with it, and is said until OK. After "account disabled" or "no
   access" a kept site walk, a leave request kept as a draft and work that cannot be read are erased too, at the next

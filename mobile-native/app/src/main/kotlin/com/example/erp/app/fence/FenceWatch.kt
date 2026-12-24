@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import com.example.erp.app.Account
@@ -140,6 +142,15 @@ object FenceWatch {
         val kept = kept(context) ?: return false
         return write(context, FenceTimes.add(kept.events, event), kept.bad)
     }
+
+    /** P370: moved after [dropUnreadable], so what is drawn about the kept times reads them again. */
+    internal var changes by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** P370: what cannot be read goes, on the person's yes only; what can be read stays to be sent. False: not written, or locked. */
+    @Synchronized
+    internal fun dropUnreadable(context: Context): Boolean =
+        (kept(context)?.let { write(context, it.events, emptyList()) } ?: false).also { if (it) changes++ }
 
     /** The list as stored: the [events] that can be sent, and the rows that cannot be read ([bad], as they are; P370). */
     private class Kept(val events: List<FenceTimes.Event>, val bad: List<Any>)

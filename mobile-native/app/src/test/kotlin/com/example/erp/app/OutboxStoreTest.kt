@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import android.content.Context
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -2163,6 +2164,50 @@ class OutboxStoreTest {
         app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).edit().putString("walk", "%%%").commit()
         assertEquals("not even base64", "", safe.read("walk"))
         safe.remove("walk")
+    }
+
+    /** The owner's yes of 24 Dec 2026: on "This phone" a site time that cannot be read goes after a question; the readable ones stay to be sent, and the line for unreadable work goes. */
+    @Test
+    fun p370_p2_aSiteTimeThatCannotBeReadIsRemovedAfterAQuestion() =
+        removedAfterAQuestion("""[{"id":"e-1"},{"id":"e-2","user":"a@example.com","site":"SITE-A","entered":true,"at":"2026-12-24 08:45:00","offset_s":0,"accuracy_m":null,"made_ms":1}]""", listOf("e-2"))
+
+    /** The same for a list damaged as a whole. */
+    @Test
+    fun p370_p2_aListOfSiteTimesThatCannotBeReadIsRemovedAfterAQuestion() = removedAfterAQuestion("not a list", emptyList())
+
+    private fun removedAfterAQuestion(kept: String, left: List<String>) {
+        val before = SendSafe.chip
+        SendSafe.chip = PlayedChip()
+        fun waitFor(words: String, there: Boolean = true) = compose.waitUntil(30_000) { compose.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty() == there }
+        val said = "A site entry or exit time saved on this phone cannot be read, so it cannot be sent. Times that can be read are still sent."
+        val ask = "Remove the time that cannot be read"
+        try {
+            assertTrue(SendSafe.ready(app))
+            assertTrue(SendSafe.put(app, SendSafe.FENCE_EVENTS, kept))
+            compose.setContent {
+                ErpTheme(Palettes.LIGHT) {
+                    androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        com.example.erp.app.fence.FenceCard()
+                        OutboxLines(store())
+                    }
+                }
+            }
+            waitFor(said)
+            waitFor(Outbox.CANNOT_READ)
+            compose.onNodeWithText(ask).performScrollTo().performClick()
+            compose.onNodeWithText("Remove it from this phone? It was not sent, and it cannot be sent any more.").assertExists()
+            compose.onNodeWithText("No, keep it").performScrollTo().performClick()
+            assertEquals("nothing goes without a yes", kept, SendSafe.get(app, SendSafe.FENCE_EVENTS))
+            compose.onNodeWithText(ask).performScrollTo().performClick()
+            compose.onNodeWithText("Yes, remove it").performScrollTo().performClick()
+            waitFor(said, there = false)
+            waitFor(Outbox.CANNOT_READ, there = false)
+            assertEquals("the readable one stays to be sent", left, com.example.erp.app.fence.FenceWatch.events(app)!!.map { it.id })
+            assertFalse(com.example.erp.app.fence.FenceWatch.unreadable(app))
+        } finally {
+            SendSafe.wipe(app)
+            SendSafe.chip = before
+        }
     }
 
     /** P370 row 6, for a site entry or exit time that cannot be read (C3, point 2): the same line. */

@@ -14,6 +14,8 @@ Every sentence a person sees for [site entry and exit times](fence-times.md), as
 | Location not allowed all the time | Off: location is not allowed all the time on this phone, so nothing is noted. | ! Off | Allow all the time · Open the phone's settings |
 | The phone cannot keep them safely | Off: this phone cannot keep them safely for sending, so nothing is noted. | ! Off | none |
 | No Google Play services | Off: this phone has no Google Play services, so nothing is noted. | Off | none |
+| A kept time cannot be read (P370, 24 December 2026; not yet agreed) | A site entry or exit time saved on this phone cannot be read, so it cannot be sent. Times that can be read are still sent. | ! | Remove the time that cannot be read |
+| The question before it is removed | Remove it from this phone? It was not sent, and it cannot be sent any more. | ! | Yes, remove it · No, keep it |
 | Shown under "not allowed" (the page before Android's question) | If you forget to check in, your approver can see when your phone entered and left your site that day. | | |
 | | What is noted: only the time your phone enters or leaves your own site, during your shift and {margin} minutes before and after it. | | |
 | | What is never noted: your route, where you go outside the site, or anything outside your shift. | | |

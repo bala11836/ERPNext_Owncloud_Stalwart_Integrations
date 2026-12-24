@@ -751,7 +751,7 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
 @Composable
 internal fun keptUnreadable(outbox: OutboxStore): Boolean {
     val context = LocalContext.current
-    val times by androidx.compose.runtime.produceState(false, outbox.changes) {
+    val times by androidx.compose.runtime.produceState(false, outbox.changes, com.example.erp.app.fence.FenceWatch.changes) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.erp.app.fence.FenceWatch.unreadable(context) }
     }
     return outbox.unreadable || times

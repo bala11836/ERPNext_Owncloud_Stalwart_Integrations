@@ -134,13 +134,7 @@ class Fill(unittest.TestCase):
         return json.loads(row['data'])
 
     def in_force(self):
-        service = importlib.import_module(APP + '.outside_chat.service')
-        return {**{doctype: reader() for doctype, reader in self.fill.PAGES.items()}, OUTSIDE: service.settings()}
-
-    def after_the_fill(self, before):
-        """The same applies as before, but for the two numbers the owner chose (24 December 2026)."""
-        self.assertEqual((before[OUTSIDE]['working_start_hour'], before[OUTSIDE]['move_messages_max']), (0, 0))
-        return {**before, OUTSIDE: {**before[OUTSIDE], 'working_start_hour': 9, 'move_messages_max': 10}}
+        return {doctype: reader() for doctype, reader in self.fill.PAGES.items()}
 
     def empty(self, doctype):
         return [f.fieldname for f in PAGES[doctype] if f.default not in (None, '')
@@ -159,7 +153,7 @@ class Fill(unittest.TestCase):
             known = set() if doctype in NOTHING_TO_FILL else set(self.fill.PAGES[doctype]())
             self.assertEqual(wanted - known, set(), doctype)
 
-    def test_no_box_is_empty_after_an_update_and_only_the_two_chosen_numbers_change(self):
+    def test_no_box_is_empty_after_an_update_and_nothing_that_applies_changes(self):
         for name in self.fill.PAGES:
             self.singles[name] = {'modified': '2026-12-01 09:00:00'}  # a page made before any of today's settings
         before = self.in_force()
@@ -167,7 +161,7 @@ class Fill(unittest.TestCase):
         self.assertEqual(self.logged, [], 'nothing in the Error Log when nothing is wrong')
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
-        self.assertEqual(self.in_force(), self.after_the_fill(before))
+        self.assertEqual(self.in_force(), before)
         done = len(self.writes), len(self.rows)
         self.fill.fill()  # the next update: nothing to do, the page's "modified" stays
         self.assertEqual((len(self.writes), len(self.rows)), done)
@@ -205,13 +199,15 @@ class Fill(unittest.TestCase):
         self.assertEqual(stored['rekey_auto_match_percent'], '70', 'never below the re-key line, or the page refuses')
 
     def test_two_outside_chat_numbers_get_their_default(self):
-        """Owner, 24 December 2026 (#225): 9 and 10, not the 0 that applies while the box is empty."""
+        """Owner, 24 December 2026 (#225): 9 and 10, stored as they apply while the box is empty."""
         def filled(**stored):
             self.singles, self.rows = {OUTSIDE: {'front_desk_wait_minutes': '30', **stored}}, []
+            before = self.in_force()[OUTSIDE]
             self.fill.fill()
             page = self.singles[OUTSIDE]
             # What stands there is what applies, so the page itself accepts it (working hours end after they start).
             applies = self.in_force()[OUTSIDE]
+            self.assertEqual(applies, before)
             for key in ('working_start_hour', 'working_end_hour', 'move_messages_max'):
                 self.assertEqual(str(applies[key]), page[key], key)
             return page['working_start_hour'], page['move_messages_max'], self.trace(OUTSIDE)['updater_reference']['label']
@@ -373,7 +369,7 @@ class Fill(unittest.TestCase):
         self.assertEqual([title for title in self.logged if 'not filled' in title], [])
         for name in self.fill.PAGES:
             self.assertEqual(self.empty(name), [], name)
-        self.assertEqual(self.in_force(), self.after_the_fill(before))
+        self.assertEqual(self.in_force(), before)
 
     def test_it_runs_last_at_every_migrate_and_at_install(self):
         """Last: a step before it may write the first row of a page, or a setting (the stamp of #391, the locale)."""

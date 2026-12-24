@@ -289,7 +289,7 @@ class SigningOutTest {
         val activity = screen().get()
         var answer: String? = "not answered"
         val next: (String?) -> Unit = { answer = it }
-        MainActivity::class.java.getDeclaredMethod("withLockKey", Function1::class.java).apply { isAccessible = true }.invoke(activity, next)
+        MainActivity::class.java.getDeclaredMethod("withLockKey", String::class.java, Function1::class.java).apply { isAccessible = true }.invoke(activity, "No key was made.", next)
         assertEquals("no words: they would stay on the sign-up's page after the sign-out", "not answered", answer)
         assertNull("not read as a key the phone removed", PhoneLock(app).loss)
         assertTrue("the lock's file is left to the wipe", lockFile.contains(PhoneLock.WRAPPED))

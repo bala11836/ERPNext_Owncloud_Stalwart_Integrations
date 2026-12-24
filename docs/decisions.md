@@ -4,6 +4,15 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone app's compiler gets 3 GB of memory (follow-up of P312, 25 December 2026)
+
+- **Decided:** `kotlin.daemon.jvmargs=-Xmx3g` in `mobile-native/gradle.properties`.
+- **Why:** the Kotlin compiler runs in a process of its own and took Gradle's 2 GB. Main still builds with that. With the open
+  pull requests #471, #542, #554, #558, #563, #565 and the large-text repairs joined, the check on GitHub failed in
+  `compileDebugKotlin` with "GC overhead limit exceeded", before any test. So main would stop building once they are in. With 3 GB the same
+  joined app compiled and its tests ran.
+- **Costs:** a build machine needs up to 1 GB more while it compiles. Nothing changes in the app.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

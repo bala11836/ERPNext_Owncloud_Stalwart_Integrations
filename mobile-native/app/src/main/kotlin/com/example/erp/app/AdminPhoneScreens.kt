@@ -586,7 +586,7 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
         }
         null -> Unit
     }
-    AdminPage(onLeave, "Site setup") {
+    AdminPage(onLeave, "Site setup", test = TestPage.SITE_SETUP) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the sites.")
             setup == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)

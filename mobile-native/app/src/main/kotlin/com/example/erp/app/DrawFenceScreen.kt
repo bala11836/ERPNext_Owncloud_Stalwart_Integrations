@@ -380,10 +380,10 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
         }
     }
     if (!mapReady || run.check != DrawRun.Check.READY || ready == null || run.done != null) {
-        AdminPage(leave, title) { DrawSteps(run, mapReady, got, mayDecide, activity, onWalk, onBack, null) }
+        AdminPage(leave, title, test = TestPage.DRAW_FENCE) { DrawSteps(run, mapReady, got, mayDecide, activity, onWalk, onBack, null) }
         return
     }
-    KeepOffScreenshots()
+    KeepOffScreenshots(TestPage.DRAW_FENCE)
     BackHandler(onBack = leave)
     val margin = remember(run.drawing, run.limits) { FenceShape.grown(run.drawing.corners, run.limits.marginM ?: DRAW_BAND_M) }
     // The buildings, sharp at every zoom, when the file has them; a site in open land opens on the photo.

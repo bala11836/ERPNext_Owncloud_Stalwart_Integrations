@@ -179,7 +179,7 @@ internal fun AdminConsoleScreen(
     settingsVersion: Int?, group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,
     refresh: Int = 0,
 ) {
-    KeepOffScreenshots()
+    KeepOffScreenshots(TestPage.ADMIN_CONSOLE) // its own pages (approval rules, face settings) keep themselves off
     var page by rememberSaveable { mutableStateOf<AdminJob?>(null) }
     // "Handing over approvals" opened from the approval rules leads back to them.
     var fromRules by rememberSaveable { mutableStateOf(false) }

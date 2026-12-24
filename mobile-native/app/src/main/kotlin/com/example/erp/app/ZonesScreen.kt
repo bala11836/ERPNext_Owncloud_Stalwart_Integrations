@@ -199,7 +199,7 @@ fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean
         SiteZonesPage(server, only, place, sign, walk, onBack = onLeave)
         return
     }
-    AdminPage(onLeave, "Site zones") {
+    AdminPage(onLeave, "Site zones", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading your sites.")
             sites == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = { version++ })
@@ -244,7 +244,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
         return
     }
 
-    AdminPage({ if (!sending.busy) onBack() }, "Zones: ${site.label}") {
+    AdminPage({ if (!sending.busy) onBack() }, "Zones: ${site.label}", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the zones.")
             zones == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)
@@ -367,7 +367,7 @@ private fun SettingsPage(site: TeamSite, zones: SiteZones, sending: ZoneSending,
     var km by remember { mutableStateOf(now.maxKm?.stripTrailingZeros()?.toPlainString().orEmpty()) }
     var reason by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
-    AdminPage(onBack, "Zone settings: ${site.label}") {
+    AdminPage(onBack, "Zone settings: ${site.label}", test = TestPage.SITE_ZONES) {
         Answered(sending, onDone) {
             Eyebrow("Who approves a new zone")
             for (each in ZoneApprover.entries) Choice(each.word, approver == each, { approver = each })
@@ -402,7 +402,7 @@ private fun CirclePage(site: TeamSite, mayDecide: Boolean, place: PlaceReader, s
     var radius by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<Pair<StatusKind, String>?>(null) }
     var reading by remember { mutableStateOf(false) }
-    AdminPage(onBack, "Add a circle zone") {
+    AdminPage(onBack, "Add a circle zone", test = TestPage.SITE_ZONES) {
         Text(site.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Answered(sending, onDone) {
             Text("A circle around a centre. Stand at the centre and use this phone's place, or type it.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -446,7 +446,7 @@ private fun StepPage(site: TeamSite, open: ZonePage.Step, sending: ZoneSending, 
     var reason by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val zone = open.zone
-    AdminPage(onBack, "${open.step.button} ${zone.label}") {
+    AdminPage(onBack, "${open.step.button} ${zone.label}", test = TestPage.SITE_ZONES) {
         RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, LocalDateTime.now()), pill = adminTone(zone.state.tone) to zone.state.word)
         Answered(sending, onDone) {
             // P298 (M3): before approving a drawn zone, its area and what still has to happen.

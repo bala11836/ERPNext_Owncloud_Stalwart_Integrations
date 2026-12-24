@@ -4,6 +4,61 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
+
+- **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
+  copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
+- **Why:** main had no kept copy of the jars yet, because a copy was saved only at the end of a green run. Besides, a
+  pull request whose run found no exact copy saved its own, 1.6 GB for Gradle's downloads (five of the seven copies
+  kept on 24 December were such ones). No other pull request can read it, while GitHub keeps 10 GB per repository and
+  removes the copies used least recently, so it can push main's copies out.
+- **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
+  the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
+  itself is retried as the jars' is.
+- **Not changed:** every checksum check, the keys, what is built and when.
+- **Cost and limits:** a pull request that changes the build files downloads the difference, and one that changes the
+  list of jars downloads all of them, in each of its runs until it is merged; it does not reuse its own earlier build
+  results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
+  copy of Gradle's downloads is saved only by the last one.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
+
+- **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the
+  company's signed settings set `lock.idle_minutes` to 120, its maximum. The session ends after `web.idle_minutes`
+  (60) without input, and both count the same idle time (`tclock.due`), so the screen never locks by itself; the
+  session ends first, as before. Win+L still locks, and unlocks with the person's passkey.
+- **Why:** on a thin client the passkey usually comes from the phone by scanning a QR code; the owner wants unlocking
+  without that until the company phone app can unlock in one tap (lock.phone_unlock, still off).
+- **Replaces, for now,** the 15-minute idle lock of 21-22 December 2026 (entry "the session lock, unlocked with the
+  person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
+  setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
+- **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
+
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
@@ -15258,3 +15313,24 @@ check themselves in keep their existing workflows.
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
+
+### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
+
+- **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
+  repair in the next phone app build?": "yes". The repair as proposed there; two orders are tested on each page.
+- **Before:** the open Chat or Mail page asked its gate, then how long it is until the offline limit, and waited that
+  long, at most a minute. When the limit ended between the two, the answer was already "nothing to wait for", and the
+  page stayed as it was for up to one more minute.
+- **Now:** the page also asks how long before the gate (in Mail before the gate that follows the reading) and waits the
+  shorter of the two answers. A limit that ends before the gate's look is seen by the gate; one that ends after it was
+  already in the first answer. The page is asked again no later than before in any order, and the limit itself does not
+  change.
+- **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
+  already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
+  stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
+  stands still while the phone sleeps, but the offline limit runs on: when it ends then and the person comes back before
+  the app's own lock is due, the page can stay for the rest of its wait, at most a minute (from reading the code).
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
+  guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
+  `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

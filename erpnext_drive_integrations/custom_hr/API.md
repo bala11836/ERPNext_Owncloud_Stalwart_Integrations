@@ -3179,9 +3179,13 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   (subject `site-zone`, with the reason); the zone keeps the reason in `decision_remarks`.
 - **A zone proposed by someone who may approve it is approved at once** when the proposal also meets that rule (the
   key phone, a `reason`, the guard passed; `propose_circle` and a zone walk's `close` take `reason`); otherwise it
-  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in` and `send_only` from the guard
-  leave it waiting; any other refusal of the guard (`away_today`, `key_suspended`) refuses the proposal itself and
-  nothing is kept. When approved at once, the admins get an Inbox notice
+  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in`, `send_only` and
+  `signature_needed` (no `X-Signed-Decision` came with it, or an empty or malformed one) from the guard leave it waiting; any other refusal of the
+  guard (`away_today`, `key_suspended`, a signed decision that does not hold: `signature_invalid`,
+  `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`) refuses the proposal itself and
+  nothing is kept. The signature of a drawing or a walk (`signed`, `signature`) is not a signed decision: the phone app
+  sends no `X-Signed-Decision` with `propose_drawn` or `close`, so while signed decisions are on such a zone waits also
+  with a `reason`, and is approved with `decide_zone`. When approved at once, the admins get an Inbox notice
   (`inform`, "A new zone of a site is in use."). Otherwise it waits, and the site's zone approvers (for `admin`: the
   enabled System Users holding System Manager) get an Inbox decision (`decide`, reason `approval`, record
   `Field Site Zone`). Neither carries a name or a number.

@@ -142,6 +142,8 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
         var auto = false
         fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }) { if (current.gate() == MailGate.RUN) read() else held } else read()
         while (true) {
+            // How long until the offline limit, as asked just before the gate that follows the reading.
+            var before = Long.MAX_VALUE
             val now = withContext(Dispatchers.IO) { current.gate() }
             gate = now
             if (now != MailGate.RUN) {
@@ -180,7 +182,12 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                     MailResult.ReadAgain -> Unit
                 }
                 // The mail sign-in ended on the way (a refused renewal, another person's): the gate says so now.
-                val after = withContext(Dispatchers.IO) { current.gate() }
+                // How long until the limit is asked before this gate and after it: a limit that ends in between answers
+                // "nothing to wait for" the second time, and the list then stayed for the whole minute (the owner, 23 Dec 2026).
+                val after = withContext(Dispatchers.IO) {
+                    before = current.hiddenIn()
+                    current.gate()
+                }
                 if (after != MailGate.RUN) {
                     gate = after
                     val why = trouble
@@ -189,7 +196,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                 }
             }
             // The next look at the gate: in a minute, or when the offline limit ends if that comes first.
-            delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
+            delay(minOf(MAIL_RECHECK_MS, before, withContext(Dispatchers.IO) { current.hiddenIn() }).coerceAtLeast(MIN_WAKE_MS))
             auto = true
         }
     }

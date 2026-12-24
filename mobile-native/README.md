@@ -1708,7 +1708,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (CORE_N), Android lint with warnings as errors, the app's screen, connection and sign-in tests (APP_N, one of them skipped) and a
+runs the rules module's unit tests (1576), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2743, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the

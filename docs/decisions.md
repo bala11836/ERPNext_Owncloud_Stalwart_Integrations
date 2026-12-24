@@ -15570,6 +15570,11 @@ check themselves in keep their existing workflows.
   Attendance without an entry. Giving leave (`leave_allocate`) does not ask it. Such a write may now wait for a payroll run, or be
   told to try again. Payroll and this cancel are not run at the same time (the SOP). An older open problem of the
   cancelled entry (HR refused its check-out) no longer lets HR record that day.
+- **Joined with the P325 follow-ups (24 December 2026; the owner's decisions of 22 December 2026 on #225):** who marked or checked the
+  worker that day is one rule for recording and for cancelling a day. So who verified an earlier version of an entry of that day, or
+  took a face capture of the worker that the project manager rejected, does not cancel it either. The closed exception of a cancel
+  starts no notice to HR, and an older problem of the cancelled entry is no day to record, so HR is not told of it. The worker's notice
+  read in Frappe's own bell is read in the Inbox too.
 - **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
   presence rule sees no check-in. The SOP says to do it after the shift.
 - **Chosen while building:** only a day approved as Present, and only while its Attendance is as the approval left it. A leave

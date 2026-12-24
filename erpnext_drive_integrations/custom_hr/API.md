@@ -1443,7 +1443,7 @@ Answers `name`, `state` (`Cancelled`), `revision` (the new one), `attendance` (t
 | Code | Why |
 |---|---|
 | `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager of any site |
-| `own_record` (403) | it is the person's own day, under any account (its own sentence); or the person captured or verified an entry of that worker on that day, at any site; another HR person cancels it |
+| `own_record` (403) | it is the person's own day, under any account (its own sentence); or the person captured or verified an entry of that worker on that day (also an earlier version, sent again since), or took a face capture of them that day that was rejected, at any site; another HR person cancels it |
 | `not_found` | no such entry |
 | `changed` (`TimestampMismatchError`) | no `revision`, or not the entry's now; the entry is not `Approved` (any more); or its Attendance is not as the approval left it (cancelled, or changed by a leave or request approved later, which is put right first) |
 | `payroll_done` | a submitted salary slip covers the day; a draft slip does not |

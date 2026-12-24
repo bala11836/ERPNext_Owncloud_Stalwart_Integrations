@@ -3555,6 +3555,91 @@ class CancelDay(Base):
         self.m.exc.open_for(other, 'pm@x')
         self.assertTrue(may())
 
+    # Where P24 meets the P325 follow-ups (#512, #513).
+
+    def nobody_of_hr_told(self, why=None):
+        texts = (self.m.rules.HR_HEADS_TEXT, self.m.rules.HR_CLOSED_TEXT)
+        self.assertEqual([b for b in self.bells if b[1] in texts], [], why)
+        self.assertEqual([r for r in self.records.values() if r.get('subject') in texts], [], why)
+
+    def test_a_cancel_starts_none_of_the_notices_to_hr_and_tells_the_worker_once(self):
+        """The closed exception of a cancel is no rejected day to record: neither the notice of a day closed as the
+        supervisor's mistake nor the one to the HR Heads, whose site here has no HR Exec on record at all."""
+        asked, tell = [], self.m.exc.tell_hr
+        self.patch(self.m.exc, 'tell_hr', lambda doc: asked.append(doc.kind) or tell(doc))
+        for cause in self.m.rules.CAUSES:
+            for what in ('not_there', 'half_day'):
+                with self.subTest(cause, what=what):
+                    self.approved()
+                    self.exceptions.clear(), self.records.clear(), self.bells.clear()
+                    self.act('hr@x', what=what, cause=cause)
+                    self.assertEqual(self.m.exc.remind(), 0)
+                    self.nobody_of_hr_told()
+                    self.assertEqual(asked, [], 'only a rejection asks who of HR is told')
+                    self.assertEqual([r['user'] for r in self.records.values()], ['worker@x'])
+                    self.assertEqual([b[0] for b in self.bells].count('worker@x'), 1)
+        self.m.exc.open_for(self.entry('FAE-2', state='Rejected'), 'pm@x')
+        self.assertEqual((asked, [b[0] for b in self.bells if b[1] == self.m.rules.HR_HEADS_TEXT]), (['Rejection'], ['hr@x']),
+                         'a rejection still asks and tells')
+
+    def test_a_cancelled_day_is_no_open_problem_to_tell_hr_of(self):
+        # HR refused its check-out: that problem stays open beside the cancelled day, but nobody may record it any more.
+        exc = self.m.exc
+        first = self.exceptions[exc.open_for(self.entries['FAE-1'], 'pm@x')]
+        self.assertEqual([b[0] for b in self.bells if b[1] == self.m.rules.HR_HEADS_TEXT], ['hr@x'], 'before the cancel')
+        self.act()
+        self.assertEqual(first['state'], 'Open')
+        self.records.clear(), self.bells.clear()
+        exc.tell_hr(first)
+        self.nobody_of_hr_told('open')
+        first.update(state='Closed', cause='Supervisor', closed_at_reject=1)
+        exc.tell_hr(first)
+        self.nobody_of_hr_told("closed as the supervisor's mistake")
+        self.assertEqual(exc.hr_to_tell(first), [])
+
+    def test_who_marked_a_cancelled_day_is_not_sent_to_another_hr_person(self):
+        """`own_record` says that another HR person records the day: untrue once the day is cancelled."""
+        self.entries['FAE-1']['captured_by'] = 'hrx@x'
+        self.m.exc.open_for(self.entries['FAE-1'], 'pm@x')
+        why = lambda: self.m.exc.hr_attendance_refusal('EMP-1', self.DAY, 'hrx@x', paid=False)
+        self.assertEqual(why(), 'own_record')
+        self.act('hr@x')
+        self.assertEqual(why(), 'not_allowed')
+
+    def test_an_earlier_check_or_a_rejected_capture_counts_as_marking_here_too(self):
+        words = self.guards.CANCEL_BY_ANOTHER
+        base, held = self.frappe.db.exists, {}
+
+        def exists(doctype, filters=None, *a, **k):
+            if doctype == 'Field Attendance Earlier Verifier':
+                return held.get('checked') == (filters['entry'][1], filters['user'])
+            if doctype == 'Field Face Capture':
+                return 'capture' in held and matches(held['capture'], filters)
+            return base(doctype, filters, *a, **k)
+        self.patch(self.frappe.db, 'exists', exists)
+        held['checked'] = (['FAE-1'], 'hrx@x')
+        self.no('own_record', words)
+        for field in ('claimed_employee', 'suggested_employee'):
+            held.clear()
+            held['capture'] = Row(state='Rejected', captured_by='hrx@x', attendance_date=self.DAY, **{field: 'EMP-1'})
+            with self.subTest(field):
+                self.no('own_record', words)
+        held['capture']['state'] = 'Pending'
+        self.assertEqual(self.act()['state'], 'Cancelled', 'a capture that still waits is no mark')
+
+    def test_the_workers_notice_read_in_frappes_bell_is_read(self):
+        """#512 finds the record by document and sentence, so the bell and the record carry one sentence here."""
+        self.act()
+        [record], logs, base = list(self.records.values()), self.logs(), self.frappe.get_all
+        self.patch(self.frappe, 'get_all', lambda doctype, filters=None, **kw: [Row(d) for d in logs if matches(d, filters)]
+                   if doctype == 'Notification Log' else base(doctype, filters=filters, **kw))
+        logs.append(dict(logs[0], name='N9', subject='Attendance approved', read=1))
+        self.notices.read_with_bell('worker@x')
+        self.assertIsNone(record.get('read_at'), 'another notice of that day read')
+        logs[0]['read'] = 1
+        self.notices.read_with_bell('worker@x')
+        self.assertTrue(record.get('read_at'), 'read in the bell: no mail follows')
+
     def test_a_refused_half_day_leaves_nothing(self):
         """Each refusal raises, so Frappe rolls the request back, the cancelled attendance too; nothing here commits."""
         for refuse, keeps, code in (('insert', None, 'refused'), (None, 'On Leave', 'status_changed')):

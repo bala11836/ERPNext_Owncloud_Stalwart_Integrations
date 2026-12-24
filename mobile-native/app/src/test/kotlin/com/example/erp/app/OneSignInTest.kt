@@ -59,7 +59,7 @@ class OneSignInTest {
     private val person = "a@example.com"
     private val state = "c3RhdGUtb2YtdGhpcy1vbmU"
     private val chatAddress = "$chatBase/authorize?" + SignIn.form(linkedMapOf(
-        "client_id" to "chat-client", "redirect_uri" to chat.returnLink, "response_type" to "code", "scope" to "openid", "state" to state,
+        "client_id" to "chat-client", "redirect_uri" to chat.returnLink, "response_type" to "code", "scope" to "urn:matrix:client:api:* urn:matrix:client:device:AbCdEfGhIj", "state" to state,
         "code_challenge" to SignIn.challenge("v".repeat(43)), "code_challenge_method" to "S256",
     ))
     private val mailAddress = MailSignIn.authorise(mail, state, "w".repeat(43))!!
@@ -290,12 +290,12 @@ class OneSignInTest {
         Session.lock()
         Session.open(ByteArray(32) { 7 })
         assertTrue(account.opened())
-        val before = erpSignIn()
         account.start()
+        val before = erpSignIn()
         one.afterStart(both.map { r -> OneSignIn.Round(r.service, { throw AssertionError("not even asked") }, r.signIn) })
         chain.toList().forEach { it.join(10_000) }
         assertTrue(hops.isEmpty() && backs.isEmpty())
-        assertEquals(before.take(4), erpSignIn().take(4))
+        assertEquals(before, erpSignIn())
         assertTrue(SignupStore(app).enrolled)
     }
 

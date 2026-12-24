@@ -2786,7 +2786,7 @@ class AccountTest {
 
     /** P392: a start answer without a mailbox has the mail server asked; its failure takes nothing, and with a mailbox or no pair nothing is asked. */
     @Test
-    fun p392_aStartAnswerWithoutAMailboxAsksTheMailServerOnlyWhereMailIsKept() = Pretend().use { server ->
+    fun p392_aStartAnswerWithoutAMailboxAsksTheMailServerOnlyWhereMailIsKept(): Unit = Pretend().use { server ->
         val asked = CopyOnWriteArrayList<String>()
         val account = account(server, mail = { mailLink(asked) }).also { signIn(it, server); open(it) }
         account.start()

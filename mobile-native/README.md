@@ -999,7 +999,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
-- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F21 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F22 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
   site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
@@ -1014,7 +1014,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. The phone's place is a
   blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept
   or sent; a made-up place never counts), and "Where am I" is always there; without a place one line says what to do. The map opens on the
-  phone's place when that lies on it, else on its middle. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  phone's place when that lies on it, else on the site's saved point, else on its middle. The saved point is a pin with its radius as a
+  dotted circle, only when the start answer has them (`check_in_sites[]`, the sites where the person checks in). Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit
   is always on a solid panel over the map: one short line naming every source in it (the ground relief's too), the whole of it under "Map

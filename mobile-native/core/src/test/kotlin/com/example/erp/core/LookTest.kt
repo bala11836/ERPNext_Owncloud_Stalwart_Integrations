@@ -171,6 +171,9 @@ class PaletteTest {
             }
             // The phone's place: a dot and its ring, each on the same casing as the fence's line.
             assertTrue("${look.name}: the phone's place on its casing", Contrast.ratio(map.here, casing) >= 3.0)
+            // The site's saved point: a pin in a round card, and dots on the casing.
+            assertTrue("${look.name}: the saved point's dots on their casing", Contrast.ratio(look.text, casing) >= 3.0)
+            assertTrue("${look.name}: the pin on its card", Contrast.ratio(look.text, look.surface) >= 7.0)
             for ((where, under) in listOf(
                 "the ground" to map.ground, "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0), "a road" to map.road, "water" to map.water, "a green area" to map.green,
             )) assertTrue("${look.name}: the phone's place on $where", maxOf(Contrast.ratio(map.here, under), Contrast.ratio(casing, under)) >= 3.0)

@@ -339,9 +339,29 @@ class DrawnFenceTest {
         val map = DrawnFence.siteMap(mapFields)!!
         val middle = FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
         val here = PlaceRead.Fix(map.south, map.west, 5.0, at)
-        assertEquals(FenceShape.Corner(map.south, map.west), DrawnFence.opensAt(map, here))
-        assertEquals("outside the map", middle, DrawnFence.opensAt(map, here.copy(latitude = map.south - 0.001)))
-        assertEquals("no place yet", middle, DrawnFence.opensAt(map, null))
+        val saved = DrawnFence.SavedPoint(FenceShape.Corner(map.north, map.east), 150.0)
+        val away = here.copy(latitude = map.south - 0.001)
+        assertEquals(FenceShape.Corner(map.south, map.west), DrawnFence.opensAt(map, here, saved))
+        assertEquals("outside the map", saved.at, DrawnFence.opensAt(map, away, saved))
+        assertEquals("no place yet", saved.at, DrawnFence.opensAt(map, null, saved))
+        assertEquals("a saved point outside the map too", middle, DrawnFence.opensAt(map, away, saved.copy(at = FenceShape.Corner(map.north + 1, map.east))))
+        assertEquals("neither", middle, DrawnFence.opensAt(map, null, null))
+    }
+
+    @Test
+    fun f22TheSitesSavedPoint() {
+        fun row(name: String, latitude: Any?, longitude: Any?, radius: Any?) = mapOf("name" to name, "latitude" to latitude, "longitude" to longitude, "radius_m" to radius, "shifts" to emptyList<Any>())
+        fun saved(vararg rows: Map<String, Any?>) = DrawnFence.saved(mapOf("check_in_sites" to rows.toList()), "SITE-A")
+        val point = saved(row("SITE-B", 1.0, 2.0, 50), row("SITE-A", 10.5, 20.5, 150))!!
+        assertEquals(DrawnFence.SavedPoint(FenceShape.Corner(10.5, 20.5), 150.0), point)
+        assertEquals("The pin is the site's saved point. The dotted circle is its radius, 150 m.", DrawnFence.savedLine(point))
+        assertNull("no radius", saved(row("SITE-A", 10.5, 20.5, 0))!!.radiusM)
+        assertEquals("The pin is the site's saved point.", DrawnFence.savedLine(point.copy(radiusM = null)))
+        assertNull("not a site the person checks in at", saved(row("SITE-B", 1.0, 2.0, 50)))
+        assertNull("never set", saved(row("SITE-A", 0.0, 0.0, 0)))
+        assertNull("no place", saved(row("SITE-A", null, 20.5, 150)))
+        assertNull("not a place", saved(row("SITE-A", 95.0, 20.5, 150)))
+        assertNull("nothing sent", DrawnFence.saved(emptyMap(), "SITE-A"))
     }
 
     @Test

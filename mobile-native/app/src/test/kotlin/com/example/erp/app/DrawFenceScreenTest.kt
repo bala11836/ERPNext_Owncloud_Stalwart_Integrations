@@ -97,6 +97,10 @@ class DrawFenceScreenTest {
     @Volatile
     private var drawnZones: String? = LIMITS
 
+    /** The start answer's sites where the person checks in, with their saved points. */
+    @Volatile
+    private var checkInSites: String? = null
+
     @Volatile
     private var stored: String? = null
 
@@ -127,7 +131,7 @@ class DrawFenceScreenTest {
     private val wipeLock = Any()
 
     private val reader = Transport { method, _, _ ->
-        if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "drawn_zones" to drawnZones)) else Reply.Answer(404)
+        if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "drawn_zones" to drawnZones, "check_in_sites" to checkInSites)) else Reply.Answer(404)
     }
 
     private val writer = Transport { method, args, id ->
@@ -189,11 +193,12 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
             onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
             Column(modifier.verticalScroll(rememberScrollState())) {
                 Text("The phone at ${here?.latitude}")
+                Text("The pin at ${saved?.at?.latitude}, ${saved?.radiusM}")
                 MainButton("Where am I", onWhere)
                 Text(if (photo) "The photo is shown" else "The blocks are shown")
                 taps.forEachIndexed { i, (lat, lon) -> MainButton("Map place ${i + 1}", { onTap(lat, lon) }) }
@@ -604,7 +609,7 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
             onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) = Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
     }
@@ -766,6 +771,22 @@ class DrawFenceScreenTest {
         gone("No location")
         phoneSays = fix(LAT + 0.001)
         waitFor("The phone at ${LAT + 0.001}")
+    }
+
+    @Test
+    fun theSitesSavedPointIsAPinWithItsRadius() {
+        checkInSites = """[{"name": "SITE-A", "label": "Site A", "latitude": ${LAT + 0.002}, "longitude": $LON, "radius_m": 150, "shifts": []}]"""
+        show(StandIn(square))
+        shown("The pin at ${LAT + 0.002}, 150.0")
+        shown("The pin is the site's saved point. The dotted circle is its radius, 150 m.")
+    }
+
+    @Test
+    fun withoutASavedPointNoPinIsShownOrNamed() {
+        checkInSites = """[{"name": "SITE-B", "label": "Site B", "latitude": $LAT, "longitude": $LON, "radius_m": 150, "shifts": []}]"""
+        show(StandIn(square))
+        shown("The pin at null, null")
+        assertEquals(0, compose.onAllNodesWithText("saved point", substring = true).fetchSemanticsNodes().size)
     }
 
     @Test

@@ -83,12 +83,12 @@ interface FenceMap {
     fun ready(context: android.content.Context): Boolean
 
     /**
-     * [site]'s map over [modifier], its [photo] or its buildings drawn, opened where [DrawnFence.opensAt] says, the phone's place [here] on it with the ring of its accuracy; [drawing] and its extra-room band [margin] on it,
+     * [site]'s map over [modifier], its [photo] or its buildings drawn, opened where [DrawnFence.opensAt] says, the phone's place [here] on it with the ring of its accuracy, and the site's point [saved] as a pin with its radius; [drawing] and its extra-room band [margin] on it,
      * its line dashed red while [wrong], corner [picked] ringed. "Where am I" is always there: it goes to [here] and calls [onWhere].
      */
     @Composable
     fun Show(
-        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
         onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
     )
 }
@@ -118,6 +118,10 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     var limits = FenceShape.DEFAULT_LIMITS
         private set
     var drawing by mutableStateOf(Drawing())
+        private set
+
+    /** F22: the site's saved point, when the start answer has it. */
+    var saved by mutableStateOf<DrawnFence.SavedPoint?>(null)
         private set
     var name by mutableStateOf("")
     var reason by mutableStateOf("")
@@ -151,6 +155,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
         if (busy) return
         check = Check.READING
         call({ server.drawnZones() }) { (reply, found) ->
+            saved = server.savedPoint(reply, site)
             check = when {
                 found != null -> Check.READY.also { limits = found }
                 reply is Reply.NoConnection || (reply is Reply.Answer && reply.status in 500..599) -> Check.NO_ANSWER
@@ -402,7 +407,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     var photo by remember(ready) { mutableStateOf(ready.shapes?.buildings == null) }
     val mapView: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
-            map!!.Show(Modifier.fillMaxSize(), ready, photo, DrawnFence.here(found), run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick) {
+            map!!.Show(Modifier.fillMaxSize(), ready, photo, DrawnFence.here(found), run.saved, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick) {
                 askedWhere = true
                 // Only a refused location waits for the person; everything else is read again by itself.
                 if ((found as? PlaceRead.Missing)?.why == NoPlace.PERMISSION_REFUSED) asks++
@@ -559,6 +564,7 @@ private fun DrawSteps(run: DrawRun, mapReady: Boolean, got: SiteMapGot?, mayDeci
     }
     Text(DRAW_HOW, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     Text(DrawnFence.ROUGH, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    run.saved?.let { Text(DrawnFence.savedLine(it), style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     DrawnFence.marginWords(run.limits)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     Text("Corners: ${drawing.corners.size}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
     if (drawing.corners.size >= 3) Text("Area: ${FenceShape.areaWords(drawing.areaM2)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

@@ -55,7 +55,10 @@ import kotlin.math.cos
  * |     |                                                            | [CONFIRM_ON_SITE]                                          |
  * | F20 | the phone's place on the map                             | a dot only for a real fix, exact to 1 km or better; else   |
  * |     |                                                            | one line that says what to do ([hereLine])                 |
- * | F21 | where the map opens                                        | the phone's place when it lies on the map, else the middle |
+ * | F21 | where the map opens                                        | the phone's place when it lies on the map, else the site's |
+ * |     |                                                            | saved point, else the middle                               |
+ * | F22 | the site's saved point and radius                          | from `bootstrap` `check_in_sites[]`, which has only the    |
+ * |     |                                                            | sites where the person checks in; else no pin              |
  * | F16 | a walked boundary's points                                 | the same checks as F4-F7 ([FenceShape.problem]); the walk  |
  * |     |                                                            | screen does not use them before signing yet (cleanup)      |
  */
@@ -376,9 +379,26 @@ object DrawnFence {
 
     fun onMap(map: SiteMap, at: FenceShape.Corner?): Boolean = at != null && at.latitude in map.south..map.north && at.longitude in map.west..map.east
 
-    /** F21: where the map opens: the phone's place when it lies on the map, else the middle of the map. */
-    fun opensAt(map: SiteMap, here: PlaceRead.Fix?): FenceShape.Corner =
-        listOf(here?.let { FenceShape.Corner(it.latitude, it.longitude) }).firstOrNull { onMap(map, it) }
+    /** F22: the site's saved point; [radiusM] null when it has none. */
+    data class SavedPoint(val at: FenceShape.Corner, val radiusM: Double?)
+
+    /** F22: [site]'s saved point in the start answer's `check_in_sites`; null when it is not there or was never set (0, 0). */
+    fun saved(bootstrap: Map<String, Any?>, site: String): SavedPoint? {
+        val fence = Attendance.checkInSites(bootstrap)?.firstOrNull { it.name == site }?.fence ?: return null
+        val at = FenceShape.Corner(fence.latitude ?: return null, fence.longitude ?: return null)
+        if (at.latitude !in -90.0..90.0 || at.longitude !in -180.0..180.0 || (at.latitude == 0.0 && at.longitude == 0.0)) return null
+        return SavedPoint(at, fence.radiusM?.takeIf { it > 0 && it <= SAVED_MAX_M })
+    }
+
+    /** F22: a larger radius would not be seen on a site's map (a few km across). */
+    private const val SAVED_MAX_M = 100_000.0
+
+    fun savedLine(saved: SavedPoint): String =
+        "The pin is the site's saved point." + saved.radiusM?.let { " The dotted circle is its radius, ${Math.round(it)} m." }.orEmpty()
+
+    /** F21: where the map opens: the phone's place when it lies on the map, else the site's saved point, else the middle of the map. */
+    fun opensAt(map: SiteMap, here: PlaceRead.Fix?, saved: SavedPoint?): FenceShape.Corner =
+        listOf(here?.let { FenceShape.Corner(it.latitude, it.longitude) }, saved?.at).firstOrNull { onMap(map, it) }
             ?: FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
 
     /** F20: the one line about the phone's place, or null when the dot says it all; [asked]: "Where am I" was tapped. */

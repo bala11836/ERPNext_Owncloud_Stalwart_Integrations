@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -933,20 +934,28 @@ class DrawFenceScreenTest {
     /** The buttons of the dock with their whole words, on the screen without scrolling, side by side or in two rows. */
     private fun buttons(vararg words: String) = words.forEach { compose.onNodeWithText(it).assertIsDisplayed() }.also { nothingCutOff() }
 
-    /** Every text on the page has the room it needs (the site's own name may be shortened on one line at the usual sizes). */
-    private fun nothingCutOff(besides: String? = null, where: String = "") {
+    /** Every text on the page has the room it needs (the site's own name may be shortened on one line at the usual sizes). [scrolls]: a text that may, its words still whole. */
+    private fun nothingCutOff(scrolls: String? = null, where: String = "") {
         for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()) {
-            val laid = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action!!(laid)
-            val it = laid.single()
+            val it = laidOut(node)
             val words = it.layoutInput.text.text
-            if (words == besides) continue
-            assertTrue("$where cut off: $words", it.getLineBottom(it.lineCount - 1) <= it.size.height + 1 && !it.isLineEllipsized(it.lineCount - 1))
+            if (words != scrolls) assertTrue("$where cut off: $words", it.getLineBottom(it.lineCount - 1) <= it.size.height + 1 && !it.isLineEllipsized(it.lineCount - 1))
             for (line in 0 until it.lineCount - 1) {
                 val end = it.getLineEnd(line)
                 assertFalse("$where broken inside a word: $words", words[end - 1].isLetterOrDigit() && words[end].isLetterOrDigit())
             }
         }
+    }
+
+    private fun laidOut(node: SemanticsNode) = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+
+    /** The first line of [words] is whole on the screen, without scrolling: what is cut away by its panel or the scrolling does not count. */
+    private fun firstLineInSight(words: String, where: String) {
+        val node = compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
+        val seen = node.boundsInRoot
+        assertEquals("$where not at its start: $words", node.positionInRoot.y, seen.top, 1f)
+        assertEquals("$where scrolled: $words", 0f, node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f, 0f)
+        assertTrue("$where only ${seen.height} px of a line of: $words", seen.height >= laidOut(node).getLineBottom(0) - 1)
     }
 
     /** On the MD's phone (720x1600 at 300 dpi): the map's share of the page at the start and once drawing, and what stands where. */
@@ -1198,32 +1207,35 @@ class DrawFenceScreenTest {
     /**
      * Found by the readability audit, 24 Dec 2026: on small phones the buttons' words broke ("Und / o") and the row with Back and
      * the menu was squeezed to a strip. Every state of the page, upright and lying down, up to double text size, in the plain look and
-     * in Outdoor (its letters are larger). The credit's own panel is not judged here: on the lowest maps it has room for part of a line.
+     * in Outdoor (its letters are larger). At least one whole line of the credit is always on the map, and a tap shows all of it; why
+     * "Done" waits, and what a picked corner asks for, start in sight.
      */
     @Test
     @Config(qualifiers = "w900dp-h900dp")
     fun everyWordIsWholeAndEveryButtonFullOnSmallPhones() {
-        gotMaps += withBuildings()
+        gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
         var phone by mutableStateOf(Triple(IntSize(320, 480), 1f, Palettes.LIGHT))
         val map = Hands()
         val dense = compose.density.density
         compose.setContent {
             val (size, scale, look) = phone
-            ErpTheme(look) {
+            // The phone's text size outside the theme, as in the app: Outdoor's own cap counts.
+            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(look) {
                 LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
                 val info = object : WindowInfo {
                     override val isWindowFocused = true
                     override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
                 }
-                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info, LocalDensity provides Density(dense, scale)) {
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
                     key(phone) { Box(Modifier.size(size.width.dp, size.height.dp)) { DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = true, map = map, onWalk = {}, onBack = {}) } }
                 }
-            }
+            } }
         }
         val sizes = listOf(IntSize(320, 480), IntSize(320, 640), IntSize(360, 640), IntSize(360, 740), IntSize(568, 320), IntSize(640, 360), IntSize(740, 360), IntSize(853, 384))
         for (size in sizes) for (scale in listOf(1f, 1.3f, 2f)) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
             compose.runOnIdle { phone = Triple(size, scale, look) }
             val where = "$size at $scale${if (look == Palettes.OUTDOOR) ", Outdoor" else ""}:"
+            val credit = DrawnFence.shortCredit(realCredit)
             fun whole(vararg words: String) {
                 compose.waitForIdle()
                 for (word in words) assertTrue("$where $word in sight", compose.onNodeWithText(word).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 && it.size.height >= 48 * dense - 1 })
@@ -1233,20 +1245,38 @@ class DrawFenceScreenTest {
                 }
                 assertTrue("$where the site's name", compose.onAllNodesWithText("Site A", substring = true).fetchSemanticsNodes().isNotEmpty())
                 tapTargets(where)
-                nothingCutOff(besides = DrawnFence.shortCredit(siteMap.credit), where = where)
+                firstLineInSight(credit, where)
+                nothingCutOff(scrolls = credit, where = where)
             }
             waitFor("Corners: 0")
             whole("Undo", "Add corner", "Done")
+            // The whole credit: in its panel, or on a low map in a window of its own.
+            fun creditTap() = compose.onNodeWithTag("credit").performSemanticsAction(SemanticsActions.OnClick)
+            creditTap()
+            waitFor(MAP_SOURCES)
+            assertTrue("$where the whole credit", compose.onAllNodesWithText(realCredit, substring = true).fetchSemanticsNodes().isNotEmpty())
+            if (compose.onAllNodesWithText("Back").fetchSemanticsNodes().isEmpty()) creditTap() else word("Back")
+            gone(MAP_SOURCES)
+            // Sides that cross: "Done" waits, and the reason starts in sight.
+            compose.runOnIdle { for ((latitude, longitude) in bowtie) map.tap(latitude, longitude) }
+            waitFor(FenceShape.CROSSES)
+            compose.onNodeWithText("Done").assertIsNotEnabled()
+            whole("Undo", "Add corner", "Done")
+            firstLineInSight(FenceShape.CROSSES, where)
+            repeat(bowtie.size) { word("Undo") }
+            waitFor("Corners: 0")
             compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
             waitFor("Corners: 4")
             whole("Undo", "Add corner", "Done")
             compose.runOnIdle { map.pick(1) }
             waitFor(drawMove(2))
             whole("Delete corner 2", "Move", "Cancel")
+            firstLineInSight(drawMove(2), where)
             word("Cancel")
             word("Done")
             waitFor("The shape is closed.")
-            nothingCutOff(besides = DrawnFence.shortCredit(siteMap.credit), where = "$where closed,")
+            firstLineInSight(credit, "$where closed,")
+            nothingCutOff(scrolls = credit, where = "$where closed,")
         }
     }
 

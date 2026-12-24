@@ -452,8 +452,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val leave = { if (!run.busy) onBack() }
     val window = LocalWindowInfo.current.containerSize
     val wide = window.width > window.height || with(LocalDensity.current) { window.width.toDp() } >= 840.dp
-    // Large text on a small phone: no room for the site's name over the map. It stands with the words, lying down in the title.
-    val nameBelow = bigText() && with(LocalDensity.current) { window.height.toDp() } < if (wide) 360.dp else 800.dp
+    val big = bigText()
     val ready = got as? SiteMapGot.Ready
     val remove: () -> Unit = {
         if (maps != null && !opening) scope.launch {
@@ -491,7 +490,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val roughOnly = remember(found) { ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
     val here = DrawnFence.hereLine(ready.map, found, askedWhere, roughOnly)
     val notes = listOfNotNull(DrawnFence.MAP_NOT_READY.takeIf { late }, here, if (ready.fromCopy) "No signal: the map saved on this phone." else null)
-    val mapView: @Composable (Modifier) -> Unit = { m ->
+    val mapView: @Composable (Modifier, Boolean) -> Unit = { m, nameBelow ->
         BoxWithConstraints(m) {
             map!!.Show(Modifier.fillMaxSize(), ready, photo, DrawnFence.here(found), run.saved, run.drawing, margin, run.problem != null, run.picked, middle, run::tap, run::move, run::pick) {
                 askedWhere = true
@@ -502,7 +501,6 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             // M2: the site at the top, the credit at the bottom, always on solid panels, never under the map's buttons at the
             // right and never over the cross. A closed shape has neither: the credit takes the width, and on a map left low by
             // the keyboard the whole height.
-            val big = bigText()
             val strip = if (closed) 12.dp else mapButtonsStrip(maxHeight)
             val nameStrip = mapNameStrip(maxHeight)
             val low = closed && maxHeight < 190.dp
@@ -520,56 +518,75 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             }
             var sources by remember { mutableStateOf(false) }
             // One button: the credit always, and with a tap on it everything about the map's data.
-            MapPanel(if (low) maxHeight - 24.dp else if (closed) maxHeight - 100.dp else maxHeight / 2 - CROSS, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = strip, bottom = 12.dp).onGloballyPositioned { middle.covered = it.size.height; middle.credit = it.boundsInParent() }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }) {
-                val words = if (!sources) DrawnFence.shortCredit(ready.map.credit)
-                else listOfNotNull(ready.map.credit, MAP_SOURCES, MAP_BLOCKS.takeIf { ready.shapes?.buildings != null }).joinToString("\n")
+            val room = if (low) maxHeight - 24.dp else if (closed) maxHeight - 100.dp else maxHeight / 2 - CROSS
+            // On a low map there is no room for "Map data" too: at least one whole line of the credit, and the tap opens all of it in
+            // a window. Beside two columns of map buttons large words need every dp: "Copernicus" stays whole.
+            val tight = room < with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() } * 2 + 20.dp
+            val all = listOfNotNull(ready.map.credit, MAP_SOURCES, MAP_BLOCKS.takeIf { ready.shapes?.buildings != null }).joinToString("\n")
+            val photoFrom = ready.map.photoDay?.takeIf { photo }?.let { "Photo from ${Format.date(it)}" }
+            val snug = big && strip > 100.dp
+            MapPanel(room, Modifier.align(Alignment.BottomStart).padding(start = if (snug) 4.dp else 12.dp, end = strip, bottom = 12.dp).onGloballyPositioned { middle.covered = it.size.height; middle.credit = it.boundsInParent() }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }, side = if (snug) 8.dp else 14.dp) {
+                val words = if (!sources || tight) DrawnFence.shortCredit(ready.map.credit) else all
                 // Every line equally high, the first and the last too: whole lines also at the end of the scrolling.
                 val even = MaterialTheme.typography.bodySmall.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None))
                 Text(words, Modifier.weight(1f, fill = false).wholeLines(words, even).verticalScroll(rememberScrollState()), style = even, color = Look.Ink)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!tight) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Map data", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = Look.Accent, textDecoration = TextDecoration.Underline)
-                    if (photo) ready.map.photoDay?.let { Text("Photo from ${Format.date(it)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
+                    photoFrom?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
                 }
             }
+            if (sources && tight) AppAlertDialog(
+                onDismissRequest = { sources = false },
+                text = { Text(listOfNotNull(all, photoFrom).joinToString("\n"), Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+                confirmButton = { SmallAction("Back", { sources = false }) },
+                dismissButton = {},
+            )
         }
     }
     val signing = @Composable { DrawSteps(run, true, got, mayDecide, approveSigned, activity, onWalk, onBack, here) }
-    if (wide) {
-        // Large words need half of a phone lying down.
-        val left = if (bigText() && with(LocalDensity.current) { window.width.toDp() } < 840.dp) 0.5f else 0.4f
-        Row(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TopBar(onBack = back)
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                    if (closed) signing() else DrawWords(run, notes, guide = true)
+    // What was just said stands first; words scrolled away come back to it.
+    val reading = rememberScrollState()
+    LaunchedEffect(run.told, run.problem, run.picked) { reading.scrollTo(0) }
+    BoxWithConstraints(if (wide) Modifier.fillMaxSize() else Modifier.fillMaxSize().imePadding()) {
+        val page = maxHeight
+        // Large text on a low page: no room for the site's name over the map. It stands after the words, lying down in the title.
+        val nameBelow = big && page < if (wide) 312.dp else 780.dp
+        if (wide) {
+            // Large words need half of a phone lying down.
+            val left = if (big && with(LocalDensity.current) { window.width.toDp() } < 840.dp) 0.5f else 0.4f
+            // On a low page the title comes last: why "Done" waits must be in sight.
+            val titleLast = big || page < 360.dp
+            val heading = @Composable { Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TopBar(onBack = back)
+                    Column(Modifier.weight(1f).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!titleLast) heading()
+                        if (closed) signing() else DrawWords(run, notes, guide = true)
+                        if (titleLast) heading()
+                    }
+                    if (!closed) DrawButtons(run, middle)
                 }
-                if (!closed) DrawButtons(run, middle)
+                mapView(Modifier.weight(1 - left).fillMaxHeight(), nameBelow)
             }
-            mapView(Modifier.weight(1 - left).fillMaxHeight())
-        }
-    } else {
-        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-            val page = maxHeight
-            Column {
-                mapView(Modifier.weight(1f).fillMaxWidth())
-                Surface(Modifier.fillMaxWidth().testTag("dock"), color = Look.Surface, contentColor = Look.Ink) {
-                    Column {
-                        HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
-                        // Longer words scroll, so the map always keeps its part; the buttons always stay.
-                        if (closed) {
-                            Column(Modifier.heightIn(max = page * if (bigText()) 0.45f else 0.55f).verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (bigText()) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink) // no room for it over the shape
-                                signing()
-                            }
-                        } else Column(Modifier.heightIn(max = page - minOf(LEAST_MAP, page / 2)).padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val empty = run.drawing.corners.isEmpty()
-                            Column(Modifier.weight(1f, fill = false).heightIn(max = page * if (empty) 0.25f else 0.4f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                                DrawWords(run, notes, guide = empty)
-                            }
-                            DrawButtons(run, middle)
+        } else Column {
+            mapView(Modifier.weight(1f).fillMaxWidth(), nameBelow)
+            Surface(Modifier.fillMaxWidth().testTag("dock"), color = Look.Surface, contentColor = Look.Ink) {
+                Column {
+                    HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
+                    // Longer words scroll, so the map always keeps its part; the buttons always stay.
+                    if (closed) {
+                        Column(Modifier.heightIn(max = page * if (big) 0.45f else 0.55f).verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (big) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink) // no room for it over the shape
+                            signing()
                         }
+                    } else Column(Modifier.heightIn(max = page - minOf(LEAST_MAP, page * 0.6f)).padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val empty = run.drawing.corners.isEmpty()
+                        Column(Modifier.weight(1f, fill = false).heightIn(max = page * if (empty) 0.25f else 0.4f).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            DrawWords(run, notes, guide = empty)
+                            if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                        }
+                        DrawButtons(run, middle)
                     }
                 }
             }
@@ -665,16 +682,16 @@ private fun MapMenu(actions: List<Pair<String, () -> Unit>>) {
 @Composable
 private fun bigText() = LocalDensity.current.fontScale >= 1.15f
 
-/** The map keeps this height while corners are drawn: its top row, the cross and its own buttons need it. The words under it scroll. */
-private val LEAST_MAP = 200.dp
+/** The map keeps this height while corners are drawn: its top row, the cross, its own buttons and one line of the credit at double text size need it. The words under it scroll. */
+private val LEAST_MAP = 212.dp
 
 private val PANEL = RoundedCornerShape(16.dp)
 
 /** A solid panel over the map photo (M2): never text straight on the picture, never higher than its [room]. */
 @Composable
-private fun MapPanel(room: Dp, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun MapPanel(room: Dp, modifier: Modifier, side: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.heightIn(max = room.coerceAtLeast(48.dp)), shape = PANEL, color = Look.Surface, border = BorderStroke(Look.LineWidth, Look.Line)) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+        Column(Modifier.padding(horizontal = side, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
     }
 }
 
@@ -700,15 +717,15 @@ private fun Counts(drawing: Drawing) = FlowRow(horizontalArrangement = Arrangeme
     if (drawing.corners.size >= 3) Text("Area: ${FenceShape.areaWords(drawing.areaM2)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
 }
 
-/** What is said while the corners are drawn: how many, what is wrong or missing, the lines about the map ([notes]), and with [guide] how to draw. */
+/** What is said while the corners are drawn: first what is wrong or picked (why "Done" waits), then how many, the lines about the map ([notes]), and with [guide] how to draw. */
 @Composable
 private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean) {
-    Counts(run.drawing)
-    if (run.drawing.corners.size < 3) Text("A fence needs at least 3 corners before it can be closed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     run.told?.let { Notice(StatusKind.WARN, it) }
     run.problem?.let { Status(StatusKind.BAD, it, style = MaterialTheme.typography.bodyMedium) }
-    for (note in notes) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     run.picked?.let { Text(drawMove(it + 1), style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+    Counts(run.drawing)
+    if (run.drawing.corners.size < 3) Text("A fence needs at least 3 corners before it can be closed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    for (note in notes) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     val words = if (!guide) emptyList() else listOfNotNull(DRAW_HOW, DRAW_CROSS, DrawnFence.ROUGH, run.saved?.let(DrawnFence::savedLine), DrawnFence.marginWords(run.limits))
     for (line in words) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }

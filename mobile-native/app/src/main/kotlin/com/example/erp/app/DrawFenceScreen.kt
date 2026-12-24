@@ -210,7 +210,8 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
         val user = server.user() ?: return run { told = DRAW_NO_USER }
         told = null
         val id = UUID.randomUUID().toString()
-        val corners = drawing.corners
+        val drawn = drawing
+        val corners = drawn.corners
         val approval = if (approves && why.isNotEmpty()) ZoneApproval(zone, why, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), server.clockOffsetS()) else null
         val signed = DrawnFence.signed(user, site, id, zone, corners, Attendance.serverTime(LocalDateTime.now(), 0), approval)
         keyAsking = true
@@ -221,6 +222,10 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
                     val signature = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(outcome.value)
                     proposal = DrawnFence.proposeArgs(site, zone, id, corners, signed, signature, why)
                     proposalId = id
+                    // The page and the kept copy show what was signed.
+                    name = zone
+                    reason = why
+                    drawing = drawn
                     keep()
                     send()
                 }

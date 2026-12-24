@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -177,8 +178,8 @@ fun AppDialog(onDismissRequest: () -> Unit, properties: DialogProperties = Dialo
 
 /**
  * A question dialog at the app's text size ([KeepTextSize]); everything else as Material's own `AlertDialog`. P320: a
- * question longer than the window scrolls here (never by itself inside), and its buttons stay on the screen;
- * a line under the text says that more follows, until its end is reached.
+ * question longer than the window scrolls here, and its buttons stay on the screen; a line under the text says that more
+ * follows, until its end is reached. A text that scrolls by itself needs a height with an end, or it stops the app.
  */
 @Composable
 fun AppAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable () -> Unit, text: @Composable () -> Unit) =
@@ -186,7 +187,7 @@ fun AppAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -
         KeepTextSize {
             val scroll = rememberScrollState()
             Box {
-                Box(Modifier.verticalScroll(scroll)) { text() }
+                Box(Modifier.verticalScroll(scroll).heightIn(max = 10_000.dp)) { text() }
                 if (scroll.canScrollForward) Box(Modifier.matchParentSize().testTag(MORE_BELOW), Alignment.BottomCenter) { HorizontalDivider(color = Look.Line, thickness = 2.dp) }
             }
         }

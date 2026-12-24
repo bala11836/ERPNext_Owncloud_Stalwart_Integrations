@@ -1,11 +1,15 @@
 package com.example.erp.app
 
 import android.content.res.Configuration
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -211,4 +215,16 @@ class WholeWordsTest {
     @Test @Config(qualifiers = "w320dp-h480dp", fontScale = 2.0f) fun s6_aLongQuestionIsReadToItsEnd() = longQuestion(Palettes.LIGHT)
 
     @Test @Config(qualifiers = "w320dp-h480dp", fontScale = 2.0f) fun s6_aLongQuestionIsReadToItsEndOutdoors() = longQuestion(Palettes.OUTDOOR)
+
+    /** The map's credit is such a question: without an end to its height the app stops as it opens. */
+    @Test @Config(qualifiers = "w320dp-h480dp", fontScale = 2.0f)
+    fun s6_aQuestionThatScrollsByItselfOpensToo() {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppAlertDialog({}, { Text("Yes") }, { Text("No") }) { Text("A long text. ".repeat(80) + "Its end.", Modifier.verticalScroll(rememberScrollState())) }
+            }
+        }
+        compose.onNodeWithText("Yes").assertIsDisplayed()
+        compose.onNodeWithTag(MORE_BELOW).assertIsDisplayed()
+    }
 }

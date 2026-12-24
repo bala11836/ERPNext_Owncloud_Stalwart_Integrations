@@ -143,6 +143,25 @@ class CheckInScanTest {
         assertEquals(Color.Blue.toArgb(), map[map.width / 2 - map.width / 20, map.height / 2 + map.height / 10].toArgb())
     }
 
+    /** The arrow beside the ring stays on the white ground, also at its furthest and on a narrow phone. */
+    private fun arrowInside() {
+        compose.mainClock.autoAdvance = false
+        page()
+        for (cue in listOf(Cue.TURN_LEFT, Cue.TURN_RIGHT)) {
+            guide = scan(cue, lean = 0f)
+            repeat(15) {
+                compose.mainClock.advanceTimeBy(100)
+                val map = compose.onNodeWithContentDescription("Camera").captureToImage().toPixelMap()
+                val across = (0 until map.width).filter { x -> (0 until map.height).any { y -> map[x, y].toArgb() == NOW.toArgb() } }
+                assertTrue("$cue: the arrow is drawn", if (cue == Cue.TURN_LEFT) across.min() < map.width / 8 else across.max() > map.width * 7 / 8)
+                assertTrue("$cue: from ${across.min()} to ${across.max()} of ${map.width}", across.min() > 0 && across.max() < map.width - 1)
+            }
+        }
+    }
+
+    @Test fun theArrowIsSeenInFull() = arrowInside()
+    @Test @Config(qualifiers = "w320dp-h568dp") fun theArrowIsSeenInFullOnASmallPhone() = arrowInside()
+
     private fun everyLook(least: Int) {
         compose.mainClock.autoAdvance = false
         page()

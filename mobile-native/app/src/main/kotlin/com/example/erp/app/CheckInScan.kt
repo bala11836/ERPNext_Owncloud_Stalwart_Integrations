@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,15 +64,15 @@ private fun ringWords(problem: String?): String? = when (problem) {
 }
 
 /**
- * The face trial's ring round the camera's picture, for the front camera. Always on white, in every look: the ring's
- * colours are made for it, and in the dark it lights the face.
+ * The face trial's ring round the camera's picture, for the front camera. Always on white, in every look, from side to
+ * side of the screen: the ring's colours are made for it, and in the dark it lights the face.
  */
 @Composable
 internal fun RoundScan(guide: Guide, picture: @Composable () -> Unit) {
     val context = LocalContext.current
     val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
-    val shape = RoundedCornerShape(Look.Control)
-    Box(Modifier.fillMaxSize().background(Look.ScreenLight, shape).border(Look.LineWidth, Look.Line, shape).semantics { contentDescription = "Camera" }) {
+    // The room at the sides is the arrow's, which stands outside the ring (a phone 320 dp wide still shows all of it).
+    Box(Modifier.fillMaxSize().background(Look.ScreenLight).semantics { contentDescription = "Camera" }.padding(horizontal = 30.dp)) {
         FaceGuide(guide, front = true, success = null, dark = false, reduced = reduced, preview = picture)
     }
 }
@@ -87,20 +86,22 @@ internal fun CameraPage(
     title: String, scan: Guide?, screenLight: Boolean, slow: Float?, kind: StatusKind, line: String, onBack: () -> Unit,
     below: @Composable ColumnScope.() -> Unit = {}, picture: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxSize().padding(vertical = Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, Modifier.padding(horizontal = Look.Gap), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (scan != null) 0.dp else Look.Gap), contentAlignment = Alignment.Center) {
             if (scan != null) RoundScan(scan, picture) else {
                 // The screen light for a selfie in the dark: a white ring round the picture.
                 val ring = if (screenLight) Modifier.border(24.dp, Look.ScreenLight, CircleShape) else Modifier
                 Box(Modifier.fillMaxWidth().aspectRatio(0.75f).then(ring).semantics { contentDescription = "Camera" }) { picture() }
             }
         }
-        // O49: little time left: a slim line, no number, no alarm colour.
-        slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
-        Status(kind, line)
-        below()
-        // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
-        OutlineButton("Back", onBack)
+        Column(Modifier.fillMaxWidth().padding(horizontal = Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // O49: little time left: a slim line, no number, no alarm colour.
+            slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
+            Status(kind, line)
+            below()
+            // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
+            OutlineButton("Back", onBack)
+        }
     }
 }

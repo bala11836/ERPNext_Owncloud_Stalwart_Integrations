@@ -1296,7 +1296,7 @@ class Drawn(Faked):
         self.walk.add_points(started['session'], square(17.4452, 78.4001))
         return started['session']
 
-    def closing(self, session, context=WALK, sent=None, **signed):
+    def closing(self, session, /, context=WALK, sent=None, **signed):
         """A walk closed with its approval statement, as `drawing`."""
         body = {'user': self.frappe.session.user, 'site': 'S1', 'session': session, 'label': 'Portal', 'reason': WHY,
                 'signed_at': self.IN_TIME, 'closed_at': '2026-12-10 08:59:00',

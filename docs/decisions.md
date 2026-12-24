@@ -22,7 +22,7 @@ discussion that led to a decision is not repeated here.
   others up, or one part needs another licence.
 - **Next (P375, built only on the owner's "build"):** a small tool that takes one module and the modules it depends
   on out of `modules.json` as a download, so a single part can be taken without the rest.
-- **Where:** `README.md` (Modules); `modules.json`. AI-assisted by Claude Code.
+- **Where:** `README.md` (Modules); `modules.json`; no manual step: it keeps the repository as it is and changes no workflow. AI-assisted by Claude Code.
 
 ### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
 

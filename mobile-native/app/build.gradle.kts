@@ -724,7 +724,8 @@ fun checkApk(apk: File, notices: File) {
             // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
             Regex("(${families.joinToString("|")})" + """(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
         }.toSortedSet()
-        val silent = families.filter { family -> named.none { it.startsWith("$family/") } }
+        // LiteRT's engine looks up none by name today (its Java side calls it); each other engine names some, or the scan is broken.
+        val silent = (families - "org/tensorflow/lite").filter { family -> named.none { it.startsWith("$family/") } }
         check(silent.isEmpty()) { "The native libraries name no Java class of these: the scan itself is broken: $silent" }
         val dropped = named.filter { "L$it;" !in dex }
         check(dropped.isEmpty()) { "Native libraries name Java classes that R8 left out (keep them in proguard-rules.pro): $dropped" }

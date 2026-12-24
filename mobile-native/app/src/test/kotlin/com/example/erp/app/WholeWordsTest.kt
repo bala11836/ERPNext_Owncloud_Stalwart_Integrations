@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -195,6 +196,7 @@ class WholeWordsTest {
         compose.onNodeWithText("Link to $host").performClick()
         fun buttons() = listOf("Open $host", "Do not open").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         buttons()
+        compose.onNodeWithTag(MORE_BELOW).assertIsDisplayed() // it goes on below, and says so
         val window = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
         window.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
         compose.waitForIdle()
@@ -202,6 +204,7 @@ class WholeWordsTest {
         assertFalse("cut off", cutOff(laid(text)))
         val end = text.positionInRoot.y + text.size.height
         assertTrue("its end is in the window", end <= window.fetchSemanticsNode().boundsInRoot.bottom + 1)
+        compose.onNodeWithTag(MORE_BELOW).assertDoesNotExist()
         buttons()
     }
 

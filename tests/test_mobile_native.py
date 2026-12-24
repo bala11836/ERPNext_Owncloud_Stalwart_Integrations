@@ -1051,7 +1051,7 @@ class MobileNativeTests(unittest.TestCase):
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'ERASE_UNSAID', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
+                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'ERASE_UNSAID', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_WALL', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
         self.assertIn('fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.

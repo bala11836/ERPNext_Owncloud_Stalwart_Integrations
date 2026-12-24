@@ -84,8 +84,9 @@ internal object MapLibreFenceMap : FenceMap {
     private fun hex(rgb: Long) = "#" + (rgb or 0x1000000L).toString(16).takeLast(6)
     private fun rgba(rgb: Long, alpha: Double) = "rgba(${rgb shr 16 and 0xFF},${rgb shr 8 and 0xFF},${rgb and 0xFF},$alpha)"
     private fun dashes(vararg n: Double) = JSONArray().also { a -> n.forEach { a.put(it) } }
-    private fun only(type: String) = JSONArray().put("==").put("\$type").put(type)
-    private fun notPoint() = JSONArray().put("!=").put("\$type").put("Point")
+    // Expressions only: the engine drops a layer whose filter mixes them with the older "$type" form (the fence's own line, 24 Dec 2026).
+    private fun only(type: String) = JSONArray().put("==").put(JSONArray().put("geometry-type")).put(type)
+    private fun notPoint() = JSONArray().put("!=").put(JSONArray().put("geometry-type")).put("Point")
     private fun flag(name: String, value: Boolean) = JSONArray().put(if (value) "==" else "!=").put(JSONArray().put("get").put(name)).put(true)
     private fun all(vararg f: JSONArray) = JSONArray().put("all").also { a -> f.forEach { a.put(it) } }
     private fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null) =
@@ -122,7 +123,7 @@ internal object MapLibreFenceMap : FenceMap {
      * in the colours of [look]. The edge lies under the blocks, so a tilted block hides the edge behind it; the engine
      * draws every layer after the blocks on top of them.
      */
-    private fun styleJson(file: java.io.File, look: Palette): String {
+    internal fun styleJson(file: java.io.File, look: Palette): String {
         val map = MapLook.of(look)
         val outdoor = look.name == "outdoor"
         val dark = look.name == "dark"

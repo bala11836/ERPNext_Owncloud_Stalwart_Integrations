@@ -10,6 +10,10 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import com.example.erp.core.ApkFacts
 import com.example.erp.core.SelfUpdate
 import com.example.erp.core.UpdateOffer
@@ -27,7 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Where the self-update stands (core [UpdateStep]). [done] and [total] in bytes (NO_ROOM: [total] is the free space needed;
- * ASK_DATA: what is here of what there is); [waiting] pieces of work not sent yet; [confirm] is Android's own window (ASKED).
+ * ASK_DATA, LOST: what is here of what there is; [total] 0: not known); [waiting] pieces of work not sent yet; [confirm] is Android's own window (ASKED).
  */
 data class UpdateNow(val step: UpdateStep, val done: Long = 0, val total: Long = 0, val waiting: Int = 0, val confirm: Intent? = null)
 
@@ -55,18 +59,21 @@ internal interface UpdatePhone : FilesEnv {
 }
 
 /**
- * P384: the app updates itself (core [SelfUpdate], its path table): download, checks, handing to Android's installer. No
- * screen yet: nothing calls [start] until the owner has answered the text table. The file lives in the app's own no-backup
+ * P384: the app updates itself (core [SelfUpdate], its path table): download, checks, handing to Android's installer.
+ * [UpdateDesk] starts it, on the person's tap. The file lives in the app's own no-backup
  * folder, named by the SHA-256 it must have, so a part of one release is never continued into another. It is the public
  * release and says nothing about the person. Nothing outside that folder is ever touched.
  * ponytail: the download runs only while Android lets the app run (no foreground service, which needs one more permission);
- * a phone that stops it goes on from the same place at the next [start] ([begun]).
+ * a phone that stops it goes on from the same place at the next [start] ([wanted]).
  */
 internal object AppUpdate {
     val now = MutableStateFlow(UpdateNow(UpdateStep.OFFER))
 
     private const val DIR = "update"
     private const val TAG = "AppUpdate"
+    private const val WANTED = "update-wanted"
+    private const val SIZE = "update-size"
+    const val DONE = "update-done"
 
     /** No session is waited for: every answer is an earlier one's (U26). */
     private const val NO_SESSION = -1
@@ -79,12 +86,30 @@ internal object AppUpdate {
     /** The session whose answer counts. Null in a fresh process: the answer started it, so it is the last one's. */
     @Volatile private var session: Int? = null
 
+    /** How often the update failed at the end since the last one that went in: the second time the page's address is offered too. */
+    var failures by mutableIntStateOf(0)
+        private set
+
+    val busy: Boolean get() = running.get()
+
     private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
     fun file(context: Context, offer: UpdateOffer) = File(dir(context), "${offer.sha256}.apk")
 
-    /** The person began this release's update and it is not finished: the app may go on by itself (U11). */
-    fun begun(context: Context, offer: UpdateOffer) = file(context, offer).exists()
+    /** The person asked for this release and did not stop it: the app may go on by itself (U11). Kept with the phone's display settings: nothing about a person. */
+    fun wanted(context: Context, offer: UpdateOffer) = displaySettings(context).getString(WANTED, null) == offer.sha256
+
+    private fun want(context: Context, offer: UpdateOffer?) {
+        if (offer != null && wanted(context, offer)) return
+        displaySettings(context).edit { remove(SIZE); if (offer == null) remove(WANTED) else putString(WANTED, offer.sha256) }
+    }
+
+    /** U11: after the app was closed in the middle, without signal: what is here of what there is. */
+    fun unfinished(context: Context, offer: UpdateOffer) {
+        if (!busy && now.value.step == UpdateStep.OFFER && wanted(context, offer)) now.value = UpdateNow(UpdateStep.LOST, file(context, offer).length(), size(context))
+    }
+
+    private fun size(context: Context) = displaySettings(context).getLong(SIZE, 0)
 
     /**
      * Off the main thread, one at a time. [mobileData]: the person agreed to use it (U7). [anyway]: the person chose to
@@ -94,23 +119,45 @@ internal object AppUpdate {
         if (!running.compareAndSet(false, true)) return
         stopped = false
         val app = context.applicationContext
+        want(app, offer)
         worker.execute {
             try {
-                run(app, http, offer, work, mobileData, anyway)?.let { now.value = it }
+                run(app, http, offer, work, mobileData, anyway)?.let { ended(app, it) }
             } finally {
                 running.set(false)
             }
         }
     }
 
-    /** U28: the person stops it; what arrived stays. */
-    fun stop() {
+    /** U28: the person stops it, or puts it off; what arrived stays, and nothing goes on by itself. */
+    fun stop(context: Context) {
         stopped = true
+        want(context, null)
+        if (!busy) now.value = UpdateNow(UpdateStep.OFFER)
     }
 
-    /** U27: the folder goes, and nothing else. */
+    /** The phone would not open Android's own question. */
+    fun notOpened(context: Context) {
+        failures++
+        ended(context, UpdateNow(UpdateStep.FAILED))
+    }
+
+    /** What waits for the person's own tap does not go on by itself. */
+    private fun ended(app: Context, end: UpdateNow) {
+        if (end.step !in SelfUpdate.BY_ITSELF && end.step != UpdateStep.UNSENT && end.step != UpdateStep.ASKED) want(app, null)
+        now.value = end
+    }
+
+    /** U27: installed. Said once, when the update was this one's; then the folder goes, and nothing else. */
+    fun installed(context: Context) {
+        if (dir(context).exists()) displaySettings(context).edit { putBoolean(DONE, true) }
+        forget(context)
+    }
+
     fun forget(context: Context) {
         dir(context).deleteRecursively()
+        want(context, null)
+        failures = 0
         now.value = UpdateNow(UpdateStep.OFFER)
     }
 
@@ -134,6 +181,7 @@ internal object AppUpdate {
     private fun failed(app: Context, phone: UpdatePhone, e: Exception): UpdateNow {
         Log.e(TAG, "the update stopped", e)
         runCatching { phone.abandon(app) }
+        failures++
         return UpdateNow(UpdateStep.FAILED)
     }
 
@@ -171,12 +219,15 @@ internal object AppUpdate {
     private fun fetch(app: Context, http: HttpTransport, file: File, work: UnsentWork, mobileData: Boolean, phone: UpdatePhone, pause: (Long) -> Unit): UpdateNow? {
         var tries = 0
         var again = false
+        var size = size(app)
         while (!stopped) {
             val from = file.length()
             var end: UpdateNow? = null
             val got = APP_LANES.big(work.sending) {
                 http.release(file) { done, total ->
                     val need = SelfUpdate.spaceNeeded(total - done, total)
+                    if (size != total) displaySettings(app).edit { putLong(SIZE, total) }
+                    size = total
                     end = when {
                         stopped -> UpdateNow(UpdateStep.OFFER)
                         total > SelfUpdate.MAX_BYTES -> UpdateNow(UpdateStep.TOO_BIG)
@@ -202,7 +253,8 @@ internal object AppUpdate {
                 is Fetched.Unsafe -> return UpdateNow(if (got.clock) UpdateStep.CLOCK else UpdateStep.UNSAFE)
                 is Fetched.Lost -> {
                     if (file.length() > from) tries = 0
-                    if (tries == SelfUpdate.RETRY_MS.size) return UpdateNow(UpdateStep.LOST, from)
+                    if (tries == SelfUpdate.RETRY_MS.size) return UpdateNow(UpdateStep.LOST, file.length(), size)
+                    now.value = UpdateNow(UpdateStep.WAITING, file.length(), size)
                     wait(SelfUpdate.RETRY_MS[tries++], pause) { !stopped }
                 }
             }
@@ -231,7 +283,7 @@ internal object AppUpdate {
     internal fun answered(context: Context, id: Int, status: Int, confirm: Intent?) {
         if (session != null && session != id) return
         val step = when (status) {
-            PackageInstaller.STATUS_SUCCESS -> return forget(context)
+            PackageInstaller.STATUS_SUCCESS -> return installed(context)
             PackageInstaller.STATUS_PENDING_USER_ACTION -> if (confirm != null) UpdateStep.ASKED else UpdateStep.FAILED
             PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateStep.CANCELLED
             PackageInstaller.STATUS_FAILURE_BLOCKED -> UpdateStep.BLOCKED
@@ -239,8 +291,10 @@ internal object AppUpdate {
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, PackageInstaller.STATUS_FAILURE_INVALID -> UpdateStep.NOT_FOR_PHONE
             else -> UpdateStep.FAILED
         }
+        if (step == UpdateStep.FAILED) failures++
+        val need = if (step == UpdateStep.NO_ROOM) SelfUpdate.spaceNeeded(0, dir(context).listFiles()?.maxOfOrNull { it.length() } ?: 0) else 0
         if (!step.keeps) dir(context).deleteRecursively()
-        now.value = UpdateNow(step, confirm = confirm.takeIf { step == UpdateStep.ASKED })
+        ended(context, UpdateNow(step, total = need, confirm = confirm.takeIf { step == UpdateStep.ASKED }))
     }
 }
 
@@ -295,7 +349,7 @@ internal object RealPhone : UpdatePhone, FilesEnv by PhoneEnv {
  */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) return AppUpdate.forget(context)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) return AppUpdate.installed(context)
         val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
         AppUpdate.answered(context, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0), intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE), confirm)
     }

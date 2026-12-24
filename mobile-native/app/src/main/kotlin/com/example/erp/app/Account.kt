@@ -29,11 +29,14 @@ import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignInFailure
+import com.example.erp.core.SelfUpdate
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.Start
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
+import com.example.erp.core.UpdateNews
+import com.example.erp.core.UpdateOffer
 import com.example.erp.core.UseMark
 import com.example.erp.core.Transport
 import java.security.SecureRandom
@@ -428,6 +431,16 @@ class Account(
 
     /** Every call of the app: it carries the token, and a refusal is one renewal away from "signed out" (S11 to S15). */
     val transport = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = false) }
+
+    /** P384: what the last start answer says about updates of the app; about the app, not the person. */
+    @Volatile
+    var update: UpdateNews? = null
+        private set
+
+    /** P384: the release's file over this app's one connection; the page is public, so no token goes with it. */
+    internal fun updateApp(offer: UpdateOffer, work: UnsentWork, mobileData: Boolean, anyway: Boolean) {
+        http?.let { AppUpdate.start(app, it, offer, work, mobileData, anyway) }
+    }
 
     /** The same for calls that only read: sent as GET (see [HttpTransport.callAs]). */
     val reader = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true) }
@@ -1171,6 +1184,7 @@ class Account(
             putInt(ANSWER_BOOT, now.boot)
             (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
+        if (who != null) update = SelfUpdate.news(answer, appVersion, config.server) // P384
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
             is Start.Update -> show(Door.Update(start.have, start.need))

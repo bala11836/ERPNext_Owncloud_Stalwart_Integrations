@@ -1296,7 +1296,7 @@ class MobileNativeTests(unittest.TestCase):
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n', frame)
         # P334: the maker's battery card is the frame's own, handed in the same call.
-        self.assertIn('notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,\n                    )', frame)
+        self.assertIn('notice = {\n                            if (state.battery == BatteryStep.CARD) BatteryCard(state.alerts, alertActions)\n                            state.update?.let { UpdateNoticeCard(it) } // P384\n                        },\n                    )', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
         self.assertIn('val toComputer = if (Tool.COMPUTER in tools) ({ open(Tool.COMPUTER) }) else null', frame)
@@ -2982,6 +2982,10 @@ class MobileNativeTests(unittest.TestCase):
         # Never handed to another app, never in shared storage; the receiver is closed to other apps.
         for never in ('ACTION_INSTALL_PACKAGE', 'ACTION_VIEW', 'FileProvider', 'getExternal'):
             self.assertNotIn(never, update)
+        # What goes on by itself never opens a page or a window: those come only after a tap.
+        card = (KOTLIN / 'UpdateCard.kt').read_text(encoding='utf-8')
+        self.assertNotIn('open(', card[card.index('fun goOn()'):card.index('companion object')])
+        self.assertNotIn('startActivity', card)
         self.assertIn('<receiver android:name=".UpdateReceiver" android:exported="false">', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
 
 

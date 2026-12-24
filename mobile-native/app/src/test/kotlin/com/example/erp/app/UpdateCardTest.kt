@@ -1,0 +1,331 @@
+package com.example.erp.app
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import androidx.test.core.app.ApplicationProvider
+import com.example.erp.core.Maker
+import com.example.erp.core.Palette
+import com.example.erp.core.Palettes
+import com.example.erp.core.Reply
+import com.example.erp.core.Tracer
+import com.example.erp.core.Transport
+import com.example.erp.core.UpdateNews
+import com.example.erp.core.UpdateOffer
+import com.example.erp.core.UpdateStep
+import com.example.erp.core.UpdateTap
+import com.example.erp.core.UpdateWords
+import com.example.erp.core.Welcome
+import java.time.LocalDateTime
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** P384: the update's card on the first page and This phone, and the page "Update the app"; the download itself is AppUpdateTest's. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class UpdateCardTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+    private val offer = UpdateOffer("1.0.2", "a".repeat(64))
+    private val page = "https" + "://erp.example.com/app-download"
+    private val line = "A newer version of the app is ready (1.0.2). Download it in the phone's browser from $page"
+    private var day = 100L
+    private var metered = false
+    private var opens = true
+
+    /** What was begun ("mobile", "anyway"), and what the phone was asked to open. */
+    private val begun = mutableListOf<String>()
+    private val opened = mutableListOf<Intent>()
+
+    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { metered }) { _, mobile, anyway ->
+        begun += listOfNotNull("begun", "mobile".takeIf { mobile }, "anyway".takeIf { anyway }).joinToString(" ")
+    }.also { it.news = news }
+
+    @Before
+    @After
+    fun clean() {
+        displaySettings(app).edit(commit = true) { clear() }
+        AppUpdate.forget(app)
+        Recover.reset()
+    }
+
+    private fun wanted() = displaySettings(app).edit(commit = true) { putString("update-wanted", offer.sha256) }
+    private fun step(step: UpdateStep, done: Long = 0, total: Long = 0, waiting: Int = 0, confirm: Intent? = null) { AppUpdate.now.value = UpdateNow(step, done, total, waiting, confirm) }
+    private fun count(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
+    private fun tap(label: String) = compose.onNode(hasText(label) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
+
+    private fun cockpit(desk: UpdateDesk, palette: Palette = Palettes.LIGHT, goTool: Tool? = null, updateNotice: String? = null, maker: Maker = Maker.SAMSUNG) {
+        val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
+        val none = Transport { _, _, _ -> Reply.NoConnection("test") }
+        val attendance = ServerAttendance(none, none, Tracer())
+        val alerts = AlertsView(connected = true, maker = maker, batteryFree = true)
+        var goTo by mutableStateOf(if (goTool != null) Place.MORE else null)
+        compose.setContent {
+            ErpTheme(palette) {
+                AppFrame(
+                    FrameState(palette, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, alerts = alerts, battery = BatteryAsk(app).step(alerts), attendance = attendance, updateNotice = updateNotice, update = desk),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, goTo = goTo, goTool = goTool, onWent = { goTo = null },
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun required(desk: UpdateDesk?, palette: Palette = Palettes.LIGHT) {
+        val actions = WelcomeActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}, {}, {}, {}, {}, {})
+        compose.setContent { ErpTheme(palette) { WelcomeScreen(Welcome.UpdateApp("1.0.1", "1.0.2"), WelcomeFacts("", LocalDateTime.of(2026, 12, 24, 9, 0), update = desk), actions) } }
+        compose.waitForIdle()
+    }
+
+    /** Each target is 48 dp or more, no text runs off the side, and each sentence and button can be reached. */
+    private fun checkLayout(where: String, texts: List<String>) {
+        val root = compose.onRoot().fetchSemanticsNode()
+        val min = with(root.layoutInfo.density) { 48.dp.toPx() }
+        for (node in compose.onAllNodes(SemanticsMatcher("tappable") { it.config.getOrNull(SemanticsActions.OnClick) != null }).fetchSemanticsNodes()) assertTrue("$where: a target of ${node.size.height} px", node.size.height >= min - 1)
+        for (node in compose.onAllNodes(SemanticsMatcher("text") { it.config.getOrNull(SemanticsProperties.Text) != null }).fetchSemanticsNodes()) {
+            assertTrue("$where: ${node.config[SemanticsProperties.Text]} runs off the side", node.boundsInRoot.left >= -1 && node.boundsInRoot.right <= root.size.width + 1)
+        }
+        for (text in texts) compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theCardComesOnTheFirstPageAndLaterPutsItOffUntilTomorrow() {
+        val desk = desk()
+        cockpit(desk)
+        val words = "A new version of the app is ready. The update keeps your sign-in and your work."
+        checkLayout("the card", listOf(words, "Update now", "Later"))
+        assertTrue("nothing begins without a tap", begun.isEmpty() && opened.isEmpty())
+        tap("Later")
+        compose.waitForIdle()
+        assertEquals(0, count(words))
+        assertFalse("kept over a restart", desk().onFirstPage(UpdateStep.OFFER))
+        day++
+        assertTrue("back the next day", desk().onFirstPage(UpdateStep.OFFER))
+    }
+
+    @Test
+    fun onThisPhoneTheCardStaysAfterLaterInPlaceOfTheOldLine() {
+        val desk = desk().also { it.tap(UpdateTap.LATER) }
+        cockpit(desk, goTool = Tool.PHONE, updateNotice = line)
+        compose.onNodeWithText("A new version of the app is ready. The update keeps your sign-in and your work.").performScrollTo().assertIsDisplayed()
+        assertEquals(0, count(line))
+        assertEquals(0, count("Later"))
+        tap("Update now")
+        assertEquals(listOf("begun"), begun)
+    }
+
+    @Test
+    fun withoutTheOwnersSha256TodaysLineStaysAndNothingCanBeTapped() {
+        cockpit(desk(UpdateNews(null, line, page)), goTool = Tool.PHONE, updateNotice = line)
+        compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+        assertEquals(0, count("Update now"))
+    }
+
+    @Test
+    fun theBatteryCardAndTheUpdateStandUnderEachOther() {
+        displaySettings(app).edit(commit = true) { putBoolean(BatteryAsk.ASKED, true) }
+        cockpit(desk(), maker = Maker.XIAOMI)
+        for (text in listOf("Open this app's settings", "Update now")) compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theFirstTimeThePhonesOwnSettingIsOpenedByATapOnly() {
+        val desk = desk()
+        step(UpdateStep.ALLOW)
+        cockpit(desk)
+        assertEquals(0, count(UpdateWords.CANNOT_SWITCH))
+        tap("Open the phone's setting")
+        compose.waitForIdle()
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, opened.single().action)
+        assertEquals("package:${app.packageName}", opened.single().dataString)
+        // Back, and still off.
+        assertEquals(1, count(UpdateWords.CANNOT_SWITCH))
+        wanted()
+        desk.goOn()
+        assertEquals("back at the app it goes on by itself", listOf("begun"), begun)
+    }
+
+    @Test
+    fun mobileDataIsUsedOnlyAfterAYesAndWiFiIsWaitedFor() {
+        val desk = desk()
+        metered = true
+        wanted()
+        step(UpdateStep.ASK_DATA, 0, 162_000_000)
+        desk.goOn()
+        assertTrue("on mobile data nothing goes on by itself", begun.isEmpty())
+        desk.tap(UpdateTap.WIFI)
+        assertFalse(desk.onFirstPage(UpdateStep.ASK_DATA))
+        metered = false
+        desk.goOn()
+        assertEquals(listOf("begun"), begun)
+        assertTrue("it runs again: shown", desk.onFirstPage(UpdateStep.DOWNLOADING))
+        metered = true
+        desk.tap(UpdateTap.MOBILE)
+        assertEquals("begun mobile", begun.last())
+    }
+
+    @Test
+    fun whatWasBegunGoesOnButNotWithoutSignalNorTooSoonNorAfterStop() {
+        val desk = desk()
+        desk.goOn()
+        assertTrue("never begun", begun.isEmpty())
+        wanted()
+        Recover.known(false)
+        desk.goOn()
+        assertEquals("said, not tried", UpdateStep.LOST, AppUpdate.now.value.step)
+        assertTrue(begun.isEmpty())
+        Recover.known(true)
+        desk.goOn()
+        assertEquals(1, begun.size)
+        step(UpdateStep.TOO_MANY)
+        desk.goOn()
+        assertEquals("a full download page is left alone", 1, begun.size)
+        for (waits in listOf(UpdateStep.UNSENT, UpdateStep.ASKED, UpdateStep.CANCELLED, UpdateStep.BLOCKED, UpdateStep.FAILED, UpdateStep.NO_ROOM, UpdateStep.OTHER_KEY)) {
+            step(waits)
+            desk.goOn()
+            assertEquals("$waits is the person's to answer", 1, begun.size)
+        }
+        desk.tap(UpdateTap.STOP)
+        assertEquals(UpdateStep.OFFER, AppUpdate.now.value.step)
+        desk.goOn()
+        assertEquals("stopped", 1, begun.size)
+    }
+
+    @Test
+    fun unsentWorkIsLeftBehindOnlyByTheSecondUpdateNow() {
+        val desk = desk()
+        step(UpdateStep.UNSENT, waiting = 2)
+        desk.tap(UpdateTap.WAIT)
+        assertEquals("begun", begun.last())
+        desk.tap(UpdateTap.NOW)
+        assertEquals("begun anyway", begun.last())
+        step(UpdateStep.OFFER)
+        desk.tap(UpdateTap.NOW)
+        assertEquals("the first tap never skips it", "begun", begun.last())
+    }
+
+    @Test
+    fun androidsQuestionOpensOnGoOnOnlyAndAPhoneThatWouldNotOpenItSaysSo() {
+        val window = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        val desk = desk()
+        step(UpdateStep.ASKED, confirm = window)
+        cockpit(desk)
+        assertTrue(opened.isEmpty())
+        tap("Go on")
+        assertEquals(listOf(window), opened)
+        opens = false
+        tap("Go on")
+        compose.waitForIdle()
+        assertEquals(1, count("Android could not install the update. Nothing was changed."))
+        assertEquals(0, count(page))
+        // The second failure offers the page's address too, as text.
+        step(UpdateStep.ASKED, confirm = window)
+        desk.tap(UpdateTap.ANDROID)
+        compose.waitForIdle()
+        compose.onNodeWithText(page).performScrollTo().assertIsDisplayed()
+        assertFalse(compose.onNodeWithText(page).fetchSemanticsNode().config.contains(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun afterTheUpdateItIsSaidOnce() {
+        displaySettings(app).edit(commit = true) { putBoolean(AppUpdate.DONE, true) }
+        cockpit(desk(UpdateNews(null, null, null)))
+        compose.onNodeWithText("The app is updated. Your sign-in and your work are still here.").performScrollTo().assertIsDisplayed()
+        tap("OK")
+        compose.waitForIdle()
+        assertEquals(0, count("OK"))
+        assertFalse(desk(null).updated)
+    }
+
+    @Test
+    fun theRequiredPageHasUpdateNowOnlyAndNoWayAround() {
+        required(desk(UpdateNews(offer.copy(required = true), line, page)))
+        checkLayout("required", listOf("Update the app", "This version of the app is too old. Update it to go on. Your sign-in and your work stay on this phone.", "Update now"))
+        assertEquals("one thing to tap", 1, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+        tap("Update now")
+        assertEquals(listOf("begun"), begun)
+        step(UpdateStep.CANCELLED)
+        compose.waitForIdle()
+        assertEquals(1, count("The update was not installed."))
+        tap("Later")
+        compose.waitForIdle()
+        assertEquals("the page stays", 1, count("Update now"))
+    }
+
+    @Test
+    fun theRequiredPageWithoutAReleaseTheAppCanInstall() {
+        val desk = desk(UpdateNews(null, null, page))
+        required(desk)
+        assertEquals(1, count("This version of the app is too old, and the new one is not ready yet. Please ask your admin."))
+        assertEquals(0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+        compose.runOnIdle { desk.news = UpdateNews(null, line, page) }
+        compose.waitForIdle()
+        assertEquals("no sum: today's line", 1, count(line))
+        assertEquals(0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    /** Every step on both places, on a small phone. */
+    private fun walk(palette: Palette) {
+        val inApp = desk()
+        val old = desk(UpdateNews(offer.copy(required = true), line, page))
+        var page by mutableStateOf(false)
+        val actions = WelcomeActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            ErpTheme(palette) {
+                if (page) WelcomeScreen(Welcome.UpdateApp("1.0.1", "1.0.2"), WelcomeFacts("", LocalDateTime.of(2026, 12, 24, 9, 0), update = old), actions)
+                else PhoneScreen(PhoneCheck(emptyList(), usable = true), "Test Phone", "1.0.1", update = inApp)
+            }
+        }
+        inApp.tap(UpdateTap.SETTING) // the longest text of the setting's row
+        old.tap(UpdateTap.SETTING)
+        AppUpdate.notOpened(app)
+        AppUpdate.notOpened(app)
+        for (required in listOf(false, true)) {
+            compose.runOnIdle { page = required }
+            for (step in UpdateStep.entries) {
+                compose.runOnIdle { step(step, 45_000_000, 162_000_000, 2) }
+                compose.waitForIdle()
+                val said = (if (required) old else inApp).said(AppUpdate.now.value)!!
+                checkLayout("${palette.name} $step required=$required", said.lines + said.taps.map { it.label })
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h533dp", fontScale = 2f) fun everyStepOnASmallPhoneAtDoubleText() = walk(Palettes.LIGHT)
+
+    @Test @Config(qualifiers = "w320dp-h533dp", fontScale = 2f) fun everyStepOutdoorAtDoubleText() = walk(Palettes.OUTDOOR)
+
+    @Test fun everyStepInTheDarkLook() = walk(Palettes.DARK)
+
+    @Test @Config(qualifiers = "w1100dp-h800dp") fun everyStepOnATablet() = walk(Palettes.LIGHT)
+}

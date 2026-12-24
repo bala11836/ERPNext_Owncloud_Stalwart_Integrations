@@ -202,7 +202,37 @@ class AppUpdateTest {
         assertEquals(UpdateNow(UpdateStep.LOST, 1000), run(null, Phone()))
         assertEquals(SelfUpdate.RETRY_MS.sum(), waits.sum())
         assertArrayEquals(apk.copyOf(1000), file.readBytes())
-        assertTrue(AppUpdate.begun(app, offer))
+        // Cut in the middle and then no signal: said meanwhile, and at the end what is here of what there is.
+        val steps = mutableListOf<UpdateNow>()
+        AppUpdate.forget(app)
+        val end = Pretend(whole(cut = 1_500_000)).use { s -> run(s, Phone()) { s.close(); steps += AppUpdate.now.value } }
+        assertEquals(UpdateNow(UpdateStep.LOST, 1_500_000, size), end)
+        assertEquals(setOf(UpdateNow(UpdateStep.WAITING, 1_500_000, size)), steps.toSet())
+    }
+
+    private fun until(what: () -> Boolean) {
+        repeat(500) { if (what()) return; Thread.sleep(10) }
+        error("it did not come")
+    }
+
+    @Test
+    fun u11_whatThePersonBeganGoesOnByItselfUntilTheyStopIt() {
+        assertFalse(AppUpdate.wanted(app, offer))
+        AppUpdate.start(app, nowhere(), offer, none) // this pretend phone does not let the app install
+        until { AppUpdate.now.value.step == UpdateStep.ALLOW && !AppUpdate.busy }
+        assertTrue(AppUpdate.wanted(app, offer))
+        assertFalse("another release was not asked for", AppUpdate.wanted(app, offer.copy(sha256 = "e".repeat(64))))
+        // Closed in the middle, opened again without signal.
+        part(1000)
+        AppUpdate.now.value = UpdateNow(UpdateStep.OFFER)
+        AppUpdate.unfinished(app, offer)
+        assertEquals(UpdateNow(UpdateStep.LOST, 1000), AppUpdate.now.value)
+        AppUpdate.stop(app)
+        assertFalse(AppUpdate.wanted(app, offer))
+        assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
+        AppUpdate.unfinished(app, offer)
+        assertEquals("stopped: nothing is unfinished", UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
+        assertTrue("what came stays", file.exists())
     }
 
     @Test
@@ -334,7 +364,8 @@ class AppUpdateTest {
         )) {
             part(10)
             AppUpdate.answered(app, 7, status, null)
-            assertEquals("$status", UpdateNow(step), AppUpdate.now.value)
+            val need = if (step == UpdateStep.NO_ROOM) SelfUpdate.spaceNeeded(0, 10) else 0
+            assertEquals("$status", UpdateNow(step, total = need), AppUpdate.now.value)
             assertEquals("$status", step != UpdateStep.NOT_FOR_PHONE, file.exists())
         }
     }
@@ -356,6 +387,10 @@ class AppUpdateTest {
         part(10)
         UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         assertFalse(file.parentFile!!.exists())
+        assertTrue("said at the next opening", displaySettings(app).getBoolean(AppUpdate.DONE, false))
+        displaySettings(app).edit().clear().commit()
+        UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse("updated by hand: nothing to say", displaySettings(app).getBoolean(AppUpdate.DONE, false))
         assertEquals("not sent yet", kept.readText())
         assertEquals("b", settings.getString("a", null))
         kept.delete()
@@ -365,7 +400,7 @@ class AppUpdateTest {
     fun u28_thePersonStopsItAndWhatCameStays() {
         val phone = object : UpdatePhone by Phone() {
             var asked = 0
-            override fun free(dir: File) = Long.MAX_VALUE.also { if (asked++ == 1) AppUpdate.stop() } // at the first megabyte
+            override fun free(dir: File) = Long.MAX_VALUE.also { if (asked++ == 1) AppUpdate.stop(app) } // at the first megabyte
             override fun commit(app: Context, session: Int) = error("nothing may be installed")
         }
         Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.run(app, s.http, offer, none, phone = phone, pause = {})) }

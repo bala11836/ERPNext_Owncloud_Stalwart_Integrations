@@ -506,6 +506,23 @@ object SignIn {
         "6b84afbca833",
         // 23 Dec 2026 (additive): 015040a7ec2c, P364 (6b84afbca833) merged with P349 on P298 (#482 on #476, 329b15b3ff9e); both sides kept.
         "015040a7ec2c",
+        // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
+        // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
+        "e48a71ca195e", "43c4b34fe2cb",
+        // 0d1b73eaf3e8, P315 with `site` on `review_many` (mixed_sites), on his main 08b55513.
+        "0d1b73eaf3e8",
+        // 21 Dec 2026 (additive): e793d4c20318, P315 merged with the owner's main 8bcfa2bb (#447, #452 P313 72a591ce189d); both sides kept.
+        "e793d4c20318",
+        // 21 Dec 2026 (additive): 670cb2b9816b, the #457 review's review_many docstring on e793d4c20318.
+        "670cb2b9816b",
+        // 21 Dec 2026 (additive): af5aaa1d110a, P315 merged with the owner's main 6e64c2fc (#460 P316 b931936690b6); both sides kept.
+        "af5aaa1d110a",
+        // 22 Dec 2026 (additive): fc477f994ced, P315 (af5aaa1d110a) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "fc477f994ced",
+        // 22 Dec 2026 (additive): adeba4b6ab75, P315 (fc477f994ced) merged with the owner's main 2697ba4e (P352/P353, 38d2e50222a1); both sides kept.
+        "adeba4b6ab75",
+        // 23 Dec 2026 (additive): f23f9c9640d5, P315 (adeba4b6ab75) merged with P364 on P349 and P298 (#496, 015040a7ec2c); both sides kept.
+        "f23f9c9640d5",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -231,6 +231,18 @@ class MailLinkTest {
         assertFalse(mail.signedIn)
     }
 
+    /** A sign-out may first send what waits, for seconds: an answer that comes in that time is revoked, not kept. */
+    @Test
+    fun anAnswerThatComesWhileASignOutRunsIsRevoked() {
+        val mail = link()
+        var tell = {}
+        signsIn(mail) { _, back -> tell = mail.beforeSignOut(); back(back()) }
+        assertFalse(mail.signedIn)
+        assertEquals(listOf(MailSignIn.TOKEN, MailSignIn.REVOKE), net.forms.map { it.first })
+        tell() // nothing was kept when it was asked
+        assertEquals(2, net.forms.size)
+    }
+
     /** Everything of mail that is kept, sealed, as it lies on the phone. */
     private fun mailKept() = Safe(app, Safe.MAIL).let { safe -> safe.names().associateWith { safe.sealed(it) } }
 

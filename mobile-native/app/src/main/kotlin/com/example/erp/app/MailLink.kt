@@ -207,7 +207,7 @@ class MailLink(
 
     /** The mail server's word that this mail sign-in is not to be kept: dropped first, then revoked, best effort. */
     private fun dropped(mine: Int) {
-        val tell = beforeSignOut()
+        val tell = revokedLater()
         if (write(mine) { emptied(); true }) tell()
     }
 
@@ -350,8 +350,16 @@ class MailLink(
         return result
     }
 
-    /** Before the sign-out's wipe: what it returns runs after it, off the main thread (the renewal revoked, best effort). */
-    fun beforeSignOut(): () -> Unit {
+    /**
+     * Before the sign-out's wipe: what it returns runs after it, off the main thread (the renewal revoked, best effort).
+     * From here on an answer still on its way is not kept: the wipe can be seconds later, so the pair is revoked instead.
+     */
+    fun beforeSignOut(): () -> Unit = synchronized(MAIL_LOCK) {
+        generation++
+        revokedLater()
+    }
+
+    private fun revokedLater(): () -> Unit {
         val pair = Tokens.parse(safe.get(TOKENS))
         val http = http
         return { if (pair?.refresh != null && http != null) http.signInForm(MailSignIn.REVOKE, SignIn.form(MailSignIn.revokeForm(config, pair.refresh!!))) }

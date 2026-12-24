@@ -15656,6 +15656,7 @@ check themselves in keep their existing workflows.
   production release still has neither Chat nor Mail.
 - **Known limits:** a chat or mail sign-in that needs a page the app does not know stops with the sentence above. A person
   whose phone has no sign-in key of the app's own signs in to the ERP as before and reads that sentence for Chat and Mail.
+  When the chat service fails at a person's first chat sign-in, the app does not try again by itself: the same sentence.
 - **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
   `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
   `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.

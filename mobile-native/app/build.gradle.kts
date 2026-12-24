@@ -870,7 +870,12 @@ tasks.register("checkReleaseContents") {
         // P387, P392: a verified link opens the app for the ERP sign-in's return and an invitation, and for nothing else:
         // chat's and mail's returns are read inside the app, so no other app or page can hand it one.
         val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
-            .flatMap { f -> f.getElementsByTagName("data").let { d -> (0 until d.length).map { (d.item(it) as org.w3c.dom.Element).getAttributeNS(android, "path") } } }.toSet()
+            .flatMap { f ->
+                // Scheme, host and path stand in tags of their own; a filter without a path would open for the whole host.
+                f.getElementsByTagName("data").let { d -> (0 until d.length).map { d.item(it).attributes } }
+                    .flatMap { a -> (0 until a.length).map { a.item(it) } }.filter { it.localName.startsWith("path") }
+                    .map { if (it.localName == "path") it.nodeValue else "${it.localName} ${it.nodeValue}" }.ifEmpty { listOf("every path") }
+            }.toSet()
         check(returns == linkPaths) { "The release's verified links are $returns, not $linkPaths" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }

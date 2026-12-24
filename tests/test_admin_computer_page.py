@@ -94,6 +94,10 @@ class TheFiles(unittest.TestCase):
         self.assertEqual(re.findall(r'history\.\w+\([^)]*\)', JS), ["history.replaceState(null, '', location.pathname + location.search)"],
                          'the address is only made shorter')
 
+    def test_a_browser_that_kept_the_first_files_reads_the_new_ones(self):
+        self.assertIn('admin-computer.css?v=2', HTML)
+        self.assertIn('admin-computer.js?v=2', HTML)
+
     def test_nothing_comes_from_another_place(self):
         for text in (JS, CSS, HTML):
             self.assertEqual(re.findall(r'(?:https?:)?//[\w.-]+\.\w+[^\s\'"]*', text.replace('http://www.w3.org/2000/svg', '')), [])
@@ -172,7 +176,7 @@ class Node {
 let focused = null, now = 1e12, ticker = null;
 const heard = {}, calls = [];
 const location = {hash, pathname: '/admin-computer', search: ''}, history = {replaceState: (s, t, url) => { location.hash = ''; location.now = url; }};
-const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again', 'look'].map((n) => ['ac-' + n, new Node(n)]));
+const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again', 'look', 'console'].map((n) => ['ac-' + n, new Node(n)]));
 const main = fixed['ac-main'], root = new Node('html');
 const find = (test) => [...main.all()].find(test);
 const context = {
@@ -208,7 +212,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
     await settle();
     seen.push({say: fixed['ac-say'].textContent, main: main.textContent, tabs: !fixed['ac-tabs'].hidden, focus: focused && focused.textContent,
       buttons: [...main.all()].filter((x) => ['button', 'a'].includes(x.tag)).map((x) => x.textContent),
-      fields: [...main.all()].filter((x) => ['input', 'textarea'].includes(x.tag)).map((x) => x.value), address: location.now || null, look: root.attrs['data-look'] || '',
+      fields: [...main.all()].filter((x) => ['input', 'textarea'].includes(x.tag)).map((x) => x.value), address: location.now || null, look: root.attrs['data-look'] || '', back: !fixed['ac-console'].hidden,
       qr: [...main.all()].filter((x) => x.tag === 'img').map((x) => x.src), calls: calls.length});
   }
   process.stdout.write(JSON.stringify({seen, calls}), () => process.exit(0));
@@ -294,6 +298,11 @@ class TheScript(unittest.TestCase):
             self.assertEqual((seen['look'], seen['fields']), (wanted, ['20', '']))
         for hash in ('#exceptions/late_after/20/red', '#exceptions/late_after/dark', '#exceptions/late_after/20'):
             self.assertEqual(self.last([('wait', 1)], hash=hash)['look'], '', hash)
+
+    def test_the_way_back_to_the_console_is_only_for_who_came_from_it(self):
+        self.assertIn('href="/admin-console#/settings" hidden>', HTML)
+        for hash, back in (('', False), ('#exceptions/late_after/20', True), ('#exceptions/late_after/20/dark', True)):
+            self.assertEqual(self.last([('wait', 1)], hash=hash)['back'], back, hash)
 
     def test_the_admin_still_gives_the_reason_and_goes_back_to_the_list(self):
         at = '#exceptions/late_after/20'

@@ -358,6 +358,9 @@ class Gaps(unittest.TestCase):
         named = {doctype for doctype, _what, _why in console_history.GAPS}
         self.assertEqual(without, named | self.NO_ADMIN_FACT)
         self.assertEqual(named & self.NO_ADMIN_FACT, set())
+        # The one list no other page writes down: the page must not send anybody to a history that is not there.
+        self.assertEqual({doctype: why for doctype, _what, why in console_history.GAPS}['Response Rule'],
+                         'No history is kept. Only who changed it last can be seen, not what it was before.')
 
 
 if __name__ == '__main__':

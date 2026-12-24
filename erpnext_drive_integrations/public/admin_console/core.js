@@ -88,7 +88,7 @@
     return m ? `${m[3]}-${MONTHS[Number(m[2]) - 1]}-${m[1].slice(2)}${m[4] ? ' ' + m[4] : ''}` : String(text || '');
   }
   /** 150000 -> 1,50,000. What is not a number could not be read; it is never shown as 0. */
-  const number = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-IN') : SAY.failed);
+  const number = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-IN', {maximumFractionDigits: 20}) : SAY.failed);
 
   // ---------- the server ----------
   /** GET one whitelisted method. Rejects with an Error {message, code}: the server's own sentence and code when it gave

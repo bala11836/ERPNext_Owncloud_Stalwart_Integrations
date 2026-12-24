@@ -118,7 +118,7 @@ HARNESS = r"""
 const vm = require('vm'), fs = require('fs');
 const [given, ...scripts] = process.argv.slice(1);
 const {view, parts, answers, steps} = JSON.parse(given);
-let focused = null, brought = null;
+let focused = null, brought = null, look = '';
 class Text { constructor(text) { this.text = String(text); } get textContent() { return this.text; } }
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.parent = null; this.hidden = false; this.value = ''; this.className = ''; }
@@ -148,7 +148,7 @@ const el = (tag, props, ...children) => {
 const icon = (name) => el('svg', {name}), line = (name, words) => el('p', {}, icon(name), words);
 const button = (words, onclick) => el('button', {textContent: words, onclick});
 const state = (box, kind, {words, again} = {}) => box.replaceChildren(el('div', {}, '[' + kind + '] ' + words), ...(again ? [button('Try again', again)] : []));
-const AdminConsole = {el, icon, line, button, state, register: (name, v) => { views[name] = v; }, date: (t) => t, number: (n) => (typeof n === 'number' ? n.toLocaleString('en-IN') : 'Could not be read'),
+const AdminConsole = {look: () => look, el, icon, line, button, state, register: (name, v) => { views[name] = v; }, date: (t) => t, number: (n) => (typeof n === 'number' ? n.toLocaleString('en-IN') : 'Could not be read'),
   problem: (box, error, again) => state(box, error.code === 'not_allowed' ? 'refused' : 'failed', {words: error.message, again: error.code === 'not_allowed' ? null : again}),
   call: (method, args) => new Promise((done, stop) => {
     calls.push({method, args: args || {}});
@@ -172,6 +172,7 @@ const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setI
     if (what === 'tick') { const n = find((x) => x.tag === 'input' && x.type === 'checkbox' && x.value === a); n.checked = b; n.onchange({target: n}); }
     if (what === 'pick') find((x) => x.tag === 'input' && x.type === 'radio' && x.value === a).onchange();
     if (what === 'send') find((n) => n.tag === 'form').onsubmit({preventDefault() {}});
+    if (what === 'as') look = a;
     if (what === 'route') views[view].change(box, a);
     if (what === 'arrive') waiting.splice(a, 1)[0]();
     await settle();
@@ -367,6 +368,12 @@ class TheViews(unittest.TestCase):
             self.assertIn(words, seen[0]['text'])
         self.assertEqual([a['value'] for m, a in self.calls if m == IMPACT], ['150000', '150001'])
         self.assertEqual(seen[2]['went'], '/admin-computer#exceptions/most_hours/150001')
+
+    def test_the_look_goes_along_and_older_changes_of_a_setting_are_not_denied(self):
+        seen = self.one('late', ('press', 'More'), ('as', 'dark'), ('press', CHANGE), impact=[TOUCHED, dict(TOUCHED, after='16')],
+                        history=[dict(PAST, items=[], next='c1')])
+        self.assertEqual(seen[-1]['went'], '/admin-computer#exceptions/late/16/dark')
+        self.assertIn('No change found among the newest ones. There may be older ones.', seen[0]['text'])
 
     def test_the_history_with_change_back_only_where_the_server_offers_it(self):
         seen = self.run_view('history', ('press', 'People'), ('type', 'Search the history', ' block '), ('send',))

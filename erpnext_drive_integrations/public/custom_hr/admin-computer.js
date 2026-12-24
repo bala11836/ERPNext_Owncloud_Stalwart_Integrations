@@ -319,6 +319,8 @@
 
   for (const name of ['settings', 'people']) document.getElementById('ac-' + name).onclick = () => { tab = name; asked = null; load(); };
   document.getElementById('ac-again').onclick = load;
+  const back = document.getElementById('ac-console'); // only for somebody who came from the console: its own check may refuse others
+  if (back) back.hidden = !asked;
   if (choose) {
     choose.onchange = () => { if (choose.value) document.documentElement.setAttribute('data-look', choose.value); else document.documentElement.removeAttribute('data-look'); };
     choose.onchange();

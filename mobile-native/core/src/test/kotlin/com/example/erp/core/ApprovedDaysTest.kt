@@ -18,7 +18,7 @@ class ApprovedDaysTest {
 
     @Test
     fun cd1TheServerHasThem() {
-        for (c in listOf("6b6a70fde74a", "eb477a05ee6f")) assertTrue(c, ApprovedDays.server(c)) // P24's own, and merged with #457
+        for (c in listOf("6b6a70fde74a", "5d0e217dae26")) assertTrue(c, ApprovedDays.server(c)) // P24's own, and merged with #457
         assertFalse("#457 before P24", ApprovedDays.server("f23f9c9640d5"))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(ApprovedDays.CONTRACTS))
         assertTrue("newer: tried, the server decides", ApprovedDays.server("ffffffffffff"))
@@ -151,9 +151,11 @@ class ApprovedDaysTest {
 
     @Test
     fun cd8TheWorkersDay() {
-        // The server sends the worker no shift (API.md): nothing is said of it.
-        val answer = (base - "shift").mapValues { it.value.toString() } + ("state" to "Cancelled")
-        assertEquals("Site A \u00b7 $date", ApprovedDays.cancelledDay(answer)!!.line)
+        // The shift too: of two days of one date the worker reads which one HR cancelled.
+        val answer = base.mapValues { it.value.toString() } + ("state" to "Cancelled")
+        assertEquals("Site A \u00b7 $date \u00b7 Shift: Day Shift", ApprovedDays.cancelledDay(answer)!!.line)
+        assertEquals("Site A \u00b7 $date \u00b7 No shift recorded", ApprovedDays.cancelledDay(answer + ("shift" to null))!!.line)
+        assertEquals("a server that does not send it", "Site A \u00b7 $date", ApprovedDays.cancelledDay(answer - "shift")!!.line)
         assertNull("only while it is cancelled", ApprovedDays.cancelledDay(answer + ("state" to "Approved")))
         assertNull(ApprovedDays.cancelledDay(answer - "attendance_date"))
         val notice = InfoNotice("log/N1", "s", Approvals.ATTENDANCE, "FAE-1", Notices.DAY_CANCELLED, null)

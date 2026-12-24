@@ -593,8 +593,8 @@ fun ServerInboxScreen(
 }
 
 /**
- * P24: the one day HR cancelled, for its own worker (the server refuses anybody else): date, site, name and state. No photo
- * and no place. The notice counts as read once the day is on screen, so one opened without signal stays.
+ * P24: the one day HR cancelled, for its own worker (the server refuses anybody else): date, shift, site, name and state. No
+ * photo and no place. The notice counts as read once the day is on screen, so one opened without signal stays.
  */
 @Composable
 private fun CancelledDayPage(server: ServerInbox, notice: InfoNotice, onRead: () -> Unit, onBack: () -> Unit) {

@@ -1539,10 +1539,11 @@ class ServerInboxTest {
         waitFor("No connection")
         assertTrue("not read before it was seen", marked().isEmpty())
         cancelledReply = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "revision" to "4", "employee" to "E1", "employee_name" to "Worker One", "site" to "s1", "site_label" to "Site A",
-            "attendance_date" to "2026-11-30", "state" to "Cancelled"))
+            "attendance_date" to "2026-11-30", "shift" to "Night Shift", "state" to "Cancelled"))
         phoneBack()
         tap(com.example.erp.core.Notices.OPEN_DAY)
         waitFor("Worker One")
+        waitFor("Shift: Night Shift") // the owner, 24 December 2026: which of two days of one date it was
         // The notice's own sentence (the server says there whether it is now a Half Day), not the app's general one.
         waitFor("Sentence of log/N1")
         absent(com.example.erp.core.ApprovedDays.WORKER_LINE)

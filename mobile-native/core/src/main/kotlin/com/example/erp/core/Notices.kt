@@ -17,7 +17,7 @@ object Notices {
     const val READ = "erpnext_drive_integrations.team_tasks.inbox.read"
     const val HEADING = "For my information"
     const val OPEN = "Open the problem"
-    /** P24: the worker's notice of a day HR cancelled opens that one day (new text, for the owner to agree). */
+    /** P24: the worker's notice of a day HR cancelled opens that one day (agreed by the owner, 23 December 2026). */
     const val OPEN_DAY = "Open the day"
     const val READ_ALL = "Mark all as read"
     const val EACH = "Tap to see each one."

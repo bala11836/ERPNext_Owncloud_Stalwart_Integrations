@@ -245,7 +245,7 @@ the online face checks went, by day and site or one failed check at a time:
   **Cancelled** with its approval, photo and times kept, and a problem of kind **Approved day cancelled** is kept, already
   closed. In the app HR finds the day under **People in HR**, **Approved days**, by site and date: the list shows the worker, the site,
   the date, the shift and the state only (owner, 23 December 2026). A worker may have two approved days on one date, one for each shift, so the
-  day itself and the fingerprint question say the shift too. The worker's notice in **Inbox** opens that one day (**Open the day**), without the photo
+  day itself and the fingerprint question say the shift too. The worker's notice in **Inbox** opens that one day and its shift (**Open the day**), without the photo
   and the place. My attendance and My team say whether the day is not counted or is now a Half Day. The worker cannot be marked again from the site
   for that shift, and an older problem of the same entry no longer
   lets HR record that day. The worker, who marked the day and who approved it are told. The site's HR Exec and the HR

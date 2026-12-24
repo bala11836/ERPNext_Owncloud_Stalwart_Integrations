@@ -31,7 +31,7 @@ import java.time.LocalDate
  * |     |                       | the phone's clock ahead: the server's own sentence     |                                                |
  * | CD9 | a kept cancel ends    | too late, out of date, its signature lost: the outbox  | never "still approved" (after a lost answer    |
  * |     | without being taken   | names the cancel and when it was made ([told])         | nobody knows), never "approve again"           |
- * | CD8 | the worker's day      | the same without the shift, state Cancelled            | anything else: unreadable                      |
+ * | CD8 | the worker's day      | the same, its shift too, state Cancelled               | anything else: unreadable                      |
  * | CD11| a cancelled day in My | `half_day`: now a Half Day, or not counted             | not sent (an older server, an entry not mine   |
  * |     | attendance and My team|                                                        | to open), or null (marked by hand, corrected,  |
  * |     |                       |                                                        | a leave): only that HR changed the day         |
@@ -43,7 +43,7 @@ object ApprovedDays {
     const val CANCELLED_DAY = HR + "attendance_day_cancelled"
 
     /** CD1: P24's contract (23 December 2026). */
-    val CONTRACTS = setOf("6b6a70fde74a", "eb477a05ee6f")
+    val CONTRACTS = setOf("6b6a70fde74a", "5d0e217dae26")
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 
@@ -74,7 +74,7 @@ object ApprovedDays {
     const val TEAM_LINE = "HR changed this approved day. You have nothing to do."
     const val WORKER_LINE = "HR changed this approved day. If this is wrong, tell HR."
 
-    // CD10, CD11: new texts, for the owner to agree.
+    // CD10, CD11 (agreed by the owner, 24 December 2026).
     const val NO_SHIFT = "No shift recorded"
     const val TEAM_NOT_COUNTED = "HR cancelled this approved day. It is not counted. You have nothing to do."
     const val TEAM_HALF = "HR changed this day to a Half Day. You have nothing to do."

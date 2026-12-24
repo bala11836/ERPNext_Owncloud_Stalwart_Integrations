@@ -290,6 +290,7 @@ class SigningOutTest {
     fun p382_theAppAsksForAlertsAndSaysWhileTheyAreOff() {
         val alerts = android.Manifest.permission.POST_NOTIFICATIONS
         shadowOf(app).denyPermissions(alerts)
+        Session.back() // a "left at" of another class's clock would lock the app at its start
         signInAndOpen()
         val screen = screen()
         val activity = screen.get()
@@ -309,7 +310,7 @@ class SigningOutTest {
         answer(null) // dismissed
         assertFalse(shows(ALERT_PAGE_WHY))
         assertTrue("then the battery", shows(com.example.erp.core.BATTERY_ASK))
-        tap("OK")
+        compose.onNodeWithText("OK").performClick()
         screen.pause().resume()
         compose.waitUntil(10_000) { shows(ALERTS_OFF) }
         assertFalse(shows(ALERTS_OFF_PAGE))
@@ -318,7 +319,7 @@ class SigningOutTest {
         answer(android.content.pm.PackageManager.PERMISSION_DENIED)
         compose.waitUntil(10_000) { shows(ALERTS_OFF_PAGE) }
         tap("Open the phone's setting")
-        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, generateSequence { shadowOf(activity).nextStartedActivity }.last().action)
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, shadowOf(activity).nextStartedActivity.action) // the newest
         shadowOf(app).grantPermissions(alerts)
         screen.pause().stop().start().resume()
         compose.waitUntil(10_000) { !shows(ALERTS_OFF) }

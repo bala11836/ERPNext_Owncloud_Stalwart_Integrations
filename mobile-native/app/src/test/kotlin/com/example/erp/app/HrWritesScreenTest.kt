@@ -233,7 +233,7 @@ class HrWritesScreenTest {
         assertEquals(HrRequests.MAKE, ask.method)
         val payload = org.json.JSONObject(ask.args["payload"]!!)
         assertEquals(listOf("${today.minusDays(2)}", "${today.minusDays(1)}", "${today.minusDays(1)}"), listOf("from_date", "to_date", "half_day_date").map(payload::getString))
-        assertTrue(signed.last(), signed.last().endsWith(", ${MyHr.span(today.minusDays(2), today.minusDays(1))}."))
+        assertTrue(signed.last(), signed.last().contains(", ${MyHr.span(today.minusDays(2), today.minusDays(1))}. Reason: "))
     }
 
     /** P314: a shift without a last day picks one day, also ahead of today; "Has a last day" makes it a range. */
@@ -255,7 +255,7 @@ class HrWritesScreenTest {
         compose.waitUntil(WAIT_MS) { writes().isNotEmpty() }
         val payload = org.json.JSONObject(writes().single().args["payload"]!!)
         assertEquals(listOf("${today.plusDays(4)}", "${today.plusDays(9)}"), listOf("start_date", "end_date").map(payload::getString))
-        assertTrue(signed.last(), signed.last().endsWith(", ${MyHr.span(today.plusDays(4), today.plusDays(9))}."))
+        assertTrue(signed.last(), signed.last().contains(", ${MyHr.span(today.plusDays(4), today.plusDays(9))}. Reason: "))
     }
 
     @Test

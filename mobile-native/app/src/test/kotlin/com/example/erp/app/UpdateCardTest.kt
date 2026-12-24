@@ -99,6 +99,8 @@ class UpdateCardTest {
             }
         }
         compose.waitForIdle()
+        // Cockpit reads its lists first (another thread); its cards come after that.
+        if (goTool == null) compose.waitUntil(30_000) { UpdateTap.entries.any { count(it.label) > 0 } }
     }
 
     private fun required(desk: UpdateDesk?, palette: Palette = Palettes.LIGHT) {

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -440,17 +439,6 @@ private fun Reject(item: Item, trouble: String?, onBack: () -> Unit, onReject: (
         MainButton("Reject with your fingerprint", { onReject(Inbox.reason(quick, typed)) })
         OutlineButton("Do not reject", onBack)
     }
-}
-
-/** A day and a time, chosen with large plus and minus buttons that work with gloves. No limit on how far ahead. */
-@Composable
-internal fun Stepper(label: String, value: String, less: String, more: String, onLess: () -> Unit, onMore: () -> Unit) {
-    Text(label, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlineButton(less, onLess, Modifier.weight(1f))
-        OutlineButton(more, onMore, Modifier.weight(1f))
-    }
-    Text(value, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
 }
 
 @Composable

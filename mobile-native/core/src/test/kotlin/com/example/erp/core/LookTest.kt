@@ -16,6 +16,36 @@ class PaletteTest {
         assertEquals(Contrast.ratio(0x0D3B2E, 0xFFFFFF), Contrast.ratio(0xFFFFFF, 0x0D3B2E), 0.0)
     }
 
+    /**
+     * P314: the month grid's own pairs. A chosen day (words on the accent), today's ring and a chosen day's fill on the
+     * card and inside a range, the range's days (words on the highlight, its lines on it), a struck-through day (muted).
+     */
+    @Test
+    fun calendarPairs() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            assertTrue("${look.name}: a chosen day's number", Contrast.ratio(look.onAccent, look.accent) >= strong)
+            assertTrue("${look.name}: a chosen day on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
+            assertTrue("${look.name}: accent words (Today, the month title) on the card", Contrast.ratio(look.accent, look.surface) >= strong)
+            assertTrue("${look.name}: accent words in the summary block", Contrast.ratio(look.accent, look.soft) >= strong)
+            assertTrue("${look.name}: muted words in the summary block", Contrast.ratio(look.muted, look.soft) >= strong)
+            assertTrue("${look.name}: today's ring on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
+            assertTrue("${look.name}: today's ring inside a range", Contrast.ratio(look.accent, look.soft) >= 3.0)
+            assertTrue("${look.name}: a day inside a range", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: a range's lines", Contrast.ratio(look.line, look.soft) >= 3.0)
+            assertTrue("${look.name}: a day", Contrast.ratio(look.text, look.surface) >= strong)
+            assertTrue("${look.name}: a struck-through day and the weekday names", Contrast.ratio(look.muted, look.surface) >= strong)
+            assertTrue("${look.name}: a blocked day's number on its tile", Contrast.ratio(look.muted, look.track) >= strong)
+            assertTrue("${look.name}: a blocked day's dashed edge", Contrast.ratio(look.line, look.track) >= 3.0)
+            assertTrue("${look.name}: the month buttons' arrows", Contrast.ratio(look.text, look.track) >= strong)
+            assertTrue("${look.name}: a holiday mark on its badge", Contrast.ratio(look.warn, look.warnSoft) >= strong)
+            assertTrue("${look.name}: an earlier request's mark on its badge", Contrast.ratio(look.text, look.soft) >= strong)
+            assertTrue("${look.name}: the summary and month card edges on the sheet", Contrast.ratio(look.line, look.ground) >= 3.0)
+            assertTrue("${look.name}: the footer's top edge", Contrast.ratio(look.line, look.navSurface) >= 3.0)
+            assertTrue("${look.name}: the Outdoor rails and ring (black ink) on the highlight", look != Palettes.OUTDOOR || Contrast.ratio(look.text, look.soft) >= 3.0)
+        }
+    }
+
     /** Every text and status colour against every background it can sit on, in every look. */
     @Test
     fun everyLookIsReadable() {

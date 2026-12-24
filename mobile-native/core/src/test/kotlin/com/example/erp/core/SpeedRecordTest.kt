@@ -83,6 +83,28 @@ class SpeedRecordTest {
         assertEquals(SpeedRecord.LONGEST_MS, waited(ClockMark(Long.MAX_VALUE / 2, 100, 8), null))
     }
 
+    /** P336: an item tapped before the recording began gives no row, whatever the phone's clock did meanwhile. */
+    @Test
+    fun onlyAnItemTappedAfterTheRecordingBeganCounts() {
+        val began = ClockMark(100_000, 50_000, 7) // 100_000 by the server's clock
+        fun since(madeAt: Long, mark: ClockMark? = null, offsetS: Long? = null) = SpeedRecord.madeSince(item(id, madeAt, mark, offsetS), began)
+        assertTrue(since(100_001, offsetS = 0))
+        assertFalse("at that moment", since(100_000, offsetS = 0))
+        assertFalse(since(99_999, offsetS = 0))
+        assertFalse("tapped before, the phone's clock then an hour ahead", since(3_690_000, offsetS = -3_600))
+        assertTrue("tapped after, the phone's clock an hour behind", since(-3_490_000, offsetS = 3_600))
+        // Without the offset: the time since boot, from the tap (the clocks were noted 10 s after it).
+        fun marked(sinceBoot: Long, boot: Int = 7) = ClockMark(9_010_000, sinceBoot, boot)
+        assertTrue(since(9_000_000, marked(60_001)))
+        assertFalse("noted after, tapped before", since(9_000_000, marked(60_000)))
+        assertFalse("both must say so", since(9_000_000, marked(55_000), offsetS = 0))
+        assertFalse("restarted, and no offset: not to be told", since(9_000_000, marked(60_001, boot = 8)))
+        assertFalse("an unknown boot", SpeedRecord.madeSince(item(id, 9_000_000, marked(60_001, boot = -1)), began.copy(boot = -1)))
+        assertTrue("restarted, with the offset", since(9_000_000, marked(5, boot = 8), offsetS = 0))
+        assertFalse("neither", since(9_000_000))
+        assertFalse("the server's time was not known when it began", SpeedRecord.madeSince(item(id, 9_000_000, offsetS = 0), began.copy(wallMs = Long.MAX_VALUE)))
+    }
+
     @Test
     fun theNetworksBandsAndBars() {
         assertEquals(listOf("unknown", "under_1", "1_to_5", "5_to_20", "20_to_100", "over_100"), listOf(0, 999, 1_000, 19_999, 20_000, 100_000).map(SpeedRecord::band))

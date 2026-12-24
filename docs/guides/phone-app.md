@@ -266,12 +266,17 @@ For the first 3 months the release app sends the app team a report of its own st
   order: it keeps the reports.
 - **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
 - **The notice:** each person reads once, right after the sign-in and before the app's screens, what is sent, what is
-  blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). It is shown
+  blacked out, what can be in the pictures and whom to ask, and taps OK (the owner, 22 December 2026). Since 23
+  December 2026 it also says "Once a day it also sends how fast the app worked: which parts of the app you used, when, how
+  long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network
+  go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it."
+  (P336; the owner and the MD, 23 December 2026), so who tapped OK on the text before
+  sees it once more; until that new OK their phone reports go on as they read, and no speed is recorded. It is shown
   wherever reports are switched on, test build or not; only the title differs. After a sign-out it is shown again at the
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server
   asks (the older crash report, P150, is separate and still goes); the OK then sends what is kept. So a crash before a person's very first OK may go unreported. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below; nobody yet) it says
+  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below) it says
   "... to the app team, and once a day how fast it worked. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
   on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
@@ -285,13 +290,16 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
   each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
   only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
-- **Whose:** only after the person tapped OK on a notice that names it. Today's reports' notice does not yet, so nobody
-  is recorded (`Account.speedAllowed`); the owner and the MD decide the text and how it is asked. Another person signing
+- **Whose:** only after the person tapped OK on the reports' notice that names it (its text since 23 December 2026; an OK
+  on the one before allows none, `Account.speedAllowed`). From that OK on it is on while `speed_record` is yes for the
+  person, which is its default; nothing else switches it on. Nothing from before that is recorded: a call on its way
+  then, or a queue item tapped earlier, gives no record. With the setting on no at the OK and yes later, the recording
+  begins at the phone's next start without a new notice. Another person signing
   in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
   recorded or sent.
 - **Kept:** the records sealed with the reports' key, at most 1 MB; older than 7 days they are never sent and are deleted
   when the app next starts or writes; the oldest go first, and the next batch says how many. A small file beside them is
-  not sealed: a keyed hash of the person, a day and a count.
+  not sealed: a keyed hash of the person, a day, a count and when the recording began.
 - **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
   reports' own rules (a batch without an answer waits and goes again unchanged).
 - **Never in the way:** a call only hands its record over; a full queue or a fault of the recording loses records, never

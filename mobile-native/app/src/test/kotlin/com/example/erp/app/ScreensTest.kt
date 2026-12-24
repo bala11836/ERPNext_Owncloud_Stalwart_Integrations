@@ -406,6 +406,11 @@ class ScreensTest {
         tap("Check now") // the admin approved and the link came
         shown("Make your sign-in key")
         shown("The key is for name@example.com.")
+        // P386: the button and the phone's own box are named; nobody is told to touch a sensor before the box is there.
+        shown("1. Tap \"Make my key\" below.")
+        shown("Confirm with your finger. It opens a second time to sign you in.")
+        shown("Your key stays inside this phone and never leaves it.")
+        absent("sensor")
         tap("Make my key")
         shown("Signing you in")
         go(Situation.WAITING)
@@ -416,8 +421,12 @@ class ScreensTest {
         compose.onAllNodesWithContentDescription("Back").onLast().performClick()
         shown("Your phone becomes your key.")
         go(Situation.MAKE_LOCK)
+        shown("1. Tap \"Make my key\" below.")
+        shown("2. Your phone's fingerprint box will then pop up. Confirm once with your finger.")
+        absent("Touch the")
         tap("Make my key")
         shown("Welcome back")
+        shown("Tap \"Open with fingerprint\" below. Your phone's fingerprint box will then pop up.")
         shown("This phone's key belongs to name@example.com.")
         tap("Open with fingerprint") // the stand-in answers with a miss
         shown("3 tries left")

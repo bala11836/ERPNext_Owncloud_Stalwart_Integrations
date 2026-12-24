@@ -1,22 +1,20 @@
 /*
- * Visible cells: sheet and file keys, the same on a PC and a thin client (P275, owner, 16 December 2026).
+ * Visible cells: Alt with the sheet keys, the same on a PC and a thin client (P275, owner, 16 and 20 December 2026).
  *
- *   Alt+Home / Alt+End
- *               the previous / next sheet (hidden sheets skipped; nothing at the first or last sheet)
  *   Alt+PageUp / Alt+PageDown
- *               no longer switch sheets; the editor does nothing but tell the page it sits in (window.top) with
- *               {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}, for the file tabs of P277
+ *               ONLYOFFICE's own again: the previous / next sheet (owner, 20 December 2026, "all good. go with your
+ *               recommend"); only the release of Alt that follows is kept from the editor (no key tips)
  *   Alt+Up / Alt+Down
  *               ONLYOFFICE's own, untouched (drop-down list, pick from list, a column's filter on its heading); only
  *               the release of Alt that follows is kept from the editor, so its key tips do not cover what opened
  *   Ctrl+PageUp / Ctrl+PageDown
- *               unchanged (ONLYOFFICE's own sheet keys; in Chrome the browser keeps them for its tabs)
+ *               not touched here (the file tabs, P277, are given these keys outside this plugin)
  *
- * While a cell is being typed in, or another window of the editor has the keyboard, Alt+Home and Alt+End are left to
- * ONLYOFFICE. Chrome's own Alt+Home (its home page) does not happen: the key is stopped in the editor's page (checked
- * with real key presses in Chromium 156, 16 December 2026). It listens in the editor's page (only possible when the
- * plugin is installed on the document server and shares the editor's origin, like Alt+;). The decision (which key
- * does what) is pure and tested in tests/onlyoffice_visiblecells.test.js.
+ * Alt+Home / Alt+End (16 December 2026) are no longer ours: Chrome takes Alt+Home for its home page. Nothing is posted
+ * to the page around the editor any more. While a cell is being typed in, or another window of the editor has the
+ * keyboard, every key is left to ONLYOFFICE. It listens in the editor's page (only possible when the plugin is
+ * installed on the document server and shares the editor's origin, like Alt+;). The decision is pure and tested in
+ * tests/onlyoffice_visiblecells.test.js.
  */
 (function (root, factory) {
     var api = factory();
@@ -28,23 +26,11 @@
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
-    /** The message to the page around the editor (documented in docs/guides/visible-cells.md, section 5). */
-    var MESSAGE_SOURCE = 'cloud-editor-keys';
-
     function keyOf(event) {
         var key = event.key;
         var code = event.keyCode;
-        if (key === 'Home' || code === 36) {
-            return 'Home';
-        }
-        if (key === 'End' || code === 35) {
-            return 'End';
-        }
-        if (key === 'PageUp' || code === 33) {
-            return 'PageUp';
-        }
-        if (key === 'PageDown' || code === 34) {
-            return 'PageDown';
+        if (key === 'PageUp' || code === 33 || key === 'PageDown' || code === 34) {
+            return 'PageUpDown';
         }
         if (key === 'ArrowUp' || key === 'Up' || code === 38 || key === 'ArrowDown' || key === 'Down' || code === 40) {
             return 'UpDown';
@@ -53,38 +39,18 @@
     }
 
     /**
-     * What a key does: 'previousSheet', 'nextSheet', 'previousFile', 'nextFile', 'quiet' (the key goes on to
-     * ONLYOFFICE; only the release of Alt is kept from it) or null (left to ONLYOFFICE).
+     * What a key does: 'quiet' (the key goes on to ONLYOFFICE; only the release of Alt is kept from it) or null (left
+     * to ONLYOFFICE altogether). No key is taken from ONLYOFFICE.
      * state: { editing: a cell is being typed in or another editor window has the keyboard }
      */
     function decide(event, state) {
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
             return null;
         }
-        var key = keyOf(event);
-        if (key === 'PageUp') {
-            return 'previousFile';
-        }
-        if (key === 'PageDown') {
-            return 'nextFile';
-        }
-        if (!key || (state && state.editing)) {
+        if (!keyOf(event) || (state && state.editing)) {
             return null;
         }
-        if (key === 'UpDown') {
-            return 'quiet';
-        }
-        return key === 'Home' ? 'previousSheet' : 'nextSheet';
-    }
-
-    /** The next sheet to show from index `from`, skipping hidden ones; -1 when there is none that way. */
-    function nextSheet(from, count, step, isHidden) {
-        for (var i = from + step; i >= 0 && i < count; i += step) {
-            if (!isHidden(i)) {
-                return i;
-            }
-        }
-        return -1;
+        return 'quiet';
     }
 
     // ---- in the editor's page ----
@@ -104,23 +70,11 @@
         return (tag === 'INPUT' || tag === 'TEXTAREA' || (target && target.isContentEditable)) && target.id !== 'area_id';
     }
 
-    function showSheet(editor, step) {
-        var api = editor.Asc.editor;
-        var count = api.asc_getWorksheetsCount();
-        var index = nextSheet(api.asc_getActiveWorksheetIndex(), count, step, function (i) {
-            return api.asc_isWorksheetHidden(i);
-        });
-        if (index >= 0) {
-            api.asc_showWorksheet(index);
-        }
-    }
-
     /*
      * ONLYOFFICE shows its key tips (letters over the toolbar) when Alt is released with no other key seen in between.
-     * A key of ours is swallowed before ONLYOFFICE sees it, so the release of Alt that follows is swallowed too
-     * (found with real key presses, 16 December 2026: after Alt+; since P253, and over a filter window opened with
-     * Alt+Down, the key tips showed and the next letter typed went to them). After Alt+Up / Alt+Down, which go on to
-     * ONLYOFFICE, the release is kept from it as well.
+     * After Alt+; (swallowed before ONLYOFFICE sees it) and after Alt+Up / Alt+Down / Alt+PageUp / Alt+PageDown, which
+     * go on to ONLYOFFICE, the release of Alt is kept from it (found with real key presses, 16 December 2026: after
+     * Alt+; and over a filter window opened with Alt+Down, the key tips showed and the next letter typed went to them).
      */
     var ALT_HANDLED = '__visibleCellsAltHandled';
 
@@ -130,14 +84,6 @@
 
     function isAltRelease(event) {
         return event.key === 'Alt' || event.keyCode === 18;
-    }
-
-    function tellPage(editor, step) {
-        try {
-            editor.top.postMessage({ source: MESSAGE_SOURCE, type: 'file-tab', step: step }, '*');
-        } catch (e) {
-            // no page around the editor: nothing to tell
-        }
     }
 
     /**
@@ -152,25 +98,8 @@
             var name = decide(event, {
                 editing: (isEditing && isEditing()) || busyElsewhere(editor, event.target)
             });
-            if (!name) {
-                return;
-            }
-            markAltHandled(editor);
             if (name === 'quiet') {
-                return; // the key itself goes on to ONLYOFFICE
-            }
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            try {
-                if (name === 'previousSheet' || name === 'nextSheet') {
-                    showSheet(editor, name === 'nextSheet' ? 1 : -1);
-                } else {
-                    tellPage(editor, name === 'nextFile' ? 1 : -1);
-                }
-            } catch (e) {
-                if (editor.console) {
-                    editor.console.warn('Visible cells: sheet keys: ' + e);
-                }
+                markAltHandled(editor); // the key itself goes on to ONLYOFFICE
             }
         };
         var onAltDown = function (event) {
@@ -196,9 +125,7 @@
     }
 
     return {
-        MESSAGE_SOURCE: MESSAGE_SOURCE,
         decide: decide,
-        nextSheet: nextSheet,
         attach: attach,
         markAltHandled: markAltHandled
     };

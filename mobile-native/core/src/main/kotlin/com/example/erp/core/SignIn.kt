@@ -126,7 +126,7 @@ enum class SignInFailure(val sentence: String) {
     /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
     TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect to the internet. The app tries again by itself."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -213,6 +213,8 @@ data class SignedIn(
     val officeMailbox: String? = null,
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
+    /** P349: the server offers the person's own face for the check-in hint (`own_face`); null on a server without it. */
+    val ownFace: OwnFace.Offer? = null,
 ) {
     /**
      * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
@@ -266,8 +268,13 @@ sealed interface Door {
 
     data class Update(val have: String, val need: String) : Door
 
-    /** Signed in, but the app cannot go on. */
-    data class Stuck(val sentence: String, val retry: Boolean) : Door
+    /**
+     * Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's
+     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): no answer or a server failure (5xx),
+     * also past the offline hours; any other stuck start (a gateway's 403, a refused safe connection, a paused app) keeps
+     * Recovery's pace.
+     */
+    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false, val quick: Boolean = false) : Door
 }
 
 object SignIn {
@@ -408,6 +415,114 @@ object SignIn {
         "3e67820e6eab",
         // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
         "272004e00d84",
+        // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
+        // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
+        // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
+        // 19 Dec 2026: 84283ae39460, #391 with the owner's main b75b0c49 (#361 P238, #393) merged in; additive, both sides kept.
+        // 20 Dec 2026 (additive): fc2bda881496, #391 (HR's requests) merged with the owner's main 6621fdd9; both sides kept.
+        "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
+        // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
+        "16a549d1e82a",
+        // P291 (#419), the approver's role, on #391: 0fa4b2bb04ff (18 Dec 2026); 2f58301064fe (19 Dec 2026, on #391 at e03bffd5).
+        // 20 Dec 2026 (additive): c6c9bc675119, P291 (#419) on #391 at faacd011 (the owner's main 6621fdd9); both sides kept.
+        "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
+        // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
+        "020a21ee72f5",
+        // 20 Dec 2026 (additive): 45c1662f4a50, P310: the task calls read the setting tasks_soon_days; nothing else changes.
+        "45c1662f4a50",
+        // 20 Dec 2026 (additive): 6fb98e0d2abf, P310 merged with the owner's main 2f9786dc; both sides kept.
+        "6fb98e0d2abf",
+        // 20 Dec 2026 (additive): 274a0b14753c, P310 merged with the owner's main 83b6feab (272004e00d84); both sides kept.
+        "274a0b14753c",
+        // 20 Dec 2026 (additive): 3318ed07602a, P310 merged with the owner's main 399fd2dd (020a21ee72f5); both sides kept.
+        "3318ed07602a",
+        // 20 Dec 2026 (additive): cd5d3d2ab7ee, P316: `review` / `review_many` take an optional `cause` with Reject, and `attendance_exception_review` a tapped `action_choice` (it replaced the unreleased 431c959f3c90).
+        "cd5d3d2ab7ee",
+        // 20 Dec 2026 (additive): 8e95269e8bd6, P316 merged with the owner's main 08b55513; both sides kept.
+        "8e95269e8bd6",
+        // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
+        "2d87382645f9",
+        // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
+        "fe2180b24980",
+        // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
+        "1311a1388d16",
+        // 21 Dec 2026 (additive): 1c7fd88a7909, P310 merged with the owner's main e72aa193 (1311a1388d16); both sides kept.
+        "1c7fd88a7909",
+        // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
+        "6798e23f5201",
+        // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
+        // 21 Dec 2026 (additive): b1d0ba18307e, P313 on the owner's main 08b55513; both sides kept.
+        "490ec160f0ec", "b1d0ba18307e",
+        // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
+        "72a591ce189d",
+        // 21 Dec 2026 (additive): bfb2db5c9d8d, P310 merged with the owner's main 8bcfa2bb (72a591ce189d); both sides kept.
+        "bfb2db5c9d8d",
+        // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
+        "b931936690b6",
+        // 21 Dec 2026 (additive): 0286ab0788c0, P352/P353: `register_device` answers `waiting` (a count); the app reads its Inbox again.
+        "0286ab0788c0",
+        // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
+        "cf96263c3e3f", "98e28489cc68",
+        // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
+        "6dbc54010b83",
+        // 21 Dec 2026, P298 after the Opus review (additive): 21970997e75f, `site_map` URL-encodes the site in its `url`.
+        "21970997e75f",
+        // 21 Dec 2026 (additive): 3140ae79b584, P298 merged with the owner's main 6e7fe5b7 (b931936690b6); both sides kept.
+        "3140ae79b584",
+        // 21 Dec 2026 (additive): 18bc581c5304, then `site_map_file` answers with no-store and nosniff.
+        "18bc581c5304",
+        // 21 Dec 2026 (additive): 5612f99a564c, then the site map upload only from the private side (Opus review).
+        "5612f99a564c",
+        // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
+        "dc89fc661a31",
+        // 22 Dec 2026 (additive): e3f44921a022, P331 (98e28489cc68) merged with the owner's main 9fdbc5a1 (P310, dc89fc661a31); both sides kept.
+        "e3f44921a022",
+        // 22 Dec 2026 (additive): 95a2582b83b6, P298 (5612f99a564c) merged with the owner's main 9fdbc5a1 (dc89fc661a31); both sides kept.
+        "95a2582b83b6",
+        // 22 Dec 2026 (additive): 29eb5338091d, then `propose_drawn` refuses over the corner cap first (the owner's review).
+        "29eb5338091d",
+        // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
+        "b71032abb88e",
+        // 22 Dec 2026 (additive): 132a8f3b2130, P298 (b71032abb88e) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "132a8f3b2130",
+        // 22 Dec 2026 (additive): 253800c10e1c, P298: corners nested too deep refused, a drawing's own largest area (also in `decide_zone`).
+        "253800c10e1c",
+        // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "38d2e50222a1",
+        // 22 Dec 2026 (additive): d9f69f66ef7c, P298 (253800c10e1c) merged with the owner's main 73357ddca (P352/P353, 38d2e50222a1); both sides kept.
+        "d9f69f66ef7c",
+        // 21 Dec 2026 (additive): cbed8e6f3223, P349 on the owner's main 33a98440: the `own_face` call and bootstrap's `own_face` offer.
+        "cbed8e6f3223",
+        // 22 Dec 2026 (additive): a425e6c41bbe, P349 (cbed8e6f3223) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "a425e6c41bbe",
+        // 22 Dec 2026 (additive): dd07727b38fe, P349 (a425e6c41bbe) merged with the owner's main cca79145 (P352/P353, 38d2e50222a1); both sides kept.
+        "dd07727b38fe",
+        // 23 Dec 2026 (additive): 329b15b3ff9e, P349 (dd07727b38fe) merged with P298 (#476, d9f69f66ef7c); both sides kept.
+        "329b15b3ff9e",
+        // 22 Dec 2026 (additive): 89153dbb3a2b, P364's server part (admin work on a computer) on the owner's main a240569d (e3f44921a022).
+        "89153dbb3a2b",
+        // 22 Dec 2026 (additive): 6b84afbca833, P364's server part (89153dbb3a2b) merged with the owner's main 1385ee8a (P352/P353, 38d2e50222a1); both sides kept.
+        "6b84afbca833",
+        // 23 Dec 2026 (additive): 015040a7ec2c, P364 (6b84afbca833) merged with P349 on P298 (#482 on #476, 329b15b3ff9e); both sides kept.
+        "015040a7ec2c",
+        // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
+        // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
+        "e48a71ca195e", "43c4b34fe2cb",
+        // 0d1b73eaf3e8, P315 with `site` on `review_many` (mixed_sites), on his main 08b55513.
+        "0d1b73eaf3e8",
+        // 21 Dec 2026 (additive): e793d4c20318, P315 merged with the owner's main 8bcfa2bb (#447, #452 P313 72a591ce189d); both sides kept.
+        "e793d4c20318",
+        // 21 Dec 2026 (additive): 670cb2b9816b, the #457 review's review_many docstring on e793d4c20318.
+        "670cb2b9816b",
+        // 21 Dec 2026 (additive): af5aaa1d110a, P315 merged with the owner's main 6e64c2fc (#460 P316 b931936690b6); both sides kept.
+        "af5aaa1d110a",
+        // 22 Dec 2026 (additive): fc477f994ced, P315 (af5aaa1d110a) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "fc477f994ced",
+        // 22 Dec 2026 (additive): adeba4b6ab75, P315 (fc477f994ced) merged with the owner's main 2697ba4e (P352/P353, 38d2e50222a1); both sides kept.
+        "adeba4b6ab75",
+        // 23 Dec 2026 (additive): f23f9c9640d5, P315 (adeba4b6ab75) merged with P364 on P349 and P298 (#496, 015040a7ec2c); both sides kept.
+        "f23f9c9640d5",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -547,14 +662,21 @@ object SignIn {
     /**
      * True when the download page offers a release newer than this app (P142 `latest_app_version`). A release that is
      * not `number.number.number` (a build mark after "+" or "-" aside), or an app version that cannot be read: false,
-     * so a mistyped release never nags anyone.
+     * so a mistyped release never nags anyone. Two test builds of the same release (`-test.<number>`, the build's
+     * erpVersionCode) are told apart by that number; a test build is never offered to a release or the other way round.
      */
     fun newerRelease(appVersion: String, latest: String?): Boolean {
         val offered = version(latest?.substringBefore("+")?.substringBefore("-")) ?: return false
         val have = version(appVersion.substringBefore("+").substringBefore("-")) ?: return false
         for (i in 0..2) if (have[i] != offered[i]) return have[i] < offered[i]
-        return false
+        val testHave = testNumber(appVersion) ?: return false
+        val testOffered = testNumber(latest) ?: return false
+        return testHave < testOffered
     }
+
+    /** The number of a test build's name (`1.0.0-test.<number>`, a build mark after "+" aside), or null. */
+    private fun testNumber(name: String?): Long? =
+        name?.substringBefore("+")?.let { Regex("""\d+\.\d+\.\d+-test\.(\d{1,10})""").matchEntire(it) }?.groupValues?.get(1)?.toLong()
 
     /**
      * The update line (P142, P143): only when the server offers a newer release. The download page's address is shown
@@ -664,6 +786,7 @@ object SignIn {
             mailboxes = texts(answer["mailboxes"]), officeMailbox = text("office_mailbox"),
             // A number, or the number as text (the connection hands every field on as text).
             settingsVersion = (answer["settings_version"] as? Number)?.toInt() ?: text("settings_version")?.toIntOrNull(),
+            ownFace = OwnFace.offer(answer["own_face"]),
         )
         @Suppress("UNCHECKED_CAST")
         val sent = (answer["settings"] as? Map<String, Any?>).orEmpty()

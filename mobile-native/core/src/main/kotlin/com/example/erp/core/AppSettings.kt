@@ -82,7 +82,7 @@ package com.example.erp.core
  * | B60 | key_unused_days                  | 7                  | 14          | 1, 90           | 0 → 1, 91 → 90 | "7"       |
  * | B61 | auto_check_out_hours             | 12                 | 10          | 1, 24           | 0, 25         | "12"       |
  * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
- * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
+ * | B63 | date_format                      | dd-MMM-yy          | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
  * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
  * | B65 | same_network_rule                | no                 | yes         | 1               | 2             | "nein"     |
  * | B66 | same_network_check_minutes       | 15                 | 20          | 15, 30          | 14, 31        | "15"       |
@@ -98,19 +98,29 @@ package com.example.erp.core
  * | B76 | fence_times                      | no                 | yes         | 1               | 2             | "nein"     |
  * | B77 | fence_shift_margin_minutes       | 30                 | 60          | 0, 180          | -1, 181       | "30"       |
  * | B78 | fence_keep_days                  | 45                 | 30          | 1, 90           | 0, 91         | "45"       |
+ * | B83 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
+ * | B84 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
+ * | B85 | speed_record                     | no                 | yes         | 1               | 2             | "nein"     |
+ * | B79 | boundary_corner_points           | yes                | no          | 0               | 2             | "nein"     |
+ * | B80 | boundary_corner_offset_max_m     | 50                 | 30          | 5, 100          | 4, 101        | "50"       |
+ * | B81 | boundary_corner_offset_manual_max_m | 15              | 10          | 5, 30           | 4, 31         | "15"       |
+ * | B82 | boundary_corner_min_stood        | 3                  | 5           | 3, 20           | 2, 21         | "3"        |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
- * `mail_company_domains`, left out while empty. The face decimals (`match_line`, `match_margin`, `resembles_floor`)
- * and the server-only numbers are not read here (P4). `location_max_age_minutes`: a fresh place before every capture;
+ * `mail_company_domains`, left out while empty. The server-only numbers are not read here (P4). B83, B84 (P310,
+ * proposal 9 phase 1): values the phone and the server each held before, now read from the server's one setting.
+ * `location_max_age_minutes`: a fresh place before every capture;
  * `photo_max_side_px`: every photo's long side; `key_unused_days`: sign in again after that long unused (owner-only;
  * a number outside 1 to 90 is the nearest limit); `date_format`, `time_format`: `Format`; `auto_check_out_hours` and
  * `trace_visible_to` are the server's, shown only. `same_network_rule` and `same_network_check_minutes` (round 8): while
  * the rule is on, the key phone sends `phone_heartbeat` that often (`Heartbeat`).
  *
- * The face rows are the server's own names (P155; the owner, #225, 1 December 2026; API.md "What every answer to a phone
- * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
- * `parse`. ponytail: the app does not read the face download yet (#218), so the defaults hold until it does.
+ * The face rows (B23, B53 to B57, B84) are the server's own names (P155; the owner, #225, 1 December 2026; API.md
+ * "What every answer to a phone carries"): the server sends them in `bootstrap.settings` (with the other face numbers,
+ * under their own names) and in the face download's `limits`; this `parse` reads them from `bootstrap.settings`. The
+ * face engine's match line, margin, floor and re-registration numbers are not read here but from the stored face
+ * download (core `FaceNumbers`, P310), never looser than before P310.
  * `days_without_sync_stop` stops ALL team marking, at every site, by face and by hand (a sync is
  * `face_sync` with `complete: true`). `failed_checks_mark_by_hand` counts per capture session, with no minutes
  * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
@@ -298,6 +308,13 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val fenceTimes: Boolean get() = this[FENCE_TIMES]
     val fenceShiftMarginMinutes: Int get() = this[FENCE_SHIFT_MARGIN_MINUTES]
     val fenceKeepDays: Int get() = this[FENCE_KEEP_DAYS]
+    val tasksSoonDays: Int get() = this[TASKS_SOON_DAYS]
+    val faceCountWindowDays: Int get() = this[FACE_COUNT_WINDOW_DAYS]
+    val speedRecord: Boolean get() = this[SPEED_RECORD]
+    val boundaryCornerPoints: Boolean get() = this[BOUNDARY_CORNER_POINTS]
+    val boundaryCornerOffsetMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MAX_M]
+    val boundaryCornerOffsetManualMaxM: Int get() = this[BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M]
+    val boundaryCornerMinStood: Int get() = this[BOUNDARY_CORNER_MIN_STOOD]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -350,8 +367,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val KEY_UNUSED_DAYS = Whole("key_unused_days", "B60", "Sign in again after the app was not opened for", 7, 1, 90, "days", toNearestLimit = true)
         val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the company system's)", 12, 1, 24, "hours")
         val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the company system's)", "admin", listOf("admin", "all"))
-        val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
-        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
+        val DATE_FORMATS = listOf("dd-MMM-yy", "d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
+        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "dd-MMM-yy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
         /** The owner's switch (round 8): an own check-in without signal is kept on the phone and sent later (core `Outbox`). */
         val CHECK_IN_OFFLINE_ALLOWED = YesNo("check_in_offline_allowed", "B67", "Own check-in without signal, kept on the phone and sent later", true)
@@ -404,6 +421,25 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val FENCE_TIMES = YesNo("fence_times", "B76", "Site entry and exit times for a missed check-in", false)
         val FENCE_SHIFT_MARGIN_MINUTES = Whole("fence_shift_margin_minutes", "B77", "Site entry and exit times are recorded before and after a shift for", 30, 0, 180, "minutes")
         val FENCE_KEEP_DAYS = Whole("fence_keep_days", "B78", "Site entry and exit times are kept for", 45, 1, 90, "days")
+        // P310 (proposal 9, phase 1): one setting on the server for each value the phone held a copy of; ranges as the server's.
+        val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B83", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
+        val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B84", "Faces: days hand marks are counted over", 7, 7, 30, "days")
+
+        /** B85 (P336, owner only; the server's default is yes): this person's phone records its own call times. A server that does not send it takes none: no. */
+        val SPEED_RECORD = YesNo("speed_record", "B85", "This phone records how fast the app works", false)
+
+        /**
+         * B79, B80 (P302, owner and MD, 19 Dec 2026): a site's edge recorded by tapping its corners (core BoundaryWalk
+         * W27), and the longest typed distance to a corner nobody can reach (W29). The server refuses either way.
+         */
+        val BOUNDARY_CORNER_POINTS = YesNo("boundary_corner_points", "B79", "Site edges may be recorded by tapping the corners", true)
+        val BOUNDARY_CORNER_OFFSET_MAX_M = Whole("boundary_corner_offset_max_m", "B80", "Longest typed distance from where one stands to a corner", 50, 5, 100, "m")
+
+        /** B81 (P302, the owner's agent): with a direction picked by hand (about 22 degrees either way), only this far. */
+        val BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M = Whole("boundary_corner_offset_manual_max_m", "B81", "Longest typed distance to a corner without the compass", 15, 5, 30, "m")
+
+        /** B82 (P302, #430): a corner walk needs this many corners stood on; typed ones do not count (the server refuses too). */
+        val BOUNDARY_CORNER_MIN_STOOD = Whole("boundary_corner_min_stood", "B82", "Fewest corners stood on in a corner walk", 3, 3, 20, "corners")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
@@ -419,6 +455,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
             PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS, HR_ATTENDANCE_ON_PHONE,
             FENCE_TIMES, FENCE_SHIFT_MARGIN_MINUTES, FENCE_KEEP_DAYS,
+            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS, SPEED_RECORD,
+            BOUNDARY_CORNER_POINTS, BOUNDARY_CORNER_OFFSET_MAX_M, BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M, BOUNDARY_CORNER_MIN_STOOD,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

@@ -7,7 +7,7 @@ import java.time.LocalDateTime
  * P159): a worker's first team (`Setup`) or a change of team (`Change`), asked by the project's HR Exec, the HR Head or
  * the admin, decided by whom the approval screen names, never by the person who asked. Read with `team_requests`
  * (Pending, those the person may see) and decided with `team_request_decide`, a signed decision (SignedDecision SD1,
- * Outbox C18: only online, never queued by the app's own hand). The server's `waiting` does not list team requests
+ * Outbox C18: kept and sent again by itself like every signed decision, SD6). The server's `waiting` does not list team requests
  * today, so Inbox reads `team_requests` beside it and lists those with `can_decide` (server need T1 in the README).
  *
  * Path table (one test per row in TeamDecisionsTest):
@@ -158,11 +158,9 @@ object TeamDecisions {
     /** T7: why a remark cannot go; null when it can. */
     fun remarkProblem(remark: String): String? = if (remark.trim().length > Attendance.MAX_REMARKS) "At most 2,000 characters." else null
 
-    private const val REMARK_SHOWN = 60
-
     /** T5: exactly what the fingerprint signs. */
     fun question(approve: Boolean, r: PendingTeamRequest, siteLabel: String?, remark: String): String {
-        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+        val said = Approvals.shownRemark(remark)
         return (if (approve) "Approve " else "Reject ") + (if (r.change) "team change: " else "first team: ") +
             listOfNotNull(Inbox.short(r.employeeName), siteLabel?.let(Inbox::short), r.newLead?.let { "new team lead " + Inbox.short(it) }).joinToString(", ") +
             (if (said.isNotEmpty()) ". Remark: $said" else "")

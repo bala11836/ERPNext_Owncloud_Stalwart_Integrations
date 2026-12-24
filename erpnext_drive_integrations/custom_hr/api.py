@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, computer_changes, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, site_zones, teams
 
 
 def data(value):
@@ -76,11 +76,14 @@ def bootstrap():
             shifts=service.site_shifts(doc)))
     # P288: whether this person's key phone notes site entries and exits (switch, own check-in, agreement version 6).
     from erpnext_drive_integrations.custom_hr import fence_times
+    from erpnext_drive_integrations.custom_hr import own_face
     # P284: the person's sign-in username (the phone key's user name at the sign-in service), so the app tells the
     # same person from a different one; None until their next sign-in through the sign-in service.
     from erpnext_drive_integrations.portal.signin_name import signin_user
     return dict(user=user,signin_user=signin_user(user),full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         fence_times=fence_times.applies(user),
+        # P349: the own-face hint's consent sentence and version while the owner's switch is on; else None.
+        own_face=own_face.offer(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
@@ -88,6 +91,8 @@ def bootstrap():
         # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
         contract=contract.FINGERPRINT,
         minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')),
+        # P298: this server takes a zone drawn on the map; the shape limits the phone checks before signing.
+        drawn_zones=site_zones.drawn_capability(),
         # P141, P142, P143, M3: the settings with their version, the name, roles and role word, the current release and
         # the download page, and the person's mailboxes.
         **app_start.extras(user,employee,approver=bool(approving),supervisor=bool(supervising),
@@ -230,6 +235,8 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'photo',  # P315: read only for the `has_photo` flag below; the file path is never sent
+        'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -239,6 +246,7 @@ def approvals(site,shift=None):
         service.with_names(docs, field, cache=people)
     for doc in docs:
         doc.can_review = can_review(doc, user)
+        doc['has_photo'] = bool(doc.pop('photo', None))  # P315 (owner): a photo flag per row, never thumbnails
     return docs
 
 
@@ -313,9 +321,12 @@ def submit(name, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name,
-                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
+def review(name, decision, remarks='', revision=None, request_id=None, cause=None):
+    # P316: the cause joins what was sent only when given, so a request kept from before keeps its fingerprint.
+    return request_log.once('review', request_id,
+                            lambda: service.review_entry(name, decision, remarks, revision, cause=cause), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision,
+                                         **({'cause': cause} if cause else {})))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -331,9 +342,20 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision, remarks='', request_id=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks),
-                            content=dict(names=data(names), decision=decision, remarks=remarks))
+def review_many(names, decision=None, remarks='', request_id=None, cause=None, site=None):
+    """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
+    `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
+    2026): the list is of that site only; an entry of another site that the caller may approve refuses the whole call
+    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review). P316: `cause`, only with
+    Reject, answers every rejection's exception."""
+    content = dict(names=data(names), decision=decision, remarks=remarks)
+    if cause:
+        content['cause'] = cause  # P316: only when given, so a request kept from before keeps its fingerprint
+    if site:
+        content['site'] = site  # only when sent: an older app's request is the same as before
+    return request_log.once('review_many', request_id,
+                            lambda: service.review_many(data(names), decision, remarks, cause=cause, site=site),
+                            content=content)
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
@@ -350,13 +372,15 @@ def attendance_exception_detail(name):
 
 @frappe.whitelist(methods=['POST'])
 def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
-                                attendance_record=None, correction_reason=None):
+                                attendance_record=None, correction_reason=None, action_choice=None):
+    # P316: the tapped choice joins what was sent only when given, so a request kept from before keeps its fingerprint.
     return request_log.once('attendance_exception_review', request_id,
                             lambda: attendance_exception.review(name, cause, action_taken, state, revision,
-                                                                attendance_record, correction_reason),
+                                                                attendance_record, correction_reason, action_choice),
                             content=dict(name=name, cause=cause, action_taken=action_taken, state=state,
                                          revision=revision, attendance_record=attendance_record,
-                                         correction_reason=correction_reason))
+                                         correction_reason=correction_reason,
+                                         **({'action_choice': action_choice} if action_choice else {})))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -973,17 +997,84 @@ def admin_settings(page=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def admin_setting_set(page, key, value=None, reason=None, request_id=None, before=None):
+def admin_setting_set(page, key, value=None, reason=None, request_id=None, before=None, computer_request=None):
     """The admin changes one setting (`page`, `key`, `value`; empty means the default), with a `reason`, through the
     page's own checks; `before` (the value as read, as text) when sent must still be the stored one. Answers `code`
     `done`, `page`, `key`, `value`. On the admin's key phone; a security setting by the owner only. Refusals:
     not_allowed, reason_needed, page_unknown, setting_unknown, owner_only, setting_invalid, stale_decision, phone_only,
-    no_check_in, away_today, key_suspended."""
+    no_check_in, away_today, key_suspended. `computer_request` (P364): the ID scanned from the admin's computer; only
+    exactly that waiting change is then saved, once (`computer_changes.confirm`). Refusals then also: change_gone,
+    change_not_yours, change_mismatch, computer_signed_out, signature_needed, not_saved."""
     from erpnext_drive_integrations.custom_hr import admin_phone
     require_user()
+    if computer_request is not None:
+        return request_log.once(
+            'admin_setting_set', request_id,
+            lambda: computer_changes.confirm(computer_request, page, key, value, reason, before),
+            content=dict(page=page, key=key, value=value, reason=reason, before=before,
+                         computer_request=computer_request))
     return request_log.once('admin_setting_set', request_id,
                             lambda: admin_phone.change_setting(page, key, value, reason, before),
                             content=dict(page=page, key=key, value=value, reason=reason, before=before))
+
+
+# Admin work on a computer, confirmed on the key phone (P364): see computer_changes.py. None of these saves a setting.
+@frappe.whitelist(methods=['GET'])
+def computer_list(list_name, page=None, search=None):
+    """For the admin's computer, read only: `settings` (`pages` as `admin_settings`; `page` optional; `may_change` false
+    for every security setting) or `people` (as `admin_users`; `search`). Refusals: computer_only, sign_in_again,
+    not_allowed, list_unknown, page_unknown."""
+    require_user()
+    return computer_changes.lists(list_name, page, search)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(60, 'POST')
+def computer_change_start(page, key, value=None, reason=None):
+    """The admin's computer starts a change of one setting: `change` (the one-time ID), `qr` (the code as SVG), `state`,
+    `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`,
+    `reason` (as stored). No setting is saved. Refusals: computer_only, sign_in_again, not_allowed, reason_needed,
+    text_not_allowed, page_unknown, setting_unknown, owner_only, setting_invalid, nothing_to_change, qr_unavailable,
+    signature_needed, in_progress, limit_reached."""
+    require_user()
+    return computer_changes.start(page, key, value, reason)
+
+
+@frappe.whitelist(methods=['GET'])
+def computer_change_status(change):
+    """For the computer that started it: `state` (waiting, done, cancelled, expired), `because` (saved, cancelled,
+    replaced, not_me), `expires_in_s`, `page`, `key`, `value`, `before`. Refusals: computer_only, sign_in_again,
+    not_allowed, change_unknown."""
+    require_user()
+    return computer_changes.status(change)
+
+
+@frappe.whitelist(methods=['POST'])
+def computer_change_cancel(change):
+    """For the computer that started it, Cancel; answers as `computer_change_status`. Same refusals, and in_progress."""
+    require_user()
+    return computer_changes.cancel(change)
+
+
+@frappe.whitelist(methods=['GET'])
+@computer_changes.limited(120, 'GET')
+def computer_change(change):
+    """For the admin's key phone, read only: the change scanned from the computer: `page`, `key`, `label`, `before`,
+    `value`, `default`, `range`, `reason`, `started_at`, `computer_signed_in_at`, `expires_in_s`. To confirm it, call
+    `admin_setting_set` with exactly these values and `computer_request`. Refusals: phone_only, not_allowed,
+    change_gone, change_not_yours, computer_signed_out, stale_decision, limit_reached."""
+    require_user()
+    return computer_changes.show(change)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(120, 'POST')
+def computer_change_stop(change, request_id=None):
+    """The admin's key phone, "Not me": the change is stopped and the admins and the owners are told. Answers `code`
+    `done`. Refusals: phone_only, not_allowed, change_gone, change_not_yours, in_progress, limit_reached."""
+    require_user()
+    return request_log.once('computer_change_stop', request_id, lambda: computer_changes.stop(change),
+                            content=dict(change=change))
 
 
 # Approve on the phone, started on a computer (P183): see phone_requests.py.
@@ -1115,7 +1206,8 @@ def hr_attendance_correct(name, status, modified=None, reason=None, request_id=N
 @frappe.whitelist(methods=['GET'])
 def hr_employee_contact(employee):
     """An employee's emergency contact, addresses, mobile and personal mail with `modified`, `own` and `owner_record`,
-    read as HR."""
+    read as HR; with the linked account `user_id`, `link_counts`, `linked_by`, `link_source` (stamp, history, maker,
+    changed, unstamped), `user_enabled`, `user_other_records` and `may_relink` (#391)."""
     return hr_writes.contact(employee)
 
 
@@ -1128,3 +1220,83 @@ def hr_employee_contact_save(employee, modified=None, values=None, reason=None, 
                             lambda: hr_writes.contact_save(employee, modified, values, reason),
                             employee, reference_doctype=hr_writes.EMPLOYEE,
                             content=dict(employee=employee, modified=modified, values=values, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_employee_relink(employee, modified=None, reason=None, user_id=None, request_id=None):
+    """The HR Head (an account the owner named in hr_link_trusted_users, or the Administrator) stamps a staff
+    record's link to its user again, so it counts for HR's requests (#391, link_untrusted); any status; `user_id` is
+    the account the page showed. Answers employee, user_id. Refusals: not_allowed (not a trusted account), own_record,
+    owner_record, not_found, no_user_linked, changed (another `modified` or `user_id`), reason_needed, refused, the
+    signature's."""
+    return request_log.once('hr_employee_relink', request_id,
+                            lambda: hr_writes.relink(employee, modified, reason, user_id),
+                            employee, reference_doctype=hr_writes.EMPLOYEE,
+                            content=dict(employee=employee, modified=modified, reason=reason, user_id=user_id))
+
+
+# ---------- HR's requests for other people from the key phone (Q6 on #383; custom_hr/hr_requests.py) ----------
+# Every write: HR only, never one's own or an owner's record, a signed decision, a reason, once per `request_id`.
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
+    """HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another employee, as a
+    draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
+    own_record, owner_record, not_found, you_are_their_approver, no_one_else_decides (nobody but the caller could ever
+    decide it: no approver on record and no other HR person who did not shape who approves), history_off (the change
+    history of employees, users, departments or that kind of request is off, so who approves or who changed it cannot
+    be checked), no_employee (the caller's
+    user has no employee record: a day off or attendance request), link_untrusted (the caller's employee record was linked
+    by someone other than the HR Head or the admin), leave_type_needed, shift_type_needed, dates_needed,
+    dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,
+    reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_make', request_id,
+                            lambda: hr_requests.make(employee, doctype, payload, reason),
+                            lambda answer: answer.get('name'), reference_doctype=doctype,
+                            content=dict(employee=employee, doctype=doctype, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['GET'])
+def hr_request_outcome(doctype, name):
+    """Where a request stands, read by HR or by a holder of the role Request Approver (an approver on record without an
+    HR role, their own people's requests only; P291): `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
+    `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
+    refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it;
+    history_off when who approves cannot be checked; no_employee when the caller's user has no employee record; link_untrusted when its link was not set by the HR Head
+    or the admin).
+    Refusals: kind_unknown, not_allowed."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return hr_requests.outcome(doctype, name)
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
+    """The person's approver on record (the leave approver for a Compensatory Leave Request, the shift request approver
+    for an Attendance Request; HR when they have none, and for a Shift Assignment; the same on the Desk's Submit and
+    Discard) approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. A caller
+    neither HR nor the approver gets not_allowed whether or not an approver exists. Refusals: kind_unknown, not_allowed,
+    not_their_approver, self_appointed_approver (the caller changed who approves the person: the approver field or the
+    department, or the department rows that supply the approvers), history_off, no_employee, link_untrusted, raised_by_you, own_record, owner_record,
+    not_pending, decision_unknown, changed, duplicate,
+    payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_decide', request_id,
+                            lambda: hr_requests.decide(doctype, name, decision, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, decision=decision, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_cancel(doctype, name, modified=None, reason=None, request_id=None):
+    """HR withdraws a draft request (kept, discarded; only the one who asked for it, under any account) or the one who
+    decides it cancels a submitted one (the approver on record, HR when none; never one who shaped it; the same on the
+    Desk's Cancel; Frappe's Cancel permission decides too); answers `already` true when it was closed already.
+    Refusals: kind_unknown, not_allowed, own_record, owner_record, not_their_approver, self_appointed_approver,
+    raised_by_you, history_off, no_employee, link_untrusted,
+    changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_cancel', request_id,
+                            lambda: hr_requests.cancel(doctype, name, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, modified=modified, reason=reason))

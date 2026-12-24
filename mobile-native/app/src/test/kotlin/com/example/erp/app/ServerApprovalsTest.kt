@@ -22,6 +22,7 @@ import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
@@ -107,6 +108,10 @@ class ServerApprovalsTest {
     /** b80: set, the list's read waits until the test lets it go. */
     @Volatile
     private var hang: java.util.concurrent.CountDownLatch? = null
+
+    /** Set: `request_status` waits until the test lets it go. */
+    @Volatile
+    private var statusHang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
@@ -118,7 +123,7 @@ class ServerApprovalsTest {
             } + "]", "more" to "false", "next" to null))
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             ApprovalDocument.READ -> documentReply ?: Reply.Answer(200, fields = document(args["doctype"]!!, args["name"]!!))
-            Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            Requests.STATUS -> statusHang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { statuses.poll() } ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
@@ -141,6 +146,20 @@ class ServerApprovalsTest {
         "attachments" to org.json.JSONArray(attachments.map { (file, bytes) -> mapOf("name" to file, "file_name" to file, "file_url" to "/private/files/$file", "size" to bytes.size, "private" to true) } +
             listOfNotNull(bigFile?.let { mapOf("name" to "plan.pdf", "file_name" to "plan.pdf", "file_url" to "/private/files/plan.pdf", "size" to it, "private" to true) })).toString(),
     )
+
+    /** A document is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
+    @org.junit.Before
+    fun unlocked() {
+        Recover.reset()
+        Session.open(ByteArray(32) { 7 })
+    }
+
+    @org.junit.After
+    fun locked() {
+        Session.lock()
+        Recover.reset()
+        Recover.clock = android.os.SystemClock::elapsedRealtime
+    }
 
     /** Set: one more attachment, "plan.pdf", of this size (not fetched in these tests). */
     @Volatile
@@ -172,8 +191,12 @@ class ServerApprovalsTest {
         Fetched.Whole
     }
 
+    /** What the outbox does with a send before the page gets its answer ([BusyFirst]). */
+    @Volatile
+    private var beforeAnswer: (String, Map<String, String?>) -> Unit = { _, _ -> }
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
+        beforeAnswer(method, args)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to args["doctype"], "name" to args["name"], "action" to args["action"], "state" to "Approved", "version" to "v2"))
     }
 
@@ -207,8 +230,10 @@ class ServerApprovalsTest {
         }
     }
 
-    private fun waitFor(text: String) = try {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = until(text) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun until(what: String, there: () -> Boolean) = try {
+        compose.waitUntil(WAIT_MS, there)
     } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
         // What the screen said instead, so a failure names it.
         val said = mutableListOf<String>()
@@ -217,14 +242,15 @@ class ServerApprovalsTest {
             node.children.forEach(::walk)
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
-        throw AssertionError("not shown: $text; shown: $said", e)
+        // GitHub's log prints one line number and no message: the caller's, not this helper's.
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
     /** b62: the button is waited for first; a list still being read has no row to tap yet. */
     private fun tap(label: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        until("$label, to tap") { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 
@@ -405,6 +431,28 @@ class ServerApprovalsTest {
         // What the lock (DriveOpen.sweepAtLock) and every sign-out and wipe (forgetServerFiles) run.
         forgetServerFiles(context)
         assertTrue(!file.exists() && file.parentFile?.exists() == false)
+    }
+
+    /** R11, D8: a viewer still reading when the lock's sweep comes never makes the file again ([ReadOnlyOpen]). */
+    @Test
+    fun r11_readingASweptAttachmentNeverMakesItAgain() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val swept = java.io.File(DriveOpen.folder(DriveOpen.root(context)), "bill.png")
+        assertEquals(null, picture(swept, 4096))
+        assertTrue("a read made the file", !swept.exists())
+    }
+
+    /** R11, D8: an attachment that comes after the lock's one sweep does not stay (as DF14 in ServerFilesTest). */
+    @Test
+    fun r11_anAttachmentFetchedAfterTheLocksSweepDoesNotStay() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val doc = com.example.erp.core.DocFile("bill.png", "/private/files/bill.png", png.size.toLong(), com.example.erp.core.DriveView.PICTURE)
+        Session.lock()
+        DriveOpen.sweep(context)
+        val got = ServerApprovals(reader, writer, Tracer(), fetcher).fetch(doc, DriveOpen.root(context))
+        assertEquals("the file came whole, after the sweep", 1, fetched.size)
+        assertTrue(DriveOpen.root(context).walkTopDown().none { it.isFile })
+        assertEquals(com.example.erp.core.DriveFiles.LOST, (got as com.example.erp.core.DriveGot.No).sentence)
     }
 
     /** R11, D8: leaving the page while a file still comes leaves no file behind. */
@@ -741,11 +789,13 @@ class ServerApprovalsTest {
         waitFor(OtherApprovals.CHECK_FAILED)
         absent("did not reach the company system")
         absent("with your fingerprint")
+        // b137: asked again by itself; the server never got it: only then the person's Try again.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals("exactly the request first sent, with its ID", sent[0].args, sent[1].args)
-        assertEquals(2, read.count { it.method == Requests.STATUS })
+        assertEquals(3, read.count { it.method == Requests.STATUS })
     }
 
     @Test
@@ -760,6 +810,7 @@ class ServerApprovalsTest {
         amount = null
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitFor(OtherApprovals.AMOUNT_MISSING)
         assertEquals(1, sent.size)
@@ -1022,11 +1073,95 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor("Someone else is deciding this right now.")
-        tap("Try again")
+        // P319 (owner's review): not kept here (no outbox in this test): never a "Try again"; the page sends the same
+        // request again by itself at the app's next pass, with no new fingerprint.
+        absent("Try again")
+        assertEquals(1, sent.size)
+        passNow()
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
         assertEquals(sent[0].args, sent[1].args)
+        assertEquals("one fingerprint for both sends", 1, signed.size)
+    }
+
+    /** P319 (Opus review): a busy payment is not kept and never sent again by itself; the page reads it again and the person decides again there. */
+    @Test
+    fun p16_aBusyPaymentIsDecidedAgainOnThePageNeverByItself() {
+        answers += Reply.Answer(409, SignedDecision.BUSY_NOT_KEPT, mapOf("code" to SignedDecision.BUSY_NOT_KEPT_CODE))
+        openItem()
+        val before = read.count { it.method == OtherApprovals.ONE }
+        approve()
+        waitFor(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitUntil(WAIT_MS) { read.count { it.method == OtherApprovals.ONE } > before }
+        waitFor("Title of payment")
+        shown(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitForIdle()
+        passNow()
+        compose.waitForIdle()
+        assertEquals("never sent again by itself", 1, sent.size)
+        assertEquals(1, signed.size)
+        // Asked again: "I have looked" anew, then a new fingerprint and a new request.
+        absent("with your fingerprint")
+        approve()
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertEquals(2, signed.size)
+        assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    /**
+     * A payment approved and answered busy, up to the frame in which its second read starts. That read is held by the
+     * answered latch, and no frame is drawn from here on until the test lets the clock run again.
+     */
+    private fun busyThenReadingAgain(): java.util.concurrent.CountDownLatch {
+        answers += Reply.Answer(409, SignedDecision.BUSY_NOT_KEPT, mapOf("code" to SignedDecision.BUSY_NOT_KEPT_CODE))
+        openItem()
+        look()
+        waitFor("Approve with your fingerprint")
+        val button = reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()))
+        compose.waitForIdle()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        hang = gate
+        val before = read.count { it.method == OtherApprovals.ONE }
+        compose.mainClock.autoAdvance = false
+        button.performClick()
+        repeat(500) {
+            compose.mainClock.advanceTimeByFrame()
+            // Time for the calls' own threads, so the frame that starts the read is the last one drawn.
+            Thread.sleep(20)
+            if (read.count { it.method == OtherApprovals.ONE } > before) return gate
+        }
+        throw AssertionError("never read again")
+    }
+
+    /** From the first frame after the busy answer the item read before is gone: nothing can be tapped on it. */
+    @Test
+    fun p16_theItemReadBeforeIsGoneFromTheFirstFrameAfterTheBusyAnswer() {
+        val gate = busyThenReadingAgain()
+        try {
+            absent("Title of payment")
+            absent("with your fingerprint")
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    /** The second read ends before the next frame is drawn, with the same version: "I have looked" is off all the same. */
+    @Test
+    fun p16_iHaveLookedIsAskedAnewHoweverQuicklyTheItemIsReadAgain() {
+        busyThenReadingAgain().countDown()
+        // The page's steps after the read, each on its own thread and back, with no frame between them.
+        repeat(20) {
+            Thread.sleep(10)
+            compose.mainClock.scheduler.runCurrent()
+        }
+        compose.mainClock.autoAdvance = true
+        waitFor(SignedDecision.BUSY_NOT_KEPT)
+        compose.waitForIdle()
+        shown("Title of payment")
+        absent("with your fingerprint")
+        assertEquals(1, sent.size)
     }
 
     @Test
@@ -1064,6 +1199,7 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor(OtherApprovals.NO_ANSWER_READ)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         reach(compose.onNode(hasText("Try again") and hasClickAction())).assertIsDisplayed()
         // A damaged item: nothing is shown as if it were empty.
         tap("Back to the list")
@@ -1072,6 +1208,100 @@ class ServerApprovalsTest {
         tap("Payment to approve")
         waitFor(OtherApprovals.UNREADABLE)
         absent("with your fingerprint")
+    }
+
+    /** b137 (G5): an answer that cannot be read is checked by itself: `request_status` says done, its first answer stands, no tap. */
+    @Test
+    fun anUnreadableAnswerIsCheckedBySelfAndItsFirstAnswerShown() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        openItem()
+        approve()
+        waitFor("Done: Approve. It is now “Approved”.")
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertEquals("asked about the same request", sent[0].args["request_id"], read.first { it.method == Requests.STATUS }.args["request_id"])
+    }
+
+    /** Opus b137 (4): arrived, but its first answer cannot be read either: stuck, so "Try again" (the same request) is offered. */
+    @Test
+    fun anArrivedDecisionWhoseFirstAnswerIsUnreadableOffersTryAgain() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val doneUnread = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        statuses += doneUnread
+        statuses += doneUnread
+        openItem()
+        approve()
+        waitFor("Try again")
+        assertEquals("nothing sent again by itself", 1, sent.size)
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { sent.size >= 2 }
+        assertEquals("the same request", sent[0].args["request_id"], sent[1].args["request_id"])
+    }
+
+    /**
+     * The app's own seconds (its watcher's tick), one at every look, until `request_status` was asked [n] times. Not one
+     * forced pass: "Checking by itself" shows from the first ask on, and a pass while that ask is on its way asks nothing.
+     * "Try again" is never offered meanwhile, also after an answer that says the server is still at it.
+     */
+    private fun secondsUntilAsked(n: Int) = compose.waitUntil(WAIT_MS) {
+        val at = Recover.clock() + 1_000
+        Recover.clock = { at }
+        Recover.tick(open = true)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        absent("Try again")
+        read.count { it.method == Requests.STATUS } >= n
+    }
+
+    /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
+    @Test
+    fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        openItem()
+        approve()
+        waitFor(com.example.erp.core.Recovery.ASKING)
+        absent("Try again")
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        secondsUntilAsked(2)
+        waitFor("Done: Approve.")
+        assertEquals(1, sent.size)
+    }
+
+    /** A pass that comes while the first check is still on its way asks nothing twice, and the app asks again by itself later. */
+    @Test
+    fun aPassDuringTheFirstCheckIsNotTheLastOne() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        val gate = java.util.concurrent.CountDownLatch(1)
+        statusHang = gate
+        try {
+            openItem()
+            approve()
+            waitFor(com.example.erp.core.Recovery.ASKING)
+            compose.waitUntil(WAIT_MS) { read.any { it.method == Requests.STATUS } }
+            passNow()
+            compose.waitForIdle()
+            // The checks run on the IO threads, which take their work in order: a second one started by the pass is almost certainly counted by now.
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {}
+            assertEquals("the pass asks nothing while the first check is on its way", 1, read.count { it.method == Requests.STATUS })
+        } finally {
+            gate.countDown()
+        }
+        secondsUntilAsked(2)
+        waitFor("Done: Approve.")
+        assertEquals("the first check, the one after it, and the reading of the first answer", 3, read.count { it.method == Requests.STATUS })
+        assertEquals(1, sent.size)
     }
 
     @Test
@@ -1106,5 +1336,46 @@ class ServerApprovalsTest {
             hang?.countDown()
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
+    }
+
+    /** R15: the page's own corrected copy, held by the outbox for a moment after a `busy`: its result stays, with no second form. */
+    @Test
+    fun r15_aCorrectedCopyAnsweredBusyFirstStillSaysItsResult() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "doctype" to "Payment Entry", "name" to "DOC-payment-1", "amended_from" to "DOC-payment", "state" to "Draft", "version" to "v2"))
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        waitFor("Done: the corrected copy DOC-payment-1 is made as a draft.")
+        waitFor("Now: Cancelled")
+        absent("Make a corrected copy with your fingerprint")
+        assertEquals(1, sent.size)
+        // A later hold that ends still reads the page again.
+        val before = read.count { it.method == ApprovalDocument.READ }
+        busy.laterHold(sent[0].method, sent[0].args)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        absent("Done: the corrected copy")
+    }
+
+    /** R15: the page's own answer is "kept", but the outbox finished it before the page was drawn with the hold: read again, once. */
+    @Test
+    fun r15_aKeptCorrectedCopyTheOutboxFinishedUnseenIsReadAgain() = BusyFirst(compose).use { busy ->
+        beforeAnswer = busy::sending
+        docstatus = 2
+        showDocument()
+        waitFor("Now: Cancelled")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        val before = read.count { it.method == ApprovalDocument.READ }
+        tap("Make a corrected copy with your fingerprint")
+        busy.finish()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Now").fetchSemanticsNodes(); read.count { it.method == ApprovalDocument.READ } > before }
+        waitFor("Now: Cancelled")
+        absent(ApprovalDocument.KEPT)
+        assertEquals("read again once", before + 1, read.count { it.method == ApprovalDocument.READ })
+        assertEquals(1, sent.size)
     }
 }

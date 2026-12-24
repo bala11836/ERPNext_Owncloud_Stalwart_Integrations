@@ -16,10 +16,13 @@ import kotlin.math.max
  * Test builds only: the app's new MiniFASNet path (Kotlin crop and resize, LiteRT float32) against the old one (OpenCV
  * resize and OpenCV DNN on the .onnx) on this phone, on the synthetic pictures of FasSynthetic (the same inputs as the
  * computer test and mobile-native/tools/fas_fixture.py models). LiteRT cannot run in a computer test (its engine is
- * built for Android only), so this is where the two runtimes meet. Needs the .onnx files in the field build's models.
+ * built for Android only), so this is where the two runtimes meet. Since P324 no APK packs the .onnx pair, so the
+ * MiniFASNet comparison is skipped; it runs again only if the pair is put back in the assets by hand.
  */
 internal object FasCompare {
     fun run(context: Context): String {
+        // P324: the APK no longer packs the .onnx pair (build.gradle.kts ignoreAssetsPatterns); the other comparisons still run.
+        if ("MiniFASNetV2.onnx" !in context.assets.list("").orEmpty()) return "MiniFASNet: not compared (its .onnx files are not in this APK, P324)"
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
         val lines = mutableListOf<String>()
         var bytesDiffer = 0

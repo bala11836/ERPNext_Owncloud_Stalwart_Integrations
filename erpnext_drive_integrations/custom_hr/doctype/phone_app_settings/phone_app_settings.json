@@ -29,6 +29,7 @@
   "section_5",
   "tasks_small_step_fingerprint",
   "tasks_count",
+  "tasks_soon_days",
   "section_6",
   "chat_one_to_one",
   "chat_announcement_posters",
@@ -49,7 +50,10 @@
   "exception_record_day_on_phone",
   "hr_attendance_on_phone",
   "leave_allocation_second_approver_days",
+  "hr_link_trusted_users",
+  "hr_link_stamp_since",
   "send_wake_after_minutes",
+  "send_key_idle_days",
   "section_9",
   "latest_app_version",
   "latest_app_sha256",
@@ -70,10 +74,21 @@
   "decision_signature",
   "decision_signature_seconds",
   "decision_resend_hours",
+  "decision_resend_hours_attendance",
+  "decision_resend_hours_team_marks",
+  "decision_resend_hours_leave",
+  "decision_resend_hours_tasks",
+  "decision_resend_hours_machinery_hours",
+  "decision_resend_hours_petty_cash",
+  "decision_resend_hours_purchases",
+  "decision_resend_hours_expenses",
+  "decision_resend_hours_store_issues",
+  "decision_resend_hours_payments",
   "pay_resend_after_rollback",
   "decision_web_view_unsigned",
   "late_signature_kinds",
   "phone_admin_roles",
+  "face_report_roles",
   "signout_on_unauthorized_client",
   "section_12",
   "private_network",
@@ -85,7 +100,25 @@
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
-  "fence_keep_days"
+  "fence_keep_days",
+  "own_face_hint",
+  "section_site_edges",
+  "boundary_corner_points",
+  "boundary_corner_offset_max_m",
+  "boundary_corner_offset_manual_max_m",
+  "boundary_corner_min_stood",
+  "drawn_max_area_m2",
+  "section_test_reports",
+  "test_reports_per_hour",
+  "test_reports_per_day",
+  "test_reports_kept_per_phone",
+  "test_report_store_mb",
+  "phone_report_screens",
+  "speed_record",
+  "speed_record_people_off",
+  "section_computer_changes",
+  "computer_change_minutes",
+  "computer_change_keep_days"
  ],
  "fields": [
   {
@@ -169,9 +202,9 @@
    "fieldname": "date_format",
    "label": "How the app writes dates",
    "fieldtype": "Select",
-   "options": "d MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
-   "default": "d MMM yyyy",
-   "description": "Default d MMM yyyy; allowed d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"26 Nov 2026\" by default."
+   "options": "dd-MMM-yy\nd MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
+   "default": "dd-MMM-yy",
+   "description": "Default dd-MMM-yy; allowed dd-MMM-yy, d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"22-Dec-26\" by default."
   },
   {
    "fieldname": "time_format",
@@ -252,6 +285,13 @@
    "fieldtype": "Small Text",
    "default": "overdue\ntoday\nto_confirm",
    "description": "Default overdue, today, to_confirm; allowed overdue, today, to_confirm."
+  },
+  {
+   "fieldname": "tasks_soon_days",
+   "label": "Days that count as \"due soon\" and \"this week\" for tasks",
+   "fieldtype": "Int",
+   "default": "7",
+   "description": "Default 7; allowed 1 to 30. The server's task numbers and groups and the app's lists; also the due date the app suggests for a new task."
   },
   {
    "fieldname": "section_6",
@@ -397,11 +437,35 @@
    "permlevel": 1
   },
   {
+   "fieldname": "hr_link_trusted_users",
+   "label": "Accounts whose link of an Employee record to a user counts",
+   "fieldtype": "Small Text",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed user accounts. Owner only. Empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts. One account per line."
+  },
+  {
+   "fieldname": "hr_link_stamp_since",
+   "label": "Staff records made before this time keep their old link reading",
+   "fieldtype": "Data",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed a date and time, YYYY-MM-DD HH:MM:SS. Owner only. Set once when the link stamp was installed; records made before it are listed in the release report and linked again."
+  },
+  {
    "fieldname": "send_wake_after_minutes",
    "label": "Minutes a key phone may be silent before it is woken to send",
    "fieldtype": "Int",
    "default": "30",
    "description": "Default 30; allowed 15 to 240. With a live send-only token; once per silence."
+  },
+  {
+   "fieldname": "send_key_idle_days",
+   "label": "Days the phone may send while locked without the app being opened",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 1 to 30. The send-only token (sending while the phone is locked) stops working after this many days without opening the app with the fingerprint, and works again at the next opening. Security setting (owner only).",
+   "permlevel": 1
   },
   {
    "fieldname": "section_9",
@@ -554,7 +618,87 @@
    "label": "Hours the app may resend a signed decision",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 1 to 72. After a lost answer or no signal the app sends the same request again with the same signature, without a second fingerprint; accepted this long after the fingerprint, only for that request, and only if it was not carried out (a carried-out one gets its first answer). Security setting (owner only).",
+   "description": "Default 24; allowed 1 to 72. After a lost answer or no signal the app sends the same request again with the same signature, without a second fingerprint; accepted this long after the fingerprint, only for that request, and only if it was not carried out (a carried-out one gets its first answer). For a call that is none of the kinds below (people, keys, devices, sites, settings). Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_attendance",
+   "label": "Hours a signed decision on attendance may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_team_marks",
+   "label": "Hours a signed decision on team marks may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_leave",
+   "label": "Hours a signed decision on leave may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_tasks",
+   "label": "Hours a signed decision on tasks may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_machinery_hours",
+   "label": "Hours a signed decision on machinery hours may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_petty_cash",
+   "label": "Hours a signed decision on petty cash may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_purchases",
+   "label": "Hours a signed decision on purchases may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_expenses",
+   "label": "Hours a signed decision on expenses may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_store_issues",
+   "label": "Hours a signed decision on store issues may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_payments",
+   "label": "Hours a signed decision on payments (bank transfers and payouts) may arrive late",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "Default 0; allowed 0 to 4 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -581,6 +725,14 @@
    "permlevel": 1,
    "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User",
    "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
+  },
+  {
+   "fieldname": "face_report_roles",
+   "label": "Roles that may open the face check report",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "default": "System Manager\nHR Manager",
+   "description": "Default System Manager, HR Manager; allowed System Manager, HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
   },
   {
    "fieldname": "signout_on_unauthorized_client",
@@ -664,6 +816,134 @@
    "fieldtype": "Int",
    "default": "45",
    "description": "Default 45; allowed 1 to 90. Then deleted by the daily job; a missed check-in can be claimed only within these days."
+  },
+  {
+   "fieldname": "own_face_hint",
+   "label": "Offer the \"Looks like you\" hint at one's own check-in",
+   "fieldtype": "Select",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. Yes: a person who agrees on their phone keeps a sealed copy of their own registered face there (never in backups) and downloads the face model once, for a \"Looks like you\" hint at their own check-in; the server's check stays final (P349).",
+   "options": "yes\nno"
+  },
+  {
+   "fieldname": "section_site_edges",
+   "label": "Site edges (P302)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "boundary_corner_points",
+   "label": "Site edges may be recorded by tapping the corners",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. No: the app offers only the walk along the edge, and the server refuses the corner way (corner_points_off)."
+  },
+  {
+   "fieldname": "boundary_corner_offset_max_m",
+   "label": "Longest typed distance from where one stands to a corner (m)",
+   "fieldtype": "Int",
+   "default": "50",
+   "description": "Default 50; allowed 5 to 100. For a corner nobody can reach; a longer one is refused (offset_too_far); the compass error grows with the distance."
+  },
+  {
+   "fieldname": "boundary_corner_offset_manual_max_m",
+   "label": "Longest typed distance to a corner without the compass (m)",
+   "fieldtype": "Int",
+   "default": "15",
+   "description": "Default 15; allowed 5 to 30. With a direction picked by hand (eight directions, about 22 degrees either way); a longer one needs the compass (offset_too_far)."
+  },
+  {
+   "fieldname": "boundary_corner_min_stood",
+   "label": "Fewest corners stood on in a corner walk",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
+  },
+  {
+   "fieldname": "drawn_max_area_m2",
+   "label": "Largest zone drawn on the map (m²)",
+   "fieldtype": "Int",
+   "default": "200000",
+   "description": "Default 200000 (20 hectares); allowed 10000 to 500000000. A larger drawing is refused (area_too_large). Never above the site config's max_area_m2, which walked zones and circles keep (P298)."
+  },
+  {
+   "fieldname": "section_test_reports",
+   "fieldtype": "Section Break",
+   "label": "Reports from phones (P331)"
+  },
+  {
+   "fieldname": "test_reports_per_hour",
+   "label": "Reports one phone may send in an hour",
+   "fieldtype": "Int",
+   "default": "6",
+   "description": "Default 6; allowed 1 to 60. Refused ones counted too; more wait on the phone (report_rate_limited), so a crash loop cannot fill the disk."
+  },
+  {
+   "fieldname": "test_reports_per_day",
+   "label": "Reports one phone may send in a day",
+   "fieldtype": "Int",
+   "default": "20",
+   "description": "Default 20; allowed 1 to 100. More wait on the phone (report_rate_limited)."
+  },
+  {
+   "fieldname": "test_reports_kept_per_phone",
+   "label": "Reports kept per phone",
+   "fieldtype": "Int",
+   "default": "5",
+   "description": "Default 5; allowed 1 to 10. The newest; an older one is deleted when a new one arrives."
+  },
+  {
+   "fieldname": "test_report_store_mb",
+   "label": "Largest store of reports on this site (MB)",
+   "fieldtype": "Int",
+   "default": "1024",
+   "description": "Default 1024; allowed 100 to 4096. A report that would pass it waits on the phone (report_store_full)."
+  },
+  {
+   "fieldname": "phone_report_screens",
+   "label": "Reports from phones carry a screen picture",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record",
+   "label": "Phones record how fast the app works",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Times, sizes and counts of the app's own calls, sent once a day. No: nothing is recorded or taken, and what a phone has kept is deleted at its next start. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "speed_record_people_off",
+   "label": "People whose phones record no speed",
+   "fieldtype": "Small Text",
+   "description": "Default empty; allowed user accounts, one a line. Empty: nobody is left out. The list never goes to a phone. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "section_computer_changes",
+   "fieldtype": "Section Break",
+   "label": "Admin work on a computer"
+  },
+  {
+   "fieldname": "computer_change_minutes",
+   "label": "Minutes a change started on a computer waits for the key phone",
+   "fieldtype": "Int",
+   "default": "5",
+   "description": "Default 5; allowed 2 to 10. After it the code on the computer no longer works and the admin starts again. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "computer_change_keep_days",
+   "label": "Days a change from a computer that nobody confirmed is kept",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 7 to 90. Then deleted; saved ones and those stopped with \"Not me\" stay as the record."
   }
  ],
  "permissions": [

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.BackgroundSend
@@ -506,6 +507,41 @@ class OutboxStoreTest {
         assertTrue(told.sentence, told.sentence.startsWith("Not accepted: Check in at Site A, without signal. "))
     }
 
+    /** P336 R3: each way out of the queue leaves one row with its word; what still waits leaves none. */
+    @Test
+    fun p336_everyWayOutOfTheQueueIsOneRow() {
+        fun uuid() = java.util.UUID.randomUUID().toString()
+        store().keepClock(0)
+        val clock = store().phoneClock
+        store().phoneClock = { com.example.erp.core.ClockMark(T0 - 20_000, 30_000, 3) } // the recording begins before the taps
+        SpeedCatcher(app).use { speed ->
+            store().phoneClock = clock
+            val steady = com.example.erp.core.ClockMark(T0, 50_000, 3)
+            fun kept(made: Long = T0, tried: Boolean = false) = checkIn(uuid(), at = made, tried = tried).copy(mark = steady.copy(sinceBootMs = 40_000)).also { assertTrue(store().keep(it)) }
+            val sent = kept()
+            flush(store(), Server(Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1"))))
+            val refused = kept()
+            flush(store(), Server(Attendance.CHECK_IN to Reply.Answer(417, "Ramesh is outside.", mapOf("code" to "outside_fence"))))
+            val had = kept(tried = true)
+            flush(store(), Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90"))))
+            val waits = kept()
+            flush(store(), Server())
+            assertEquals(listOf(waits), store().waiting.map { it.copy(tried = false) })
+            assertEquals(listOf(sent.id to "done", refused.id to "refused", had.id to "done"), speed.rows().map { it["id"] to it["end"] })
+            wall = T0 + Outbox.ONE_DAY_MS
+            flush(store(), Server(Requests.STATUS to notReceived))
+            done("TT-1", photo())
+            photoFiles().forEach { it.delete() }
+            wall = T0
+            flush(store(), Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true"))))
+            val rows = speed.rows()
+            assertTrue("$rows", store().waiting.isEmpty())
+            assertEquals(listOf("past_limit", "dropped"), rows.map { it["end"] })
+            assertEquals(listOf(Attendance.CHECK_IN, 10_000, 1), listOf("call", "waited", "offline").map(rows.first()::get))
+            assertFalse("Ramesh" in "$rows" || "Site" in "$rows" || "a@example" in "$rows")
+        }
+    }
+
     @Test
     fun i8_tooOldIsNotSentAndThePersonIsTold() {
         store().keep(checkIn())
@@ -566,7 +602,7 @@ class OutboxStoreTest {
         assertEquals(LeaveAnswer(true, Outbox.KEPT, kept = true), answer)
         val kept = store().waiting.single()
         assertEquals(MyHr.APPLY, kept.method)
-        assertEquals("Leave request: Casual Leave, 2 Dec 2026", kept.what)
+        assertEquals("Leave request: Casual Leave, 02-Dec-26", kept.what)
         assertEquals(7 * Outbox.ONE_DAY_MS, kept.limitMs)
         val payload = org.json.JSONObject(kept.args["payload"]!!)
         assertEquals("req-0000000000000010", payload.getString("request_id"))
@@ -1816,6 +1852,173 @@ class OutboxStoreTest {
         assertNull(unsentWords(emptyList(), list = true))
     }
 
+    /** P370 rows 1 and 2: every other value sign-out erases, put on the phone as the app keeps it; [run], then all of it goes. */
+    private fun keptElsewhere(run: () -> Unit) {
+        val times = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE)
+        val (canSend, now, word) = Triple(ReceiverInbox.canSend, ReceiverInbox.now, ReceiverInbox.word)
+        try {
+            Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[[1,2,3,"t"]],"signed":"doc"}""")
+            Safe(app).put(ServerHr.DRAFT, """{"request_id":"req-leave-0000000001","leave_type":"Casual Leave","from_date":"2026-12-28","to_date":"2026-12-29"}""")
+            times.edit().putString(SendSafe.FENCE_EVENTS, "sealed").commit()
+            ReceiverInbox.canSend = { false }
+            ReceiverInbox.now = { 1_000_000L }
+            ReceiverInbox.word = { "VERIFY" }
+            ReceiverInbox.follow(app, listOf(com.example.erp.core.Grant.NumberReceiver("testing")))
+            ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+            run()
+        } finally {
+            ReceiverInbox.forget(app)
+            ReceiverInbox.canSend = canSend
+            ReceiverInbox.now = now
+            ReceiverInbox.word = word
+            times.edit().clear().commit()
+            com.example.erp.face.TeamMarks.wipe(app)
+            Safe(app).remove(ServerWalk.KEPT)
+            Safe(app).remove(ServerHr.DRAFT)
+        }
+    }
+
+    private val leaveWords = "Leave request: ${com.example.erp.core.Inbox.short("Casual Leave")}, ${MyHr.span(java.time.LocalDate.of(2026, 12, 28), java.time.LocalDate.of(2026, 12, 29))}"
+
+    @Test
+    fun p300_row1_theSignOutQuestionNamesWhatWaitsOutsideTheOutbox() = keptElsewhere {
+        store().keep(checkIn())
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText(
+            "Not sent yet, and erased by signing out: Check in at Site A, without signal; Site walk of Site B, signed; $leaveWords; Site entry and exit times; Number-check messages: 1.",
+            substring = true,
+        ).assertIsDisplayed()
+        // Past the offline hours only how many: the messages may be several.
+        assertEquals("At least 5 saved on this phone not sent yet. Signing out erases them.", unsentWords(store().waiting, list = false, others = otherUnsent(app, store().waiting)))
+        // The question only reads: everything is still there.
+        assertNotNull(Safe(app).get(ServerWalk.KEPT))
+        assertNotNull(Safe(app).get(ServerHr.DRAFT))
+        assertEquals(1, ReceiverInbox.all().size)
+        // A leave request the outbox holds already is named once; a walk with nothing recorded is no work.
+        assertFalse(leaveWords in otherUnsent(app, listOf(checkIn(id = "req-leave-0000000001"))))
+        Safe(app).put(ServerWalk.KEPT, """{"label":"Site B","points":[],"signed":null}""")
+        assertTrue(otherUnsent(app, emptyList()).none { "alk" in it })
+    }
+
+    @Test
+    fun p300_row2_theSignOutQuestionNamesWorkItCannotRead_neverWhileLocked() = keptElsewhere {
+        ReceiverInbox.forget(app)
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        Safe(app).put(ServerWalk.KEPT, "not a walk")
+        Safe(app).put(ServerHr.DRAFT, "not a leave request")
+        Safe(app, "safe-receiver").put("waiting", "not a list")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText(
+            "Not sent yet, and erased by signing out: A site walk that cannot be read; A leave request that cannot be read; Site entry and exit times; " +
+                "Number-check messages that cannot be read. ${Outbox.CANNOT_READ_ERASED}",
+            substring = true,
+        ).assertIsDisplayed()
+        assertEquals(Outbox.CANNOT_READ_ERASED, unsentWords(emptyList(), list = false, unreadable = true))
+        // Locked is not "cannot be read": only what is known without the key is named.
+        ReceiverInbox.forget(app)
+        Session.lock()
+        assertFalse(store().unreadable)
+        assertEquals(listOf("Site entry and exit times"), otherUnsent(app, emptyList()))
+    }
+
+    /** P370: all five kinds at the largest text: the list scrolls, so the question is reached and both answers stay on screen. */
+    @Test
+    @Config(sdk = [35], fontScale = 2.0f)
+    fun p300_aLongListNeverPushesTheQuestionOutOfReach() = keptElsewhere {
+        store().keep(checkIn())
+        // Counted by its file, never opened here (kept that way by PhoneFacesTest's x32 cases).
+        java.io.File(app.noBackupFilesDir, "team-marks").apply { mkdirs() }.resolve("final-capture-1.sealed").writeText("x")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SignOutDialog({}, {}) } }
+        compose.onNodeWithText("Number-check messages: 1. Also erased: 1 team mark the company system refused.", substring = true).assertExists()
+        compose.onNodeWithText(SIGN_OUT_QUESTION, substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Sign out").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
+    }
+
+    /** P298 with P370: a drawn fence that waits keeps its own sentence beside the list, and its own line beside the outbox's. */
+    @Test
+    fun p298_theQuestionAndTheLinesNameADrawnFenceBesideTheRest() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        DrawnWaiting.count = 1
+        try {
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { OutboxLines(store()); SignOutDialog({}, {}) } } }
+            compose.onNodeWithText("${Outbox.CANNOT_READ_ERASED} ${com.example.erp.core.DrawnFence.SIGN_OUT_WAITING}").assertExists()
+            compose.onNodeWithText(Outbox.CANNOT_READ).assertExists()
+            compose.onNodeWithText(com.example.erp.core.DrawnFence.WAITING).assertExists()
+        } finally {
+            DrawnWaiting.count = 0
+        }
+    }
+
+    /** P370: refused marks never go, so they are not "not sent yet" and not in its count; their sentence may stand alone. */
+    @Test
+    fun p300_refusedTeamMarksHaveTheirOwnSentence() {
+        val two = "Also erased: 2 team marks the company system refused."
+        assertEquals(two, unsentWords(emptyList(), list = true, refused = 2))
+        assertEquals("1 saved on this phone not sent yet. Signing out erases them. $two", unsentWords(listOf(checkIn()), list = false, refused = 2))
+        assertNull(unsentWords(emptyList(), list = true, refused = 0))
+    }
+
+    /** P370: null is only "nothing stored" or "locked"; what does not open with the open key reads as "". */
+    @Test
+    fun p300_theSafeTellsLockedFromDamaged() {
+        val safe = Safe(app)
+        assertNull("nothing stored", safe.read("walk"))
+        safe.put("walk", "a walk")
+        assertEquals("a walk", safe.read("walk"))
+        Session.lock()
+        assertNull("locked", safe.read("walk"))
+        Session.open(ByteArray(32) { 9 })
+        assertEquals("sealed with another key", "", safe.read("walk"))
+        app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).edit().putString("walk", "%%%").commit()
+        assertEquals("not even base64", "", safe.read("walk"))
+        safe.remove("walk")
+    }
+
+    @Test
+    fun p300_row3_aLineShowsWhileKeptWorkCannotBeRead() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
+        compose.onNodeWithText(Outbox.CANNOT_READ).assertIsDisplayed()
+        assertEquals("left as it is", "not an outbox", Safe(app).get(OutboxStore.NAME))
+        // Drawn again and again: the text that failed is remembered, never past the lock.
+        val memo = OutboxStore::class.java.getDeclaredField("memo").apply { isAccessible = true }
+        val first = memo.get(store())
+        assertNotNull(first)
+        assertTrue(store().unreadable && memo.get(store()) === first)
+        Session.lock()
+        assertFalse("locked is not damaged", store().unreadable)
+        Session.open(ByteArray(32) { 7 })
+        assertTrue(store().unreadable)
+        // Readable again (or gone): no line.
+        compose.runOnIdle { store().forget() }
+        compose.waitForIdle()
+        compose.onNodeWithText(Outbox.CANNOT_READ).assertDoesNotExist()
+    }
+
+    /** P370 row 6: an unreadable outbox goes too, its senders' stores with it; while locked nothing goes. */
+    @Test
+    fun p300_row6_anUnreadableOutboxIsErasedOnceTheAppIsOpen_neverWhileLocked() {
+        Safe(app).put(OutboxStore.NAME, "not an outbox")
+        var gone = 0
+        store().senders = mapOf("team" to object : OutboxStore.Sender {
+            override fun send(item: Pending, writer: Transport) = com.example.erp.core.Settled.Keep(stop = true)
+            override fun forget() { gone++ }
+        })
+        try {
+            Session.lock()
+            assertNull("locked", store().forget())
+            assertEquals(0, gone)
+            assertNotNull(Safe(app).sealed(OutboxStore.NAME))
+            Session.open(ByteArray(32) { 7 })
+            assertEquals(Outbox.UNCOUNTED, store().forget())
+            assertEquals(1, gone)
+            assertNull(Safe(app).sealed(OutboxStore.NAME))
+        } finally {
+            store().senders = emptyMap()
+        }
+    }
+
     @Test
     fun theLineOverTheAppSaysHowManyWait() {
         store().keep(checkIn())
@@ -1862,6 +2065,62 @@ class OutboxStoreTest {
         assertEquals("carried out once: never sent again", 1, server.count(com.example.erp.core.OtherApprovals.DECIDE))
     }
 
+    /** P319 (Opus): a kept whole sheet the server took says how many workers were not changed, never a bare "Approval sent.". */
+    @Test
+    fun s16_aKeptSheetSaysHowManyWereNotChanged() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        val args = mapOf("names" to """[{"name":"FAE-1","revision":2},{"name":"FAE-2","revision":5}]""", "decision" to "Approve", "request_id" to ID)
+        val results = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": false, "code": "review_one_by_one", "skipped": true}]"""
+        val words = "Sent. 1 worker was not changed. Read the sheet again."
+        // Sent now by the outbox.
+        val box = store()
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, words, ok = false)), box.told)
+        assertTrue(box.waiting.isEmpty())
+        box.dismiss(ID)
+        // It had arrived: its first answer, from `request_status`; nothing is sent.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val arrived = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "review_many", "answer": $results}]""")))
+        flush(box, arrived)
+        assertEquals(0, arrived.count(sheet))
+        assertEquals(words, box.told.single().sentence)
+        box.dismiss(ID)
+        // Every entry approved: the usual words.
+        assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val all = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]"""
+        flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
+        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+    }
+
+    /** S16 (P315): a kept step with a Reject is told by each entry's own decision, sent now or found to have arrived. */
+    @Test
+    fun s16_aKeptStepWithARejectIsToldByItsOwnDecisions() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        val args = mapOf("names" to """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"}]""", "site" to "SITE-A", "request_id" to ID)
+        val approved = """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}"""
+        val cases = mapOf(
+            """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}, $approved]""" to com.example.erp.core.Told(ID, "Done: 1 approved, 1 rejected.", ok = true),
+            """[{"name": "FAE-1", "ok": false, "code": "refused", "rule": "not_ready"}, $approved]""" to com.example.erp.core.Told(ID, "Sent. 1 worker was not changed. Read the sheet again.", ok = false),
+            "not a list" to com.example.erp.core.Told(ID, com.example.erp.core.SheetReview.SENT_NOT_KNOWN_REJECTS, ok = false),
+        )
+        val box = store()
+        for ((results, told) in cases) {
+            val now = Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID)))
+            val arrived = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+                "found" to if (results.startsWith("[")) """[{"what": "call", "method": "review_many", "answer": $results}]""" else "[]")))
+            for (server in listOf(now, arrived)) {
+                assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+                flush(box, server)
+                assertEquals(results, listOf(told), box.told)
+                assertTrue(box.waiting.isEmpty())
+                box.dismiss(ID)
+            }
+            assertEquals("had arrived: never sent again", 0, arrived.count(sheet))
+        }
+    }
+
     /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */
     @Test
     fun sd7_pastItsHoursADecisionIsNotSentAndThePersonApprovesAgain() {
@@ -1872,6 +2131,29 @@ class OutboxStoreTest {
         assertEquals(0, server.count(com.example.erp.core.OtherApprovals.DECIDE))
         assertEquals("This approval could not be sent in time. Please approve again.", store().told.single().sentence)
         assertTrue(store().waiting.isEmpty())
+    }
+
+    /**
+     * SD17, SD18 (b137): a kept decision answered `busy` stays (never "Not accepted") and is sent again unchanged under the
+     * same request ID; a final refusal still takes it, its line naming the document.
+     */
+    @Test
+    fun sd17_busyKeepsAKeptDecisionAndAFinalRefusalStillTakesIt() {
+        val box = store()
+        val args = decideArgs + mapOf("doctype" to "Leave Application")
+        assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val busy = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"), frappe = true)
+        val server = Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to busy)
+        flush(box, server)
+        assertTrue("sent again in the run", server.count(com.example.erp.core.OtherApprovals.DECIDE) >= 2)
+        assertEquals("still kept", ID, box.waiting.single().id)
+        assertEquals("with its signature", "eyJ1Ijoi.MEUCIQ", box.decisionHeader(ID))
+        assertTrue("nothing told: ${box.told}", box.told.isEmpty())
+        assertTrue("every send the same request", server.calls.filter { it.first == com.example.erp.core.OtherApprovals.DECIDE }.all { it.second == args })
+        val decided = Reply.Answer(409, "Decided already.", mapOf("code" to "decided"), frappe = true)
+        flush(box, Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to decided))
+        assertTrue(box.waiting.isEmpty())
+        assertEquals("Not accepted: Leave Application PE-1 was already decided by someone else.", box.told.single().sentence)
     }
 
     /** S10: a zone call keeps no request ID on the server, so it is never kept to send again; nor is anything but a decision. */
@@ -1888,16 +2170,24 @@ class OutboxStoreTest {
         assertNull("the wipe", DECISIONS.armedFor())
     }
 
-    /** S10, B72: a kept decision lives as long as the start answer's `decision_resend_hours` says. */
+    /** P311 (SD14, SD15): a kept decision lives as long as its kind's hours in the start answer; with 0, or no table, it is not kept. */
     @Test
-    fun sd7_theResendWindowIsTheStartAnswersSetting() {
-        val before = SettingsInUse.now
+    fun sd14_theResendWindowIsTheKindsHoursFromTheStartAnswer() {
+        val decide = com.example.erp.core.OtherApprovals.DECIDE
         try {
-            SettingsInUse.now = com.example.erp.core.AppSettings.parse(mapOf("decision_resend_hours" to 6)).settings
-            assertTrue(store().keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
-            assertEquals(6 * 3_600_000L, store().waiting.single().limitMs)
+            SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+                "hours" to mapOf("purchases" to 4, "payments" to 0, "other" to 24), "methods" to mapOf(decide to "by_document"),
+                "documents" to mapOf("Purchase Order" to "purchases", "Payment Entry" to "payments"), "by_document" to "by_document",
+            ))
+            assertTrue(store().keepDecision(decide, decideArgs + ("doctype" to "Purchase Order"), ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertEquals(4 * 3_600_000L, store().waiting.single().limitMs)
+            assertFalse("payments: only with signal", store().keepDecision(decide, decideArgs + ("doctype" to "Payment Entry") + ("request_id" to "req-2"), "req-2", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertFalse("a document of no kind: the fewest hours", store().keepDecision(decide, decideArgs + ("doctype" to "Sales Order") + ("request_id" to "req-3"), "req-3", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
+            assertFalse("no table read: nothing kept", store().keepDecision(decide, decideArgs + ("doctype" to "Purchase Order") + ("request_id" to "req-4"), "req-4", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertEquals(1, store().waiting.size)
         } finally {
-            SettingsInUse.now = before
+            SettingsInUse.windows = TestWindows.ALL
         }
     }
 
@@ -1926,7 +2216,10 @@ class OutboxStoreTest {
 
     companion object {
         /** Robolectric gives every test a new application: the one store is made again from it, as in a new process. */
-        fun newStore() = OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
+        fun newStore() {
+            OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
+            SettingsInUse.windows = TestWindows.ALL // P311: the tests before it keep every decision 24 hours
+        }
 
         private const val ID = "req-0000000000000001"
         private const val T0 = 1_800_000_000_000L

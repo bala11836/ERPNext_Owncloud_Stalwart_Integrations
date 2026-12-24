@@ -23,6 +23,12 @@
   thinclient-host bar N WIDTH    desk N's bar on the host screen (sway's status command): the agreed text, if any
   thinclient-host hint N WIDTH   desk N's second bar: the agreed line under "press any key", while the desk has not
                                  joined its private network yet
+  thinclient-host spare WIDTH KIND GB
+                                 a monitor no desk has: "memory" on a host held to desk 1 by its memory (GB:
+                                 host.second_desk_memory_gb), "full" on a host that runs its most desks; the agreed text
+  thinclient-host onedesk-watch  in the kiosk (sway runs it): on a PC that runs one desk directly, every monitor but
+                                 the Desk's gets the "onedesk" bar with the agreed text; elsewhere it ends at once
+  thinclient-host onedesk        the "onedesk" bar's status command (the agreed text)
   thinclient-host screen-ready   the host screen is up (sway runs it once)
   thinclient-host wait-ready     before a new version is marked good on a host: wait until desk 1 shows its first page
   thinclient-host report         the "Desks (P281)" section of the support report
@@ -45,6 +51,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
@@ -53,6 +60,7 @@ import tcdesks  # noqa: E402  the PC's enrolment (P295) and its node name, for i
 import tchost  # noqa: E402
 import tcown  # noqa: E402
 import tcpower  # noqa: E402
+import tcshort  # noqa: E402  the short number the desks show in their user menu
 
 RUN = tchost.RUN
 SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: this PC's own host settings as last applied (for the next start)
@@ -62,6 +70,10 @@ HOST_FILE = '/etc/thinclient/host.json'   # this PC's own host settings (thincli
 REPORT_FILE = os.path.join(RUN, 'report.txt')
 REPORT_SECONDS = 240                   # how often the host's report file is written (the support report reads it)
 TICK = 2.0
+# Desks start faster (owner, 21 December 2026: "anyway to decrease the time? ... like instantly"): while the host
+# screen is starting and the desks wait for it, the host looks every quarter second, not every TICK, so a desk starts
+# as soon as the screen it opens on is there (QEMU's window cannot open before: found on the virtual PC, 18 December).
+SCREEN_TICK = 0.25
 GL_FAILED = os.path.join(RUN, 'desk{}.gl-failed')
 GL_QUICK_SECONDS = 45                  # a desk that ends within this with 3D graphics: they are left out next time
 
@@ -126,7 +138,8 @@ def facts():
            'desktop': desktop,
            # not a bare look at /dev/kvm: its module may still be loading at a slow start (tchost.kvm_present)
            'kvm': tchost.kvm_present(), 'qemu': os.access(tchost.QEMU, os.X_OK),
-           'mem_mb': tchost.memory_mb(), 'desks_part': '', 'free_bytes': None, 'cfg_path': cfg_path}
+           'mem_mb': tchost.memory_mb(), 'shared_mb': tchost.shared_mb(), 'desks_part': '', 'free_bytes': None,
+           'cfg_path': cfg_path}
     for _ in range(20):          # the graphics driver may still be loading
         if any(n.startswith('card') for n in os.listdir(tchost.SYS_DRM)) if os.path.isdir(tchost.SYS_DRM) else False:
             break
@@ -144,10 +157,11 @@ def facts():
     return out
 
 
-def make_desks_partition(f):
+def make_desks_partition(f, cfg):
     disk, sector = f['own_disk'], f['sector']
-    log(f"making {tchost.DESKS_LABEL} ({tchost.DESKS_PART_MB} MiB) in free space on {disk} at sector {f['free_at']}")
-    run(tchost.desks_partition_command(disk, f['free_at'], sector), check=True)
+    size_mb = tchost.desks_part_mb(cfg, f.get('free_bytes'))   # with the swap file's room when the free space has it
+    log(f"making {tchost.DESKS_LABEL} ({size_mb} MiB) in free space on {disk} at sector {f['free_at']}")
+    run(tchost.desks_partition_command(disk, f['free_at'], sector, size_mb), check=True)
     run(['partx', '--update', disk], quiet=True)
     run(['partx', '--add', disk], quiet=True)
     run(['udevadm', 'settle', '--timeout=10'], quiet=True)
@@ -228,32 +242,39 @@ def cmd_mode():
             log(f'{tchost.DESKS_LABEL} not mounted: {exc}')
     cfg = kept_settings()
     f['floor_mb'] = tchost.memory_floor_mb(cfg, f['line'], test_image())
+    f['second_floor_mb'] = tchost.second_desk_floor_mb(cfg, f['line'], test_image())
     mode, reason, suggest = tchost.decide(cfg, f)
     info = {'mode': mode, 'reason': reason, 'mem_mb': f['mem_mb'], 'floor_mb': f['floor_mb'],
+            'second_floor_mb': f['second_floor_mb'],
             'monitors': f['monitors'], 'connected': f['connected'], 'cores': f['cores'], 'own_disk': f['own_disk'],
             'internal': f['internal'], 'kvm': f['kvm']}
     if mode == tchost.HOST:
         try:
-            part = f['desks_part'] or make_desks_partition(f)
+            part = f['desks_part'] or make_desks_partition(f, cfg)
             mount_desks(part)
             host_secret()
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             mode, reason = tchost.NATIVE, f'the desks\' disks could not be prepared: {exc}'
             info.update(mode=mode, reason=reason)
     if mode == tchost.HOST:
-        desks = tchost.desk_count(cfg, f['monitors'])
+        desks = tchost.desk_count(cfg, f['monitors'], f['mem_mb'], f['second_floor_mb'])
         by_desk = tchost.desk_outputs(f['outputs'], desks, cfg['seats'])
-        modes = {o['name']: o['mode'] for o in f['outputs'] if o['mode']}
         info.update(desks=desks, outputs={str(k): v for k, v in by_desk.items()},
-                    # next to Windows the desks' system is a copy in memory: its share comes off first
+                    # desk 1 alone because of the memory: a monitor on another port gets TEXT_NO_SECOND_DESK
+                    memory_held=desks < tchost.desk_count(cfg, f['monitors']),
+                    # What the PC already holds comes off first (owner, 21 December 2026: the split counts what the
+                    # PC really uses): its shared memory now (the running system in memory, next to Windows) and,
+                    # next to Windows, the desks' system copy it is still to make.
                     desk_memory_mb=tchost.desk_memory(
-                        cfg, f['mem_mb'] - (tchost.DESK_SYSTEM_RESERVE_MB if f['desktop'] else 0), desks),
+                        cfg, f['mem_mb'], desks,
+                        f['shared_mb'] + (tchost.DESK_SYSTEM_RESERVE_MB if f['desktop'] else 0)),
+                    # LocalSend for desks (P326 with P281): the PC's port for each desk, read by thinclient-localsend
+                    localsend_ports=tchost.localsend_ports(cfg, desks),
                     desktop=f['desktop'], threads=tchost.threads(),
                     # the PC's own approval was done at an earlier start (its node joined): the host screen starts at
                     # once; otherwise monitor 1 shows the PC's own page first ("This PC")
                     joined_before=os.path.exists(os.path.join(tchost.DESKS_MOUNT, tchost.JOINED_MARK)))
-        with open(tchost.SWAY_CONFIG, 'w', encoding='utf-8') as handle:
-            handle.write(tchost.sway_config(by_desk, modes, test_image()))
+        write_sway(by_desk, f['outputs'], info['memory_held'])
         for desk in range(1, desks + 1):
             write_state(desk, 'off')
     if suggest:
@@ -261,6 +282,18 @@ def cmd_mode():
     tchost.write_json(tchost.MODE_FILE, info)
     log(f'mode: {mode} ({reason})' + (' ; the first-start page suggests installing on the disk' if suggest else ''))
     return 0
+
+
+def write_sway(by_desk, found, memory_held):
+    """The host screen's configuration for this map of desks to monitor ports (at the start, and again when a monitor
+    plugged in later moves a desk to its port: Host.follow_monitors). A port no desk has shows the agreed text when a
+    monitor is plugged into it (owner, 22 December 2026, Table 3): why depends on memory_held."""
+    modes = {o['name']: o['mode'] for o in found if o['mode']}
+    spare = [o['name'] for o in found if o['name'] not in by_desk.values()]
+    kind = tchost.SPARE_MEMORY if memory_held else tchost.SPARE_FULL
+    with open(tchost.SWAY_CONFIG, 'w', encoding='utf-8') as handle:
+        handle.write(tchost.sway_config(by_desk, modes, test_image(), spare, kind,
+                                        kept_settings()['second_desk_memory_gb']))
 
 
 def cmd_is(want):
@@ -374,23 +407,32 @@ def cmd_desk(desk):
         log('the running slot is not known')
         return 1
     gl = tchost.gl_available(test=test_image()) and not os.path.exists(GL_FAILED.format(desk))
+    # The PC's own touchpad goes to the desk that has its own keyboard (desk 1 unless the seats say otherwise)
+    seats = tchost.read_json(os.path.join(RUN, 'seats.json')) or {}
+    touchpads = tchost.builtin_touchpads() if \
+        tchost.touchpad_desk(seats, tchost.input_devices()) == desk else []
     secret = open(os.path.join(tchost.DESKS_MOUNT, SECRET), 'rb').read()
     cmd = tchost.qemu_command(
         desk, mem_mb=info['desk_memory_mb'], cpus=tchost.desk_cpus(info.get('threads', 2), desk), slot_device=slot,
         kernel=kernel, initrd=initrd, system_cache=cache,
-        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2)), disk=paths['disk'],
+        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2), tcshort.running()),
+        disk=paths['disk'],
         ids=tchost.desk_ids(secret, desk),
         gl=gl, agent=paths['agent'], qmp=paths['qmp'], bt=paths['bt'],
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)
         audio=desk == 1 and os.path.isdir('/dev/snd'),
         # a virtual PC's test image only: the desk's console in a file (root only), for the test round's checks
-        console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '')
+        console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '',
+        touchpads=touchpads,
+        # LocalSend for desks (P326 with P281): the PC's port for this desk, as mode.json gives it
+        localsend_port=int((info.get('localsend_ports') or {}).get(str(desk)) or 0))
     with open('/proc/self/oom_score_adj', 'w') as handle:
         handle.write(str(tchost.DESK_OOM[desk]))
     tchost.write_json(os.path.join(RUN, f'desk{desk}.run.json'), {'gl': gl, 'started': time.time()})
     runtime, display = wayland()
     env = dict(os.environ, XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY=display, GDK_BACKEND='wayland', NO_AT_BRIDGE='1')
-    log(f"desk {desk}: starting ({info['desk_memory_mb']} MiB, 3D graphics {'on' if gl else 'off'})")
+    log(f"desk {desk}: starting ({info['desk_memory_mb']} MiB, 3D graphics {'on' if gl else 'off'}"
+        + (f", the PC's own touchpad {', '.join(touchpads)}" if touchpads else '') + ')')
     os.execve(cmd[0], cmd, env)
 
 
@@ -520,6 +562,71 @@ def cmd_bar(desk, width):
         time.sleep(1)
 
 
+def cmd_spare(width, kind=tchost.SPARE_MEMORY, second_gb=16):
+    """The "spare" bar (sway's status command): on a monitor no desk has, tchost.TEXT_NO_SECOND_DESK on a host held to
+    desk 1 by its memory, tchost.TEXT_ALL_DESKS on a host that runs its most desks."""
+    print(json.dumps({'version': 1}), flush=True)
+    print('[', flush=True)
+    print(tchost.spare_line(width, kind, second_gb), flush=True)
+    while True:
+        time.sleep(3600)
+
+
+def onedesk_file():
+    return os.path.join(os.path.dirname(os.environ.get('SWAYSOCK') or '/run/thinclient-sway/ipc.sock'),
+                        tchost.ONEDESK_FILE)
+
+
+def kiosk_sway(*args):
+    """swaymsg on the kiosk's own sway (SWAYSOCK, set by thinclient-kiosk.service); JSON for a get_ query."""
+    done = run(['swaymsg', *args], quiet=True)
+    if not done or done.returncode:
+        return None
+    if args and args[0] == '-t':
+        try:
+            return json.loads(done.stdout)
+        except ValueError:
+            return None
+    return done.stdout
+
+
+def cmd_onedesk_watch():
+    """In the kiosk (its sway runs this once): on a PC that runs one desk directly, a monitor other than the Desk's
+    shows tchost.TEXT_ONE_DESK (owner, 22 December 2026, Table 3, option B), through the "onedesk" bar of the kiosk's
+    sway configuration. Ends at once on a host, in a desk VM and at an install or other special start."""
+    if not tchost.onedesk_wanted(mode_info(), tchost.cmdline()):
+        return 0
+    added, shown, width = [], None, None
+    while True:
+        outs = kiosk_sway('-t', 'get_outputs', '-r')
+        spaces = kiosk_sway('-t', 'get_workspaces', '-r')
+        if isinstance(outs, list) and isinstance(spaces, list):
+            commands, added, now_shown, now_width = tchost.onedesk_plan(outs, spaces, added)
+            if now_width != width:
+                tchost.write_json(onedesk_file(), {'width': now_width})
+                width = now_width
+            for command in commands:
+                kiosk_sway(command)
+            if now_shown != shown:
+                kiosk_sway(f"bar {tchost.ONEDESK_BAR} mode {'overlay' if now_shown else 'invisible'}")
+                shown = now_shown
+        time.sleep(tchost.ONEDESK_SECONDS)
+
+
+def cmd_onedesk():
+    """The "onedesk" bar (the kiosk's sway status command): tchost.TEXT_ONE_DESK, fitted to the width onedesk-watch
+    wrote."""
+    print(json.dumps({'version': 1}), flush=True)
+    print('[', flush=True)
+    last = None
+    while True:
+        width = int((tchost.read_json(onedesk_file(), {}) or {}).get('width') or 1920)
+        if width != last:
+            print(tchost.onedesk_line(width), flush=True)
+            last = width
+        time.sleep(tchost.ONEDESK_SECONDS)
+
+
 def cmd_hint(desk, width):
     """Desk N's second bar (sway's status command): tchost.TEXT_PRESS_KEY_HINT while hint_shown, else nothing."""
     print(json.dumps({'version': 1}), flush=True)
@@ -535,6 +642,63 @@ def cmd_hint(desk, width):
 
 def swaymsg(*words):
     return run(['swaymsg', '-s', tchost.SWAY_SOCKET, '--', ' '.join(words)], quiet=True)
+
+
+# ---------- compressed memory and swap (owner, 21 December 2026) ----------
+
+def swaps():
+    return tchost.swaps_active(tchost._read('/proc/swaps'))
+
+
+def memory_room(cfg, mem_mb):
+    """On a PC that runs desks: compressed memory (zram, host.zram_percent of its memory) and an encrypted swap file on
+    TC_DESKS (host.swap_gb, when TC_DESKS has the room; a new random key at every start). Each is made once per start
+    and left as it is when this service restarts. A failure is logged and the desks run without it."""
+    active = swaps()
+    size = tchost.zram_mb(cfg, mem_mb)
+    if size and not any(d.startswith('/dev/zram') for d in active):
+        try:
+            run(['modprobe', '-q', 'zram'], quiet=True)
+            found = run(['zramctl', '--find', '--size', f'{size}M', '--algorithm', 'zstd'], check=True)
+            device = found.stdout.strip()
+            if not device.startswith('/dev/zram'):
+                raise RuntimeError(f'zramctl gave no device ({device[:40]})')
+            for cmd in tchost.zram_commands(device):
+                run(cmd, check=True)
+            log(f'compressed memory: {size} MiB on {device}')
+        except (RuntimeError, OSError, subprocess.SubprocessError, AttributeError) as exc:
+            log(f'compressed memory could not be set up: {exc}')
+    mapper = f'/dev/mapper/{tchost.SWAP_NAME}'
+    if not cfg['swap_gb'] or mapper in active or os.path.realpath(mapper) in active:
+        return
+    path = os.path.join(tchost.DESKS_MOUNT, tchost.SWAP_FILE)
+    have = os.path.getsize(path) // tchost.MIB if os.path.isfile(path) else 0
+    try:
+        stat = os.statvfs(tchost.DESKS_MOUNT)
+    except OSError as exc:
+        log(f'no swap: TC_DESKS cannot be read ({exc})')
+        return
+    want = tchost.swap_mb(cfg, stat.f_bavail * stat.f_frsize, have)
+    if not want:
+        log(f'no swap: TC_DESKS has no room for it (host.swap_gb {cfg["swap_gb"]})')
+        return
+    loop = ''
+    try:
+        if have != want:
+            if os.path.exists(path):
+                os.unlink(path)      # resized only when host.swap_gb changed; its content is unreadable anyway
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+            run(tchost.swap_file_command(path, want), check=True)
+        found = run(['losetup', '--find', '--show', path], check=True)
+        loop = found.stdout.strip()
+        for cmd in tchost.swap_commands(loop):
+            run(cmd, check=True)
+        log(f'swap: {want} MiB on TC_DESKS, encrypted with a new random key')
+    except (RuntimeError, OSError, subprocess.SubprocessError, AttributeError) as exc:
+        log(f'the swap could not be set up: {exc}')
+        run(['cryptsetup', 'close', tchost.SWAP_NAME], quiet=True)
+        if loop:
+            run(['losetup', '-d', loop], quiet=True)
 
 
 # ---------- the host service ----------
@@ -573,6 +737,7 @@ class Host:
         self.bt_share = tcbt.Share(self.bt_controller, self.bt_connect, log)
         self.bt_share.start()
         self.hint_due = {}        # desk -> when its hint bar is shown (after its prompt's bar, so it is drawn on top)
+        memory_room(self.cfg, self.info.get('mem_mb', 0))
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -663,6 +828,27 @@ class Host:
     def connected(self):
         return {o['name'] for o in tchost.outputs() if o['connected']}
 
+    def follow_monitors(self, connected):
+        """A monitor plugged into a port no desk has moves a desk that is not running yet to that port (owner,
+        21 December 2026: desk 2 starts by plugging in a monitor, whichever port it is): the host screen's
+        configuration is written again and reloaded (the running desks' windows stay), then the desk starts as its
+        monitor is connected."""
+        found = tchost.outputs()
+        ports = [o['name'] for o in found if o['name'] in connected]
+        running = {d for d in range(1, self.desks + 1) if self.want.get(d, 'off') != 'off'}
+        moved = tchost.follow_monitors(self.outputs, ports, self.cfg['seats'], running)
+        if not moved:
+            return
+        log('monitors: ' + ', '.join(f'desk {d} on {moved[d]}' for d in sorted(moved) if moved[d] !=
+                                     self.outputs.get(d)))
+        self.outputs = moved
+        self.info['outputs'] = {str(k): v for k, v in moved.items()}
+        tchost.write_json(tchost.MODE_FILE, self.info)
+        write_sway(moved, found, self.info.get('memory_held', False))
+        swaymsg('reload')
+        for desk in range(1, self.desks + 1):
+            self.show_bar(desk)
+
     def screen_restarted(self):
         """The host screen (re)started since the last round: its bars are back as the configuration has them (hidden),
         so each desk's is shown again where its text applies."""
@@ -736,11 +922,15 @@ class Host:
 
     # -- one round --
     def round(self):
+        self.screen_wait = False
         if not self.host_round() or not self.screen_up():
+            # the PC is set up and its host screen is still starting: the desks start as soon as it is up (SCREEN_TICK)
+            self.screen_wait = bool(self.ready_host)
             self.report_text_maybe()
             return
         self.screen_restarted()
         connected = self.connected()
+        self.follow_monitors(connected)
         for desk in range(1, self.desks + 1):
             output = self.outputs.get(desk, '')
             plugged = desk == 1 or output in connected
@@ -1172,11 +1362,13 @@ class Host:
     def report_text(self):
         """The host's section of this PC's own support report (thinclient-host report reads the file)."""
         f = {'kvm': os.path.exists(tchost.KVM), 'mem_mb': self.info.get('mem_mb', 0),
-             'floor_mb': self.info.get('floor_mb', 0), 'monitors': self.info.get('monitors', 0),
+             'floor_mb': self.info.get('floor_mb', 0), 'second_floor_mb': self.info.get('second_floor_mb', 0),
+             'monitors': self.info.get('monitors', 0),
              'own_disk': self.info.get('own_disk', ''), 'internal': self.info.get('internal')}
         states = {d: read_state(d) for d in range(1, self.desks + 1)}
         text = tchost.report(self.info.get('mode', ''), self.info.get('reason', ''), f, self.cfg, self.desks, states,
-                             self.seats, self.outputs, self.info.get('desk_memory_mb', 0), self.bt_text())
+                             self.seats, self.outputs, self.info.get('desk_memory_mb', 0), self.bt_text(),
+                             ', '.join(swaps()), tchost.builtin_touchpads())
         text += '\nthis PC set up (own enrolment and approval): ' + ('yes' if self.ready_host else
                                                                      'no: monitor 1 shows its own page ("This PC")')
         text += '\nasking for a keyboard: ' + (f'desk {self.asking}' if self.asking else 'no desk')
@@ -1185,18 +1377,36 @@ class Host:
             handle.write(text + '\n')
         return text
 
+    def system_early(self, start=None):
+        """Next to Windows (desks start faster, 21 December 2026): the desks' system is copied into memory and checked
+        (desk_system) in the background from the host service's start, while the host screen starts, instead of only
+        when desk 1 starts after it. Only on a PC that is set up (its desks will start); a desk's start waits on the
+        same lock and then uses the copy. A failure is logged here; desk 1's start tries again and, failing, shows the
+        agreed "could not start" text as before. Returns whether it began."""
+        if not self.info.get('desktop') or not host_ready(self.info):
+            return False
+        (start or (lambda f: threading.Thread(target=f, name='desk-system', daemon=True).start()))(self._system_early)
+        return True
+
+    def _system_early(self):
+        try:
+            desk_system()
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            log(f'the desks\' system could not be prepared in memory early: {exc} (tried again as desk 1 starts)')
+
     def loop(self):
         uids = [u.pw_uid for u in self.uids.values()]
         run(['nft', '-f', '-'], data=tchost.firewall_rules(uids))
         for desk in range(1, self.desks + 1):
             write_state(desk, 'off')
             write_prompt(desk, '')
+        self.system_early()
         next_round = 0.0
         while True:
             if time.monotonic() >= next_round:
                 self.round()
                 self.wake_fds()
-                next_round = time.monotonic() + TICK
+                next_round = time.monotonic() + (SCREEN_TICK if getattr(self, 'screen_wait', False) else TICK)
             fds = {e[0].fileno(): ('agent', d) for d, e in self.agents.items()}
             fds.update({fd: ('wake', d) for fd, (_p, d) in self.wake.items()})
             try:
@@ -1315,6 +1525,14 @@ def main(argv):
         return {'desk': cmd_desk, 'desk-stop': cmd_desk_stop, 'desk-ended': cmd_desk_ended}[cmd](desk)
     if cmd in ('bar', 'hint') and len(rest) == 2 and rest[0].isdigit() and rest[1].isdigit():
         return (cmd_bar if cmd == 'bar' else cmd_hint)(int(rest[0]), int(rest[1]))
+    if cmd == 'spare' and len(rest) == 1 and rest[0].isdigit():
+        return cmd_spare(int(rest[0]))
+    if cmd == 'spare' and len(rest) == 3 and rest[0].isdigit() and rest[2].isdigit():
+        return cmd_spare(int(rest[0]), rest[1], int(rest[2]))
+    if cmd == 'onedesk-watch':
+        return cmd_onedesk_watch()
+    if cmd == 'onedesk':
+        return cmd_onedesk()
     if cmd == 'screen-ready':
         return cmd_screen_ready()
     if cmd == 'wait-ready':

@@ -69,8 +69,11 @@ def unit(name):
 class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
-        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'min_cpu_cores': 4, 'min_monitors': 2,
-                             'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120})
+        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'second_desk_memory_gb': 16, 'desks_max': 2,
+                             'min_cpu_cores': 4, 'min_monitors': 1, 'zram_percent': 50, 'swap_gb': 32,
+                             'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120,
+                             'localsend_port': 53318, 'desk_room_margin_mb': 512})
+        self.assertEqual(tcsettings.LIMITS['host.localsend_port'], (1025, 65532))
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
         self.assertIn('host', tcsettings.GROUPS)
@@ -92,6 +95,13 @@ class Settings(unittest.TestCase):
         self.assertTrue(errors(seats=[{'desk': 2, 'usb': '1-2', 'output': 'DP-1'}]))
         self.assertTrue(errors(seats=[{'desk': 1, 'usb': '1-2'}, {'desk': 2, 'usb': '1-2'}]), 'pinned twice')
         self.assertTrue(errors(seats=[{'usb': '1-2'}]))
+        # LocalSend for desks (P326 with P281): desk 1's port; the four ports leave LocalSend's own, the build VM's SSH
+        # forward and the local APIs free
+        self.assertEqual(errors(localsend_port=40000), [])
+        self.assertEqual(errors(localsend_port=65532), [])
+        for bad in (1024, 65533, '53318', True, 53314, 53317, 22218, 8770, 8762):
+            self.assertTrue(errors(localsend_port=bad), bad)
+        self.assertEqual(errors(localsend_port=53313), [])
 
     def test_signed_file_takes_the_group_and_writes_host_json(self):
         s = tcsettings.check({'host': {'desks_max': 3}})
@@ -133,10 +143,14 @@ class Decide(unittest.TestCase):
         return tchost.decide(cfg or self.cfg, dict(GOOD, **kw))
 
     def test_host_when_every_condition_holds(self):
-        mode, reason, suggest = self.decide()
+        mode, reason, suggest = self.decide(mem_mb=15800)
         self.assertEqual(mode, tchost.HOST)
         self.assertIn('2 desks', reason)
         self.assertFalse(suggest)
+        # 21 December 2026: an 8 GB PC is a host too, with desk 1 alone (host.second_desk_memory_gb)
+        mode, reason, _ = self.decide()
+        self.assertEqual(mode, tchost.HOST)
+        self.assertIn('host.second_desk_memory_gb', reason)
 
     def test_a_desk_vm_is_never_a_host(self):
         self.assertEqual(self.decide(line='boot=live tc_desk=2')[0], tchost.DESK)
@@ -450,7 +464,16 @@ class DeskVM(unittest.TestCase):
         self.assertIn('-audiodev', self.command(audio=True))
         self.assertIn('virtio-vga-gl', self.command(gl=True))
         self.assertEqual(cmd[cmd.index('-name') + 1], 'desk-2,process=thinclient-desk-2')
-        self.assertNotIn('hostfwd', joined, 'nothing of the desk is reachable through the host')
+        self.assertNotIn('hostfwd', joined, 'without a LocalSend port nothing of the desk is reachable through the host')
+        # LocalSend for desks (P326 with P281): only the desk's LocalSend port, from the PC's port for this desk
+        forwarded = self.command(localsend_port=53319)
+        self.assertEqual(forwarded[forwarded.index('-netdev') + 1],
+                         'user,id=net0,ipv6=off,hostfwd=tcp:0.0.0.0:53319-:53317')
+        self.assertEqual(' '.join(forwarded).count('hostfwd'), 1)
+        self.assertEqual(tchost.localsend_ports(tcsettings.DEFAULTS['host'], 2), {'1': 53318, '2': 53319})
+        host_text = (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8')
+        self.assertIn("localsend_ports=tchost.localsend_ports(cfg, desks)", host_text)
+        self.assertIn("localsend_port=int((info.get('localsend_ports') or {}).get(str(desk)) or 0)", host_text)
         # PP23's correction (owner, 18 December 2026): only the devices named; no VAPIC, 9p, SD card, smart card,
         # USB redirection, guest agent or other audio
         self.assertEqual(cmd[cmd.index('-global') + 1], 'kvm-apic.vapic=false')
@@ -523,7 +546,6 @@ class Screen(unittest.TestCase):
         self.assertEqual(tchost.TEXT_STARTING.format(n=2), 'Desk 2 is starting…')
         self.assertEqual(tchost.TEXT_FAILED.format(n=2),
                          'Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT.')
-        self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'D1')
         self.assertEqual(tchost.TEXT_SUGGEST,
                          'This PC can run more desks. Ask your administrator to install the thin client on it.')
         self.assertEqual(tchost.TEXT_THIS_PC, 'This PC')
@@ -601,7 +623,7 @@ class Channel(unittest.TestCase):
                 tchost.MODE_FILE = os.path.join(tmp, 'mode.json')
                 tchost.CMDLINE = os.path.join(tmp, 'cmdline')
                 write(tchost.CMDLINE, 'boot=live tc_desk=3')
-                self.assertEqual(desk_cli.label_text(), 'D3')
+                self.assertEqual(desk_cli.label_text(), '', 'in the Desk page\'s user menu since 20 December 2026')
                 write(tchost.CMDLINE, 'boot=live tc_slot=A')
                 self.assertEqual(desk_cli.label_text(), '', 'one desk on the PC: no label')
                 write(tchost.MODE_FILE, json.dumps({'mode': 'host'}))
@@ -776,6 +798,45 @@ class Units(unittest.TestCase):
         text = (RFS / 'usr/local/sbin/thinclient-support-report').read_text(encoding='utf-8')
         self.assertIn("'/usr/local/sbin/thinclient-host', 'report'", text)
         self.assertIn("'thinclient-desk@*'", text)
+
+
+class DesksStartSooner(unittest.TestCase):
+    """Desks start faster (owner, 21 December 2026): the host looks for its screen every SCREEN_TICK while the desks
+    wait for it, and next to Windows the desks' system is copied into memory from the service's start."""
+
+    def host(self, **info):
+        host = object.__new__(host_cli.Host)
+        host.info, host.ready_host = dict(info), False
+        host.report_text_maybe = lambda: None
+        return host
+
+    def test_a_quick_look_only_while_the_screen_is_starting(self):
+        host = self.host(mode=tchost.HOST)
+        self.assertLess(host_cli.SCREEN_TICK, host_cli.TICK)
+        host.ready_host = True
+        host.host_round, host.screen_up = (lambda: True), (lambda: False)
+        host.round()
+        self.assertTrue(host.screen_wait, 'set up, screen still starting: look again soon')
+        host.ready_host = False
+        host.host_round = lambda: False
+        host.round()
+        self.assertFalse(host.screen_wait, "the PC's own page is shown: the usual pace")
+        self.assertIn("next_round = time.monotonic() + (SCREEN_TICK if getattr(self, 'screen_wait', False) else TICK)",
+                      (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8'))
+
+    def test_next_to_windows_the_system_copy_begins_at_the_service_start(self):
+        started = []
+        with mock.patch.object(host_cli, 'host_ready', lambda info=None: True):
+            self.assertTrue(self.host(desktop=True).system_early(start=started.append))
+            self.assertFalse(self.host(desktop=False).system_early(start=started.append), 'whole disk: nothing to copy')
+        with mock.patch.object(host_cli, 'host_ready', lambda info=None: False):
+            self.assertFalse(self.host(desktop=True).system_early(start=started.append),
+                             "the PC's own page first: no memory taken yet")
+        self.assertEqual(len(started), 1)
+        failed = mock.Mock(side_effect=RuntimeError('no slot'))
+        with mock.patch.object(host_cli, 'desk_system', failed), mock.patch.object(host_cli, 'log') as said:
+            started[0]()                       # a failure is only logged: desk 1's start tries again
+        self.assertIn('tried again as desk 1 starts', said.call_args.args[0])
 
 
 class KeyPress(unittest.TestCase):

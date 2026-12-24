@@ -119,14 +119,11 @@ internal class ReceiverChip(context: Context) : ReceiverKey {
         /** Its own name: never the lock's, the sign-in key's (`passkey-`) or the face key's (`face-phone`). */
         const val ALIAS = "number-receiver"
 
-        /** Sign-out, a different person, the lock's erase: the receiver key goes too (rule 7), with the SMS listener and what waits. */
-        fun forget(context: Context) {
-            ReceiverInbox.forget(context)
-            try {
-                ReceiverChip(context.applicationContext).delete()
-            } catch (e: Exception) { // the key store throws more kinds than it documents (as in PhoneLock)
-                Log.e("ReceiverChip", "the receiver key could not be deleted", e)
-            }
+        /** Sign-out, a different person, the lock's erase: the receiver key goes too (rule 7), with the SMS listener and what waits. P323: false while the key is still in the chip or what waits is still kept. */
+        fun forget(context: Context): Boolean {
+            val inbox = runCatching { ReceiverInbox.forget(context) }
+            val gone = ChipKey.gone(ALIAS) // whatever the inbox did
+            return inbox.getOrThrow() && gone
         }
     }
 }
@@ -216,6 +213,7 @@ class ServerReceiver internal constructor(
                 ok(reply) -> {
                     val beat = NumberReceiver.beat((reply as Reply.Answer).fields) ?: return unreadable() to null
                     word = beat.word
+                    waiting.answered(beat.keepMs) // P310: `keep_s`, kept with the waiting messages
                     handOver() // every check-in also hands over what waits, one call at a time
                     return ReceiverSaid(true, if (beat.state == "confirmed") NumberReceiver.ON else NumberReceiver.TESTING, ReceiverNext.NONE) to beat
                 }
@@ -361,6 +359,14 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, allowedNow: (Con
                 }
             }
             NumberReceiver.waitingWords(ReceiverInbox.count)?.let { Status(StatusKind.WAIT, it) }
+            if (ReceiverInbox.unreadable) {
+                var removing by remember { mutableStateOf(false) }
+                Notice(StatusKind.WARN, if (removing) NumberReceiver.REMOVE_UNREADABLE else NumberReceiver.unreadableWords(allowed))
+                if (removing) {
+                    OutlineButton("Yes, remove them", { removing = false; ReceiverInbox.dropUnreadable(context) }, danger = true)
+                    OutlineButton("No, keep them", { removing = false })
+                } else OutlineButton("Remove them from this phone", { removing = true }, danger = true)
+            }
             if (!allowed) {
                 Status(StatusKind.BAD, NumberReceiver.NOT_ALLOWED)
                 Text(NumberReceiver.ANDROID_WORDS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

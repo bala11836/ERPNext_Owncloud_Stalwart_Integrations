@@ -230,7 +230,7 @@ class Store(context: Context, name: String = APP) {
         val same = if (tries.last().size > 1) " (try ${tries.last().size} of this attempt)" else ""
         // Never sent by itself (MD, 30 Nov): the supervisor decides whether to ask, and the PM approves.
         return when {
-            a < FAILS_NEEDED -> "Failed attendance attempt $a of $FAILS_NEEDED for ${own.label}$same. Try again later; re-registration opens after $FAILS_NEEDED, the last an hour after the first."
+            a < FAILS_NEEDED -> "Failed attendance attempt $a of $FAILS_NEEDED for ${own.label}$same. Try again later; re-registration opens after $FAILS_NEEDED, the last ${Rules.spreadWords()} after the first."
             !Rules.reregistrationOpen(fails) -> "Failed attendance attempt $a for ${own.label}$same. Try a check of ${own.label} again " +
                 "${Rules.whenToTry(fails, now)}; if it fails again, you may ask for re-registration."
             else -> "Failed attendance attempt $a for ${own.label}$same: you may now ask for re-registration (the Re-register button on the home screen; the PM approves)."
@@ -384,10 +384,16 @@ class Store(context: Context, name: String = APP) {
          *  1 Dec): the whole face folder, damaged copies too, and the voice's made-up sounds of people's names
          *  (`files/voice/`, see [Kokoro]; its version mark stays, so the voice goes on and makes them again).
          *  Works while the app is locked: deleting needs no key. */
-        fun wipe(context: Context, trialToo: Boolean = true) = synchronized(FILES) {
+        /** P323: false when a face folder could not be deleted whole. */
+        fun wipe(context: Context, trialToo: Boolean = true): Boolean = synchronized(FILES) {
+            var whole = true
             for (face in listOfNotNull(folder(context, APP), folder(context, TRIAL).takeIf { trialToo }))
-                if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
+                if (face.exists() && !face.deleteRecursively()) {
+                    Log.e(TAG, "a face folder could not be deleted whole")
+                    whole = false
+                }
             Kokoro.wipeMade(context)
+            whole
         }
     }
 }

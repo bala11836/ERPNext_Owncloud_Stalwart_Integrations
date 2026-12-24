@@ -11,7 +11,9 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.Slot
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +58,7 @@ class AlertCenterTest {
         AlertCenter.inAppGone = null
         Session.lock()
         AlertCenter.clear(app)
+        SendSafe.wipe(app)
         key(false)
     }
 
@@ -74,6 +77,220 @@ class AlertCenterTest {
         } finally {
             AlertCenter.sendWake = null
         }
+    }
+
+    /** A4: a push sent twice (a server retry after a lost answer) shows once, by its id or by kind, mark and seq. */
+    @Test
+    fun aRepeatedPushShowsOnce() {
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        fun push(vararg more: Pair<String, String>) = service.onMessageReceived(
+            com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(payment + more.toMap()).build(),
+        )
+        val manager = app.getSystemService(NotificationManager::class.java)
+        push("alert_id" to "ev-1")
+        assertEquals("shown at once, from the push alone", "Payment waiting", shown()[Slot.DECIDE.id])
+        manager.cancelAll()
+        push("alert_id" to "ev-1")
+        assertEquals(emptyMap<Int, String?>(), shown())
+        push("alert_id" to "ev-2")
+        assertEquals("another alert is new", 2, shown().size)
+        manager.cancelAll()
+        push("seq" to "7")
+        manager.cancelAll()
+        push("seq" to "7")
+        assertEquals("no id yet: kind, mark and seq", emptyMap<Int, String?>(), shown())
+        push()
+        assertEquals("no id and no seq: never dropped", 2, shown().size)
+    }
+
+    private fun pushed(data: Map<String, String>) = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        .onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(data).build())
+
+    private val message = mapOf("room_id" to "!abc", "event_id" to "$1", "unread" to "1", "prio" to "high")
+
+    /** The names a signed-in person with chat leaves in the safe; their values stay sealed. */
+    private fun signedInToChat(erp: Boolean = true, chat: Boolean = true, due: Boolean = false) {
+        app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).edit().apply { clear(); if (erp) putString(Account.TOKENS, "x"); if (chat) putString(ChatStore.SESSION, "x") }.commit()
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, due).commit()
+    }
+
+    private fun entry() = shadowOf(app.getSystemService(NotificationManager::class.java)).activeNotifications.single().notification
+
+    /** P73: a chat push is one normal alert with fixed words, also on a locked phone; it never opens the full page. */
+    @Test
+    fun p73_aChatPushIsOneNormalAlertWithFixedWords() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        try {
+            signedInToChat()
+            val secrets = mapOf("sender_display_name" to "A. Example", "room_name" to "Site A", "content_body" to "Pay 1,50,000.00")
+            pushed(message + secrets)
+            pushed(message + ("event_id" to "$2"))
+            assertEquals(mapOf<Int, String?>(Slot.MESSAGE.id to "New message"), shown())
+            val one = entry()
+            assertEquals(AlertKind.CHAT.id, one.channelId)
+            assertEquals(Notification.VISIBILITY_PUBLIC, one.visibility)
+            assertNull("never the full page", one.fullScreenIntent)
+            assertNull(shadowOf(app).nextStartedActivity)
+            assertNull("no second line", one.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertFalse(one.extras.keySet().any { k -> secrets.values.any { it in one.extras.get(k).toString() } })
+            // The tap opens the app at Chat, with this room to look for there once it is unlocked.
+            val tap = shadowOf(one.contentIntent).savedIntent
+            assertEquals(com.example.erp.core.Lead.CHAT, AlertCenter.placeAsked(app, tap))
+            assertEquals("!abc", AlertCenter.asked(app, tap)?.id)
+            // Another chat: the same one alert; no single room to open. A busy room makes no sound.
+            pushed(message + ("event_id" to "$3") + ("room_id" to "!two") + ("prio" to "normal"))
+            assertEquals(mapOf<Int, String?>(Slot.MESSAGE.id to "New messages in 2 chats"), shown())
+            assertNull(AlertCenter.asked(app, shadowOf(entry().contentIntent).savedIntent))
+            assertEquals("silent", androidx.core.app.NotificationCompat.GROUP_KEY_SILENT, entry().group)
+            // Read on another device.
+            pushed(mapOf("unread" to "0"))
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+            signedInToChat(erp = false, chat = false)
+        }
+    }
+
+    /** P73: the same message pushed twice (a sender's retry) shows and sounds once, also after it was swiped away or read. */
+    @Test
+    fun p73_aRepeatedChatPushShowsOnce() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        try {
+            signedInToChat()
+            pushed(message)
+            assertEquals("New message", shown()[Slot.MESSAGE.id])
+            manager.cancelAll()
+            pushed(message + ("unread" to "2"))
+            pushed(mapOf("unread" to "0"))
+            pushed(message)
+            assertEquals(emptyMap<Int, String?>(), shown())
+            pushed(message + ("event_id" to "$2"))
+            assertEquals("another message is new", "New message", shown()[Slot.MESSAGE.id])
+        } finally {
+            signedInToChat(erp = false, chat = false)
+        }
+    }
+
+    /** C26: nothing for a chat push while signed out (of either), while a sign-out is due, without the key, or in another shape. */
+    @Test
+    fun c26_aChatPushIsDroppedUnlessSignedInToChat() {
+        try {
+            for ((why, set) in listOf<Pair<String, () -> Unit>>(
+                "signed out" to { signedInToChat(erp = false, chat = false) },
+                "signed out of the ERP" to { signedInToChat(erp = false) },
+                "not signed in to chat" to { signedInToChat(chat = false) },
+                "a sign-out is due" to { signedInToChat(due = true) },
+                "a wipe is not finished" to { signedInToChat(); wipeNote(true) },
+                "no key" to { signedInToChat(); key(false) },
+            )) {
+                set()
+                pushed(message)
+                assertEquals(why, emptyMap<Int, String?>(), shown())
+                key(true)
+                wipeNote(false)
+            }
+            signedInToChat()
+            pushed(message - "event_id")
+            pushed(message + ("content" to "x".repeat(5000)))
+            assertEquals("not the chat sender's shape", emptyMap<Int, String?>(), shown())
+            // Dropped means not counted either: the next real one is the first.
+            pushed(message + ("room_id" to "!two"))
+            assertEquals("New message", shown()[Slot.MESSAGE.id])
+        } finally {
+            wipeNote(false)
+            signedInToChat(erp = false, chat = false)
+        }
+    }
+
+    /** P323: the wipe's own note, as it stands from the wipe's first step to its end. */
+    private fun wipeNote(on: Boolean) {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, on).commit()
+    }
+
+    /** P73: with Chat open on the screen the message is there already; locked, or with the app behind, the alert comes. */
+    @Test
+    fun p73_noAlertWhileChatIsOnTheScreenAndTheWipeOfChatTakesItAway() {
+        try {
+            signedInToChat()
+            Session.open(ByteArray(32))
+            AlertCenter.inApp = {}
+            ChatStore.inFront = true
+            pushed(message)
+            assertEquals(emptyMap<Int, String?>(), shown())
+            AlertCenter.inApp = null // the app went behind
+            pushed(message)
+            assertEquals("New message", shown()[Slot.MESSAGE.id])
+            AlertCenter.clear(app)
+            AlertCenter.inApp = {}
+            Session.lock()
+            pushed(message)
+            assertEquals("New message", shown()[Slot.MESSAGE.id])
+            // Chat ended on this phone: its alert goes, the ERP's stay.
+            AlertCenter.receive(app, payment)
+            ChatStore.forget(app)
+            assertEquals(setOf(Slot.DECIDE.id, 100 + Slot.DECIDE.id), shown().keys)
+        } finally {
+            ChatStore.inFront = false
+            signedInToChat(erp = false, chat = false)
+        }
+    }
+
+    /** A4 (review of a9aad8e3): a push is remembered only once handled, so one refused (no key) shows when it comes again. */
+    @Test
+    fun aRefusedPushIsNotARepeat() {
+        key(false)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        key(true)
+        pushed(payment + ("alert_id" to "ev-9"))
+        assertEquals("Payment waiting", shown()[Slot.DECIDE.id])
+    }
+
+    /** The check keeps and shows anything only while the person's send-only token is held (P321: not after a sign-out). */
+    private fun holdToken() {
+        SendSafe.chip = PlayedChip()
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, com.example.erp.core.SendToken("T".repeat(43), "a@example.com", System.currentTimeMillis())))
+    }
+
+    /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
+    @Test
+    fun theLastRemovalTakesTheMissedCountAway() {
+        holdToken()
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        assertEquals("1 waiting for you", shown()[AlertCenter.MISSED_ID])
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, decided)
+        assertEquals(null, shown()[AlertCenter.MISSED_ID])
+    }
+
+    /** #473: "Remind" on the backup ring is not dead: the phone holds no alert for what waits, so it rings once more and ends. */
+    @Test
+    fun remindOnTheBackupRing_ringsOnceMore() {
+        holdToken()
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val ring = app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.id == 101 }.notification
+        val button = ring.actions.single { it.title == AlertCenter.remindShort() }
+        AlertReceiver().onReceive(app, shadowOf(button.actionIntent).savedIntent)
+        assertEquals("the ringing stops", null, shown()[101])
+        assertEquals(1, reminders())
+        AlertReceiver().onReceive(app, android.content.Intent(AlertCenter.ACTION_REMIND_DUE))
+        assertEquals("Reminder: an approval is still waiting", shown()[101])
+        assertEquals("once: the phone cannot learn when it is decided", 0, reminders())
+    }
+
+    /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
+    @Test
+    fun clearForgetsArrivalsAndTheLastList() {
+        holdToken()
+        pushed(payment + ("alert_id" to "ev-1"))
+        AlertCenter.checked(app, setOf("%032x".format(77)))
+        val prefs = app.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        assertTrue(prefs.contains("arrived") && prefs.contains("listed"))
+        AlertCenter.clear(app)
+        assertFalse(prefs.contains("arrived") || prefs.contains("listed"))
+        pushed(payment + ("alert_id" to "ev-1"))
+        assertEquals("not a repeat after a sign-out", "Payment waiting", shown()[Slot.DECIDE.id])
     }
 
     /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */
@@ -95,6 +312,56 @@ class AlertCenterTest {
         assertEquals(0, posted.size)
         wake.ask()
         assertEquals("after a cancel a wake is taken again", 1, posted.size)
+    }
+
+    /** P323: a sign-out that is not finished: the lock's record may still be there, but nobody is, so nothing shows or rings again. */
+    @Test
+    fun whileASignOutIsUnfinishedNoAlertAndNoReminderComes() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        assertEquals(1, reminders())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        try {
+            AlertCenter.remindDue(app)
+            assertEquals(0, reminders())
+            AlertCenter.receive(app, approval("b".repeat(STAND_IN_PAYMENT.length), "payment"))
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            note.edit().clear().commit()
+        }
+    }
+
+    /** P331 with P323 (Opus review of 9cd367587): between the tap on "Sign out" and the wipe nothing shows or rings either. */
+    @Test
+    fun onceASignOutIsAskedForNoAlertComes() {
+        val account = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        account.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        try {
+            AlertCenter.receive(app, payment)
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            account.edit().remove(Account.SIGN_OUT_DUE).commit()
+        }
+        AlertCenter.receive(app, payment)
+        assertEquals("without the mark it comes", 2, shown().size)
+    }
+
+    /** P331 with P323: a reminder that comes due in those seconds rings nothing either, and none is set again. */
+    @Test
+    fun onceASignOutIsAskedForNoReminderRings() {
+        val account = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        account.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        try {
+            AlertCenter.remindDue(app)
+            assertEquals("nothing new was rung", mapOf(1 to "Payment waiting"), shown())
+            assertEquals(0, reminders())
+        } finally {
+            account.edit().remove(Account.SIGN_OUT_DUE).commit()
+        }
     }
 
     @Test

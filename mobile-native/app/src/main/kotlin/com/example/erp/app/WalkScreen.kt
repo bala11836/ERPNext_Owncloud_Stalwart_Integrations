@@ -1,5 +1,10 @@
 package com.example.erp.app
 
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -12,11 +17,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.fragment.app.FragmentActivity
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.BoundaryWalk
 import com.example.erp.core.BoundaryWalk.Next
+import com.example.erp.core.DrawnFence
+import com.example.erp.core.FenceShape
 import com.example.erp.core.Format
 import com.example.erp.core.Grant
 import com.example.erp.core.PlaceRead
@@ -29,7 +39,6 @@ import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,22 +61,37 @@ import org.json.JSONObject
  */
 class ServerWalk(
     private val reader: Transport,
-    writer: Transport,
-    tracer: Tracer,
+    private val writer: Transport,
+    private val tracer: Tracer,
     val user: () -> String?,
     val grants: () -> List<Grant.SiteBoundary>,
     private val load: () -> String?,
     private val save: (String?) -> Boolean,
     val sign: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    // b144: the fence drawn on the map: its own fingerprint question with the same key, and its signed proposals kept
+    // sealed in the safe ([DRAWN]), one per request ID, until the server answered.
+    val signDrawn: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit = sign,
+    private val loadDrawn: () -> String? = { null },
+    private val saveDrawn: (String?) -> Boolean = { true },
+    // Whether a sealed copy of the drawn fences is on the phone at all: with [loadDrawn] null it is locked or unreadable
+    // now, never "nothing kept" (the Opus review of fd78b039, 3).
+    private val drawnStored: () -> Boolean = { false },
+    // Whether the app is open now ([Session.isOpen]): a sealed copy that cannot be read while it is open is damaged.
+    private val sessionOpen: () -> Boolean = { true },
+    // b144: where the draw page gets the site's map file (sealed on the phone); null: no map.
+    val siteMaps: SiteMapSource? = null,
+    // P298 (Opus review of 00ba1dffb, 1): the sender of one recovery pass, bound to the sign-in the pass began under, so a
+    // fence never goes under the next one; null: nobody is signed in, nothing is sent.
+    private val drawnWriter: () -> Transport? = { writer },
+    // The same review: held over every read and change of the kept fences. The app gives the lock the sign-out's wipe
+    // takes ([Account]), so no sign-out's wipe fits between a read and its write.
+    private val drawnLock: Any = Any(),
 ) {
-    private val replies = ConcurrentHashMap<String, Reply>()
-    private val saver = Saver(tracer, Transport { method, args, id -> writer.call(method, args, id).also { replies[id] = it } })
-
     /** One step, traced; the server's own reply, for the rules. */
-    fun post(label: String, method: String, args: Map<String, String?>): Reply {
-        val id = UUID.randomUUID().toString()
-        saver.save(id, label, method, args)
-        return replies.remove(id) ?: Reply.NoConnection("not sent")
+    fun post(label: String, method: String, args: Map<String, String?>, id: String = UUID.randomUUID().toString(), by: Transport = writer): Reply {
+        var reply: Reply? = null
+        Saver(tracer, Transport { m, a, i -> by.call(m, a, i).also { reply = it } }).save(id, label, method, args)
+        return reply ?: Reply.NoConnection("not sent")
     }
 
     fun read(method: String, args: Map<String, String?>): Reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -78,6 +102,135 @@ class ServerWalk(
      */
     fun zoneWalks(): Boolean? = (read(ServerAttendance.BOOTSTRAP, emptyMap()) as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { Zones.zonesServer(it.fields["contract"]) }
 
+    /**
+     * P302 (W27): the longest typed distances to a corner when this server records corners and the admin's switch is on;
+     * null (also when `bootstrap` could not be read): only the walk is offered.
+     */
+    fun cornerWay(): BoundaryWalk.CornerLimits? = (read(ServerAttendance.BOOTSTRAP, emptyMap()) as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { answer ->
+        val settings = (ServerAttendance.nested(answer.fields["settings"]) as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+        BoundaryWalk.cornerWay(answer.fields["contract"], AppSettings.parse(settings ?: emptyMap()).settings)
+    }
+
+    /**
+     * b144 (F10): the server's limits for a fence drawn on the map (`bootstrap` `drawn_zones`, server piece P298) with
+     * the reply they came in: limits null with a good reply means this server takes no drawn fence.
+     */
+    fun drawnZones(): Pair<Reply, FenceShape.Limits?> = read(ServerAttendance.BOOTSTRAP, emptyMap()).let { reply ->
+        reply to (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { DrawnFence.limits(ServerAttendance.nested(it.fields["drawn_zones"])) }
+    }
+
+    /**
+     * P298 (M1 of the Opus review): the signed fences waiting for an answer, one per request ID, never written over:
+     * `{<request_id>: {site, name, reason, args, corners, refused?}}`, from one read (the Opus review of 6e5997a0, 2).
+     * [DrawnStore.Locked]: a sealed copy is there and the app is locked, so nothing may change it. [DrawnStore.Damaged]: it
+     * is there, the app is open, and it still cannot be read (the page says [DrawnFence.SAVED_NOT_KNOWN], then clears it).
+     */
+    fun drawnKept(): DrawnStore = synchronized(drawnLock) {
+        val openBefore = sessionOpen()
+        val text = loadDrawn()
+        val got = when {
+            text != null -> try {
+                DrawnStore.Kept(JSONObject(text).let { all -> all.keys().asSequence().associateWith { all.getJSONObject(it) } })
+            } catch (e: JSONException) {
+                DrawnStore.Damaged
+            }
+            !drawnStored() -> DrawnStore.Kept(emptyMap())
+            !openBefore || !sessionOpen() -> DrawnStore.Locked
+            else -> DrawnStore.Damaged
+        }
+        if (got is DrawnStore.Kept) counted(got.all)
+        got
+    }
+
+    private fun counted(all: Map<String, JSONObject>) {
+        DrawnWaiting.count = all.values.count { !it.has("refused") }
+    }
+
+    /** Adds or changes one entry; false when the phone could not keep it (locked, or the kept copy is damaged). */
+    fun keepDrawn(id: String, entry: JSONObject): Boolean = synchronized(drawnLock) {
+        val all = (drawnKept() as? DrawnStore.Kept)?.all?.plus(id to entry) ?: return false
+        saveDrawn(JSONObject(all).toString()).also { if (it) counted(all) }
+    }
+
+    /**
+     * A refusal's words kept with its fence, for the draw page. Only while that fence is still kept: an answer that comes
+     * after a sign-out never puts it back, also not into the next person's safe (Opus review of 00ba1dffb, 1).
+     */
+    private fun refused(id: String, sentence: String) {
+        synchronized(drawnLock) { stillKept(id)?.let { keepDrawn(id, it.put("refused", sentence)) } }
+    }
+
+    private fun stillKept(id: String): JSONObject? = (drawnKept() as? DrawnStore.Kept)?.all?.get(id)
+
+    /** Takes one entry off ([id] null: all, only for a damaged copy); a locked copy is never written or removed. */
+    fun dropDrawn(id: String?) {
+        synchronized(drawnLock) {
+            when (val got = drawnKept()) {
+                is DrawnStore.Kept -> {
+                    val left = if (id == null) emptyMap() else got.all - id
+                    if (saveDrawn(left.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })) counted(left)
+                }
+                DrawnStore.Damaged -> if (id == null && saveDrawn(null)) DrawnWaiting.count = 0
+                DrawnStore.Locked -> Unit
+            }
+        }
+    }
+
+    private val drawnSending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * M1: every waiting fence goes again by itself (the app's recovery pass, MainActivity), with its own request ID, so
+     * the server keeps it once. A refusal is kept with its words for the draw page; no answer stops this pass, and so
+     * does the end of the sign-in it began under. Blocks: call it off the main thread. True while a fence still waits.
+     */
+    fun sendDrawn(): Boolean {
+        if (!drawnSending.compareAndSet(false, true)) return DrawnWaiting.count > 0
+        try {
+            // Before the fences are read: read after a change of person, this sender would be the next one's.
+            val by = drawnWriter() ?: return DrawnWaiting.count > 0
+            for ((id, entry) in (drawnKept() as? DrawnStore.Kept)?.all.orEmpty()) {
+                if (entry.has("refused")) continue
+                if (stillKept(id) == null) break // signed out meanwhile, or the app is locked
+                val args = try {
+                    entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
+                } catch (e: JSONException) {
+                    // A kept entry that cannot be read is never sent and never crashes the app: the draw page says so.
+                    refused(id, DrawnFence.SAVED_NOT_KNOWN)
+                    continue
+                }
+                val reply = proposed(args, by)
+                if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) break
+                when (val sent = DrawnFence.afterPropose(reply)) {
+                    DrawnFence.Sent.Again -> break
+                    is DrawnFence.Sent.Done -> dropDrawn(id)
+                    is DrawnFence.Sent.Refused -> refused(id, sent.sentence)
+                }
+            }
+        } finally {
+            drawnSending.set(false)
+        }
+        return DrawnWaiting.count > 0
+    }
+
+    /**
+     * The one way a drawn fence is sent (the Opus review of fd78b039, 1 and 2): its tracking ID is its `request_id`, so
+     * the server's `X-Request-ID` check takes it; null while the recovery pass or the page is already sending one.
+     */
+    fun proposeDrawn(args: Map<String, String?>): Reply? {
+        if (!drawnSending.compareAndSet(false, true)) return null
+        try {
+            return proposed(args, writer)
+        } finally {
+            drawnSending.set(false)
+        }
+    }
+
+    private val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")
+
+    private fun proposed(args: Map<String, String?>, by: Transport): Reply =
+        // A kept ID that is not one (never made by this app) gets a fresh tracking ID: the server refuses it in words.
+        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"]?.takeIf { TRACKING.matches(it) } ?: UUID.randomUUID().toString(), by)
+
     fun kept(): String? = load()
 
     fun keep(text: String?): Boolean = save(text)
@@ -85,6 +238,19 @@ class ServerWalk(
     companion object {
         /** The name of the kept walk in the safe (wiped with it: sign-out, another person, a key erase). */
         const val KEPT = "walk"
+
+        /** b144, P298: the signed drawn fences waiting for their answers, in the safe (wiped with it). */
+        const val DRAWN = "drawn-fence"
+
+        /** P370: the kept walk ([text], as [Safe.read]) as the sign-out question names it; null: none, or nothing recorded yet. */
+        internal fun keptWords(text: String?): String? = try {
+            text?.let(::JSONObject)?.let { walk ->
+                val signed = !walk.isNull("signed")
+                "Site walk of ${walk.getString("label")}, ${if (signed) "signed" else "not finished"}".takeIf { signed || walk.getJSONArray("points").length() > 0 }
+            }
+        } catch (e: JSONException) {
+            "A site walk that cannot be read"
+        }
     }
 }
 
@@ -95,6 +261,7 @@ internal const val WALK_NO_KEY = "This phone holds no sign-in key for you, so th
 internal const val WALK_NOT_SIGNED = "Not signed. The walk is kept; sign again to save it."
 internal const val WALK_NOT_KEPT = "This phone could not keep the walk. Keep this page open until the walk is saved."
 internal const val WALK_NO_USER = "The app does not know who is signed in, so the walk cannot be signed. Sign in again."
+internal const val WALK_UNREADABLE = "A walk saved on this phone cannot be read, so it cannot go on or be sent. To start a new walk, first remove the old one from this phone."
 internal const val WALK_REMOVED = "The walk was removed from this phone."
 internal const val WALK_ALREADY_ENDED = "This walk had already ended on the company system, so there was nothing to cancel. Open the walk again to see whether a walk can be started."
 internal const val WALK_OPEN_HERE = "A walk is still open at this site. If it is yours, cancel it and walk again."
@@ -143,7 +310,24 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     var signedClose by mutableStateOf(false)
         private set
 
-    /** Follow-up 2: the kept walk cannot go on here (no zone walks on this server): it may be removed from the phone. */
+    /** P302: the corners are tapped (a point only on "This is a corner"), not walked; chosen before the start, kept. */
+    var corners by mutableStateOf(false)
+
+    /**
+     * P302 (W32): the corners refused by the server, by walking number and what to say, to record again in their places
+     * (taken off the phone); nothing is sent while one is left, so the server keeps the corners in walking order.
+     */
+    var redo by mutableStateOf<List<Pair<Int, String>>>(emptyList())
+
+    /** W34: the server's own fewest corners stood on, once a close was refused for it (the admin may have raised it meanwhile). */
+    var leastStood by mutableStateOf(0)
+        private set
+
+    /** P302: a corner tap waits for the phone's place. */
+    var reading by mutableStateOf(false)
+        private set
+
+    /** Follow-up 2: the kept walk cannot go on here (no zone walks on this server, or P370: it cannot be read): it may be removed from the phone. */
     var removable by mutableStateOf(false)
         private set
 
@@ -166,6 +350,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             is Next.Stop, is Next.Done, is Next.AskCancel, is Next.NewName -> false
             else -> true
         }
+
+    /** Points every few metres by themselves: a walk, not the corners. */
+    val walking: Boolean get() = recording && !corners
 
     /** Every held point is kept by the server. */
     val allSent: Boolean get() = session != null && kept >= points.size
@@ -224,17 +411,57 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             is BoundaryWalk.Heard.Left -> note = StatusKind.WARN to heard.sentence
             BoundaryWalk.Heard.Near -> note = StatusKind.OK to "Place found, within ${fix.accuracyM.toInt()} m. Keep moving along the edge."
             is BoundaryWalk.Heard.Kept -> {
-                points = points + heard.point
+                add(heard.point)
                 note = StatusKind.OK to "Point ${points.size} recorded, within ${heard.point.accuracyM.toInt()} m."
-                keep()
-                if (!busy && !failing && session != null && (next is Next.Close || next is Next.WaitForPoints)) send(kept + 1)
             }
         }
     }
 
+    /** P302: a "This is a corner" tap is reading the phone's place; [corner] gets it. */
+    fun tapping(): Boolean {
+        if (!recording || !corners || reading) return false
+        reading = true
+        return true
+    }
+
+    /**
+     * P302 (W28, W29): the place read for a corner tap; with [offsetM] a corner typed from this spot, its direction from
+     * [bearingAt] at the place read (the compass needs the place's declination). True when the corner was kept.
+     */
+    fun corner(read: PlaceRead, offsetM: Double? = null, by: String? = null, bearingAt: ((Double, Double) -> Double)? = null): Boolean {
+        reading = false
+        if (!recording || !corners) return false
+        val fix = read as? PlaceRead.Fix ?: return false.also { note = StatusKind.WARN to (read as PlaceRead.Missing).why.line }
+        val bearing = if (offsetM != null) bearingAt?.invoke(fix.latitude, fix.longitude) ?: return false else null
+        // W32: a corner recorded again goes in its place; the one before it is the last for the 5 m rule.
+        val at = redo.firstOrNull()?.first?.minus(1)?.coerceAtMost(points.size) ?: points.size
+        return when (val heard = BoundaryWalk.tapCorner(fix.latitude, fix.longitude, fix.accuracyM, fix.mock, Attendance.serverTime(fix.at, 0), points.getOrNull(at - 1), limits, offsetM, bearing, by)) {
+            is BoundaryWalk.Heard.Kept -> {
+                add(heard.point)
+                note = StatusKind.OK to BoundaryWalk.cornerKept(at + 1, heard.point)
+                true
+            }
+            is BoundaryWalk.Heard.Left -> false.also { note = StatusKind.WARN to heard.sentence }
+            BoundaryWalk.Heard.Near -> false
+        }
+    }
+
+    private fun add(point: BoundaryWalk.Point) {
+        val place = redo.firstOrNull()?.first
+        if (place != null) {
+            val at = (place - 1).coerceAtMost(points.size)
+            points = points.take(at) + point + points.drop(at)
+            redo = redo.drop(1)
+        } else {
+            points = points + point
+        }
+        keep()
+        if (redo.isEmpty() && !busy && !failing && session != null && (next is Next.Close || next is Next.WaitForPoints || next is Next.Redo)) send(kept + 1)
+    }
+
     /** Finish: once every point is sent, the walk waits for the fingerprint ([signAndClose]). */
     fun finish() {
-        if (points.size >= 3) finishing = true
+        if (points.size >= 3 && redo.isEmpty()) finishing = true
     }
 
     fun signAndClose(activity: FragmentActivity?) {
@@ -335,7 +562,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         val takes = seq == true
         val held = points.size
         val sentUnder = heldSession
-        call({ server.post("Start a walk", BoundaryWalk.START, BoundaryWalk.startArgs(site, zone = if (zoneWalk) zone else null)) }) { reply ->
+        call({ server.post("Start a walk", BoundaryWalk.START, BoundaryWalk.startArgs(site, zone = if (zoneWalk) zone else null, corners = corners)) }) { reply ->
             val answer = reply as? Reply.Answer
             val n = if (answer != null && answer.status in 200..299) {
                 BoundaryWalk.limits(ServerAttendance.nested(answer.fields["settings"]))?.let { limits = it }
@@ -345,6 +572,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                     closing = null
                     signedClose = false
                     finishing = false
+                    leastStood = 0
                     reason = ""
                     told = WALK_NEW
                 } else {
@@ -357,6 +585,8 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 // phone knows the one its points went to: it may be cancelled, whoever's it is (the server decides).
                 if (!takes && told is Next.Stop && told.cancel == null && sentUnder != null && answer?.fields?.get("code") == "session_open") Next.Stop(WALK_OPEN_HERE, sentUnder) else told
             }
+            // W33 (Opus review): an own open walk goes on in the way it was started, whatever this phone held.
+            if (n is Next.Send || n is Next.Close || n is Next.WaitForPoints) BoundaryWalk.resumedWay(reply)?.let { corners = it }
             answered(reply, signedOut(reply) ?: n, ::start)
         }
     }
@@ -377,7 +607,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         if (busy) return
         val sentAs = how
         call({ server.post("Save a walk", BoundaryWalk.CLOSE, BoundaryWalk.closeArgs(s, signed, signature, zone = if (zoneWalk) zone else null, reason = reason)) }) { reply ->
-            val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk)
+            val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk, corners)
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
             // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
             // b92 follow-up: a guard refusal may come as 401 (Frappe's AuthenticationError): said by its code, not as signed
@@ -426,6 +656,23 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 }
             }
             is Next.WaitForPoints -> opened(n.session, 0)
+            is Next.Redo -> {
+                // W32: the refused corners off the phone (none of them is kept by the server), the rest kept.
+                val numbers = n.redo.map { it.first }.toSet()
+                points = points.filterIndexed { i, _ -> (i + 1) !in numbers }
+                redo = n.redo
+                note = null
+                opened(n.session, n.count)
+            }
+            is Next.MoreCorners -> {
+                // W34: the signature covered too few corners stood on; tap more, then sign again.
+                closing = null
+                signedClose = false
+                finishing = false
+                leastStood = maxOf(leastStood, n.least)
+                note = StatusKind.WARN to n.sentence
+                go(Next.Close(n.session))
+            }
             is Next.CheckClose -> if (failing) again = ::check else check()
             is Next.CloseAgain -> {
                 how = n.how
@@ -459,15 +706,19 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         started = false
         finishing = false
         failing = false
+        corners = false
+        redo = emptyList()
+        leastStood = 0
         kept = 0
     }
 
-    // ---- The walk kept on the phone (sealed in the safe; read strictly, a damaged copy is none).
+    // ---- The walk kept on the phone (sealed in the safe; read strictly, a damaged copy is asked about).
 
     private fun keep() {
         val json = JSONObject().put("site", site).put("label", label).put("zone_walk", zoneWalk).put("zone", zone ?: JSONObject.NULL).put("reason", reason)
-            .put("session", heldSession ?: JSONObject.NULL).put("accuracy_m", limits.accuracyM).put("max_points", limits.maxPoints)
-            .put("points", JSONArray(points.map { JSONArray().put(it.latitude).put(it.longitude).put(it.accuracyM).put(it.capturedAt) }))
+            .put("session", heldSession ?: JSONObject.NULL).put("accuracy_m", limits.accuracyM).put("max_points", limits.maxPoints).put("corners", corners)
+            .put("points", JSONArray(points.map { p -> JSONArray().put(p.latitude).put(p.longitude).put(p.accuracyM).put(p.capturedAt).also { if (p.typed) it.put(p.offsetM).put(p.bearing).put(p.by) } }))
+            .put("redo", JSONArray(redo.map { (n, words) -> JSONArray().put(n).put(words) }))
             .put("signed", closing?.first ?: JSONObject.NULL).put("signature", closing?.second ?: JSONObject.NULL)
         if (!server.keep(json.toString())) told = WALK_NOT_KEPT
     }
@@ -488,8 +739,12 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             val rows = json.getJSONArray("points")
             points = (0 until rows.length()).map { i ->
                 val row = rows.getJSONArray(i)
-                BoundaryWalk.Point(row.getDouble(0), row.getDouble(1), row.getDouble(2), row.getString(3))
+                // P302: a typed corner's row carries its distance and direction too.
+                if (row.length() > 6) BoundaryWalk.Point(row.getDouble(0), row.getDouble(1), row.getDouble(2), row.getString(3), row.getDouble(4), row.getDouble(5), row.getString(6))
+                else BoundaryWalk.Point(row.getDouble(0), row.getDouble(1), row.getDouble(2), row.getString(3))
             }
+            corners = json.optBoolean("corners", false)
+            redo = json.optJSONArray("redo")?.let { rows -> (0 until rows.length()).map { rows.getJSONArray(it).let { r -> r.getInt(0) to r.getString(1) } } } ?: emptyList()
             zone = json.optString("zone").takeIf { !json.isNull("zone") && it.isNotEmpty() }
             reason = json.optString("reason")
             heldSession = json.optString("session").takeIf { !json.isNull("session") && it.isNotEmpty() }
@@ -502,9 +757,11 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 finishing = true
             }
         } catch (e: JSONException) {
-            // Damaged: nothing kept can be sent; the next walk replaces it.
+            // Damaged: nothing kept can be sent. P370: never replaced by the next walk; the person removes it first ([dropKept]).
             points = emptyList()
             heldSession = null
+            removable = true
+            next = Next.Stop(WALK_UNREADABLE)
         }
     }
 }
@@ -515,8 +772,13 @@ fun WalkInvitesScreen(server: ServerWalk, place: PlaceReader, onLeave: () -> Uni
     val grants = remember { server.grants() }
     val zones = rememberZoneWalks(server)
     var open by remember { mutableStateOf<Pair<Grant.SiteBoundary, Boolean>?>(null) }
+    var drawing by remember { mutableStateOf<Grant.SiteBoundary?>(null) }
     open?.let { (grant, zoneWalk) ->
         WalkPage(server, grant.site, grant.siteLabel ?: grant.site, zoneWalk, place, onBack = { open = null })
+        return
+    }
+    drawing?.let { grant ->
+        DrawFencePage(server, grant.site, grant.siteLabel ?: grant.site, place, onWalk = { drawing = null; open = grant to zones }, onBack = { drawing = null })
         return
     }
     AdminPage(onLeave, "Walk a site") {
@@ -528,6 +790,7 @@ fun WalkInvitesScreen(server: ServerWalk, place: PlaceReader, onLeave: () -> Uni
             RowCard(R.drawable.ic_fact_check, label, "Invited to walk it once. Open until ${Format.dateTime(grant.expiresAt, now)}")
             OutlineButton("Walk the edge of $label", { open = grant to false })
             if (zones) OutlineButton("Walk a new zone of $label", { open = grant to true })
+            if (buildFenceMap() != null) OutlineButton("Draw a new zone of $label on the map", { drawing = grant })
         }
     }
 }
@@ -556,6 +819,24 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
     var name by remember { mutableStateOf(run.zone.orEmpty()) }
     var asking by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    val cornerMax = rememberCornerWay(server)
+    // P302: a corner nobody can reach: its typed distance, and the direction picked by hand (null: the compass).
+    var typing by remember { mutableStateOf(false) }
+    var distance by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<Double?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    val compass = rememberCompass(typing)
+    // Opus review: the direction shown is the one sent: true north, with the declination of the last corner's place,
+    // or (no corner yet) of one reading when the typed corner's part opens.
+    var placeDeclination by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(typing, run.points.size) {
+        if (!typing) return@LaunchedEffect
+        val last = run.points.lastOrNull()
+        placeDeclination = if (last != null) declination(last.latitude, last.longitude) else {
+            val read = suspendCancellableCoroutine { going -> place.read { if (going.isActive) going.resume(it) } }
+            (read as? PlaceRead.Fix)?.let { declination(it.latitude, it.longitude) }
+        }
+    }
     // b97: as every page that asks: a page left (also by the app itself) closes its open question.
     DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(run.keyAsking) } }
     AutoRecover(run.failing && !run.busy) { run.retry() }
@@ -567,8 +848,8 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
             onDispose { view.keepScreenOn = false }
         }
     }
-    LaunchedEffect(run.recording) {
-        while (run.recording) {
+    LaunchedEffect(run.walking) {
+        while (run.walking) {
             val read = suspendCancellableCoroutine { going -> place.read { if (going.isActive) going.resume(it) } }
             run.heard(read)
             delay(READ_GAP_MS)
@@ -627,11 +908,31 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
         if (!run.started) {
             Text(WALK_WHAT, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             if (zoneWalk) Field("Name of the zone", name, { name = it.take(Zones.LABEL_MAX + 10); run.zone = Zones.label(name).takeIf { n -> n.isNotEmpty() } })
-            if (run.points.isNotEmpty()) {
+            if (run.points.isNotEmpty() && run.corners) {
+                Status(StatusKind.INFO, "Corners kept on this phone: ${run.points.size}.")
+                MainButton("Go on with the corners", run::begin)
+            } else if (run.points.isNotEmpty()) {
                 Status(StatusKind.INFO, "A walk is kept on this phone: ${run.points.size} points, ${BoundaryWalk.distance(run.points)}.")
                 MainButton("Go on with the walk", run::begin)
             } else {
-                MainButton("Start the walk", run::begin, enabled = !zoneWalk || !run.zone.isNullOrBlank())
+                val named = !zoneWalk || !run.zone.isNullOrBlank()
+                MainButton("Start the walk", { run.corners = false; run.begin() }, enabled = named)
+                // P302 (W27): only where the server takes the corners and the admin's switch is on.
+                if (cornerMax != null) {
+                    Text(BoundaryWalk.CORNERS_WHAT, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                    OutlineButton("Tap the corners", { if (named) { run.corners = true; run.begin() } })
+                }
+            }
+            return@AdminPage
+        }
+        if (run.corners) {
+            CornerPart(run, place, cornerMax ?: BoundaryWalk.DEFAULT_CORNER_LIMITS, compass, placeDeclination, typing, { typing = it; if (!it) { distance = ""; chosen = null; choosing = false } }, distance, { distance = it }, chosen, { chosen = it }, choosing, { choosing = it }, activity)
+            if (asking) {
+                Notice(StatusKind.WARN, "Cancel the walk? Every point recorded is thrown away.")
+                OutlineButton("Yes, cancel the walk", { asking = false; run.cancel() }, danger = true)
+                OutlineButton("No, go on", { asking = false })
+            } else if (!run.signedClose) {
+                OutlineButton("Cancel the walk", { asking = true }, danger = true)
             }
             return@AdminPage
         }
@@ -673,4 +974,169 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
             OutlineButton("Cancel the walk", { asking = true }, danger = true)
         }
     }
+}
+
+/** P302: the phone's compass while a corner is typed: a heading from magnetic north, and whether it can be trusted. */
+internal class Compass {
+    var present by mutableStateOf(false)
+    var heading by mutableStateOf<Double?>(null)
+    var steady by mutableStateOf(false)
+}
+
+/**
+ * P302 (W30): the rotation sensor's heading while [on] (the typed corner's part is open), only then. Steady only while
+ * the sensor says its accuracy is medium or high and the phone is held flat (tilted under 35 degrees): otherwise the
+ * person picks the direction.
+ */
+@Composable
+internal fun rememberCompass(on: Boolean): Compass {
+    val context = LocalContext.current
+    val compass = remember { Compass() }
+    DisposableEffect(on) {
+        val manager = context.getSystemService(SensorManager::class.java)
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        compass.present = sensor != null
+        if (!on || manager == null || sensor == null) return@DisposableEffect onDispose {}
+        val matrix = FloatArray(9)
+        val angles = FloatArray(3)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                SensorManager.getRotationMatrixFromVector(matrix, event.values)
+                SensorManager.getOrientation(matrix, angles)
+                val flat = kotlin.math.abs(Math.toDegrees(angles[1].toDouble())) < 35 && kotlin.math.abs(Math.toDegrees(angles[2].toDouble())) < 35
+                compass.heading = Math.toDegrees(angles[0].toDouble())
+                compass.steady = flat && event.accuracy >= SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
+        }
+        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose {
+            manager.unregisterListener(listener)
+            compass.steady = false
+        }
+    }
+    return compass
+}
+
+/** P302 (W27): the longest typed distance to a corner when the corner way is offered; null: only the walk. */
+@Composable
+internal fun rememberCornerWay(server: ServerWalk): BoundaryWalk.CornerLimits? {
+    var max by remember { mutableStateOf<BoundaryWalk.CornerLimits?>(null) }
+    LaunchedEffect(server) { max = withContext(Dispatchers.IO) { server.cornerWay() } }
+    return max
+}
+
+/** The magnetic declination at a place now (east positive), from the phone's own world model: no network. */
+private fun declination(latitude: Double, longitude: Double): Double =
+    GeomagneticField(latitude.toFloat(), longitude.toFloat(), 0f, System.currentTimeMillis()).declination.toDouble()
+
+/**
+ * P302: the corners tapped (W28) and a corner typed from the nearest spot one can stand on (W29, W30), then finished
+ * and signed as a walk. [maxM] is the admin's longest typed distance.
+ */
+@Composable
+private fun CornerPart(
+    run: WalkRun, place: PlaceReader, limits: BoundaryWalk.CornerLimits, compass: Compass, declination: Double?,
+    typing: Boolean, onTyping: (Boolean) -> Unit, distance: String, onDistance: (String) -> Unit,
+    chosen: Double?, onChosen: (Double?) -> Unit, choosing: Boolean, onChoosing: (Boolean) -> Unit, activity: FragmentActivity?,
+) {
+    val scope = rememberCoroutineScope()
+    fun tap(offsetM: Double?, by: String?, bearingAt: ((Double, Double) -> Double)?) {
+        if (!run.tapping()) return
+        scope.launch {
+            val read = suspendCancellableCoroutine { going -> place.read { if (going.isActive) going.resume(it) } }
+            if (run.corner(read, offsetM, by, bearingAt) && offsetM != null) onTyping(false)
+        }
+    }
+    when {
+        run.recording -> Status(StatusKind.INFO, BoundaryWalk.CORNER_STAND)
+        run.points.size >= run.limits.maxPoints -> Status(StatusKind.WARN, BoundaryWalk.FULL)
+        else -> Status(StatusKind.NONE, "Not recording.")
+    }
+    // W32: the corner to record again next, in the server's words.
+    run.redo.firstOrNull()?.let { (_, words) -> Status(StatusKind.WARN, words) }
+    if (run.reading) Status(StatusKind.WAIT, BoundaryWalk.CORNER_FINDING)
+    run.note?.takeIf { run.recording }?.let { (kind, words) -> Status(kind, words) }
+    Text("Corners: ${run.points.size}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    when {
+        run.failing -> Status(StatusKind.NONE, "No answer yet. The points are kept on this phone and are sent by themselves.")
+        run.busy -> Status(StatusKind.WAIT, "Sending.")
+        run.points.isEmpty() -> Status(StatusKind.WAIT, "No corner yet.")
+        run.allSent -> Status(StatusKind.OK, "All points are sent.")
+        else -> Status(StatusKind.WAIT, "Sent: ${run.kept.coerceAtMost(run.points.size)} of ${run.points.size}.")
+    }
+    if (run.finishing) {
+        if (run.signedClose) {
+            Status(StatusKind.WAIT, "Signed. Saving the walk.")
+        } else if (run.allSent && !run.busy && !run.failing) {
+            MainButton("Save with your fingerprint", { run.signAndClose(activity) })
+            OutlineButton("Add more corners", { run.finishing = false })
+        } else {
+            Status(StatusKind.WAIT, "The last points are being sent. Then sign to save the walk.")
+            OutlineButton("Add more corners", { run.finishing = false })
+        }
+        return
+    }
+    if (!typing) {
+        MainButton("This is a corner", { tap(null, null, null) }, enabled = run.recording && !run.reading)
+        OutlineButton("This corner cannot be reached", { if (run.recording && !run.reading) onTyping(true) })
+        // W34: typed corners do not count towards the admin's fewest corners stood on.
+        val least = maxOf(limits.minStood, run.leastStood)
+        val stood = BoundaryWalk.enoughStood(run.points, least)
+        if (!stood) Text(BoundaryWalk.stoodTooFew(least), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        MainButton("All corners are done", run::finish, enabled = stood && run.points.size >= 3 && !run.reading && run.redo.isEmpty())
+        return
+    }
+    Text(BoundaryWalk.CORNER_TYPED_WHAT, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    Field("Distance to the corner, in metres", distance, { onDistance(it.take(8)) }, KeyboardType.Decimal)
+    // W30: the compass unless the person picks; a phone without one, or a compass not steady, offers the eight directions.
+    // The compass's direction from true north (null: not steady, picked by hand, or the place not known yet).
+    val heading = compass.heading?.takeIf { compass.present && compass.steady && !choosing }
+    val bearing = heading?.let { h -> declination?.let { BoundaryWalk.trueBearing(h, it) } }
+    // W29: without a steady compass the direction is picked by hand, and only its own shorter distance is taken.
+    val byHand = heading == null
+    BoundaryWalk.distanceProblem(distance, limits, byHand)?.let { Status(StatusKind.WARN, it) }
+    when {
+        choosing || !compass.present -> {
+            if (!compass.present) Status(StatusKind.INFO, BoundaryWalk.NO_COMPASS)
+            chosen?.let { Status(StatusKind.OK, BoundaryWalk.chosenLine(it)) }
+            for ((word, degrees) in BoundaryWalk.DIRECTIONS) OutlineButton(word, { onChosen(degrees) })
+            if (compass.present) OutlineButton("Use the compass", { onChoosing(false); onChosen(null) })
+        }
+        bearing != null -> {
+            Status(StatusKind.OK, BoundaryWalk.compassLine(bearing))
+            OutlineButton("Choose the direction myself", { onChoosing(true) })
+        }
+        heading != null -> {
+            Status(StatusKind.WAIT, BoundaryWalk.CORNER_FINDING)
+            OutlineButton("Choose the direction myself", { onChoosing(true) })
+        }
+        else -> {
+            Status(StatusKind.WARN, BoundaryWalk.COMPASS_UNSTEADY)
+            OutlineButton("Choose the direction myself", { onChoosing(true) })
+        }
+    }
+    val metres = BoundaryWalk.typedDistance(distance, limits, byHand)
+    val picked = chosen?.takeIf { choosing || !compass.present }
+    MainButton("Record this corner", {
+        // The direction shown at the tap (the phone points at the corner now) is the one sent.
+        val sent = picked ?: bearing
+        tap(metres, if (picked != null) BoundaryWalk.HAND else BoundaryWalk.COMPASS, sent?.let { b -> { _, _ -> b } })
+    }, enabled = metres != null && (picked != null || bearing != null) && run.recording && !run.reading)
+    OutlineButton("Back to the corners", { onTyping(false) })
+}
+
+/** One read of the kept drawn fences (ServerWalk.drawnKept). */
+sealed interface DrawnStore {
+    data object Locked : DrawnStore
+
+    data object Damaged : DrawnStore
+
+    data class Kept(val all: Map<String, JSONObject>) : DrawnStore
+}
+
+/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
+internal object DrawnWaiting {
+    var count by mutableIntStateOf(0)
 }

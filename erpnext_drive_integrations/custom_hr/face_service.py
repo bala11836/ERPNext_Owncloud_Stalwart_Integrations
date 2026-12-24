@@ -324,6 +324,11 @@ def changed(employee, action='Changed'):
 
 def delete_templates(employee):
     if frappe.db.exists(ENROLMENT, employee):
+        # P290's alerts about this registration (open or closed) go with it, in the same transaction: closed and taken
+        # off the phones, then removed, because Frappe refuses to delete a record that a Notification Record still
+        # points to (found on the test site, 20 December 2026). Its history stays on its Biometric Consent.
+        resolve_alert(employee)
+        frappe.db.delete('Notification Record', {'reference_doctype': ENROLMENT, 'reference_name': employee})
         frappe.delete_doc(ENROLMENT, employee, ignore_permissions=True, delete_permanently=True,
                           flags=frappe._dict(field_service=True))
         changed(employee, 'Removed')
@@ -1219,16 +1224,23 @@ def server_match(site, user, attempt_id, employee, score=None):
                                 attempt_id=attempt_id, outcome='match', score=score)
 
 
-def session_failed_check(site, user, attempt_id, probe=None):
+def session_failed_check(site, user, attempt_id, probe=None, outcome=None, score=None):
     """One online face check that recognised nobody the caller records, (P155):
     a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
-    by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to."""
+    by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to. P354: with
+    why it failed (`failed_reason`) and the engine's best score before the team filter, kept on the server only."""
     from erpnext_drive_integrations.custom_hr import face_attempts
     return face_attempts.record(None, face_offline.FAILED_CHECK, now_datetime(), False, 'Online', user, site=site,
-                                attempt_id=attempt_id, probe=probe)
+                                attempt_id=attempt_id, probe=probe, outcome=outcome, score=score)
 
 
 OTHER_TEAM = 'This face looks like a worker you do not record; send it as a team capture and the approvers decide.'
+FAILED_REASONS = {face.PHOTO_OF_A_PHOTO: 'photo_of_photo', face.NOT_SURE_LIVE: 'not_live', OTHER_TEAM: 'other_team'}
+
+
+def failed_reason(result):
+    """P354: why a check recognised nobody, from the engine's own note constants, else its decision (none/uncertain)."""
+    return FAILED_REASONS.get(result.get('note'), result['decision'])
 
 
 def trial_site():
@@ -1296,6 +1308,9 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         refuse('The face engine could not read this photograph. Try again; if it repeats, tell HR.', 'engine_failed')
     if employee:
         picked = pick_check(site, user, employee, result, everything, attempt_id)
+    # P354 (owner, #468): a failed check's row keeps the engine's best score before the team filter (no worker named),
+    # so a near miss with another team's worker is not lost. Server only: it never enters the answer.
+    raw_best = result['candidates'][0][1] if result['candidates'] else None
     # A recognition here records nothing, so it clears no failed attempts (review of #218): only a recorded match
     # does (a synced capture, or a face capture the server matched and recorded).
     if not (is_hr(user) and hr_may_capture()):
@@ -1308,10 +1323,11 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         if not result['candidates'] and result['decision'] == 'uncertain' and 'note' not in result:
             result['decision'] = 'none'
     if not employee and attempt_id:
+        # P354: the score is the candidate's own entry, the number the app is shown; kept on the server only.
         if result['decision'] == 'match':
-            server_match(site, user, attempt_id, result['employee'], result.get('score'))
+            server_match(site, user, attempt_id, result['employee'], dict(result['candidates']).get(result['employee']))
         else:
-            session_failed_check(site, user, attempt_id, result.get('probe'))
+            session_failed_check(site, user, attempt_id, result.get('probe'), failed_reason(result), raw_best)
     if not trial_site():
         result.pop('live', None)  # a score to aim at would help someone tune a photo of a screen
     names = dict(frappe.get_all('Employee', filters={'name': ['in', [e for e, _ in result['candidates']] or ['']]},

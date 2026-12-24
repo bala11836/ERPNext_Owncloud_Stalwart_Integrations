@@ -197,6 +197,9 @@ class TasksTest {
         assertTrue(Tasks.dueSoon(due, today))
         assertTrue(Tasks.dueSoon(due, today.minusDays(6)))
         assertFalse(Tasks.dueSoon(due, today.minusDays(7)))
+        // P310: the server's `tasks_soon_days` widens or narrows it; 7 when not given.
+        assertTrue(Tasks.dueSoon(due, today.minusDays(7), soonDays = 8))
+        assertFalse(Tasks.dueSoon(due, today.minusDays(1), soonDays = 1))
         // A finished task is never late, a task without a date never due.
         assertEquals(0, Tasks.daysLate(due.copy(state = TaskState.DONE), today.plusDays(9)))
         assertFalse(Tasks.dueSoon(due.copy(dueDate = null), today))
@@ -206,7 +209,7 @@ class TasksTest {
         assertEquals(Tone.PLAIN to "In progress", Tasks.badge(due.copy(state = TaskState.WORKING), today.minusDays(1)))
         assertEquals(Tone.WAITING to "To confirm", Tasks.badge(due.copy(state = TaskState.DONE, needsCheck = true), today))
         assertEquals(Tone.GOOD to "Confirmed", Tasks.badge(due.copy(state = TaskState.DONE, needsCheck = true, checkedBy = "d"), today))
-        assertEquals("Was due 30 Nov 2026 · Worker A", Tasks.rowLine(due, today.plusDays(1), mapOf("a" to "Worker A"), withPerson = true))
+        assertEquals("Was due 30-Nov-26 · Worker A", Tasks.rowLine(due, today.plusDays(1), mapOf("a" to "Worker A"), withPerson = true))
         assertEquals("No due date · No person yet", Tasks.rowLine(due.copy(dueDate = null, responsible = null), today, emptyMap(), withPerson = true))
         // Walk F14: "Due today" once per card (the pill says it; the line does not).
         assertEquals("Worker A", Tasks.rowLine(due, today, mapOf("a" to "Worker A"), withPerson = true))
@@ -266,7 +269,7 @@ class TasksTest {
         val task = Cast.task.copy(title = "Clear the drain\n‮now")
         assertEquals("Mark as done: Clear the drain now", Tasks.question(TaskAction.DONE, task, TaskInput(), names))
         assertEquals("Give to Worker A: Clear the drain now", Tasks.question(TaskAction.ASSIGN, task, TaskInput(toUser = "a"), names))
-        assertEquals("Move the due date to 10 Dec 2026: Clear the drain now", Tasks.question(TaskAction.MOVE_DUE, task, Cast.newDate, names))
+        assertEquals("Move the due date to 10-Dec-26: Clear the drain now", Tasks.question(TaskAction.MOVE_DUE, task, Cast.newDate, names))
         assertEquals("Add a task for No person yet: Helmets", Tasks.questionNew(NewTask("Helmets", today, null, requestId = "r1"), names))
         assertEquals("T".repeat(80), Tasks.question(TaskAction.START, task.copy(title = "T".repeat(300)), TaskInput(), names).substringAfter(": "))
     }
@@ -293,8 +296,8 @@ class TasksTest {
     fun theTrailSaysWhoDidWhatWhen() {
         val names = mapOf("b" to "Supervisor B", "a" to "Worker A")
         assertEquals("Given to Worker A by Supervisor B, Today, 08:15", Tasks.stepLine(TaskStep("assign", "b", now.minusHours(1), toValue = "a"), names, now))
-        assertEquals("Due date moved from 3 Dec 2026 to 10 Dec 2026 by Supervisor B, Today, 08:15", Tasks.stepLine(TaskStep("move_due", "b", now.minusHours(1), "Late", "2026-12-03", "2026-12-10"), names, now))
-        assertEquals("Due date moved from soon to 10 Dec 2026 by x, Today, 08:15", Tasks.stepLine(TaskStep("move_due", "x", now.minusHours(1), "Late", "soon", "2026-12-10"), names, now))
+        assertEquals("Due date moved from 03-Dec-26 to 10-Dec-26 by Supervisor B, Today, 08:15", Tasks.stepLine(TaskStep("move_due", "b", now.minusHours(1), "Late", "2026-12-03", "2026-12-10"), names, now))
+        assertEquals("Due date moved from soon to 10-Dec-26 by x, Today, 08:15", Tasks.stepLine(TaskStep("move_due", "x", now.minusHours(1), "Late", "soon", "2026-12-10"), names, now))
         assertEquals("Changed by Worker A, Today, 08:15", Tasks.stepLine(TaskStep("rename", "a", now.minusHours(1)), names, now))
         assertEquals(Tasks.MAX_TEXT, Tasks.clean("x".repeat(900))!!.length)
         assertNull(Tasks.clean("  \n "))
@@ -496,7 +499,7 @@ class TasksAnswerTest {
         assertEquals(LocalDate.of(2026, 11, 29), page.tasks[0].completedOn)
         // Nothing can be done from this list: a task opened from it shows what the server allows then.
         assertEquals(emptySet<TaskAction>(), page.tasks[0].can)
-        assertEquals("Finished 29 Nov 2026", Tasks.rowLine(page.tasks[0], LocalDate.of(2026, 11, 30), page.tasks[0].names, withPerson = false))
+        assertEquals("Finished 29-Nov-26", Tasks.rowLine(page.tasks[0], LocalDate.of(2026, 11, 30), page.tasks[0].names, withPerson = false))
         assertEquals(0, Tasks.finished(finished() + ("total" to "0"))!!.total)
     }
 

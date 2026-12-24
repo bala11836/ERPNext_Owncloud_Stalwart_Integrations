@@ -72,21 +72,27 @@ class ScreensTest {
     // A test build starts from the stand-in server's settings, as on the phone.
     private var signOuts = 0
 
+    /** P317: what Display handed on to be kept, in order; and the font scale the screens were last drawn with. */
+    private val keptSizes = mutableListOf<TextSize>()
+    private var drawnScale = 0f
+
     // The phone's own Back, as the frame hears it (walk R8).
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
     private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
 
-    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null) {
+    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null, startSize: TextSize = TextSize.PHONE) {
         val tracer = Tracer()
         if (withTraces) TestParts.sampleTraces(tracer)
         compose.setContent {
             var traces by androidx.compose.runtime.remember { mutableStateOf(tracer.all()) }
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
             var forced by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var textSize by androidx.compose.runtime.remember { mutableStateOf(startSize) }
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-            ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
+            ErpTheme(if (forced) Palettes.OUTDOOR else palette, textSize) {
+                drawnScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice, textSize = textSize),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -105,6 +111,7 @@ class ScreensTest {
                     onAddSample = { TestParts.sampleTraces(tracer); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it },
                     onForcedOutdoor = { forced = it },
+                    onTextSize = { textSize = it; keptSizes += it },
                     onSignOut = if (signedIn != null) ({ signOuts++ }) else null,
                 )
             }
@@ -137,8 +144,8 @@ class ScreensTest {
         }
     }
 
-    private fun walk(palette: Palette, wide: Boolean) {
-        show(palette)
+    private fun walk(palette: Palette, wide: Boolean, size: TextSize = TextSize.PHONE) {
+        show(palette, startSize = size)
         val name = "${palette.name}${if (wide) " wide" else ""}"
         // Every place in the bar opens its own screen.
         for (place in Place.entries) {
@@ -193,7 +200,7 @@ class ScreensTest {
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
         // with the server's part for a project manager (FaceChecksScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -614,6 +621,35 @@ class ScreensTest {
         assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
+    /** P331: the reports' notice, word for word as the owner agreed on 22 Dec 2026; its second sentence (P336): docs/decisions.md, 23 Dec 2026; only the title differs between builds. */
+    @Test
+    fun theReportsNoticeSaysTheOwnersWordsAndHasOneButton() {
+        var test by mutableStateOf(true)
+        var oks = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ReportsNotice(test, "A Person, 00000 00000") { oks++ } } }
+        val words = listOf(
+            "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+            "Once a day it also sends how fast the app worked: which parts of the app you used, when, how long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it.",
+            "Passwords, invitation links and codes are blacked out.",
+            "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
+            "The app never sends pictures of other apps.",
+            "The app team deletes the reports after 14 days.",
+            "Questions? Ask A Person, 00000 00000.",
+        )
+        for ((build, title, other) in listOf(
+            Triple(true, "This is a test app", "This app sends reports to the app team"),
+            Triple(false, "This app sends reports to the app team", "This is a test app"),
+        )) {
+            test = build
+            compose.waitForIdle()
+            for (line in words + title) compose.onNodeWithText(line).performScrollTo().assertIsDisplayed()
+            assertEquals(0, compose.onAllNodesWithText(other).fetchSemanticsNodes().size)
+        }
+        assertEquals("one button", 1, compose.onAllNodes(androidx.compose.ui.test.hasClickAction()).fetchSemanticsNodes().size)
+        compose.onNodeWithText("OK").performScrollTo().performClick()
+        assertEquals(1, oks)
+    }
+
     /** b63: the titles show the build's app name (private `erpAppName`), the neutral default when it is not set. */
     @Test
     fun theWelcomeTitlesShowTheAppName_theDefaultWhenNotSet() {
@@ -632,6 +668,61 @@ class ScreensTest {
         assertEquals(0, compose.onAllNodesWithText(com.example.erp.core.AppName.DEFAULT).fetchSemanticsNodes().size)
     }
 
+    /**
+     * b133 (core StartWait): the gate after a long time closed says a slow server after 5 s with the seconds, keeps
+     * counting across Working and Stuck (a failed try is said, "Try again" stays as an extra), says no signal in plain
+     * words, and the line goes the moment an answer ends the gate.
+     */
+    @Test
+    fun theGateSaysASlowServerAfterFiveSecondsAndTheLineGoesWithTheAnswer() {
+        var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 18, 14, 38), checking = true, gate = GateView(0, true)))
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.Working)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(front, facts, actions) } }
+        compose.waitForIdle()
+        shown("Checking who you are")
+        compose.mainClock.advanceTimeBy(4_500)
+        compose.waitForIdle()
+        absent("is slow")
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("The company system is slow. Still trying… 5 s")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        shown("The company system is slow. Still trying… 7 s")
+        // A try failed: the door is Stuck with its "Try again", the count goes on, the tries go on by themselves.
+        front = com.example.erp.core.Welcome.Stuck(com.example.erp.core.SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+        facts = facts.copy(gate = GateView(1, true, noAnswer = true))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("No answer from the company system yet. Trying again by itself… 8 s")
+        shown("Try again")
+        // No signal: said in plain words.
+        facts = facts.copy(gate = GateView(1, false, noAnswer = true))
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        shown(com.example.erp.core.StartWait.NO_SIGNAL)
+        // The next try runs (Working again): the count is kept.
+        front = com.example.erp.core.Welcome.Working
+        // The server answered (try later): the neutral line, never "no answer".
+        facts = facts.copy(gate = GateView(1, true, noAnswer = false))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("Trying again by itself… 9 s")
+        absent("No answer from")
+        // The answer came: the gate is over; a later gate starts its count from nothing.
+        facts = facts.copy(gate = null)
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        absent("Still trying")
+        absent("Trying again by itself")
+        facts = facts.copy(gate = GateView(0, true))
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        absent("is slow")
+    }
+
     /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
     @Test
     fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {
@@ -647,6 +738,38 @@ class ScreensTest {
         shown(KEY_GONE_OLD_KEY)
         shown("Prove it's you with your face")
     }
+
+    /** P323: the erase page in one look: two taps, "Not now" changes nothing, and a refusal shows its own words and no button. */
+    private fun erasePage(palette: Palette) {
+        var asked = 0
+        compose.setContent { ErpTheme(palette) { EraseScreen { asked++; false } } }
+        val button = compose.onNode(hasText("Erase this app's data") and hasClickAction())
+        shown("This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay.")
+        button.performScrollTo().assertIsDisplayed()
+        val tall = button.fetchSemanticsNode().let { it.size.height to with(it.layoutInfo.density) { 48.dp.toPx() } }
+        assertTrue("the button is ${tall.first} px tall", tall.first >= tall.second - 1)
+        compose.onAllNodes(hasClickAction()).assertCountEquals(1) // one button, nothing else to tap
+        button.performClick()
+        compose.onNodeWithText("Erase everything this app keeps on this phone? This cannot be undone.").assertIsDisplayed()
+        checkTargets("the erase question")
+        assertEquals("one tap erases nothing", 0, asked)
+        inDialog("Not now").performClick()
+        absent("This cannot be undone")
+        assertEquals(0, asked)
+        button.performScrollTo().performClick()
+        inDialog("Erase").performClick()
+        assertEquals(1, asked)
+        shown("This phone could not erase the app's data. Remove the app and install it again.")
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test fun p323_erasePageLight() = erasePage(Palettes.LIGHT)
+
+    @Test fun p323_erasePageDark() = erasePage(Palettes.DARK)
+
+    @Test fun p323_erasePageOutdoor() = erasePage(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun p323_erasePageAtDoubleFontSize() = erasePage(Palettes.OUTDOOR)
 
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)
 
@@ -731,7 +854,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.RECEIVER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ADMIN_HOME - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.PEOPLE - Tool.ADMIN_SETTINGS - Tool.SITES - Tool.ZONES - Tool.WALK - Tool.EXCEPTIONS - Tool.TEAMS - Tool.HR_PEOPLE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)
@@ -742,6 +865,7 @@ class ScreensTest {
         absent(Tool.SESSIONS.title)
         // b113: People and Site setup only for the admin, with the server's part (state.adminLists, state.adminPhone).
         absent(Tool.PEOPLE.title)
+        absent(Tool.ADMIN_HOME.title)
         absent(Tool.SITES.title)
         // "Settings" (the admin's) is a whole row of its own; the test builds' "Settings preview" is another.
         assertEquals(0, compose.onAllNodes(hasText(Tool.ADMIN_SETTINGS.title) and hasClickAction()).fetchSemanticsNodes().size)
@@ -1585,6 +1709,25 @@ class ScreensTest {
         absent(NOT_FOR_YOU)
     }
 
+    /** P319 (Opus): "Your decision reached the company system" is good news: information, never a refusal's buzz. */
+    @Test
+    fun aDecisionThatArrivedIsInformationAndOnlyARefusalBuzzes() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        var view: android.view.View? = null
+        val words = androidx.compose.runtime.mutableStateOf(com.example.erp.core.Approvals.HAS_ARRIVED)
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { DecisionAnswer(words.value) }
+        }
+        shown(com.example.erp.core.Approvals.ARRIVED)
+        compose.waitForIdle()
+        val reject = android.view.HapticFeedbackConstants.REJECT
+        assertTrue("no buzz", org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed() != reject)
+        words.value = com.example.erp.core.Said("You may not decide this one.", false)
+        compose.waitForIdle()
+        assertEquals("a refusal does", reject, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
+    }
+
     @Test
     fun aRefusalBuzzesOnlyOnceAlsoWhenTheScreenIsMadeAgain() {
         org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
@@ -1759,6 +1902,85 @@ class ScreensTest {
         compose.onNodeWithText("Add a sample trace (test builds)").performClick()
         compose.onNode(hasText("Sample: check-in saved", substring = true) and hasClickAction()).assertIsDisplayed()
     }
+
+    /** P317: Follow the phone at first; a pick is handed on to be kept and draws every screen at its size. */
+    @Test
+    fun textSizeFollowsThePhoneUntilPickedThenIsKeptAndApplied() {
+        show(Palettes.LIGHT)
+        tool(Tool.DISPLAY)
+        assertEquals(1.0f, drawnScale)
+        reach(compose.onNode(hasText("Follow the phone") and androidx.compose.ui.test.isSelectable())).assertIsSelected()
+        reach(compose.onNode(hasText("Large") and androidx.compose.ui.test.isSelectable())).performClick()
+        assertEquals(listOf(TextSize.LARGE), keptSizes)
+        compose.waitForIdle()
+        assertEquals(1.3f, drawnScale)
+        reach(compose.onNode(hasText("Large") and androidx.compose.ui.test.isSelectable())).assertIsSelected()
+        reach(compose.onNode(hasText("Follow the phone") and androidx.compose.ui.test.isSelectable())).performClick()
+        compose.waitForIdle()
+        assertEquals(1.0f, drawnScale)
+        assertEquals(listOf(TextSize.LARGE, TextSize.PHONE), keptSizes)
+    }
+
+    /** P317: what is kept reads back the same; nothing kept, or something unknown, follows the phone. */
+    @Test
+    fun textSizeIsKeptByName() {
+        for (size in TextSize.entries) assertEquals(size, TextSize.from(size.name))
+        assertEquals(TextSize.PHONE, TextSize.from(null))
+        assertEquals(TextSize.PHONE, TextSize.from("HUGE"))
+        assertEquals(listOf(null, 1.0f, 1.3f, 1.6f), TextSize.entries.map { it.scale })
+    }
+
+    /** P317: never past double, also the phone's own size; with Outdoor's step on the smallest (15 sp) text too. */
+    @Test
+    fun textSizeNeverGoesPastDouble() {
+        val outdoorStep = 17f / 15f
+        assertEquals(2.0f, textScale(TextSize.PHONE, 3.0f, outdoor = false))
+        assertEquals(2.0f, textScale(TextSize.PHONE, 2.0f, outdoor = false))
+        assertEquals(1.15f, textScale(TextSize.PHONE, 1.15f, outdoor = false))
+        assertEquals(1.6f, textScale(TextSize.LARGER, 3.0f, outdoor = false))
+        assertEquals(1.0f, textScale(TextSize.NORMAL, 2.0f, outdoor = false))
+        for (size in TextSize.entries) for (phone in listOf(0.85f, 1.0f, 1.3f, 2.0f, 3.0f)) {
+            assertTrue("$size at $phone", textScale(size, phone, outdoor = false) <= MOST_TEXT_SCALE)
+            assertTrue("$size at $phone outdoors", textScale(size, phone, outdoor = true) * outdoorStep <= MOST_TEXT_SCALE + 1e-4f)
+        }
+    }
+
+    /**
+     * P317: a dialog is a window of its own and would take the phone's size again; the QR button's notice is drawn at
+     * Larger (1.6), and its own switch at 1.5 (Close as wide as the card) follows it.
+     */
+    @Test
+    fun aDialogIsDrawnAtTheChosenTextSize() {
+        show(Palettes.LIGHT, startSize = TextSize.LARGER)
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
+        val why = com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())!!
+        val note = compose.onNodeWithText(why, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        note.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(1.6f, layouts.single().layoutInput.density.fontScale)
+        val close = compose.onNode(hasText("Close") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("Close is as wide as the card at 1.6", close.width >= note.boundsInRoot.width - 1f)
+    }
+
+    /** P317: Larger with Outdoor is drawn at under double in total. */
+    @Test
+    fun largerOutdoorsStaysUnderDouble() {
+        show(Palettes.OUTDOOR, startSize = TextSize.LARGER)
+        compose.waitForIdle()
+        assertTrue("drawn at $drawnScale", drawnScale * 17f / 15f <= MOST_TEXT_SCALE)
+        assertEquals(1.6f, drawnScale)
+    }
+
+    /** P317: at double, Follow the phone outdoors is held so the total stays at double. */
+    @Test @Config(fontScale = 2.0f)
+    fun followThePhoneOutdoorsAtDoubleIsHeld() {
+        show(Palettes.OUTDOOR)
+        compose.waitForIdle()
+        assertTrue("drawn at $drawnScale", drawnScale * 17f / 15f <= MOST_TEXT_SCALE + 1e-4f)
+    }
+
+    /** P317: every place and link at Larger (1.6), outdoors, the busiest look: no cut text, every target 48 dp. */
+    @Test fun everyLinkOutdoorAtLargerTextSize() = walk(Palettes.OUTDOOR, wide = false, size = TextSize.LARGER)
 
     @Test
     fun theOutdoorSwitchChangesTheLookAndSaysSo() {

@@ -38,9 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.example.erp.app.AppDialog
 import com.example.erp.app.FaceRegistrar
 import com.example.erp.app.ServerFaceUnanswered
 import com.example.erp.core.Unanswered
@@ -139,7 +139,7 @@ fun FaceRegister(
 
     session?.let { s ->
         // As the camera of check-in: the live face never shows in a screenshot or the recent apps (MD, 30 Nov).
-        Dialog(onDismissRequest = { s.cancel(); session = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        AppDialog(onDismissRequest = { s.cancel(); session = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             key(s) {
                 FaceCapture(s, front, onClose = { s.cancel(); session = null }, onAgain = { s.cancel(); start(s.label) }, failed = {}, card = { r ->
                     Text(if (r.ok) "✓" else "✗", fontSize = 64.sp, color = if (r.ok) GREEN else RED)
@@ -442,7 +442,7 @@ private fun ServerRegistration(online: Boolean, onBack: () -> Unit, me: String?,
     if (ask != null && s != null) {
         val (label, done) = ask
         fun close(answer: EnrolCapture?) { s.cancel(); session = null; asked = null; done(answer) }
-        Dialog(onDismissRequest = { close(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        AppDialog(onDismissRequest = { close(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             key(s) {
                 FaceCapture(s, false, onClose = { close(null) }, onAgain = { s.cancel(); open(label) }, failed = {}, card = { r ->
                     Text(if (r.ok) "✓" else "✗", fontSize = 64.sp, color = if (r.ok) GREEN else RED)

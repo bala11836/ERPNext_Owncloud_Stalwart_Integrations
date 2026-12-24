@@ -47,8 +47,8 @@ class DatePickTest {
     private var palette by mutableStateOf(Palettes.LIGHT)
     private val notes = listOf(DayNote(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 25), "Holiday: Fri 25 Dec, Christmas.", NoteKind.HOLIDAY))
 
-    private fun show() = compose.setContent {
-        ErpTheme(palette) {
+    private fun show(size: TextSize = TextSize.PHONE) = compose.setContent {
+        ErpTheme(palette, size) {
             var a by androidx.compose.runtime.remember { mutableStateOf(today) }
             var b by androidx.compose.runtime.remember { mutableStateOf(today) }
             Column {
@@ -103,6 +103,17 @@ class DatePickTest {
             checkGrid()
             compose.closeCalendar()
         }
+    }
+
+    /** P317: the sheet is a window of its own; it is drawn at the text size chosen in the app, not the phone's. */
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun theSheetKeepsTheAppsTextSize() {
+        show(TextSize.LARGER)
+        compose.openCalendar()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(DayWords.LEAVE_NOT_BEFORE_TODAY, substring = true, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(1.6f, layouts.single().layoutInput.density.fontScale)
+        checkGrid()
     }
 
     @Test

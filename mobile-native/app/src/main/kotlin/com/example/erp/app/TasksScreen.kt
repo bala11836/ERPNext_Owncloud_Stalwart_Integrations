@@ -478,7 +478,7 @@ fun TasksScreen(
             if (team != null) ViewSwitch(view) { view = it }
             // The delta of 5 Dec: the chips go only when they could not narrow anything (every task is in one bucket).
             // What the list draws, each task once: the team's rows, or the sections' (my pending work, to confirm, given by me).
-            fun drawn(of: TaskLists) = (if (view == TasksView.TEAM && team != null) of.team.orEmpty() else Tasks.sections(of, today).flatMap { it.tasks }).distinctBy { it.name }
+            fun drawn(of: TaskLists) = (if (view == TasksView.TEAM && team != null) of.team.orEmpty() else Tasks.sections(of, today, settings.tasksSoonDays.toLong()).flatMap { it.tasks }).distinctBy { it.name }
             val inView = drawn(lists)
             if (chip != TaskChip.ALL || !TaskChip.oneBucket(inView, today)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,7 +494,7 @@ fun TasksScreen(
                 if (rows.isEmpty()) Notice(StatusKind.OK, if (chip == TaskChip.ALL) "Nothing is open in your team." else chip.empty)
                 for (row in rows) TaskCard(row, today, names, withPerson = true, selected = row.name == openName) { open(row.name) }
             } else {
-                val sections = Tasks.sections(kept, today)
+                val sections = Tasks.sections(kept, today, settings.tasksSoonDays.toLong())
                 if (sections.isEmpty()) Notice(StatusKind.OK, if (chip == TaskChip.ALL) "Nothing is given to you now. Work given to you appears here, overdue first." else chip.empty)
                 // Sections 20 apart (the header's own top space makes up the difference), the cards of one section 12.
                 for (section in sections) {
@@ -772,7 +772,7 @@ private fun AddPage(
     signs: (NewTask) -> Boolean, onBack: () -> Unit, onAdd: (NewTask) -> Unit,
 ) {
     // What is typed lives in the draft, so it survives leaving the page; title and description are kept as typed.
-    val form = draft.form ?: NewTask("", today.plusDays(Tasks.SOON_DAYS), me.user.takeIf { it in people } ?: people.firstOrNull(), requestId = draft.requestId)
+    val form = draft.form ?: NewTask("", today.plusDays(SettingsInUse.now.tasksSoonDays.toLong()), me.user.takeIf { it in people } ?: people.firstOrNull(), requestId = draft.requestId)
     val edit = { changed: NewTask -> draft.form = changed }
     val places = me.projects.isNotEmpty() || me.departments.isNotEmpty()
     // A new task always has a due date, today or later: the server's rule (#169 `check_due_for_new`), not a setting.

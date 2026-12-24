@@ -85,7 +85,8 @@ class TheBar(unittest.TestCase):
 
     def test_font_size_and_mode_are_kept_in_the_browser_and_told_to_every_application(self):
         self.assertIn("localStorage.setItem('cloud-desk-look',JSON.stringify(look))", SCRIPT)
-        self.assertIn("tell(f,'look',{font:look.font,theme:look.theme,dark:dark()})", SCRIPT)
+        # The site's locale region rides along (owner, 22 December 2026; tests/test_site_locale.py).
+        self.assertIn("tell(f,'look',Object.assign({font:look.font,theme:look.theme,dark:dark()},REGION?{region:REGION}:{}))", SCRIPT)
         # an application may start listening a moment after its page has loaded (found on the test site)
         self.assertIn("frame.addEventListener('load',()=>{sendLook(frame);for(const ms of[1500,5000,12000])setTimeout(()=>sendLook(frame),ms);});", SCRIPT)
         self.assertIn("new MutationObserver(hold).observe(document.documentElement,{attributes:true,attributeFilter:['data-bs-theme']})", DMS_DESK)
@@ -459,9 +460,9 @@ class InsideTheDesk(unittest.TestCase):
     def test_drive_is_asked_as_a_script_so_the_browser_never_asks_for_a_password(self):
         # P138: with an expired sign-in, Drive answered our requests with a password challenge.
         self.assertIn("const ASKED={'X-Requested-With':'XMLHttpRequest'};", DRIVE)
-        # P219 added the Desk's "Add a file from Drive" calls, P275 the Open dialog's recent files; each Drive call
-        # still goes as a script.
-        self.assertEqual(DRIVE.count('headers:{...ASKED,Authorization:'), 4)
+        # P219 added the Desk's "Add a file from Drive" calls, P275 the Open dialog's recent files, P268 the left
+        # pane's recent files; each Drive call still goes as a script.
+        self.assertEqual(DRIVE.count('headers:{...ASKED,Authorization:'), 5)
         self.assertEqual(DRIVE.count("Authorization:'Bearer '+t"), DRIVE.count("...ASKED,Authorization:'Bearer '+t"))
         self.assertNotIn("headers:{Authorization:", DRIVE)
         self.assertIn("if(t&&!(user.expires_at&&user.expires_at*1000<Date.now()+5000))return t;", DRIVE)

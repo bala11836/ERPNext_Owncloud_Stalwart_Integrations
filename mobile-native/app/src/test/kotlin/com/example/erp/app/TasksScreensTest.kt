@@ -599,10 +599,10 @@ class TasksScreensTest {
         compose.pickDays(now.toLocalDate(), java.time.LocalDate.of(2026, 12, 2))
         type("Reason (needed)", "The auditor comes later")
         tap("Move the due date with your fingerprint")
-        assertEquals(listOf("Give to Worker A: Check the fire extinguishers", "Move the due date to 2 Dec 2026: File the monthly safety report"), signed)
-        shown("The due date is now 2 Dec 2026.")
+        assertEquals(listOf("Give to Worker A: Check the fire extinguishers", "Move the due date to 02-Dec-26: File the monthly safety report"), signed)
+        shown("The due date is now 02-Dec-26.")
         tap("Back to the task")
-        shown("Due date moved from 25 Nov 2026 to 2 Dec 2026 by Department head D")
+        shown("Due date moved from 25-Nov-26 to 02-Dec-26 by Department head D")
         shown("The auditor comes later")
     }
 
@@ -1029,7 +1029,7 @@ class TasksScreensTest {
         tap("Finished tasks")
         heading("Finished tasks")
         shown("Finished in the last 30 days, newest first: 2.")
-        shown("Finished 29 Nov 2026")
+        shown("Finished 29-Nov-26")
         tap("Show more")
         shown("Tasks are not open to you. Ask your admin.")
         shown("Fixed the gate")

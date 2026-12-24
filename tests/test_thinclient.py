@@ -64,6 +64,8 @@ def leaks(text):
             addr = ipaddress.IPv4Address(ip)
         except ValueError:
             continue
+        if addr.is_multicast:     # P308: a multicast group (LocalSend's 224.0.0.167) names no machine
+            continue
         if not any(addr in net for net in DOC_NETS):
             found.append(ip)
     for host in URL_HOST.findall(text):
@@ -152,6 +154,10 @@ class RenderedFiles(unittest.TestCase):
                 found = leaks(path.read_text(encoding='utf-8'))
                 if path.name == 'builder-lock.json':   # P279: four-part JDK versions (17.0.21.1) are not addresses
                     found = [f for f in found if not IPV4.fullmatch(f)]
+                if path.name == 'winvm-firstlogon.ps1':  # OpenSSH.Server~~~~0.0.1.0 is a Windows capability version
+                    found = [f for f in found if f != '0.0.1.0']
+                if path.name in ('install-thinclient.ps1', 'autounattend.xml.in'):  # Windows XML namespaces are names, not hosts
+                    found = [f for f in found if f != 'schemas.microsoft.com']
                 self.assertEqual(found, [], f'{path.name} names a real address')
 
     def test_profile_values_reach_the_image(self):
@@ -293,9 +299,17 @@ class RenderedFiles(unittest.TestCase):
         (folder / 'modules.dep').write_text(
             'kernel/drivers/gpu/drm/i915/i915.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz '
             'kernel/drivers/media/cec/core/cec.ko.xz\nkernel/drivers/media/cec/core/cec.ko.xz:\n'
-            'kernel/sound/core/snd.ko.xz:\nkernel/drivers/hid/hid-prodikeys.ko.xz: kernel/sound/core/snd.ko.xz\n',
+            'kernel/sound/core/snd.ko.xz:\nkernel/sound/soc/snd-soc-core.ko.xz: kernel/sound/core/snd.ko.xz\n'
+            'kernel/drivers/media/usb/em28xx/em28xx.ko.xz:\n'
+            # an orphan: it needs a module in a dropped folder (since 22 December 2026 the default keeps all of sound,
+            # sound/soc too, and drops the USB TV tuners)
+            'kernel/sound/usb/snd-tuner-orphan.ko.xz: kernel/drivers/media/usb/em28xx/em28xx.ko.xz '
+            'kernel/sound/core/snd.ko.xz\n',
             encoding='utf-8')
-        orphan = folder / 'kernel' / 'drivers' / 'hid' / 'hid-prodikeys.ko.xz'
+        orphan = folder / 'kernel' / 'sound' / 'usb' / 'snd-tuner-orphan.ko.xz'
+        kept = folder / 'kernel' / 'sound' / 'soc' / 'snd-soc-core.ko.xz'
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(b'')
         orphan.parent.mkdir(parents=True)
         orphan.write_bytes(b'')
         run = lambda *drops: subprocess.run([sys.executable, str(folder / 'check.py'), str(folder), *drops],
@@ -306,6 +320,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertTrue(orphan.exists(), 'nothing is removed when the check refuses')
         self.assertEqual(run(*tc.DEFAULTS['drop_module_dirs']).returncode, 0)
         self.assertFalse(orphan.exists(), 'a module that needs a dropped one goes with it')
+        self.assertTrue(kept.exists(), 'the laptop microphones\' sound/soc stays (owner, 22 December 2026)')
 
     def test_scripts_pin_the_build_container(self):
         for name in ('build_in_container.sh',):

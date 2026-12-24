@@ -23,6 +23,17 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+// P312 (MD, 20 Dec 2026): Robolectric's Android jars are placed on each build machine once and pinned by SHA-256 in
+// gradle/robolectric-jars.sha256 (the hashes Maven Central publishes). With erpRobolectricJars=<folder> in the machine's own
+// gradle.properties the screen tests run offline from that folder and stop when a jar is missing or its hash differs.
+// Not set: Robolectric downloads them itself, as before.
+val robolectricPins = rootProject.file("gradle/robolectric-jars.sha256")
+// One subfolder per pin set (named by the SHA-256 of the pin file, line ends ignored), filled by the machines'
+// place-robolectric-jars.sh, so branches on different Robolectric versions never block each other.
+val robolectricJars: String = providers.gradleProperty("erpRobolectricJars").getOrElse("").let { base ->
+    if (base.isEmpty()) "" else "$base/" + MessageDigest.getInstance("SHA-256").digest(robolectricPins.readText().replace("\r", "").toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
 // b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
 // (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
@@ -59,6 +70,15 @@ fun pnLibraryProblem(aar: File, pin: File): String? {
 // after its version, so a file without it went through these checks. The messages name the settings, never values.
 val production = providers.gradleProperty("erpProduction").getOrElse("") == "true"
 
+// A test build's own number (agreed with the owner, 21 Dec 2026): -PerpVersionCode=<digits> gives a debug build that
+// versionCode and the name "1.0.0-test.<code>", so each test build installs over the one before. The caller computes it
+// (100000000 + minutes since 1 Jan 2026 UTC, rule of 17 Dec); the build only checks it. Not set: the fixed 10000 and
+// "1.0.0-test". A release never reads it (only the debug lines below use it; checkReleaseContents checks the formula).
+val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->
+    require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000) { "erpVersionCode must be digits only, greater than 10000 and at most 2100000000" }
+    value.toInt()
+}
+
 /** A host as an address reader sees it: any letter case, a port, a path or a final dot ignored; null when it has none. */
 fun hostOf(address: String): String? = try {
     URI(if ("://" in address) address else "https://$address").host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }
@@ -86,10 +106,43 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val onTest = hosts.filterValues { it in tests.values }.keys
     if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
     if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
+    // Owner's K11 review (17 Dec 2026): the QR route is for test builds only until the owner decides.
+    if (value("erpQrRoute") == "on") return "A production release must not have the QR route on (erpQrRoute) until the owner decides"
     return null
 }
 
 if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }
+
+/**
+ * Why this build must not have the QR route on, or null (owner's agent, review of P322, 22 Dec 2026): erpQrRoute=on only
+ * in a build whose server is the test site (erpServer's host is erpTestServer's). checkProductionGuard runs it too.
+ */
+fun qrRouteProblem(value: (String) -> String): String? {
+    if (value("erpQrRoute") != "on") return null
+    val server = hostOf(value("erpServer"))
+    if (server == null || server != hostOf(value("erpTestServer"))) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpServer must be the test site (erpTestServer)"
+    }
+    // The QR sign-in's key is for erpSignInHost. With erpTestSignInHost set it must be that host; with none set the
+    // build cannot tell the sign-in service apart (the test site shares it).
+    if (value("erpTestSignInHost").isNotEmpty() && hostOf(value("erpSignInHost")).let { it == null || it != hostOf(value("erpTestSignInHost")) }) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpSignInHost must be the test sign-in host (erpTestSignInHost)"
+    }
+    return null
+}
+
+qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
+
+/**
+ * Why this build must not be made, or null (P331; the owner, 22 Dec 2026): a build with a server ([server]) sends phone
+ * reports, and its notice names whom to ask: a name and a phone number (erpReportsContact, private). A build without a
+ * server signs in nowhere and sends none, so it needs none. The message names the setting, never its value.
+ */
+fun reportsContactProblem(server: String, contact: String): String? = when {
+    server.isBlank() -> null
+    contact.any { it.isLetter() } && contact.count { it.isDigit() } >= 10 -> null
+    else -> "This build sends phone reports, but its notice has nobody to ask. Set erpReportsContact=<name, phone number> (at least 10 digits) in your own gradle.properties (never in this repository, nor on the command line), then build again."
+}
 
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
@@ -121,12 +174,39 @@ tasks.register("checkProductionGuard") {
             Triple("sign-in host on the test sign-in host", good + ("erpTestSignInHost" to "SSO.example.com."), test),
             Triple("test sign-in host elsewhere", good + ("erpTestSignInHost" to "test-sso.example.com"), null),
             Triple("test sign-in host without a host", good + ("erpTestSignInHost" to web("/x")), noHost),
+            Triple("QR route on", good + ("erpQrRoute" to "on"), "QR route"),
+            Triple("QR route off", good + ("erpQrRoute" to "off"), null),
         )
         for ((name, values, want) in cases) {
             val got = productionProblem({ values[it].orEmpty().trim() }, "")
             check(if (want == null) got == null else got?.contains(want) == true) { "Production guard, case \"$name\": wanted ${want ?: "no refusal"}, got ${got ?: "no refusal"}" }
         }
         check(productionProblem({ good[it].orEmpty() }, "models")?.contains("regular app") == true) { "Production guard: face models must be refused" }
+        // The QR route: on only in a build whose server is the test site.
+        val onTest = mapOf("erpQrRoute" to "on", "erpServer" to web("test.example.com"), "erpTestServer" to web("TEST.example.com:443/x"))
+        val qrCases = listOf(
+            "on, server is the test site" to (onTest to false),
+            "on, server elsewhere" to (onTest + ("erpServer" to web("erp.example.com")) to true),
+            "on, no test site set" to (onTest - "erpTestServer" to true),
+            "on, no server set" to (onTest - "erpServer" to true),
+            "off, server elsewhere" to (onTest + ("erpQrRoute" to "off") + ("erpServer" to web("erp.example.com")) to false),
+            "not set, nothing else" to (emptyMap<String, String>() to false),
+            "on, sign-in host is the test sign-in host" to (onTest + ("erpSignInHost" to "test-sso.example.com") + ("erpTestSignInHost" to "TEST-SSO.example.com.") to false),
+            "on, sign-in host elsewhere" to (onTest + ("erpSignInHost" to "sso.example.com") + ("erpTestSignInHost" to "test-sso.example.com") to true),
+            "on, test sign-in host set, no sign-in host" to (onTest + ("erpTestSignInHost" to "test-sso.example.com") to true),
+        )
+        for ((name, case) in qrCases) {
+            val got = qrRouteProblem { case.first[it].orEmpty().trim() }
+            check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
+        }
+        // The reports' contact: needed by every build with a server, by no other; its value is never repeated.
+        val server = web("erp.example.com")
+        check(reportsContactProblem("", "") == null) { "Reports contact: a build without a server needs none" }
+        check(reportsContactProblem(server, "A Person, +00 00000 00000") == null) { "Reports contact: a name and a number are enough" }
+        for (contact in listOf("", "  ", "A Person", "+00 00000 00000", "A Person, 12345")) {
+            val got = reportsContactProblem(server, contact)
+            check(got != null && "erpReportsContact" in got && (contact.isBlank() || contact !in got)) { "Reports contact: an incomplete one must be refused, without repeating it" }
+        }
     }
 }
 
@@ -181,6 +261,11 @@ android {
         require(Regex("[\\p{L}\\p{N} .-]{0,40}").matches(appName)) { "erpAppName may hold letters, digits, spaces, dots and dashes only, at most 40" }
         resValue("string", "app_name", appName.ifEmpty { "ERP" })
         buildConfigField("String", "APP_NAME", "\"$appName\"")
+        // P331: whom the reports' notice names (a name and a phone number). Set privately (erpReportsContact=... in the
+        // user's own gradle.properties), never in this repository. Empty: a build without a server, which shows no notice.
+        val reportsContact = providers.gradleProperty("erpReportsContact").getOrElse("").trim()
+        require(Regex("[\\p{L}\\p{N} .,()+-]{0,80}").matches(reportsContact)) { "erpReportsContact may hold letters, digits, spaces and . , ( ) + - only, at most 80" }
+        buildConfigField("String", "REPORTS_CONTACT", "\"$reportsContact\"")
         // Sign-in: the server's public client ID for this app, and the https App Link through which the browser
         // hands the person back (its host and path, as registered on the server for that client). Set privately like
         // the server address (erpClientId, erpAppLinkHost, erpAppLinkPath), never in this repository. Without a
@@ -212,6 +297,15 @@ android {
         val chatClient = providers.gradleProperty("erpChatClientId").getOrElse("")
         require(Regex("[A-Za-z0-9_-]*").matches(chatClient)) { "erpChatClientId holds a character that does not belong in it" }
         buildConfigField("String", "CHAT_CLIENT_ID", "\"$chatClient\"")
+        // P73, chat phase 4: the alert gateway the chat server sends this phone's alerts to, and this app's ID there. Set
+        // privately (erpChatAlertsUrl, erpChatAlertsApp), never in this repository. The chat server calls that address, the
+        // phone never does, so it may be plain http inside the chat stack. Either of them empty: no chat alerts.
+        val chatAlertsUrl = providers.gradleProperty("erpChatAlertsUrl").getOrElse("")
+        require(chatAlertsUrl.isEmpty() || Regex("https?://[A-Za-z0-9.-]+(:\\d{1,5})?/_matrix/push/v1/notify").matches(chatAlertsUrl)) { "erpChatAlertsUrl must be a host and the path /_matrix/push/v1/notify" }
+        buildConfigField("String", "CHAT_ALERTS_URL", "\"$chatAlertsUrl\"")
+        val chatAlertsApp = providers.gradleProperty("erpChatAlertsApp").getOrElse("")
+        require(chatAlertsApp.length <= 64 && Regex("([A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+)?").matches(chatAlertsApp)) { "erpChatAlertsApp must be an app ID such as com.example.app" }
+        buildConfigField("String", "CHAT_ALERTS_APP", "\"$chatAlertsApp\"")
         // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
         // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
         val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
@@ -221,6 +315,11 @@ android {
             "erpSignInHost must be empty or the sign-in host name in small letters, and nothing else"
         }
         buildConfigField("String", "SIGN_IN_HOST", "\"$signInHost\"")
+        // The own QR route ("Sign in on a computer", owner's K11 review, 17 Dec 2026): off in every build unless this
+        // build is made with -PerpQrRoute=on (a test build only, until the owner decides for production).
+        val qrRoute = providers.gradleProperty("erpQrRoute").getOrElse("off")
+        require(qrRoute == "on" || qrRoute == "off") { "erpQrRoute must be on or off" }
+        buildConfigField("boolean", "QR_ROUTE", (qrRoute == "on").toString())
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
         manifestPlaceholders["chatLinkPath"] = chatLinkPath
@@ -247,7 +346,11 @@ android {
         }
     }
     buildTypes {
-        debug { versionNameSuffix = "-test" }
+        debug {
+            versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"
+            val name = defaultConfig.versionName + versionNameSuffix
+            require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name)) { "The test version name must be letters, digits, dots, plus and minus, at most 40" }
+        }
         // The real build. The test material lives in src/debug and is not in it (production plan, piece 1).
         release {
             // Unsigned (RC1): the key holder signs it with apksigner and the file comes back for checkSignedApk.
@@ -266,7 +369,14 @@ android {
     // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
     packaging { jniLibs { excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so") } }
     // The models are read straight from the APK: never squeezed.
-    androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
+    androidResources {
+        noCompress += listOf("task", "onnx", "bin", "tflite")
+        // P324: one liveness format in the APK. The app runs MiniFASNet as float32 LiteRT (Trial.kt FAS_MODELS); the
+        // .onnx pair in the models folder (the server's, and the source of our .tflite) stays out (about 3.4 MB).
+        // Setting any pattern replaces AGP's defaults, so they are repeated first.
+        ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db",
+            "!picasa.ini", "!*~", "!MiniFASNetV2.onnx", "!MiniFASNetV1SE.onnx")
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -280,8 +390,49 @@ android {
         // Screen tests run on the computer (Robolectric), with the app's real resources.
         unitTests {
             isIncludeAndroidResources = true
-            // The face rules' test reads the strangers from the models folder; without it the test is skipped, and says so.
-            all { it.systemProperty("erpFaceModels", faceModels) }
+            // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
+            // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
+            // erpFaceModels is used when it is not set. Neither set: the run on the real strangers is skipped,
+            // and says so (allowed-skips.txt); the same cases on made-up strangers always run.
+            all {
+                val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
+                it.systemProperty("erpFaceModelsForTests", faceModelsForTests)
+                // P312's build cache keys tests on the folder's path only: strangers.bin (the one file RulesTest reads; its pin is
+                // in the app's source) is an input, so a changed file reruns the test instead of reusing a cached pass. The big
+                // model files are not inputs: hashing about 500 MB on every run would cost more than the cache saves.
+                if (faceModelsForTests.isNotEmpty()) {
+                    it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE).withPropertyName("faceStrangers")
+                }
+                // P312: screen tests in parallel test JVMs, sized per machine (erpTestForks in the machine's own
+                // gradle.properties, by its memory and cores); 1 when not set, as before.
+                it.maxParallelForks = providers.gradleProperty("erpTestForks").getOrElse("1").toInt()
+                if (robolectricJars.isNotEmpty()) {
+                    it.systemProperty("robolectric.offline", "true")
+                    it.systemProperty("robolectric.dependency.dir", robolectricJars)
+                    it.inputs.file(robolectricPins)
+                    it.doFirst {
+                        val pinned = robolectricPins.readLines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() && !line.startsWith("#") }
+                        // A jar in the folder without a pin would be one Robolectric could take unchecked: stop.
+                        val unpinned = File(robolectricJars).listFiles { f -> f.name.startsWith("android-all") && f.name.endsWith(".jar") }.orEmpty().map { f -> f.name }
+                            .filter { jar -> pinned.none { line -> line.endsWith(" $jar") } }
+                        check(unpinned.isEmpty()) { "Robolectric jars in $robolectricJars without a pin in gradle/robolectric-jars.sha256: $unpinned" }
+                        pinned.forEach { line ->
+                            val (want, name) = line.split(Regex("\\s+"), limit = 2)
+                            val jar = File(robolectricJars, name)
+                            check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars; place-robolectric-jars.sh fills it)" }
+                            // Streamed: the jars are 100-200 MB each.
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            jar.inputStream().buffered().use { input ->
+                                val buffer = ByteArray(1 shl 16)
+                                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                            }
+                            check(digest.digest().joinToString("") { b -> "%02x".format(b) } == want) { "Robolectric jar $name does not match its pinned SHA-256 (gradle/robolectric-jars.sha256)" }
+                        }
+                    }
+                } else {
+                    it.doFirst { logger.lifecycle("Robolectric jars: erpRobolectricJars is not set on this machine, so Robolectric downloads them itself, unchecked by our pins.") }
+                }
+            }
         }
     }
     lint {
@@ -293,6 +444,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
+        // P298: Timber arrives only inside MapLibre; our code logs with android.util.Log as before.
+        disable += "LogNotTimber"
     }
 }
 
@@ -336,6 +489,13 @@ dependencies {
     // SHA-256 in verification-metadata.xml). Only MatrixChat.kt may use it (a repository test), every call there
     // through `held`. Its own TLS trusts only the four bundled roots (ChatTrust); Sentry is never given a DSN.
     implementation("org.matrix.rustcomponents:sdk-android:26.11.17")
+    // The fence map (b144, coordinator 19 Dec 2026: MapLibre, never Google's maps): MapLibre Native's OpenGL ES build
+    // (the default android-sdk is the Vulkan build and requires Vulkan). BSD-2-Clause, Maven Central, 13.8.0 (Dec 2026):
+    // AAR 15.9 MB, arm64 libmaplibre.so 11 MB with 16 KB-aligned LOAD segments; brings geojson and turf 6.0.1 (Apache-2.0),
+    // gestures 0.0.4 (BSD-2), OkHttp 4.12.0, Timber 5.0.1, okio 3.6.0. OSV: no advisories (19 Dec 2026). Only
+    // MapLibreFenceMap.kt uses it, on a style with local sources only (the site's file and our own shapes), so its own
+    // network stack is never used; its Wi-Fi permission is removed in the manifest. SHA-256 in verification-metadata.xml.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).
@@ -387,6 +547,10 @@ gradle.taskGraph.whenReady {
     if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {
         throw GradleException("This production build has no app name. Set erpAppName=<the app's name> in your own gradle.properties (never in this repository), then build again.")
     }
+    // P331: an app that is really made (test builds too), not the unit tests alone.
+    if (allTasks.any { it.project == project && Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name) }) {
+        reportsContactProblem(providers.gradleProperty("erpServer").getOrElse(""), providers.gradleProperty("erpReportsContact").getOrElse(""))?.let { throw GradleException(it) }
+    }
 }
 
 // A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the
@@ -397,6 +561,10 @@ val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
 val releaseManifest = objects.fileProperty()
 val releaseVersionName = objects.property(String::class.java)
 val releaseVersionCode = objects.property(Int::class.java)
+// The test build's number (erpVersionCode), on debug only.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant -> testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }
+}
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         releaseManifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
@@ -478,7 +646,7 @@ fun checkApk(apk: File, notices: File) {
         // still in the dex files (a missing one is a crash on the phone; proguard-rules.pro keeps them).
         val named = arm64.values.flatMap { bytes ->
             // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
-            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
+            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite|com/sun/jna)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
         }.toSortedSet()
         check(named.isNotEmpty()) { "No Java class names found in the native libraries: the scan itself is broken" }
         val dropped = named.filter { "L$it;" !in dex }

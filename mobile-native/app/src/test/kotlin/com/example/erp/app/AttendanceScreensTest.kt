@@ -31,6 +31,7 @@ import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.Cue
+import com.example.erp.core.HeldStep
 import com.example.erp.core.CueAnswer
 import com.example.erp.core.Format
 import com.example.erp.core.HrRead
@@ -136,6 +137,10 @@ class AttendanceScreensTest {
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
         var cuesAsked = 0
+        /** b136: the phone's steady clock the step's time is counted on (ms). */
+        var steadyNow = 0L
+        /** b136: the camera of the online check-in in a test (null: the step first, then [cued], as a stand-in does). */
+        var steppedBy: ((StepAsk, (FaceShot?) -> Unit) -> Unit)? = null
         /** What happens while the camera is open for the step (a clock changed meanwhile, in a test). */
         var onCamera: () -> Unit = {}
         /** The phone's time the screen reads; a test may move it on (while the camera is open). */
@@ -207,6 +212,11 @@ class AttendanceScreensTest {
                     onCamera()
                     done(photo?.let { FaceShot(it, verdict.takeIf { who != null }, cue.takeIf { cueDone }) })
                 }
+
+                override fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    steppedBy?.let { return it(ask, done) }
+                    super.stepped(ask, who, done)
+                }
             },
             refresh = { refreshed++ },
             more = { site -> more += site },
@@ -222,6 +232,7 @@ class AttendanceScreensTest {
                     if (holdKey) FingerprintQuestion.close = { keyClosed++; done(KeyOutcome.Cancelled) } else done(keyOutcome)
                 },
                 held = { keyHeld },
+                steady = { steadyNow },
                 // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
                 signLate = { what, late, text, done ->
                     if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
@@ -325,7 +336,7 @@ class AttendanceScreensTest {
         val name = palette.name
         heading("My attendance")
         shown("Day shift, 08:00 to 20:00")
-        shown("Counts for 30 Nov 2026.")
+        shown("Counts for 30-Nov-26.")
         shown("Not checked in yet.")
         shown("Inside the site.")
         shown("This site asks for a selfie with the check-in.")
@@ -396,7 +407,7 @@ class AttendanceScreensTest {
         previewTeam(palette)
         val name = palette.name
         heading("My team")
-        shown("Marked 1 of 3 for 30 Nov 2026. Sent: 1.")
+        shown("Marked 1 of 3 for 30-Nov-26. Sent: 1.")
         shown("Nothing to send: none of your drafts is waiting.")
         checkLayout("$name / team")
         tap("Only those still to mark")
@@ -441,7 +452,7 @@ class AttendanceScreensTest {
         heading("Worker A")
         checkLayout("$name / next worker")
         tap("Do not save")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 1.")
+        shown("Marked 2 of 3 for 30-Nov-26. Sent: 1.")
 
         tap("Send 1 for approval")
         heading("Send for approval")
@@ -457,7 +468,7 @@ class AttendanceScreensTest {
         shown("Worker B: waiting for approval.")
         checkLayout("$name / sent")
         tap("Back to the team")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 2.")
+        shown("Marked 2 of 3 for 30-Nov-26. Sent: 2.")
 
         // A sent entry is opened, not changed.
         tap("Worker B")
@@ -473,7 +484,7 @@ class AttendanceScreensTest {
         tap("Worker A")
         heading("Worker A")
         shown("Approved.")
-        shown("Recorded: 29 Nov 2026, 08:52")
+        shown("Recorded: 29-Nov-26, 08:52")
         // Walk F12: the stand-in keeps no picture, and says so instead of an empty black area.
         shown("No photo was kept.")
         absent("Show the photo")
@@ -969,7 +980,7 @@ class AttendanceScreensTest {
     fun o8_aShiftOverMidnight_keepsTheDateTheServerGives() {
         previewOwn(at = LocalDateTime.of(2026, 12, 1, 1, 0))
         shown("Night shift, 20:00 to 08:00")
-        shown("Counts for 30 Nov 2026.")
+        shown("Counts for 30-Nov-26.")
         // The day shift of 30 November was worked and closed; it is not the night's entry.
         shown("Not checked in yet.")
         tap("Take a selfie and check in")
@@ -1162,7 +1173,7 @@ class AttendanceScreensTest {
     fun o16_noDayIsCorrected_aRejectedOneIsFinal() {
         previewOwn()
         // 27 November was rejected: final, with no way to correct it (P155).
-        cannotBeTapped("27 Nov 2026")
+        cannotBeTapped("27-Nov-26")
         cannotBeTapped("Correct")
     }
 
@@ -1910,7 +1921,7 @@ class AttendanceScreensTest {
     @Test
     fun t9_counts_andATeamTooLargeToShowIsSaidPlainly() {
         showTeam(Script(), team(one, worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), worker("EMP-3", "Worker Three", "Submitted", "FAE-3"), total = 501))
-        shown("Marked 2 of 501 for 30 Nov 2026. Sent: 499.")
+        shown("Marked 2 of 501 for 30-Nov-26. Sent: 499.")
         // T34: an older server (no `next_offset`): the count only, nothing more to read, never "on the web desk".
         shown(shownOf(TeamSheet(List(3) { one }, 501, true, today, 0)))
         absent("web")
@@ -3137,13 +3148,148 @@ class AttendanceScreensTest {
 
     @Test
     fun o34_aStepOrSignatureRefusalSaysWhy() {
-        val script = Script(Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired")), signing = true)
+        // b136 (O47): the server's `cue_expired` gives a new step and a new photo by themselves, twice; the third is said.
+        val expired = Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired"))
+        val script = Script(expired, expired, expired, signing = true)
         showOwn(script, me)
         tap("Take a selfie and check in, with your fingerprint")
         shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertEquals("the first step and 2 new ones", 3, script.cuesAsked)
+        assertEquals(3, script.photos)
+        assertEquals(3, script.sent.size)
         script.answers.addFirst(Reply.Answer(417, "Mismatch.", mapOf("code" to "signature_mismatch")))
         tap("Take a selfie and check in, with your fingerprint")
         shown("What was signed is not what arrived. Nothing was recorded. Check in again.")
-        assertEquals("each tap a new step", 2, script.cuesAsked)
+        assertEquals("each tap a new step", 4, script.cuesAsked)
+    }
+
+    /** b136 (O47, O48): one `cue_expired`, then a new step and a new photo by themselves: checked in with no second tap. */
+    @Test
+    fun o47_anExpiredStepIsRenewedByItselfAndTheNewPhotoIsSent() {
+        val script = Script(Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired")), checkedIn, signing = true)
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(2, script.cuesAsked)
+        assertEquals("a new photo for the new step", 2, script.photos)
+        assertEquals(2, script.sent.size)
+        absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+    }
+
+    /** b136 (review 6c, O48): a photo naming an older step, or none, is never signed or sent. */
+    @Test
+    fun o48_aPhotoWithAnOlderStepOrNoneIsRefused() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { held ->
+                val older = HeldStep(held!!.step, held.askedAtMs, held.gotAtMs)
+                done(FaceShot("data:image/jpeg;base64,AAAA", null, held.step.cue, older))
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.STEP_NOT_SEEN)
+        script.steppedBy = { ask, done -> ask.ask(false) { done(FaceShot("data:image/jpeg;base64,AAAA", null, Cue.BLINK, null)) } }
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.STEP_NOT_SEEN)
+        assertTrue(script.keySigned.isEmpty())
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** b136 (review 4): the person's "Again" after failed face checks is not one of the 2 automatic new steps. */
+    @Test
+    fun o47_thePersonsAgainIsNotCounted() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { _ ->
+                ask.ask(true) { _ -> ask.ask(true) { _ -> ask.ask(true) { _ ->
+                    ask.ask(false) { _ -> ask.ask(false) { last -> done(FaceShot("data:image/jpeg;base64,AAAA", null, last!!.step.cue, last)) } }
+                } } }
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(6, script.cuesAsked)
+        assertEquals(1, script.sent.size)
+    }
+
+    /** b136 (review 4): no new step left after failed face checks: the face's reason is said, not the step's. */
+    @Test
+    fun o47_closedAfterFailedFaceChecksSaysTheFacesReason() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { _ ->
+                ask.faceFailed("No good live face was seen.")
+                ask.ask(false) { _ -> ask.ask(false) { _ -> ask.ask(false) { none -> if (none == null) done(null) } } }
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        // The owner's agreed sentence, whole and exact (#225, 20 Dec); other face reasons keep "<reason> Nothing was sent.".
+        reach(compose.onNodeWithText("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")).assertIsDisplayed()
+        assertEquals("Too dark. Nothing was sent.", closedFace("Too dark."))
+        absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertEquals(3, script.cuesAsked)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** b136b: a failed face check, then an accepted photo, then the steps run out: the step's sentence, not the old face reason. */
+    @Test
+    fun o47_aRunOutAfterAnAcceptedPhotoSaysTheStepsReason() {
+        val script = Script(checkedIn, signing = true)
+        onFingerprint = { script.steadyNow += 40_000 }
+        var first = true
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { held ->
+                if (held == null) done(null)
+                else if (first) {
+                    first = false
+                    ask.faceFailed("No good live face was seen.")
+                    ask.ask(true) { again -> done(FaceShot("data:image/jpeg;base64,AAAA", null, again!!.step.cue, again)) }
+                } else done(FaceShot("data:image/jpeg;base64,AAAA", null, held.step.cue, held))
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        absent("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
+        assertEquals(4, script.cuesAsked)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** P349: "Remove my face from this phone" shows its sentence while the removal is not finished, and goes with it. */
+    @Test
+    fun p349_theRemovalRowSaysWhenItIsNotFinished() {
+        val keep = com.example.erp.face.OwnFaceKeep
+        try {
+            keep.notRemoved.value = com.example.erp.core.OwnFace.NOT_REMOVED_FULL
+            compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.foundation.layout.Column { com.example.erp.face.OwnFaceRemove() } } }
+            compose.onNodeWithText("Not removed yet. This phone is full. Free some space; the app then removes it by itself.").assertIsDisplayed()
+            compose.onNodeWithText("Remove my face from this phone").assertIsDisplayed()
+            keep.notRemoved.value = null
+            compose.waitForIdle()
+            compose.onNodeWithText("Remove my face from this phone").assertDoesNotExist()
+        } finally {
+            keep.notRemoved.value = null
+        }
+    }
+
+    /** b136 (O46, O47): the step ran out on the phone during the fingerprint: nothing is sent; a new step and photo, at most twice. */
+    @Test
+    fun o47_aStepRunOutOnThePhoneIsNeverSent() {
+        val script = Script(checkedIn, signing = true)
+        // Each fingerprint takes the step's whole time.
+        onFingerprint = { script.steadyNow += 40_000 }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertTrue("nothing sent with a step run out", script.sent.isEmpty())
+        assertEquals(3, script.cuesAsked)
+        // The fingerprint quick again: the new step's photo is sent.
+        onFingerprint = {}
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(1, script.sent.size)
     }
 }

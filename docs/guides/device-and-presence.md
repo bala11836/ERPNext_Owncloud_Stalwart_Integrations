@@ -98,6 +98,8 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | A face is registered only under the agreement in force (version 5, 2026-12-5). | Owner, 7 December 2026 (agreement version 5 approved; version 4 of 2 December before it). |
 | Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature` = no) is the owner's alone; since the owner's exception of 14 December 2026 it is allowed on production until the app that signs ships, with a standing notice "Phone-key signatures are switched off" in the admin alert inbox while it is off (replacing "refused outside a test site", O1 of 10 December 2026). An Apple-exception sign-in cannot sign: its decisions go unsigned only while `apple_signin_approvals` is on, each in the owner's daily summary (O2). The phone's web pages cannot sign and stay refused (`decision_web_view_unsigned` = no, O3): signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site; O2 and O3 answered on #225). |
 | A decision approved with the fingerprint that failed on the network is sent again by the app by itself, with no second fingerprint: the same request with the same signature counts up to `decision_resend_hours` (24) after the fingerprint, once; a carried-out one gets its first answer. A payment too; only a Payment Entry made and paid online in the same request is not resent (its name, the payout's key, may change), and the person does it again. | MD, 11 December 2026 (money decision). |
+| How late a signed decision may still arrive depends on its kind (P311): attendance, team marks, leave, tasks and machinery hours 24 hours (at most 24, owner 21 December 2026); petty cash, purchases, expenses and store issues 4 hours (at most 24); payments 0, only with signal (at most 4). All employee document reviews count as payments, because the document types are not a fixed list on our side. Owner-only settings `decision_resend_hours_<kind>`, the upper limits fixed in code; every pay is a payment; a document of no kind takes the fewest hours; each later guard of the same request is checked against its own kind. The phone obeys the same hours (`bootstrap`'s `decision_windows`), says "Needs signal" on a payment's page and never keeps a decision of a kind with 0 hours. The send-only token rests after `send_key_idle_days` (3, owner only, 1 to 30) without opening the app with the fingerprint. | Owner and MD, 20 December 2026 (#225: "owner-only, within limits fixed in code, because these guard money"). |
+| No approval is lost (P319). `busy` (another approver deciding the same document at that moment) is never final: the phone sends the same request again by itself twice (2 s, then 4 s), keeps it before the first wait, and the outbox keeps sending it; never "Not accepted". A kept decision that someone else decided first is told by its document ("Not accepted: Leave Application HR-LAP-0042 was already decided by someone else."). An answer that cannot be read is checked with `request_status` by itself; "Try again" only when the server never got it or its first answer cannot be read either (a lost answer on the other approvals page still shows it at once). While decisions wait to send and the app is not in front, one entry gives the count only ("1 decision is waiting to send. Open the app to send it."), once more when a network returns if there was none when the entry was made, and once for each decision 2 hours before its window ends, with a sound only from 07:00 to 21:00 (a reminder that would fall at night comes at 20:00 the evening before; one already due, 15 minutes after the person leaves the app). A kind with 0 hours (P311, payments) is still sent again online when `busy`, but never kept, and then says "Someone else is deciding this right now. Try again in a minute."; the page is read again and the person decides again there, it is never sent again by itself. A page that could not keep a `busy` decision (attendance entry, team request, whole sheet, the other approvals) says to keep the page open and sends the same request again by itself while it is (no new fingerprint, no "Try again"). The reminder counts only decisions whose own window has not ended (an idle phone may take an ended one out some time later); when all ended it says "1 decision ran out of time. Open the app to see if you must decide again." It goes when the decisions are sent, told or erased, not when only the sign-in ends. | Owner, 20 December 2026 (#225: P319 = "no lost approvals", reviewed line by line); MD, 20 December 2026 ("P318 to P322 ok"). |
 | A save kept on the phone goes out on the signature the phone key made when it was saved: one fingerprint, not two (a correction needs no check-in signature of its own). The owner switches each kind off (`late_signature_kinds`: `correction`, `check_out`, `tasks`). | Owner, 11 December 2026 (P217, S10, BG-S11, BG-S12, O4). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
 
@@ -116,6 +118,15 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
   approve and pay), `presence_rules.decision_problem` and `body_digest`; settings `decision_signature`,
   `decision_signature_seconds`, `decision_resend_hours`, `decision_web_view_unsigned` in `app_settings.py`; tests
   `tests/test_presence_gates.py` (`SignedDecisions`), `tests/test_custom_hr_app_settings.py`;
+- the windows by kind (P311): `presence_rules.decision_kind`, `METHOD_KINDS`, `DOCUMENT_KINDS`, `window_hours`,
+  `decision_windows` (bootstrap), `presence.recheck_window`; settings `decision_resend_hours_<kind>` and
+  `send_key_idle_days` (`app_settings.DECISION_WINDOWS`); `send_token.idle`, `presence.note_opened`; tests
+  `tests/test_decision_windows.py`, `tests/test_presence_gates.py`, `tests/test_send_token.py`; the phone:
+  `core` `DecisionWindows`, `SignedDecision` SD14 to SD16;
+- no approval lost (P319): `core` `SignedDecision` SD17 to SD19 (`busy`, `decidedFirst`, `waitingWords`), `Outbox`
+  (a kept `busy` stays), app `Account` (the two inline tries), `DecisionReminder` (the count-only entry),
+  `Decisions.kt` (`UnknownResult`, the `request_status` check; `NotSettled`, the attendance, team request and sheet pages); tests `SignedDecisionTest`, `AccountTest`,
+  `DecisionReminderTest`, `OutboxStoreTest`, `ServerApprovalsTest`, `ServerInboxTest`, `SheetScreenTest`;
 - `notifications/entry_points.py`: the paying routes that may queue work (bulk submit, `run_doc_method`, REST
   document methods, Data Import).
 
@@ -179,7 +190,10 @@ readable for tablets.
 their phone key is suspended at the sign-in service (as an HR-confirmed incident does, but without an incident
 record), and every session of theirs ends (in this system at once, with their app tokens; at the sign-in service in
 every application, as the kill switch does, but the phone too). One failing step never hides the others; the answer
-says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. Never for
+says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. A block the database
+undid half way is answered `in_progress`. The same request finishes it only within `decision_signature_seconds` of the
+fingerprint (120 by default); later the server refuses it (`decision_too_old`) and the admin blocks the person again.
+Until a block is done, one critical alert without a name asks for that. Never for
 oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
 sign-in service that cannot be read refuses rather than guess. An admin may block one of the owner's accounts; every
 owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);
@@ -195,7 +209,7 @@ it and the three steps are the product's rule.
 (`number_verified` on each `pending` item).
 Calls: `person_block`, `number_check_receiver_add`, `number_check_receiver_remove` (POST), `admin_face_phones`,
 `admin_blocked_tablets`, `admin_number_check_receivers`, `admin_request_trace` (GET; TR-1, P216: one person's newest app request outcomes, or that person's phone sign-ins, `portal/trace.py`, also
-the Desk report "App Request Trace"; the person shown carries their name and role word, S4's `service.role_word` without
+the Desk report "App Request Trace"; each row also keeps the server's own time in ms, `server_ms` (P336), which neither shows; the person shown carries their name and role word, S4's `service.role_word` without
 a site: Admin, HR Head or none, none for a disabled account);
 what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
 `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
@@ -236,6 +250,69 @@ Tests: `tests/test_admin_phone_jobs.py`, `tests/test_presence_gates.py` (`WhereI
 
 **Setup checklist.** (1) The owner checks `phone_admin_roles` (Phone App Settings). (2) The admin is enrolled on a
 phone key and checks in. (3) At least two enabled admins, so neither is the last.
+
+## Admin work on a computer, confirmed on the key phone (P364)
+
+**Workflow.** An admin at their own signed-in computer reads the admin lists there and may **start** the change of one
+setting: the new value and a reason. The computer then shows a QR code. The admin scans it with the app on their key
+phone, sees the setting, "now" and "after", the reason and where it was started, and confirms with the fingerprint or
+taps "Not me". Only then is the setting saved. This page describes the server part; the computer's page and the
+phone's screens are later pull requests of P364; until then there is no screen for it.
+
+**Logic.**
+- **These calls save no setting from the computer.** The Desk's own settings pages are another way: an admin's computer
+  sign-in can still save there without the phone until the last part of P364 closes them. `computer_change_start` tries
+  the value on a copy with the page's own checks (an empty value is its default, and is shown as that number) and keeps
+  one waiting change (Computer Change Request): person, setting, value before, new value, reason, end time and the
+  computer sign-in. One waiting change a person; a new one cancels the older.
+- **The QR code** holds `ERP-CHANGE:1:` and a random ID (128 bits): no value, no name, no web address. The ID opens
+  nothing by itself.
+- **The phone** fetches the change with its own sign-in (`computer_change`) and sends the signed call every settings
+  change of the phone uses, `admin_setting_set`, with the ID beside it (`computer_request`): the phone key signs the
+  setting, the value before, the new value, the reason, the ID and the request ID. Keys, signature format, the one-use
+  mark and the signature's time limits are unchanged.
+- **The save** (`computer_changes.confirm`) is one transaction, always in this order: the request ID; the guard of every
+  approval (key phone, check-in, signature); the change's row locked, then: same person, still waiting, in time, the
+  computer still signed in, every value equal to what was started; the setting locked and equal to "before"; the save
+  through the page's own checks; the stored value read again, which must be the one shown (`not_saved`); the row closed. Any refusal undoes all of it. A second confirmation waits for the row
+  and gets `change_gone`; a lost answer sent again under its request ID gets the first answer.
+- **What is shown is what is saved.** Every settings page stores the value its checks worked out, never the raw one. A
+  reason or value with characters nobody can see (control characters, marks that turn the writing direction) is refused
+  (`text_not_allowed`); the joiners Indian scripts need inside a word are allowed in the reason. While another security
+  setting of the app or face page was changed outside its page, no setting of that page is saved from the phone or the
+  computer, by the owner either: the save would make it official unseen. The page in the ERP shows it; the owner
+  confirms or restores it there. The reason is shown as it was stored: Frappe may take markup out of it.
+- **After a save every empty field holds its default.** All seven settings pages write the default into a field that was
+  empty, at the first save of the page, whichever field was changed. From then on the site keeps that value: **a later
+  change of a default in the code does not reach a site whose page was ever saved.** Such a change needs a patch, or
+  the new value set on each site. A tick box is different: one added to a page that was saved before has no stored
+  value until the next save, Frappe reads it as off, and that save stores off, whatever its default is. A new tick box
+  that should be on needs a patch too.
+- **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
+  everyone, the owner included; the owner changes them on the key phone.
+- **Which computer:** only a browser session made by a verified sign-in with a device mark in
+  `computer_changes.COMPUTER_DEVICES` (today: signed in by the key phone, `qr`), not older than
+  `second_device_max_hours`; never an app token, an API key or a password session. Closed until known: the mark a
+  computer sign-in with the passkey gets is read on the test site first (SOP below).
+- **"Not me"** (`computer_change_stop`) cancels the change, also one that has run out, and tells every owner (ERP notice
+  and mail) and the admin alert inbox (critical) without a name or a value. It needs no fingerprint: it only stops.
+- **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
+  sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
+  another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
+  once an hour for the same person and change. A change nobody confirmed is deleted after
+  `computer_change_keep_days` (30, 7 to 90). The code in the QR and the computer's session are read by no role in the ERP.
+
+**Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
+computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`
+(`computer_list`, `computer_change_start`, `computer_change_status`, `computer_change_cancel`; for the phone
+`computer_change`, `computer_change_stop` and `admin_setting_set`), the settings `computer_change_minutes` and
+`computer_change_keep_days` in `custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+Tests: `tests/test_computer_changes.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
+
+**Setup checklist.** (1) The owner checks `computer_change_minutes` (Phone App Settings; 5, 2 to 10). (2)
+`decision_signature` is on: without signatures no change can be started on the computer or confirmed; the lists can
+still be read. (3) The owners are named on the server
+(`custom_hr_owners`), so a "Not me" reaches them. (4) The device mark is read on the test site.
 
 ## Sending while the phone is locked: the send-only token (owner, 6 December 2026)
 
@@ -324,6 +401,11 @@ ends the token with the sessions.
 **Limits, said plainly:** within its life a taken phone can send what its owner made on it before it was taken
 (the accepted risk); a re-key is seen at the token's next use within the phone key's cache time (10 minutes) if the
 enrolment check has not ended it first; the server checks the sign-in at each use, so a token cannot outlive it.
+A token also rests after `send_key_idle_days` (P311; 3, owner only, 1 to 30) without opening the app with the
+fingerprint: refused `send_token_invalid`, not ended; the app asks for a new one at the next opening. **Known limit:**
+an opening counts only when a request of the opened app reaches the server, so a worker who opens the app daily but
+without signal for more than `send_key_idle_days` has the locked phone's sends refused until an opening reaches the
+server; nothing is lost (the items wait for the open app). The owner can raise `send_key_idle_days` within 1 to 30.
 
 ## 6. SOPs and related guides
 

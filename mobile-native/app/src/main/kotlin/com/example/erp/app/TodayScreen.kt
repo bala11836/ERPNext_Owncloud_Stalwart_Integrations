@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.window.DialogProperties
@@ -116,6 +115,8 @@ fun TodayScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
     auto: Boolean = false,
+    /** P334: a card of the phone's own (the battery card), above the day's cards; null: none. */
+    notice: (@Composable () -> Unit)? = null,
 ) = CockpitType {
     val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
@@ -160,6 +161,7 @@ fun TodayScreen(
                     val (tone, line) = Today.status(facts, now)
                     Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium, weight = FontWeight.Medium)
                 }
+                notice?.invoke()
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
@@ -199,8 +201,8 @@ const val COMPUTER_LATER = "Sign in on a computer comes in a later build."
 /** The notice's heading, over its sentence. */
 const val COMPUTER_TITLE = "Computer sign-in"
 
-/** The date of Cockpit's first line with no breaking spaces, so "5 Dec 2026" is never split (the delta of 5 Dec, G-4). */
-fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0')
+/** The date of Cockpit's first line with no breaking spaces or hyphens, so "05-Dec-26" is never split (the delta of 5 Dec, G-4; P363). */
+fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0').replace('-', '\u2011')
 
 /**
  * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date, on one
@@ -300,7 +302,7 @@ private fun SiteAndDate(who: String?, date: String) {
 private fun ComputerNotice(note: String, onClose: () -> Unit) {
     // The app's own window says whether this is a tablet (600 dp or more), before the notice opens its own.
     val tablet = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val wide = LocalDensity.current.fontScale >= 1.5f
         // The design's scrim: 64% black behind the card (LookTest holds the card against it).
         val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
@@ -396,7 +398,7 @@ fun ServerCockpitScreen(
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
     clock: () -> LocalDateTime = LocalDateTime::now,
     /** R20: a figure's own list in the app; R22: [admin] sees why a card is not shown. */
-    onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false,
+    onList: (com.example.erp.core.NumberCard) -> Unit = {}, admin: Boolean = false, notice: (@Composable () -> Unit)? = null,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -466,7 +468,7 @@ fun ServerCockpitScreen(
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }, onList = onList, admin = admin) } }, figuresQuiet = quiet,
-            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
+            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote, notice = notice,
         )
     }
 }

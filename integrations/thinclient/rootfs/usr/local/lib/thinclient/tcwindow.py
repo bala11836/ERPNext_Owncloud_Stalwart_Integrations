@@ -36,6 +36,9 @@ The compositor in use is named in /etc/thinclient/build.json ("compositor"), wri
   event any window tiled beside the Desk is placed again: a Web window as the Web app is, a kiosk window under the
   Desk bar. Every new and closed window, and every such correction, is logged ("window: ...", for the support report)
   with who opened it and the host only: never a title, a path or a page's contents.
+- The session lock (22 December 2026): while /run/thinclient/locked exists (thinclient-lock, root), every command sent
+  here leaves out focus, full screen and workspace switches (tclock.while_locked), and the lock browser's windows (its
+  pid, in that file) are never placed, closed or refused: thinclient-lock places them itself.
 - cage, the kiosk's compositor until P219 (retired 11 December 2026), shows one window only and cannot switch: an image
   that names it reports the Web app as unavailable, and the Desk shows no "Web" button.
 
@@ -52,6 +55,7 @@ import struct
 import threading
 import time
 
+import tclock
 import tcwayland
 
 SWAYSOCK = os.environ.get('THINCLIENT_SWAYSOCK', '/run/thinclient-sway/ipc.sock')   # thinclient-kiosk.service
@@ -72,8 +76,10 @@ REPLACE_SECONDS = 0.5     # how long after a refused full screen the Web window 
 STRIP_APP = 'lhoaaknafkhmaobgejemdbnnmagkahfd'      # tcsettings.WEB_EXTENSION_ID
 # P276: a fifth word, "SEQ:PATH" (PATH in base64url), asks for an address of the Desk that a Web page tried to open: it
 # opens in the Desk (thinclient-web-ctl), never in the Web browser. "-" or no fifth word: nothing asked.
+# 20 December 2026: a sixth word, "SEQ", counts Alt+Tab presses in the Web windows that ask for the Desk: a new number
+# hides the Web window (thinclient-web-ctl), so the Desk page's own Alt+Tab switcher takes over. "-": none yet.
 STRIP_TITLE = re.compile(r'^tcweb-tabs (-|[a-z][a-z0-9-]{0,31}) ([0-9]{1,4}) (-|([a-z][a-z0-9-]{0,31}):([0-9]{1,9}))'
-                         r'(?: (-|([0-9]{1,9}):([A-Za-z0-9_-]{1,2800})))?$')
+                         r'(?: (-|([0-9]{1,9}):([A-Za-z0-9_-]{1,2800})))?(?: (-|[0-9]{1,9}))?$')
 DESK_PATH_MAX = 2000      # the longest Desk address (path, query and fragment) handed over from the Web browser
 STRIP_MIN, STRIP_MAX = 24, 200      # the row's height in screen pixels (out of range: clamped)
 PENDING_SECONDS = 60      # a site's window that thinclient-web-ctl opened is expected for this long
@@ -136,6 +142,7 @@ class Compositor:
     # P257: the Web app's tabs (sway only; elsewhere a site has no window of its own to bring to the front)
     on_open = None
     on_desk = None      # P276: an address of the Desk a Web page asked for (thinclient-web-ctl opens it in the Desk)
+    on_switch = None    # 20 December 2026: Alt+Tab in a Web window (thinclient-web-ctl hides the Web window)
 
     def activate(self, site):
         return False
@@ -301,13 +308,32 @@ class Sway(Compositor):
         self.desk_seq = None
         self.desk_link = None
         self.on_desk = None
+        # 20 December 2026: Alt+Tab in a Web window asked for the Desk (the strip's title), handed on once
+        self.switch_seq = None
+        self.switch_wanted = False
+        self.on_switch = None
         self.log = log
         self.labels = {}                # con id -> what the window is, for the log ("desk", "web site tax", ...)
+        self.lock_state = tclock.STATE  # the session lock's state file (thinclient-lock, root)
 
     def users(self, web_uid, kiosk_uid):
         self.web_uid, self.kiosk_uid = web_uid, kiosk_uid
 
+    def locked(self):
+        """The session lock: None when the screen is not locked, else the lock browser's pid (0 before it runs)."""
+        return tclock.locked_pid(self.lock_state)
+
+    def is_lock_window(self, pid):
+        """A window of the lock browser (thinclient-lock places it itself; nothing here touches it)."""
+        locked = self.locked()
+        return bool(locked) and pid == locked
+
     def command(self, text):
+        if self.locked() is not None:
+            # The screen is locked: nothing is brought forward, given the keyboard, made full screen or switched to.
+            text = tclock.while_locked(text)
+            if not text:
+                return []
         ipc = self.connect()
         try:
             answer = ipc.request(RUN_COMMAND, text)
@@ -457,6 +483,12 @@ class Sway(Compositor):
         else:
             self.groups[cid] = self.active or None
 
+    def take_switch(self):
+        """20 December 2026: True once after Alt+Tab in a Web window asked for the Desk."""
+        with self.lock:
+            wanted, self.switch_wanted = self.switch_wanted, False
+            return wanted
+
     def take_desk_link(self):
         """P276: the Desk address a Web page asked for since the last call, or None."""
         with self.lock:
@@ -477,6 +509,9 @@ class Sway(Compositor):
             return None
         self.active = '' if m.group(1) == '-' else m.group(1)
         self.strip_px = int(m.group(2))
+        if m.group(9) and m.group(9) != '-' and m.group(9) != self.switch_seq:
+            self.switch_seq = m.group(9)         # Alt+Tab in a Web window: to the Desk (once per press)
+            self.switch_wanted = True
         if m.group(7) and m.group(7) != self.desk_seq:
             # P276: a Web page tried to open an address of the Desk: it goes to the Desk (once per request)
             self.desk_seq = m.group(7)
@@ -501,6 +536,7 @@ class Sway(Compositor):
         with self.lock:
             self.strip, self.active, self.strip_px, self.open_seq = None, '', 0, None
             self.desk_seq = self.desk_link = None
+            self.switch_seq, self.switch_wanted = None, False
             self.groups.clear()
             self.app_ids.clear()
             self.pending.clear()
@@ -655,7 +691,7 @@ class Sway(Compositor):
         closed."""
         cid = container.get('id')
         uid = owner_uid(container.get('pid'), self.proc)
-        if not isinstance(cid, int):
+        if not isinstance(cid, int) or self.is_lock_window(container.get('pid')):
             return None
         c = f'[con_id={cid}]'
         if self.personal_uid is not None and uid == self.personal_uid:
@@ -740,7 +776,8 @@ class Sway(Compositor):
             return []
         sent = []
         for v in views:
-            if v['workspace'] != DESK or v['floating'] or v['fullscreen'] or v['id'] == desk['id']:
+            if v['workspace'] != DESK or v['floating'] or v['fullscreen'] or v['id'] == desk['id'] or \
+                    self.is_lock_window(v['pid']):
                 continue
             what = self.labels.get(v['id']) or self.label(v, web_uid, kiosk_uid)
             self.log(f'window: tiled beside the Desk, placed again: {what}')
@@ -759,7 +796,7 @@ class Sway(Compositor):
         """A window asked for full screen: a Web window never gets it (it is placed again under the Desk bar); the
         Desk's app window neither (the Web window could not float above it). Returns the command, or None."""
         cid = container.get('id')
-        if not isinstance(cid, int):
+        if not isinstance(cid, int) or self.is_lock_window(container.get('pid')):
             return None
         uid = owner_uid(container.get('pid'), self.proc)
         if not container.get('fullscreen_mode'):
@@ -883,6 +920,11 @@ class Sway(Compositor):
                             except Exception:           # noqa: BLE001 - the watch must go on
                                 with self.lock:
                                     self.pending.pop(site, None)
+                        if change == 'title' and self.take_switch() and self.on_switch:
+                            try:
+                                self.on_switch()        # Alt+Tab: thinclient-web-ctl hides the Web window
+                            except Exception:           # noqa: BLE001 - the watch must go on
+                                self.log('switch: the Web window could not be hidden for Alt+Tab')
                         link = self.take_desk_link() if change == 'title' else None
                         if link and self.on_desk:
                             try:

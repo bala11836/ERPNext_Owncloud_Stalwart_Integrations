@@ -8,16 +8,17 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
- * P314: the words of every date choice (texts table `C:/w/p314-texts-table.md`, agreed by the owner on 20 Dec): the
+ * P314: the words of every date choice (texts agreed by the owner, 20 December 2026): the
  * weekday + date line (DT), the leave days count (LC), the reasons a day cannot be picked (NP), the marks (MK) and the
  * chips (CH). Pure words and day arithmetic; the month grid itself is drawn in the app (DatePick.kt).
  */
 object DayWords {
-    private val THIS_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-    private val OTHER_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+    // P363: the month names are the app's own fixed list ([Format.pattern]), never language data.
+    private val THIS_YEAR: DateTimeFormatter = Format.pattern("EEE d MMM")
+    private val OTHER_YEAR: DateTimeFormatter = Format.pattern("EEE d MMM yyyy")
     private val SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)
-    private val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-    private val MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)
+    private val MONTH: DateTimeFormatter = Format.pattern("MMM")
+    private val MONTH_YEAR: DateTimeFormatter = Format.pattern("MMM yyyy")
 
     /** Half-day chips (CH8) are offered up to this many leave days; longer leave picks the half day on the calendar. */
     const val HALF_DAY_CHIPS = 14

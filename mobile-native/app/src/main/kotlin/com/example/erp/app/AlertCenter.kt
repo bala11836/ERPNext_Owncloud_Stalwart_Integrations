@@ -143,6 +143,28 @@ object AlertCenter {
     internal const val OLD_MAIL_KIND = "mail"
     private const val FIELD = "signal:"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private const val ARRIVED = "arrived"
+    private const val LISTED = "listed"
+
+    /**
+     * P321: the last list read, each entry "mark=seq" ([Alerts.kept]) or the mark alone (no time known; also every entry an
+     * earlier version kept). One value, so a removal, a sign-out and "Remove all alerts" take mark and time together.
+     */
+    private fun lastList(prefs: android.content.SharedPreferences): Map<String, Long?> =
+        prefs.getStringSet(LISTED, emptySet()).orEmpty().associate { it.substringBefore('=') to it.substringAfter('=', "").toLongOrNull() }
+
+    private fun keepListed(prefs: android.content.SharedPreferences, listed: Map<String, Long?>) =
+        prefs.edit(commit = true) { putStringSet(LISTED, listed.map { (mark, seq) -> if (seq == null) mark else "$mark=$seq" }.toSet()) }
+
+    /** P321: the site's time zone changed: the kept times are the old clock's, so they go; the marks stay (never a second ring). */
+    @Synchronized
+    fun forgetTimes(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(LISTED)) keepListed(prefs, lastList(prefs).mapValues { null })
+    }
+
+    /** A1: the phone's number for the quiet backup alert of the background check ([checked]). */
+    const val MISSED_ID = 300
 
     private fun kind(slot: Slot) = when (slot) {
         Slot.DECIDE -> AlertKind.APPROVALS_LIST
@@ -180,7 +202,7 @@ object AlertCenter {
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
-    private fun allowed(context: Context) =
+    internal fun allowed(context: Context) = // also DecisionReminder (P319)
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app itself at a place; the fingerprint is asked there before anything is shown. */
@@ -297,14 +319,68 @@ object AlertCenter {
         if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
     }
 
-    /** One signal: from Google while the app is closed, or a test made on the phone. */
+    /**
+     * A1: the background check read "what waits for me" ([listed], by mark). Something new that no shown alert stands
+     * for rings once, with the count only ([Alerts.missed]), and leaves one entry in the list; a tap opens Inbox. The list
+     * is kept for the next check, so the same thing never rings again (P321: no repeated ringing). Something new that
+     * cannot ring now is not kept as seen: a later check rings for it, unless Inbox read it meanwhile. [readAt]: when the
+     * server read the list, as `seq` counts ([Alerts.seqAt]); null when not known.
+     */
+    @SuppressLint("MissingPermission") // checked by allowed()
     @Synchronized
-    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true) {
+    fun checked(context: Context, listed: Set<String>, readAt: Long? = null) {
+        // Signed out during the call: nothing is kept either (a later sign-in must not count it as read).
+        if (!PhoneLock.hasKey(context) || SendBox.token(context) == null) return
+        // The app opened meanwhile: nothing rings over it and nothing is kept. Only its Inbox says what the person saw, and
+        // its reading may be newer than this list.
+        if (Session.isOpen) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val seen = lastList(prefs)
+        val before = state(context)
+        val words = Alerts.missed(listed, before, seen.keys)
+        val canRing = allowed(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        // The whole list is kept (marks are small): a cut list would ring for the same cut marks at every check. With the
+        // app's alerts switched off, what is new is left out, so it rings at the first check after they are on again.
+        keepListed(prefs, Alerts.kept(if (words == null || canRing) listed else listed intersect seen.keys, before, seen, readAt))
+        // Nothing waits any more: a count left from an earlier check goes (its removals may have been lost too).
+        if (listed.isEmpty()) NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        if (words == null || !canRing) return
+        val alert = AlertAction.Show(Slot.DECIDE, words, Strength.RING)
+        val manager = NotificationManagerCompat.from(context)
+        manager.notify(MISSED_ID, entry(context, alert).build())
+        manager.notify(ringId(Slot.DECIDE), ring(context, alert).build())
+    }
+
+    /**
+     * One signal: from Google while the app is closed, or a test made on the phone.
+     *
+     * @param once A4, a push from Google: a repeat of one already handled (a server retry after a lost answer) is
+     *   dropped ([Alerts.repeatKey]); a push is remembered only once it was handled here, so one refused (no key) or
+     *   cut short counts as new when it comes again. A push without a usable key always counts as new.
+     */
+    @Synchronized
+    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
+        // P323, P331: nor one whose sign-out is asked for or not finished: until the wipe, and in one that hangs, the key is there.
+        if (Account.signOutDue(context)) return
+        if ("kind" !in data && !chatWanted(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = if (once) Alerts.repeatKey(data) else null
+        val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
+        if (key != null && key in arrived!!) return
         val before = state(context)
-        val (after, action) = Alerts.handle(data, before)
+        val (after, handled) = Alerts.handle(data, before)
+        val listed = lastList(prefs)
+        // P321: an approval the background check or Inbox already counted (a late Google alert) is shown quietly, once rung;
+        // one sent here from a computer (`approve_on_phone`) and a document's next step (a higher `seq`) always ring.
+        val action = Alerts.counted(handled, data, before, listed)
+        // P321: a removal lets the same document ring again when it waits anew (a new record); with nothing left in the
+        // last list read, the background check's count goes too.
+        Alerts.unlisted(data, handled, before, listed)?.let { left ->
+            keepListed(prefs, left)
+            if (left.isEmpty()) NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        }
         // An alert arrived for a mark (anything but its removal): Inbox's reading under way must not take it away.
         data["mark"]?.let { mark ->
             if (mark !in after.deciding && mark !in after.rejected && mark !in after.work && mark != after.several) changedAt.remove(mark)
@@ -324,18 +400,32 @@ object AlertCenter {
                 manager.cancel(action.slot.id)
                 manager.cancel(ringId(action.slot))
                 RingActivity.close(action.slot)
-                if (action.slot == Slot.DECIDE) stopReminding(context) // nothing waits any more
+                if (action.slot == Slot.DECIDE) {
+                    stopReminding(context) // nothing waits any more
+                    manager.cancel(MISSED_ID) // A1: nor does the background check's count
+                }
             }
             // Over a phone in use only for an approval the phone did not know yet, or the phone's own test.
             is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size || (after.several != null && after.several != before.several))
             AlertAction.Ignore -> Unit
         }
+        // A4: handled: a repeat of it is dropped from now on.
+        if (key != null) Alerts.firstArrival(arrived!!, key)?.let { after -> prefs.edit(commit = true) { putString(ARRIVED, after.joinToString("\n")) } }
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
         val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
         if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
         // Cleanup 2.88 e: a mail alert, new or read elsewhere, makes the open Mail read again (never the app's own "seen").
         if (tell && slot == Slot.MAIL && Session.isOpen) inAppMail?.invoke()
     }
+
+    /**
+     * C26: a push of the chat server ([Alerts.chatPush]; the one kind of push without a `kind`) counts only while the
+     * person is signed in here, to chat too, and no sign-out is due: the names in the safe say so, also while it is
+     * locked. With Chat open on the screen nothing is added either: the message is there already.
+     */
+    private fun chatWanted(context: Context): Boolean =
+        !Account.signOutDue(context) && Safe(context).names().containsAll(listOf(Account.TOKENS, ChatStore.SESSION)) &&
+            !(ChatStore.inFront && inApp != null && Session.isOpen)
 
     /** The entry that stays in the list. Only the rule's fixed words: no second line, no name, no amount. */
     private fun entry(context: Context, alert: AlertAction.Show) = NotificationCompat.Builder(context, kind(alert.slot).id)
@@ -345,8 +435,8 @@ object AlertCenter {
         .setAutoCancel(true)
         // A ringing alert makes its sound through its ringing entry; a count that only goes down makes none.
         .setOnlyAlertOnce(alert.strength != Strength.ALERT)
-        // Mail's kind can sound (P149): a mail the sender marked quiet, or a count going down, is shown silently.
-        .apply { if (alert.slot == Slot.MAIL && alert.strength == Strength.QUIET) setSilent(true) }
+        // Mail's and Chat's kinds can sound (P149, P73): what the sender marked quiet, or a count going down, is shown silently.
+        .apply { if (alert.slot in setOf(Slot.MAIL, Slot.MESSAGE) && alert.strength == Strength.QUIET) setSilent(true) }
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         // Safe to show in full on a locked phone, because it holds nothing private.
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -480,6 +570,11 @@ object AlertCenter {
      */
     @Synchronized // with receive(): no alert can arrive between the check and the removal
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        // A1: the person saw the whole list: the background check counts from it, and its backup alert has done its work.
+        known.listed?.let { listed ->
+            keepListed(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), listed)
+            NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        }
         val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
@@ -532,7 +627,7 @@ object AlertCenter {
         if (noReminders(context)) return
         val waiting = state(context)
         val alert = Alerts.remind(waiting, asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(REMIND_ASKED, false))
-        if (!PhoneLock.hasKey(context) || alert !is AlertAction.Show) return stopReminding(context)
+        if (!PhoneLock.hasKey(context) || Account.signOutDue(context) || alert !is AlertAction.Show) return stopReminding(context)
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
@@ -549,12 +644,14 @@ object AlertCenter {
 
     /** Sign-out and a lost key: every alert goes, and what was remembered about them. */
     @Synchronized // with receive(), so a signal being handled cannot write back what is cleared here
-    fun clear(context: Context) {
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun clear(context: Context): Boolean {
         RingActivity.close(null)
         context.getSystemService(AlarmManager::class.java).cancel(reminder(context))
         NotificationManagerCompat.from(context).cancelAll()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        val emptied = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit() // P323
         changedAt.clear()
+        return emptied
     }
 
     /**
@@ -617,11 +714,13 @@ object AlertCenter {
 }
 
 /** Starts with the app's process, also when Google wakes the closed app for a signal. */
-class ErpApp : Application() {
+open class ErpApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // First: a crash anywhere after this is written down for the next start (P150, `Crashes`).
         Crashes.install(this)
+        // P331: phone reports (the screen part needs to know which screen is in front).
+        PhoneReports.install(this)
         // ponytail: until 31 Jan 2027 only: a photo the camera-app path of the #212 build may have left behind
         // (the app ended while the camera app was open). The in-app camera writes no file (cleanup list).
         java.io.File(cacheDir, "photos").deleteRecursively()
@@ -629,6 +728,13 @@ class ErpApp : Application() {
         DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
+        // P323 (owner's condition 2): a sign-out wipe stopped half-way, or a sign-out the app was closed in (P331), is finished
+        // here, before any screen, the send job, an alert or a receiver of this process runs (Android starts none of them
+        // before this returns). From the fourth start on a wipe that hangs may still run when this returns: whatever can run
+        // without a screen asks `wipeDue` first.
+        Account.finishWipe(this)
+        // P349: the person's own face past its days goes also on a phone without signal, locked or signed out.
+        if (!Account.wipeDue(this)) com.example.erp.face.OwnFaceKeep.check(this)
     }
 }
 
@@ -641,6 +747,8 @@ class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
         if (message.data["kind"] == "test") return
+        // P331: a request for a phone report (one fixed, read-only action; nothing else in it is read).
+        if (PhoneReports.onPush(this, message.data)) return
         // S7 (BG-S9): a wake-up shows nothing and is not an alert; `send_wake` only runs the sending (this app has no
         // receiver module, so `receiver_wake` is dropped).
         if (message.data["kind"] in AlertCenter.WAKE_KINDS) {
@@ -648,18 +756,33 @@ class AlertService : FirebaseMessagingService() {
                 AlertCenter.sendWake?.invoke()
                 // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
                 // network is there. Without Google's services this never comes; the job still runs at a network's return.
+                // P323 (Opus re-review of a508a5c75, 2): nothing for a person whose sign-out is not finished; `plan` asks that.
                 SendJob.plan(this)
             }
             return
         }
-        AlertCenter.receive(this, message.data)
+        if (Account.signOutDue(this)) return // P323, P331: nobody's alert, and the account may be held by the wipe
+        // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
+        // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
+        AlertCenter.receive(this, message.data, once = true)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.
         if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()
     }
 
+    /**
+     * A2: Google threw away pushes kept for this phone (too many while it was offline, or too old). Firebase's answer:
+     * read the server again. The background check runs once a network is there; an open app reads Inbox's number again.
+     */
+    override fun onDeletedMessages() {
+        WaitCheck.now(this)
+        if (Session.isOpen) AlertCenter.inAppGone?.invoke()
+    }
+
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */
-    override fun onNewToken(token: String) = Account.of(this).alertsAt(token)
+    override fun onNewToken(token: String) {
+        if (!Account.wipeDue(this)) Account.of(this).alertsAt(token) // P323: nobody is signed in while a wipe is due
+    }
 }
 
 /**

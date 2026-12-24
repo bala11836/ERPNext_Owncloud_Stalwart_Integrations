@@ -4,20 +4,21 @@
 # this and puts the bundle on the stick's TC_INSTALL partition, where Windows and Linux see it as a drive; it is no
 # longer handed out on its own.
 #
-#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 0] [--dest FOLDER]
+#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 5] [--dest FOLDER]
 #
 # Writes FOLDER (default DIR/VERSION/desktop/): efi/ (Debian's Microsoft-signed shim, signed grub, the boot menu), live/
 # (kernel, start-up image, system image), install.cmd, install-thinclient.ps1, uninstall-thinclient.ps1, README.txt,
+# boot-guard.ps1 and tcdisk.cs (P305),
 # linux/ and SHA256SUMS. No key and no secret: the first join of each desktop is approved by an administrator with the
 # code it shows (approve-thinclient.sh).
 # --menu-seconds: how long the menu waits before the thin client starts (0 to 30) when the signed settings do not say
-# (boot_menu.seconds); every other system the PC has gets a line in the menu. P249: 0, the default, keeps the menu
-# hidden until Space (or Shift or Esc) is held while the PC starts.
+# (boot_menu.seconds); every other system the PC has gets a line in the menu. P313 (owner, 20 December 2026): 5, the
+# default (as the signed setting's), so the PC's list shows from its first start; 0 keeps it hidden until Space.
 # Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (stick_in_container.sh runs it, through
 # build_stick.sh, in a pinned Debian container).
 set -euo pipefail
 die() { echo "build_desktop.sh: $*" >&2; exit 1; }
-out='' version='' seconds=0 dest=''
+out='' version='' seconds=5 dest=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -54,19 +55,24 @@ sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_nam
 grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
 # P223: systemd-boot's menu for the desktop: efi/loader.conf (to the EFI partition's \loader\) and efi/entries/ (to
 # TC_DATA's \loader\entries\, systemd-boot's XBOOTLDR partition); the installers put in this PC's TC_DATA ID.
-# P249: efi/esp-entries/ (lines for the EFI partition's \loader\entries\): empty since P296, so the first start shows
-# one line, as the running thin client writes it.
+# P249: efi/esp-entries/ (lines for the EFI partition's \loader\entries\): since P313 Windows' own line again
+# (tc-ow-windows; systemd-boot leaves it out where Windows is not there), so the first start's list shows "Windows".
 printf '%s\n' "$cmdline" > "$dest/efi/cmdline"
 TC_MENU_SECONDS=$seconds python3 "$here/rootfs/usr/local/lib/thinclient/tcsdboot.py" desktop "$dest/efi/sd" "$version" "$boot_name" "$dest/efi/cmdline"
 mv "$dest/efi/sd/loader/loader.conf" "$dest/efi/loader.conf"; mv "$dest/efi/sd/loader/entries" "$dest/efi/entries"
 mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"; rm -rf "$dest/efi/sd" "$dest/efi/cmdline"
 grep -q '@DATA_UUID@' "$dest/efi/entries/tc-z1-good-A.conf" || die "systemd-boot's entry has no @DATA_UUID@"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
+# P296 follow-up: the short number the start menu shows (v1.N, or "v1.N test"), beside the system
+python3 "$here/rootfs/usr/local/lib/thinclient/tcshort.py" show "$version" --list "$here/versions.txt" > "$dest/live/short-version"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
+cp "$here/windows/boot-guard.ps1" "$here/windows/tcdisk.cs" "$dest/"   # P305: the start-order guard and TC_DATA's disk helper
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"
 printf '%s\n' "$boot_name" > "$dest/boot-name"   # the installers name the PC's boot entry with it (P206)
-( cd "$dest" && find efi live version boot-name -type f | sort | xargs sha256sum > SHA256SUMS )
+# live/short-version is not listed (20 December 2026): an online update brings no such file into a slot, and a stick
+# fills TC_INSTALL's live/ from its slot; the screens take the number from the signed list first (tcshort.of_folder).
+( cd "$dest" && find efi live version boot-name -type f ! -path live/short-version | sort | xargs sha256sum > SHA256SUMS )
 # One click on Windows (owner, 8 December 2026): install.cmd runs the installer as administrator with this build's
 # fingerprint (the SHA-256 of SHA256SUMS). It is not in SHA256SUMS itself; the fingerprint is also printed here and
 # goes into the release record and the message to the administrator, the copy that proves a bundle unchanged.

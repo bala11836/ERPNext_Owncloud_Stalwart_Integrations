@@ -4,6 +4,1006 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)
+
+- **Decided (owner):** the code stays in one public repository, with one private companion, and the coming Windows
+  client becomes one more module in it, next to the phone app (`mobile-native`) and the thin client (`thinclient`).
+  Asked "Do you want to keep one repository with the Windows client as a module, and should I add the one-module
+  download tool to the list?", the owner answered "go" (24 December 2026). This keeps the owner's principle "Prefer one
+  modular repository so others can reuse a single module."
+- **Why:** the phone app and the server change their contract together, in one pull request that is tested as one;
+  the Windows client reuses the thin client's parts (LocalSend, the allowed-sites list, the sign-in) without a copy;
+  and one client-identity check, one public copy of the working agreements, one work list and one set of guides and
+  SOPs serve all parts. Picking one part already works: `modules.json` gives every file to exactly one module, with
+  its dependencies, tests and upstream licences (`tests/test_module_manifest.py`), and each module README says how to
+  reuse it on its own. The checks already run per part (the app build runs only when the app changes).
+- **Considered and set aside:** a public and a private repository for each of the phone app, the thin client and the
+  Windows client. **Revisit if** outside contributors work on one part only, one part's checks or releases hold the
+  others up, or one part needs another licence.
+- **Next (P375, built only on the owner's "build"):** a small tool that takes one module and the modules it depends
+  on out of `modules.json` as a download, so a single part can be taken without the rest.
+- **Where:** `README.md` (Modules); `modules.json`; no manual step: it keeps the repository as it is and changes no workflow. AI-assisted by Claude Code.
+
+### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
+
+- **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
+  copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
+- **Why:** main had no kept copy of the jars yet, because a copy was saved only at the end of a green run. Besides, a
+  pull request whose run found no exact copy saved its own, 1.6 GB for Gradle's downloads (five of the seven copies
+  kept on 24 December were such ones). No other pull request can read it, while GitHub keeps 10 GB per repository and
+  removes the copies used least recently, so it can push main's copies out.
+- **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
+  the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
+  itself is retried as the jars' is.
+- **Not changed:** every checksum check, the keys, what is built and when.
+- **Cost and limits:** a pull request that changes the build files downloads the difference, and one that changes the
+  list of jars downloads all of them, in each of its runs until it is merged; it does not reuse its own earlier build
+  results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
+  copy of Gradle's downloads is saved only by the last one.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
+
+- **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the
+  company's signed settings set `lock.idle_minutes` to 120, its maximum. The session ends after `web.idle_minutes`
+  (60) without input, and both count the same idle time (`tclock.due`), so the screen never locks by itself; the
+  session ends first, as before. Win+L still locks, and unlocks with the person's passkey.
+- **Why:** on a thin client the passkey usually comes from the phone by scanning a QR code; the owner wants unlocking
+  without that until the company phone app can unlock in one tap (lock.phone_unlock, still off).
+- **Replaces, for now,** the 15-minute idle lock of 21-22 December 2026 (entry "the session lock, unlocked with the
+  person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
+  setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
+- **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
+
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
+### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
+
+- **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
+  starting / desk2 is starting / these screens took a long time / anyway to decrease the time? ... like instantly",
+  and 22 December 2026: "in this build. do it now". Not wanted: keeping a desk's memory on disk.
+- **Laptop microphones:** the system-on-chip sound drivers (`sound/soc`: Intel's SOF and AMD's ACP, with
+  `sound/hda/ext` and the SoundWire bus, which were never left out) stay in the image, and Debian's
+  `firmware-sof-signed` is in the default `firmware_packages`. **Replaces in part** the entry below of the same day
+  ("Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out"): now only the USB TV
+  tuners are. **Why:** most Intel laptops from about 2020, and some AMD ones, record from their built-in microphones
+  only through that DSP; without the drivers and the firmware such a microphone had no driver. **Size**, from
+  Debian's packages (kernel 6.12.117, `firmware-sof-signed` 2025.01-1), not a built image: the drivers 3.6 MB, the
+  firmware 35 MB as files (290 different), about 9 MB compressed; about 13 MB more in the image, estimated.
+  **Not checked:** on a real laptop, that the built-in microphone is what Chromium and desk 1's QEMU record from: they
+  use ALSA's "default", and such a microphone is often a separate device of the card or a card of its own.
+- **Desks on screen sooner** (measured on a laptop's desk before these changes: 32 s before the desk's own system ran,
+  10 s more to its screen, and at its first start 1 min 35 s from enrolment to node name):
+  - the 32 s was `live-media-timeout=30` on the desk's kernel line, removed on 21 December 2026 (P281's change of that
+    day); nothing else on the desk's own start waits by design (QEMU starts its kernel directly, `quiet`, no serial
+    port);
+  - the desks start as soon as the host screen they open on is up (QEMU's window cannot open earlier); the host now
+    looks every 0.25 s while it starts, not every 2 s;
+  - next to Windows, the desks' system is copied into memory from the host service's start, in the background, not
+    when desk 1 starts;
+  - a new settings file restarts the private network first, and the kiosk, the printers and the private network
+    without waiting for them. Before, the restarts ran one after another by name, so a desk's first node name waited
+    for the kiosk and for 45 s per printer that did not answer, and a join waiting for its approval held the later
+    parts (touchpad, USB block, Web).
+  - **Expected, not measured:** about 30 s less per desk start; up to 1.75 s less waiting for the host screen; the
+    printers' and the kiosk's time less at a first start (which part of the 1 min 35 s each was, was not checked).
+- **Alternative (not taken):** keeping each desk's memory on disk and resuming it (the owner did not want it).
+- **Where:** `integrations/thinclient`: `thinclient.py` (`DEFAULTS['firmware_packages']`,
+  `DEFAULTS['drop_module_dirs']`, `FIRMWARE_ALLOWED`), `thinclient-settings` (`RESTART`, `FIRST`, `restart_order`),
+  `thinclient-host` (`SCREEN_TICK`, `Host.round`, `Host.system_early`), the module README. Guide
+  `docs/guides/thin-clients.md` (sections 14.2 and 23). Tests `tests/test_thinclient_sound.py`,
+  `tests/test_thinclient_settings.py`, `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### A call the database undid is no longer answered as done (22 December 2026)
+
+- **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
+  is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is
+  rolled back too, and the call is answered `in_progress`: no result is kept, and the same request sent again carries it
+  out, as long as the server still takes its signature. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge,
+  comes back after any failure without a code, for the rest of its own time (`request_log.give_back`), so that resend is
+  not refused; after a refusal, which has a code, it stays used up. A resend after that time is refused as any late one
+  is: the person checks in again.
+- **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
+  not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
+  not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and
+  doing it again is harmless.
+- **One check instead of one per step:** many helpers log their own error and go on (a log row, an alert, a notice). One
+  check where every write that goes through the request log ends covers them all. It also lets the other steps of a
+  block run first, so the key is suspended at once, not only at the resend. A lock wait that ran out undoes one
+  statement only, so that step's own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
+  step failed (`send_token_not_ended`); while one is left, `ended_here` is false in every answer. The log file names the
+  undone call and its request ID, since the rollback removes the steps' own Error Log rows.
+- **A half-done block is not forgotten (owner's go, 22 December 2026):** the rollback also takes the block's Activity Log
+  row and alert. So after it one critical admin alert is written and kept, without a name: "A block of a person was not
+  finished. Open the app and block the person again." One per person; a block with every step done closes it. A send-only
+  token that is left cannot be ended at the sign-in service, so the alert of a failed step says for it: "Not done: this
+  person's phone may still send waiting work. Block the person again." Whether one is left is looked at after the sign-in
+  service was asked, and a look that fails counts as one left and stops nothing.
+- **The admin blocks again, the phone is not relied on:** the app keeps a block answered `in_progress`, but it sends what
+  it keeps only at an unlock, a return to the app, a new network or a wake-up message, and the server takes a decision
+  that names no document only within `decision_signature_seconds` (120 by default; later `decision_too_old`). "Try again"
+  asks for the fingerprint once more, but the same request ID goes with the signature already made for it
+  (`Decisions.header`), so the same limit holds. The undo also makes the send-only token live again. The sign-in service accepts a suspend of a key that is suspended
+  already (tried on a test sign-in service), so a second block answers `done`.
+- **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
+  call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
+- **Where:** `custom_hr/request_log.py` (`once`, `_tell_undone`), `custom_hr/admin_tools.py` (`_end_sessions`, `tell_unfinished`),
+  `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
+  `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
+  SOP [block a person now](sop/block-a-person-now.md).
+
+### Phone app: a download deletes its own file when the app is locked (22 December 2026)
+
+- **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download
+  ends; otherwise the download deletes its own folder. A download in parts asks for no further part once the app is
+  locked. Nothing changes while the app is open.
+- **Why:** opened files are deleted at the lock, but that clean-up runs once. A download that made its folder or a part
+  at that same moment could be missed, and its file stayed in the app's private storage until a later clean-up. Mail
+  attachments already had this check.
+- **What remains:** a download or part already on its way that the clean-up missed keeps its bytes, in private storage
+  only, until that transfer ends, reaches its limit (at most 30 minutes of running time, plus waiting), or the app next
+  starts. The same holds for mail attachments.
+- **Where:** no manual step: the app does it by itself. `mobile-native`: `FileOpen.kt` (`DriveOpen.keptOnlyOpen`),
+  `ServerFiles.kt`, `ApprovalDocumentPage.kt`, `MailLink.kt`; tests in `ServerFilesTest`, `ServerApprovalsTest` and
+  `MailLinkTest`.
+
+### Phone app: a kept attendance step that is partly refused later says how many workers were not changed (P315, owner, 23 December 2026)
+
+- **Decided (owner, #225, 23 December 2026, "go as recommended", to each point; for this one):** "yes to 'Sent. 1 worker
+  was not changed. Read the sheet again.' (or '2 workers were not changed'), as its own small pull request under P315."
+- **What:** a whole-site attendance step whose answer was lost is kept and sent later by itself. When the server then
+  takes only some of its workers, the phone says the sentence above: the count only, never a name. When it took all of
+  them, "Approval sent." stays. An answer that cannot be read, or that misses a worker, never counts as "all changed":
+  the phone says it cannot tell, and to open the sheet again (P319's sentence, unchanged).
+- **Why:** the server answers such a step with 200 also when it left workers out, so "Approval sent." could be untrue.
+  "Not changed" stays true when a step both approves and rejects, which "11 approved, 1 not approved" would not.
+- **With a decision per worker (P315, #457):** each worker is told by the decision chosen for that worker: a rejection the
+  server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
+  entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
+  1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
+  every entry was decided as you chose. ..." (agreed: owner, 24 December 2026, "1-9, go as recommended"). On the page itself the line about
+  workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
+  chose" for both kinds together (agreed: owner, 24 December 2026, "1-9, go as recommended"); for approvals only it is unchanged.
+- **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
+  a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
+  not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its
+  first answer. A kept step belongs to the phone's outbox with its request ID: signed again after it ended, it is a new
+  request.
+- **Built on P319**, which already reads the results per entry: only its sentence changed. This replaces "Attendance
+  sheet sent: 11 approved, 1 not approved. Open the sheet again to look at what is left.", never released.
+- **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
+  README; tests `SheetReviewTest`, `OutboxStoreTest`. AI-assisted by Claude Code.
+
+### Chat alerts on the phone: IDs only, the app's own words, removed after the wipe (P73, phase 4)
+
+- **Decision:**
+  - The phone registers its Google address as its pusher at the chat server (kind `http`, format `event_id_only`) each
+    time chat starts, which is when the person opens Chat after an unlock, and when Google gives a new address while chat
+    runs. A call that fails is made again up to 5 times, with pauses that double from 30 to 60 seconds. A new
+    round begins by itself when the network is back, and also at "Try again" on the Alerts screen and at chat's next
+    start. The gateway's address and the app's ID there are private build values; without them there is no pusher and
+    nothing fails.
+  - A chat push is told apart from the ERP's alerts by its shape: it has no `kind`. It is read strictly (a room ID and an
+    event ID, or `unread` 0) and with a size limit; anything else is dropped. The words are the app's own ("New message",
+    "New messages in 2 chats": the chats this phone counted, never the server's number). One normal alert, never the full
+    page.
+  - It is shown only to a person signed in to the app and to chat on this phone, with the lock's key there and no
+    sign-out due, and not while Chat is on the screen. The same message pushed twice counts once. The tapped room opens
+    once the app is unlocked, and only if chat knows it; it is forgotten when the person leaves Chat or changes.
+  - Every wipe of chat with the app unlocked reads the chat session first and tells the chat server afterwards: the pusher
+    removed, then the chat sign-in ended. Best effort, on a thread of its own: the wipe never waits for it. The erasure of
+    the key is the exception (see the limits).
+  - What passes through Google: the room's and the message's ID, the unread count and the time. No name, no text.
+- **Why:** an alert passes Google and lies on a locked screen, so it may carry nothing about people or work. Wiping the
+  phone must not depend on a signal, so the server is told last. Ending the chat sign-in also ends the phone's pusher when
+  the session's own short life was over already.
+- **Known limits:**
+  - A sign-out without signal, with the app locked, or finished at the next start leaves the pusher at the chat server
+    until that sign-in ends there or another person registers this phone. While nobody is signed in to chat here, what
+    arrives is dropped unseen. Once the next person has signed in to chat, a message for the earlier person can show "New
+    message" (no name, no text) until this phone's registration for the next one arrived.
+  - The same person signing in to chat again while a slow removal from their sign-out is still on its way can lose the new
+    pusher to it (a pusher belongs to person, app ID and address); chat's next start sets it again.
+  - The key erased, after five misses or because a new fingerprint was added to the phone, tells the chat server nothing,
+    with the app open or locked: `PhoneLock.erase` empties the safe before chat is wiped. Proposal for
+    the owner, not made here because that code is locked: `ChatStore.goodbye` before `Safe.wipe` there. Android's own
+    "Clear data", also behind the app's erase button, tells it nothing either.
+  - A sign-in that ended because it was unused too long does not wipe chat: the pusher stays and the chat server is not
+    told. What arrives is dropped.
+  - When only some chats were read on another device, the number may stay too high until Chat is opened, because the push
+    does not say which.
+  - A new address from Google while chat is not running is registered the next time the person opens Chat; until then no
+    chat alert arrives.
+- **Proposal for the owner (the server's side, not made here):** the alert filter (`integrations/chat/alerts_filter.py`)
+  can stop passing `default_payload` on, since this app never sends one.
+- **Alternative (not taken):** the server's `unread` number in the words (it counts all rooms, also those the person
+  saw on this phone); a full page or a ring as for approvals (a message is no decision).
+- **Where:** `mobile-native/core` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
+  `ChatStore`, `AlertCenter`, `Account.wipe`; `mobile-native/README.md`, guide `docs/guides/phone-app.md`. AI-assisted by
+  Claude Code.
+
+### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
+
+- **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,
+  sorting changes the order for everyone, and the texts say so. Then, the same day, "actually, lets build that sort
+  warning feature / let the warning be a little serious", and "go" to this table (it replaced a one-time notice after
+  the first sort, which was never released):
+
+  | Situation | What the person sees | What they can do |
+  |---|---|---|
+  | Sorts for the first time since opening the file | "This file may be used by other people, and sorting can't be kept private: it changes the row order for everyone. Sort only if this is your own file. Do you still want to sort?" | Sort / Cancel |
+  | Pressed Cancel | Nothing changes, no other message | Keep working |
+  | Pressed Sort | The sort runs; no more questions until the file is opened again | Keep working |
+  | The sort itself fails | ONLYOFFICE's own message, as today | As today |
+ **Replaces in part** "Private sheet views isolate
+  filters; every person is kept in their own view (P61)" (owner, 23 November 2026), and the sentence "their filters
+  and sorting still never reach other people" of "A private sheet view only from the first filter or sort" (22 December
+  2026): their filters never reach other people; their sorting does.
+- **Why (evidence):** in a private sheet view, one person's sort reordered the rows for a second person in the normal
+  view on the test site (round of 22 December 2026, two made-up accounts). ONLYOFFICE sdkjs at tag `v10.0.0.169` (the
+  editor we run, 10.0.0 build 169): `cell/view/WorksheetView.js` line 21755, `WorksheetView.prototype.sortRange`,
+  calls `_doSort` after its lock checks; `cell/model/Workbook.js` line 14261, `_doSort`, sorts the range by rewriting
+  the cells themselves. Neither checks the active sheet view, so a sort is a change to the shared data, in every view.
+  Keeping sorting private would mean changing ONLYOFFICE's sort itself, carried at every upgrade.
+- **What:**
+  - The first sort after a spreadsheet is opened asks the question above, in our own dialog over the editor, before
+    anything else (before a view is made or the sort waits for it). Cancel has the focus, Tab moves between the two
+    buttons, Esc is Cancel, and no key reaches the sheet while it is open: the keys are taken at the editor frame's
+    window, because the editor takes the focus back after its filter menu closes (found on the test site the same
+    day: Esc went to the sheet and the question stayed). Sort runs the sort with what the person chose;
+    it then waits for the person's own view, as a filter does. Cancel drops it. A sort answered after the person
+    moved to another sheet is dropped. Filters never ask.
+  - Outside one's own view: "You are in "<view name>", another person’s view: filters you change here change it for
+    them." and "You are in the shared Default view: filters you change here change it for everyone." (sorting no
+    longer named there).
+  - The guide says: "each person works in their own sheet view, so their filters don't change what others see.
+    Sorting changes the row order for everyone. Before a person's first sort in a file, the editor asks whether to go
+    ahead."
+- **Alternative (not taken):** patch ONLYOFFICE's sort so it reorders only the view (a change in its compiled engine,
+  re-applied and re-tested at every upgrade).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
+  `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
+  tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
+### Phone app: the reports' notice names the daily speed record and is shown once more (P336, owner and the MD, 23 December 2026)
+
+- **Decided:** the owner, #225, 23 December 2026 ("go as recommended", to each point; for this one): "yes to the sentence
+  'Once a day it also sends how fast the app worked: times, sizes and counts only.', and to showing the notice once more to
+  people who already tapped OK." The MD, the same day, to the sentence: "ok".
+- **The sentence as built, agreed word for word by both on 23 December 2026** (the MD: "I recommend yes, ok", #225,
+  comment 7988782154; the owner: "go as recommended", comment 7989826150; his condition: this change comes after the
+  one that brought the speed records, and `speed_record` stays off until it is in): "Once a day it also sends how fast
+  the app worked: which parts of the app you used, when, how long they took, how much data they used and if they
+  failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No
+  names of other people, no places and no amounts of money are in it." It replaces the one above and one between them
+  ("which parts of the app you used, when, and how long they took. No names of people and no amounts are in it."),
+  neither ever released. Why: they did not name every field that is sent (#225, comments 7988660185 and 7988716404).
+- **What:** the sentence is the second one of the notice of P331; nothing else in it changed. The phone keeps a second
+  yes beside the one of P331 (`speed-notice` beside `reports-notice`); the notice is due until that second one is there,
+  and its OK sets both. So an OK on the older text never counts for the new one, and one OK is enough until
+  a sign-out. More's "Reporting on" line names the speed record only while it is on for the person (their OK and
+  `speed_record`); before, it looked at the OK alone, which nothing could give.
+- **Until the new OK:** no speed record is taken or sent, and nothing measured before it is recorded later: a call on
+  its way at the OK, or a queue item tapped before it, gives no record (`On.from`, `SpeedRecord.madeSince`; an item whose
+  time cannot be told gives none either).
+- **Our proposal, to be confirmed by the owner:** the phone reports of a person who had tapped OK before go on until the
+  new OK. They read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK
+  sends neither, as before.
+- **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The
+  setting is not changed here; its default is yes. The owner switches it off with no, or for one person with
+  `speed_record_people_off`. Switched to yes later, it begins without a new notice for everyone who tapped this OK.
+- **Alternatives:** holding the phone reports back too until the new OK (a crash in between would go unreported, with
+  nothing new to agree to about them); a version number in place of the second yes (a kept value to convert, for the same effect).
+- **Where:** `mobile-native/app/.../Account.kt` (`reportsNoticeDue`, `reportsNoticeRead`, `speedAllowed`),
+  `WelcomeScreen.kt`; guides [the phone app](guides/phone-app.md), [reports from phones](guides/test-phone-reports.md);
+  SOP `docs/sop/test-phone-reports.md`; tests `AccountTest`, `ScreensTest`, `SpeedTest`, `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.
+
+### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
+  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
+  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
+  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
+- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team, and once a day how fast it worked. Never other apps." Shown only to a person whose speed is
+  recorded; everyone else reads P331's line, without "and once a day how fast it worked".
+- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
+  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
+  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
+- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
+  in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
+  older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
+  file beside them (a keyed hash of the person, a day, a count, when the recording began) is not.
+- **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
+  itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
+- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
+  recording reaches a call. No new permission, library, timer or key.
+- **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
+  sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
+  recorded, written or sent; the sign-out's one last try is for the reports alone.
+- **On the wipe's path (23 December 2026):** `PhoneReports.forget` tries each deletion a second time. A speed record still
+  being written while the wipe empties the folder kept that folder from going, and the person would have read that the
+  sign-out is not finished. The reports' own files had the same gap. Two tries, no more: what then stays still counts as
+  not finished, and the wipe runs again at the next start, as before (P323).
+- **The notice, settled on 23 December 2026** (its own entry above): it was open here, because the notice of 22 December
+  did not name this record and an OK on it allows none (`Account.speedAllowed`). Since that change a person's own OK on
+  the new text, with `speed_record` yes for them (its default), is what switches the recording on.
+- **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
+  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
+- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
+  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
+- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
+  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
+- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
+  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
+  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
+  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`,
+  `AccountTest`.
+  AI-assisted by Claude Code.
+
+### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
+  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
+  record of a call can be matched with the server's.
+- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
+  can tell which. It works for every phone from the day it is installed, with no new app.
+- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
+  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
+- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
+  (would need the request ID there; may come later).
+- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
+  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
+  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
+
+### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, "yes" to these four, as recommended):**
+  1. **USB cameras (video class `0e`) are allowed on the PC itself.** `0e` is in the default `usb.allow_classes`. They
+     still never pass to desks (`tcusb.DESK_CLASSES` has no `0e`, so a desk is never given a webcam whole).
+  2. **Our own hosts get the camera and the microphone without asking** (`VideoCaptureAllowedUrls`,
+     `AudioCaptureAllowedUrls`: the Desk's host and the allowed hosts), as built on the Desk bar's change below. Any
+     other page still asks; the Web window and Personal have neither.
+  3. **The calculator stays a window inside the Desk page** (a dialog in the page, in the Desk's Alt+Tab), not a
+     separate kiosk window.
+  4. **The calendar's week starts on Monday**, with the day letters M T W T F S S; **the calculator's copy button says
+     "Copy"** (its tooltip and its screen-reader name); **the starting volume is 70** on a PC with no stored level.
+- **Replaces:** (1) the line of the USB table of 20 December 2026 (P309/P327) that blocked video class `0e` ("camera
+  ... blocked"; "anything else (video 0e: cameras, ...): blocked"); still cameras and phones (class `06`) stay blocked.
+  (2) It changes P235's "ask first" ("no page gets the camera without the person's yes") for our own hosts. (4) The
+  proposed Sunday start with Su Mo Tu We Th Fr Sa, and `TEXT_PENDING_OWNER` on the copy button.
+- ~~**Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
+  and the calendar's month title ("December 2026").~~ Agreed later the same day (owner, 22 December 2026): after a
+  division by 0 the calculator shows **"Cannot divide by 0"** instead of "E"; a result too large to show (beyond what a
+  number holds, about 1.8 × 10^308) shows **"Too large"**; the calendar's month title is the **full month and year**,
+  for example "December 2026" (as built). Neither message is copied, and it is painted smaller so it fits the window.
+  Where: `place_holder.html` (`trayModel().calc`, `paintCalc`, `#ph-calc-value[data-msg]`); guide
+  `docs/guides/desk-portal.md`; test `tests/test_desk_tray.py`.
+- **Narrowed in review (22 December 2026, a review fix within (2)'s "our own" hosts; for the owner to see):** the camera
+  and microphone list is the Desk's host and the hosts in a new setting, `media.hosts` (the chat's host), each exactly
+  (`https://<host>`, no `[*.]`), and each must be the Desk's host or under `allowed_hosts`. Before, every allowed host
+  with all its subdomains was listed, which reached any site under our domains. Default `[]`: the Desk's host only, so
+  a deployment whose chat is on another host sets `media.hosts` for calls to work without the question.
+- **Where:** `tcsettings.py` (`usb.allow_classes`), `tcusb.py` (its table and rule text), the module README;
+  `erpnext_drive_integrations/www/place_holder.html` (`trayModel().month`, `#ph-calc-copy`); `tcsound.DEFAULT_LEVEL`
+  (70, unchanged). Guides: `docs/guides/thin-clients.md` sections 19 and 23, `docs/guides/desk-portal.md` ("The Desk
+  bar's clock, volume and calculator"). Tests: `tests/test_thinclient_usb.py`, `tests/test_desk_tray.py`. AI-assisted
+  by Claude Code.
+
+### The Desk bar's clock, volume and calculator; speaker, microphone and camera on thin clients (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small
+  calendar / make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give
+  speaker icon to left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker /
+  bring it in Alt+tab rotation along with other apps". On thin clients the Desk bar shows, before the person's icon,
+  the calculator, the speaker and the date and time; the thin client gets its sound drivers back, a sound-level service,
+  and the camera and microphone for our own sites.
+- **Why each choice:**
+  - The calculator is the Desk's own window (a dialog in the page), listed in the Desk's Alt+Tab (P277) like the Web
+    window, not a second kiosk window: the Desk already owns Alt+Tab on thin clients, a second Chromium window would
+    need sway rules and focus handling in the thin client (sway gives no window the focus by itself), and no package
+    is needed. It is our own small calculator (no new tool to choose).
+  - The volume goes page → consent extension → its native helper → a new root service, `thinclient-sound`, which owns
+    the card and keeps the level on `TC_DATA` (the kiosk user cannot write there). ALSA is called through its library
+    with `ctypes`: `alsa-utils` would be a new package. In a desk the level is the desk's own card's; QEMU scales the
+    desk's sound by it.
+  - The default profile left out all of `kernel/sound` and `kernel/drivers/media/usb`, so no thin client had sound or a
+    webcam driver. Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out.
+  - `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list our own hosts, so a call works without Chromium's
+    question on a kiosk. This changes P235's "ask first" ("no page gets the camera without the person's yes"); the
+    owner kept it on 22 December 2026 (see the entry above). The Web window and Personal still have neither.
+  - ~~The camera stays blocked at the USB port by default (the owner's USB table of 20 December 2026); `0e` in
+    `usb.allow_classes` turns webcams on.~~ (replaced 22 December 2026: USB cameras are allowed on the PC itself, see
+    the entry above.) Desks never get a webcam (a desk takes a device whole only when every interface is sound, HID,
+    smart card or Bluetooth).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (`trayModel`, `#ph-tray`, `dialog#ph-calc`,
+  `calcForSwitch`); `integrations/thinclient`: `tcsound.py`, `thinclient-sound` and its unit, `thinclient-consent-host`,
+  the consent extension, `tcsettings.chromium_policy`, `thinclient.py` (`drop_module_dirs`), `customize.sh` (the kiosk
+  user in `audio`). Guides: `docs/guides/desk-portal.md` ("The Desk bar's clock, volume and calculator"),
+  `docs/guides/thin-clients.md` (section 23). Tests: `tests/test_desk_tray.py`, `tests/test_thinclient_sound.py`.
+- **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a USB
+  webcam, newer Intel laptops that need the SOF driver.
+
+### The thin client's locale, India by default; dates as dd-MMM-yy (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible". A new setting `locale` (`india`, the default: en-IN and Asia/Kolkata;
+  or `uk`: en-GB and Europe/London) gives the browsers' language and the PC's time zone; `language` and `timezone` now
+  default to "" (the locale's) and win when set. Replaces the defaults en-US and UTC.
+- **Why:** one switch per company instead of two values that must agree; a short list checked in code so a setting
+  cannot break the PC. The system locale stays C.UTF-8: locale data would be a new package and nothing on the thin
+  client prints dates through it. The only date the thin client shows people (the Desk bar) is dd-MMM-yy; logs stay
+  ISO. Pages format their own dates; no browser setting forces dd-MMM-yy there.
+- **Where:** `tcsettings.py` (`LOCALES`, `language`, `timezone`, `point_localtime`), `thinclient.py`,
+  `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
+  `tests/test_thinclient_locale.py`.
+
+### An approval alert that is tried again reaches the person's current phone; a new phone wakes the waiting alerts (P352, P353, 21 December 2026)
+
+- **Status: decided (owner, 21 December 2026, issue #225: "go" for B and C).**
+- **Why:** a retry (P299) looked for the phone by the record it was first tried on. Registering keeps one phone per
+  person and deletes the older record, so after a reinstall or a new phone the retry found nothing and was dropped:
+  the approval alert was lost. Google's "address gone" (`UNREGISTERED`) deleted the phone record named on the send,
+  and registering did not touch the person's waiting retries, so they waited up to 20 minutes for their next try.
+- **Decision:**
+  1. **P352:** each retry goes to the person's current enabled phone (looked up by the person, not by the first
+     phone). The send keeps a fingerprint (SHA-256) of the push address it last tried, never the address; Google's
+     "address gone" removes only the phone whose address has that fingerprint, so an answer about an old address
+     never removes a newer phone. A person with no enabled phone: the retry is dropped as before (the mail follows).
+  2. **P353:** `register_device` makes the person's waiting retries that were last tried on another address (a new
+     phone) due at once (next try now, and one sweep queued after the registration commits); a cold start of the same
+     phone keeps the growing wait and Google's `Retry-After`, and other people's sends are untouched. The sends are
+     updated before the old phone is removed, the same lock order as a retry (send, then phone). Its answer adds `waiting`, how many of the
+     person's alerts wait for a retry: a count only, never names, amounts or documents. The app reads its Inbox again
+     when the count is above zero, so what waits shows even before the alert arrives.
+- **App:** `Account` reads `waiting` from the registration's answer and tells the open app, which reads the Inbox
+  again (the same path as an arriving alert). Contract fingerprint renewed (additive: one more field in an answer)
+  and added to every app contract set; no minimum raised.
+- **Where:** `mobile_push/sender.py` (`deliver`, `_settle`, `resend`), `mobile_push/api.py` (`register_device`,
+  `_wake`), DocType `Mobile Push Send` (`token_hash`), `custom_hr/contract.py`; guide
+  `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
+  `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
+
+### Test reports from the phone, in the release app for the first 3 months (P331, 21 December 2026)
+
+- **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
+  reports in the production app for the first 3 months, as a log part and a screen part; the screen part is removed on
+  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports go at a key erase, a
+  deactivation and the server's wipe order (owner's review of PR #485).
+- **Changed, sign-out (both, 22 December 2026):** the owner: "at sign-out the phone first tries to send the unsent
+  reports, then deletes whatever is left, along with their mark file and name key."; the MD, asked the same with "I
+  suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
+  nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
+  for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
+- **Only the reports are tried (the owner's agent's review, 22 December 2026):** once a sign-out is asked for, no
+  sender of waiting work starts or goes on (`Account.signOutDue`): the person was told that it is erased. One guard on the
+  signed connection, asked before every single call (`Account.heldBack`), not one in each sender: a sender can make two
+  calls for one item. Asked once more when the request leaves: a call can wait a minute for its turn (P333). The background job and the 15-minute check of what waits (P321) have their own token, so their own check; chat has its own connection, so it is closed.
+- **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
+  storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
+  process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
+  attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
+  server after a closed app: the tokens, the send-only token and the mail sign-in among them, until they end by
+  themselves (the phone's copies are erased) and the phone's alert address until the next person signs in there; a phone without its key shows no alert.
+- **The notice to the person (the owner, 22 December 2026: "go"; replaces the plan of 21 December 2026, which had it in
+  test builds only):** on every phone where reports are switched on, also production in the first 3 months, once for each
+  person, before the app's screens, with one OK button. The words are the owner's; the title is "This is a test app" in
+  a test build and "This app sends reports to the app team" in any other. Whom to ask (a name and a phone number) is a
+  private build value, `erpReportsContact`; an app made with a server and without it stops the build. That it was read is
+  kept with the person's data and goes with the wipe, so someone who signs out and in again reads it once more: keeping
+  it longer would leave a trace of a person after a sign-out. Read first, then send (the review of 22 December 2026):
+  before the OK no phone report is taken, drawn or sent, also not when the server asks (the older crash report, P150, is
+  separate and still goes); a crash before a person's very first OK may go without a phone report.
+- **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
+  screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
+  of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the
+  next start or on a `test_report` data message, under its own sign-in only.
+- **Why:** test phones are not reached by cable; their problems are seen through these reports.
+- **Alternatives:** debug builds only (no data from the real app in its first months); a screen recording
+  (MediaProjection: a prompt each time, and it would show other apps); no picture (most reports need the screen).
+- **Where:** `mobile-native/app/src/main/kotlin/com/example/erp/app/PhoneReports.kt`, `ScreenCapture.kt`,
+  `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
+  phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
+
+### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
+
+- **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
+  months on production the app sends full reports, its log and one screen picture (sensitive screens included) as two
+  separate parts, after a crash or when the reader account asks; deleted after 14 days; per-phone limits; a visible
+  "Reporting on" line and a notice when a person joins. Only one reader account, used by the agents, reads them;
+  no desk screen, admins do not browse them. The screen part ends by the owner's setting `phone_report_screens` three
+  months after the app first sends from production (the date is written here as an exception when it is known); then
+  logs only, for good. The wake-up push goes at normal priority and "send a report" is the only remote action.
+- **Server rules:** `phone_app.api.upload_test_report` takes JSON fields from the app's own people and goes the way
+  `report_crash` goes; the reader's calls answer only from the listed private address ranges (checked in code). Refusals for good answer 417,
+  limits and a full store answer 429 (the phone keeps the report). The two parts are encrypted with the site's key in
+  the site's private folder, outside every served folder and not a doctype. The reader is the one account named
+  in the server's site config (`phone_report_reader`), holding only `Phone Report Reader`, a Website User, signed in
+  by its API key only, from an address in `phone_report_reader_networks`; only an owner gives the role or changes its
+  keys. Every reader call is logged in a separate file kept one year (`read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
+  every change is in the version history. Reports older than 14 days are deleted daily and by every upload and reader
+  call, since nothing watches the scheduler. The reader's API key is never in the repository, a pull request or a log.
+- **Why:** a USB cable ties a phone to one desk; with reports sent by the app, problems on real phones are seen at once.
+  Agents only and a short life, because a screen picture can show anything the person sees.
+- **Where:** `phone_app/test_reports.py`, `phone_app/test_report_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`,
+  `hooks.py`, `mobile_push/rules.py`, `custom_hr/app_settings.py`, Phone App Settings; contract renewed (additive, no
+  minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
+  [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
+
+### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
+
+- **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
+  day):** every value that the phone and the server each held their own copy of is now one admin setting on the
+  server, with today's value as its default and a range checked on save; the phone reads it from the answer it
+  already gets and keeps today's value only as its fallback.
+- **New settings:** `tasks_soon_days` (Phone App Settings, 7, 1 to 30: "due soon", "this week" and the due date the
+  app suggests for a new task); `face_count_window_days` (Field Face Settings, 7, 7 to 30: the rolling days hand
+  marks are counted over, for re-registration and the supervisor review); `number_check_late_hours` (Phone Sign Up
+  Settings, 24, 1 to 72: how long a late message from the receiver phone still counts, sent to it as `keep_s`).
+  `face_count_window_days` and `number_check_late_hours` are security numbers and owner-only (the owner's rule of 30
+  November 2026; the owner's agent on #458, 20 December 2026); held-value check for the face setting; the sign-up
+  page's security numbers (`number_check_late_hours`, `number_check_tries_day`, `rekey_match_percent`) have none yet:
+  a follow-up, proposed to the owner (their range still applies when read). `tasks_soon_days` is an admin setting.
+- **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
+  `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
+  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from the stored face download's `limits`
+  (so a cold start without signal has them too). The phone follows a stricter server value but never a looser one
+  than before P310; loosening on the phone needs the MD and the owner. Offline team marking uses the same numbers. For
+  the "this face is someone else's" refusals a lower line is the stricter one, so there the phone uses at most 0.45.
+  The re-registration "not the same person" refusals use `resembles_floor` too (never below 0.30). The receiver phone
+  stores the last `keep_s` and, after a restart, once the app is opened, keeps messages for that value (at most 72
+  hours); while the app is still locked after a restart it uses 24 hours (the sealed value cannot be read yet).
+- **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
+  December 2026).
+- **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the
+  boundary's `point_accuracy_m`), the alert sounds per kind (a table, not one value), and every security limit (P311
+  or the MD's decision). These are phase 2.
+- **Where:** `custom_hr/app_settings.py`, `custom_hr/face_settings.py`, `phone_app/signup_rules.py`,
+  `team_tasks/rules.py`, `custom_hr/face_offline.py`, `phone_app/number_check.py`; the app's `AppSettings`, `Tasks`,
+  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables; guides
+  [field attendance](guides/field-attendance.md), [team tasks and the Inbox](guides/team-tasks-and-inbox.md) and
+  [checking a mobile number](guides/number-verification.md); SOPs
+  [field face enrolment and consent](sop/field-face-enrolment-and-consent.md) and [team capture](sop/team-capture.md).
+  AI-assisted by Claude Code.
+
+### A site's zone may be drawn on the map, and counts once confirmed on site; each site gets its own free map file (P298, 19 December 2026)
+
+- **Decision (owner, yes on #225, 19 December 2026; one pull request):** (1) the people who may walk a site's edge
+  (the admin, or a person with a single-use invitation) may instead draw a zone's corners on the site's map
+  (`site_zones.propose_drawn`): the walk's shape checks, one signature by the phone key, kept once per request ID,
+  approved by the site's zone approver; (2) a drawn zone starts "not confirmed on site" and is confirmed by a corner
+  walk (`start` with `confirm`; its walked corners replace the drawn ones and go back to the approver unless the
+  walker may approve) or by an own check-in inside it by its drawer or a project manager; per site,
+  `drawn_needs_site_confirm` (default on) keeps an unconfirmed drawn zone out of the fence; (3) each site has one
+  private PMTiles map file (`site_map.py`) that only the admin and the site's people can read; (4) a standalone
+  map-maker (`tools/site_map/make_site_map.py`) builds it from the newest clear Sentinel-2 picture (Earth Search, no
+  account), the Copernicus DEM GLO-30 relief and Microsoft's building outlines, keeps the last clear map when none is
+  newer, and uploads with a token that opens nothing else. Walked zones and circles are unchanged.
+- **Added (owner "go" and MD "OK" on #225, 22 December 2026):** (1) a drawn zone is at most `drawn_max_area_m2` (Phone App
+  Settings, the admin; 200,000 m² by default, 10,000 to 500,000,000), never above `max_area_m2`, which walked zones and
+  circles keep; `bootstrap` sends the drawing's own limit, so the phone says it before signing; a drawing over a limit
+  lowered since is not approved (`drawn_too_large`); a limit that cannot be used switches off drawing only
+  (`drawn_zones` null, `drawing_off`, logged once in 30 days, again after a correction); both refusals and the setting's name in the owner's words (#476, 22 December
+  2026), the limit in hectares from the setting, for drawings only; (2) a zone keeps which
+  check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`), a zone in
+  use always goes back to "not confirmed on site"; under a savepoint, so a failure does not stop the
+  rejection and is in the Error Log, for the admin to act on (a database deadlock undoes the whole rejection, which fails and
+  is sent again); (3) `max_mb` for a site map is 25 by default, as Frappe's own `max_file_size`.
+- **Wider than P298 (a safety measure; the owner's agent agreed on #476, 22 December 2026):** the gateway's bearer
+  route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) takes no request whose query
+  carries `cmd` (``!QueryRegexp(`cmd`, `.+`)``), not only the map upload: Frappe runs any method named by `cmd` on any
+  path, and the phone never sends one. This holds for that route only: P331's report upload route
+  (`cloud-native-phone-report-upload`, priority 330, above it) and the routes open without a sign-in (the token
+  endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
+  in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
+  answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
+  it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
+  tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,
+  works offline and stays ours. No AI sharpening: it invents detail. Alternative on record: Overture buildings (ODbL,
+  needs DuckDB or PyArrow); later, the company's own drone photo as the map layer for tight fences.
+- **On the phone, at sign-out:** the site maps kept for offline use are a numbered step of the wipe as P323 has it (one
+  that stays means the sign-out is not finished); signed drawings not sent yet are in the safe and go with it.
+- **Where:** `custom_hr/site_zones.py`, `custom_hr/site_boundary.py`, `custom_hr/site_boundary_service.py`,
+  `custom_hr/service.py`, `custom_hr/site_map.py`, `tools/site_map/`; API.md "Site zones" and "Site map"; guide
+  [site boundaries](guides/site-boundary.md) (steps 9-11, setup step 4); tests `tests/test_site_zones.py`,
+  `tests/test_site_map.py`, `tests/test_site_map_maker.py`.
+
+### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
+
+- **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the
+  alternative?"):** the viewer for the thin clients' support screen (P194, "Support with the person's consent") is the
+  UltraVNC Viewer for Windows, 64-bit, installed as "UltraVNC Viewer Only" (no UltraVNC server on the administrator's
+  computer). TigerVNC's viewer is the alternative on record; noVNC was considered and set aside.
+- **Who may look: the signed-in administrator, not a computer** (owner, 21 December 2026: "keep admin for now. later
+  when we difine support roles, we an delegate"; then "dont go by devices. its always the logged user and his
+  previleges"). The administrator signs in to the private network (the Tailscale client) with their own account
+  through the sign-in service, on whatever computer they use. What they reach comes from being an administrator
+  (`group:admins` in the private network's rules, which already reach every node), not from the computer: the
+  computer is not tagged `tag:admin`, which stays for machines that act for the administrators. The person at the thin
+  client sees the administrator's sign-in name in the consent prompt. Administrators view for now; a support role
+  (users with a narrower privilege) comes later, as its own decision.
+  This changes what was agreed on 7 December 2026 (P194): the outer gate "`tag:admin` only" -> the administrator's
+  own sign-in (`group:admins`).
+- **View-only is the baseline** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate or
+  execute any commands in the remote session. thats the baseline"). The administrator starts the viewer with
+  `/viewonly`. That switch belongs to the viewer and can be turned off from its menu, so it is not the lock: the thin
+  client itself refuses keys and clicks (wayvnc with its input disabled, carried by P347, the thin-client part of live
+  Screen help) from the next thin-client update, which is where the baseline is enforced. Until that update is on a thin client, the viewer's switch is the only thing that
+  keeps input off an accepted session.
+- **With P347 (live Screen help):** P347 opens the same support screen from the ERP (noVNC on the computer page, through
+  an ERP bridge that passes the asking administrator's name to the gate over one private-network rule, `tag:erp` to
+  the thin clients' VNC port). UltraVNC is the desktop path that P347's plan keeps for administrators on the private
+  network. Both go through the same gate and the same consent; neither is a second way round it.
+- **No VNC password, "None" security** (as decided for P194 on 7 December 2026): the thin client's gate asks the
+  person to accept and has no VNC password. UltraVNC's viewer accepts the "None" security type and first asks whether
+  to trust a server without a password; the administrator answers yes. The session runs inside the private network,
+  which encrypts it.
+- **Comparison (checked 21 December 2026):**
+
+  | Candidate | Licence (file read) | Latest release | Activity, last 12 months | Advisories, last 12 months | Platform | View-only switch |
+  |---|---|---|---|---|---|---|
+  | UltraVNC Viewer | GPL-3.0: [LICENSE](https://github.com/ultravnc/UltraVNC/blob/main/LICENSE), the GPL v3 text; source files `GPL-3.0-or-later` | 1.8.3.2, the newest the [official site](https://uvnc.com/downloads/ultravnc.html) lists as a release (tag 4 November 2026); 1.8.3.5 and 1.8.4.6 are beta ("dev") builds (December 2026); 1.8.3.3 and 1.8.3.4 are [source tags](https://github.com/ultravnc/UltraVNC/tags) only (18 and 24 November 2026), with no published build | 249 commits by 14 authors, 212 of them by one lead maintainer; not archived; last commit 8 December 2026 | [NVD](https://nvd.nist.gov/vuln/search) for the viewer: CVE-2026-7831 and CVE-2026-7838 (through 1.8.2.2, fixed), CVE-2026-128321 (Tight JPEG, high; [OSV](https://osv.dev/vulnerability/CVE-2026-128321) lists 1.8.2.4 to 1.8.2.6, fixed in 1.8.3.0 by commit d9a22c8); the rest are for the server, the repeater or 1.2.x. [GitHub advisories](https://github.com/ultravnc/UltraVNC/security/advisories): one, from 2022. None open at 1.8.3.2 for the viewer; the security fixes in 1.8.3.3 and 1.8.3.4 change the server (`winvnc`) | Windows (7 or newer) | yes: `/viewonly`, and "View only" in its menu |
+  | TigerVNC viewer (alternative) | GPL-2.0: [LICENCE.TXT](https://github.com/TigerVNC/tigervnc/blob/master/LICENCE.TXT), the GPL v2 text | [1.16.2](https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2), 26 March 2026 (no release in the last three months) | 454 commits by 37 authors, three main developers; last push 14 December 2026 | CVE-2026-34352 (x0vncserver, the server; fixed in 1.16.2); none for the viewer | Windows, macOS, Linux | yes: `ViewOnly` |
+  | noVNC (considered) | MPL-2.0 for its core: [LICENSE.txt](https://github.com/novnc/noVNC/blob/master/LICENSE.txt) | [1.7.0](https://github.com/novnc/noVNC/releases), 28 April 2026 | not counted | [GitHub advisories](https://github.com/novnc/noVNC/security/advisories): none listed | a web page in the browser | yes (`view_only`) |
+
+- **Why UltraVNC:** a Windows viewer with current releases, installers signed with an Authenticode certificate
+  (Certum open-source code signing) and SHA-256 sums on the release page, a view-only switch, and the "None" security
+  type our gate uses. TigerVNC stays the alternative (several maintainers, Windows, macOS and Linux; its last release
+  is older than three months). noVNC was set aside: it needs a web page and a WebSocket bridge to be served and kept,
+  where the viewer needs nothing on our servers.
+- **Choosing a tool, the points that do not fit:** single sign-on (point 4) does not apply to a viewer, which signs in
+  to nothing; the sign-in is the private network's, through the sign-in service. "More than one active maintainer"
+  (point 5) is weak for UltraVNC (one lead maintainer does most of the work); TigerVNC is the way out if it stops. No
+  image to pin (point 8): the installer is pinned by version and its SHA-256, and kept in our own copies. It runs only
+  on an administrator's computer; nothing on our servers or thin clients changes.
+- **Checked for the download (21 December 2026):** `UltraVNC_1832_x64_Setup.exe` from the official site's download
+  (served from the project's own mirror, uvnc.eu): its SHA-256 equals the one on the
+  [1.8.3.2 page](https://uvnc.com/downloads/ultravnc/175-ultravnc-1-8-3-2.html)
+  (`ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7`), and Windows reports its Authenticode signature
+  valid (an "Open Source Developer" certificate from Certum Code Signing 2021 CA, valid until 9 May 2027, timestamped).
+  Not installed or run in this check.
+- **Not checked:** the viewer against a thin client (needs a signed-in administrator's computer and a thin client);
+  whether the zlib and libjpeg-turbo updates in 1.8.3.3 fix anything the 1.8.3.2 viewer uses (the open zlib advisories
+  are in parts a VNC viewer does not use, by reading their descriptions only).
+- **Where:** SOP `docs/sop/thin-client-image.md` ("Support with the person's consent"), guide `docs/guides/thin-clients.md`
+  (section 4), `docs/open-source.json`. AI-assisted by Claude Code.
+
+### Stalwart 1.3.2: security upgrade, prepared and tested on the test site (P361, 21 December 2026)
+
+- **Decision (owner, 21 December 2026: "go" for "Mail server security upgrade (Stalwart 1.3.2): prepare and test it on
+  the test site now"):** the mail server moves from Stalwart 1.3.1 to `v1.3.2`, pinned by digest
+  (`sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a`, the same Debian variant as before), and is
+  tested on the test site. Production is the owner's separate decision.
+- **Why:** five advisories published on 21 December 2026 affect 1.3.1 and are fixed only in 1.3.2:
+  GHSA-qx64-f4gw-9jmj (high: dynamically registered OAuth clients could get full account access through the device
+  grant), GHSA-6p4q-wf5r-75hf (app passwords and API keys made for another account could exceed the creator's
+  permissions), GHSA-jw6g-wvrf-4x5r (JMAP creation references sorted in quadratic time before the object limit),
+  GHSA-mp2x-c889-x2v7 (Sieve `notify` mailto bypassed the outgoing message limit) and GHSA-j3p6-prch-jghw (Sieve
+  `:replace` output not size-limited) (medium). None is open at 1.3.2 (GitHub advisories and OSV, 21 December).
+  - **Our exposure to the high one is low:** people sign in through our sign-in service, not Stalwart's OAuth server,
+    and the registration and device endpoints Stalwart advertises are not routed on the public mail address (404);
+    they answer only on the private entry point (MAIL-3).
+- **No code change:** the role-permission step changed no permission in any role, and the mail set-up ran with
+  nothing to change. Our app passwords (the sender accounts, MAIL-2, and the ERP's account-listing login, MAIL-8) ask
+  for exactly the permissions their accounts hold, so 1.3.2's new check leaves them working.
+- **Checked:** release notes v1.3.2 (what could matter to us: the milter "discard" change for JMAP submissions, which
+  does not apply because our filter refuses or defers; the larger default request size; spam-filter scoring for
+  authenticated hops); licences read from the files (`AGPL-3.0-only.txt` identical to 1.3.1; only
+  `LicenseRef-SEL.txt`, the enterprise licence we do not use, changed: it now names the Exchange parts as AGPL-only);
+  provenance (`gh attestation verify`: `ci.yml` at `refs/tags/v1.3.2`, commit `afc56f6e`); image entrypoint, command
+  and `curl` unchanged (MAIL-4a).
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
+  `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
+  `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
+  repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq`), also when the first step's alert and removal were both lost
+  (owner's review of #473, 22 December 2026): the phone keeps the server's time of the first reading that listed each
+  mark (the answer's `Date` in the site's time zone, never the phone's clock), or Inbox's own `waiting_since`, and an
+  alert with a later `seq` rings; a time that is not known rings too. Open: when the first step's removal and the next
+  step's alert are both lost, marks alone cannot tell the steps apart and the check stays quiet. What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
+  cannot be told apart. One ring too many is accepted; a silent approval is not.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS` except the number check's two receiver calls (P184), only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
+
+### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225: "go"):** a read-only Desk report, **Face Check Results**, of the
+  online face checks P354 keeps (Field Face Attempt rows of kind `match`, and `failed_check` with one of the five
+  reasons). Two views:
+  - **Counts**, one row per day and site: Face checks, Matched, No one close enough (`none`), Not sure who it is
+    (`uncertain`), Not a live face (`not_live`), Photo of a photo (`photo_of_photo`), Looks like a worker from another
+    team (`other_team`; the words the owner's agent suggested);
+  - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
+    known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
+    the match line, "Far" below that, "No face came close" when the row kept no score (the
+    words the owner's agent suggested; agreed), empty for a photo of a photo.
+- **Never the score in this report:** the number is not in the report, any call of the report or any log it writes.
+  Field Face Attempt's own list, report view and `/api/resource` still show `score` to HR Manager and System Manager
+  (both have read and report, no export right); a System Manager can still export that list with the score from its
+  report view, since Frappe lets a System Manager export any list. The owner decided on 21 December 2026 to keep
+  them readable until the staff-trial review (#225).
+  "How close" is empty for a photo of a photo (nobody was compared).
+- **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
+  and the log: `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 switches a report
+  to prepared after one run over 15 seconds; owner's agent, review on #472), a run as a background job is refused,
+  and the period is at most 92 days (a fixed safety limit in code, not a setting). `site` has no index; fine at
+  today's numbers.
+- **No export:** an allow-list in the report itself, whoever asks: inside a web request it runs only when the path
+  ends in `frappe.desk.query_report.run` (with no other `cmd` in the form), the call the Desk, dashboard charts and
+  number cards use. Everything else is refused with "This report opens on screen only.": Export (`export_query`,
+  which Frappe v16 allows any System Manager; found by the owner's agent, review on #472), the server-side report
+  PDF (`download_report_pdf`), Auto Email Report's "Download" and "Send Now", and "Export in background" (a job).
+  Print opens on screen and its PDF button is refused too; only the browser's own print (or save as PDF) of the screen
+  cannot be stopped. Permissions are not widened.
+- **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; any
+  other path (export, the server PDF, Auto Email Report, a background run): "This report opens on screen only."
+- **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
+  Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
+  refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
+- **Every view is logged** in Frappe's Access Log, as the viewer: who, this report, the view and its filters, when;
+  Frappe queues the row, so a view is refused only when the queueing itself fails. The log holds no
+  face data.
+- **"Close" margin:** `report_close_margin`, owner only, 0.05 by default (0.01 to 0.20), in Field Face Settings; the
+  line is the one the server matches with (`face_service.rules()`), read at each view, never copied. The margin is not
+  sent to the phone.
+- **Not built:** no phone screen (it goes with the admin console, not agreed); no photos; no new face data; nothing in
+  the checking phone's answer; no alert, so no names in one.
+- **Rows the report leaves out:** a picked name's failed check (its outcome is the pick's), a phone's own check, and
+  a failed check from before P354 (it has no reason).
+- **Where:** guide `docs/guides/field-attendance.md` ("The face check report"); `custom_hr/report/face_check_results/`,
+  `custom_hr/app_settings.py` (`face_report_roles`), `custom_hr/face_settings.py` (`report_close_margin`,
+  `SERVER_ONLY`), the doctypes Field Face Settings and Phone App Settings, `custom_hr/README.md`;
+  tests `tests/test_face_check_results.py`. No contract change: no mobile-facing call or record changed.
+  AI-assisted by Claude Code.
+
+### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
+
+(numbered P309 before 21 December 2026)
+
+- **Decision (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
+  usb.sticks are specifically restricted", then "go, both into this build" for the agreed table; later the same day:
+  "let digital signature keys (usb) work"):** USB interfaces are allowed by class: HID, printer, audio, hub,
+  communications and CDC data, smart card (signature tokens), wireless controller (Bluetooth); vendor-specific only with
+  a network or Bluetooth driver or an ID in `usb.allow_ids`. Mass storage, still image (cameras, phones), video and
+  everything else are blocked, in the session and on every desk. Exceptions: the stick the PC starts from; "Make a new
+  stick" before sign-in (mass storage while it runs); USB sound; a Wi-Fi adapter's "driver CD" mode for usb_modeswitch.
+  A blocked device shows nothing; it goes to the journal and the support report. Settings `usb.block_storage` (default
+  true, owner only), `usb.allow_classes` and `usb.allow_ids`.
+- **Why:** company PCs must not copy data to or from sticks, phones or cameras; keyboards, mice, printers, headsets,
+  network and Bluetooth dongles and signature tokens are needed for the work.
+- **How, and the alternative:** the kernel's own USB interface authorization (each bus leaves new interfaces
+  unauthorized; a udev rule authorizes what is allowed; the start sets the devices already there). usbguard was the
+  alternative, set aside: it blocks whole devices, adds a daemon and its policy language, and keeps every device
+  present at start (a stick too).
+- **Review fixes (20 December 2026):** a storage driver that binds by vendor and product ID (whatever class the
+  interface declares, or on a driver-CD interface) is taken off again by a udev rule on "bind", except on the system
+  stick, during "Make a new stick" or with the block off; interfaces that arrive already authorized (a dock's bus that
+  came after the start) are decided too.
+- **Smart-card software (owner, 20 December 2026: "all go"):** pcscd, libccid and OpenSC's PKCS#11 module are in the
+  image (about 5 MB installed with polkitd), and the kiosk launcher lists the OpenSC module in Chromium's NSS store at
+  every start, so a token serves client-certificate sign-in and signing through the browser's store. Alternative on
+  record: p11-kit-proxy as the NSS module. Not the OpenSC tools, not libnss3-tools (the list is written as a file).
+  Tokens that need their maker's middleware are not covered; signing on a real government site is not checked.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 19, and section 14's desk devices);
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcusb.py`, `thinclient-usb`, `70-thinclient-usb.rules`,
+  `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
+  tests `tests/test_thinclient_usb.py`.
+
+### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P328 (owner, 20 December 2026)
+
+(numbered P310 before 21 December 2026)
+
+- **Decision (owner's go, 20 December 2026, "all go"):** on a PC running several desks, the PC's Bluetooth is lent to
+  the desk whose website asks for a passkey, the same way it is already lent for our own sign-in (P281), and given back
+  after the passkey step or after 2 minutes (`host.bluetooth_hold_seconds`). The page's passkey call
+  (`navigator.credentials.get` or `create`, with `publicKey`, not the passkey suggestions) waits until the desk has the
+  Bluetooth, in every frame, in the Desk and in the Web app; the Web app reaches the desk through its own native helper
+  and socket (`thinclient-web-bt-host`, `/run/thinclient-webbt/desk-bt.sock`, the `tcweb` group only). One desk at a
+  time, as for the sign-in: a second desk's page gets "busy" and asks again. A PC with one desk is unchanged.
+- **Why:** Chromium offers "Use a phone or tablet" only when it finds a Bluetooth adapter when the request starts
+  (P281; 20 December 2026, passkeys by phone on the Web app's sites). On a shared PC the desk has the adapter only while
+  it borrows it, and before this only our own sign-in page in the Desk's top frame borrowed it: a site in the Web app,
+  a site making a passkey, or a sign-in inside a frame had no phone option.
+- **After review (20 December 2026):** an independent review found that any page could ask for the Bluetooth by
+  posting the ask message itself, and keep the other desks out by asking again after every hold, and that the visible
+  system bus opened Web Bluetooth to the sites. Now the page script and the extension talk over a private element no
+  page script can reach, and only during a real passkey call; turned-away desks go first in the order they asked and a
+  desk whose hold ran out gives way for 30 s; `DefaultWebBluetoothGuardSetting` is 2 (blocked) in the Desk and the Web
+  app (phone passkeys ask the adapter directly, not through Web Bluetooth).
+- **Replaces:** "a site in the Web app does not borrow it yet" (20 December 2026, open item).
+- **Where:** guide [thin clients](guides/thin-clients.md) ("The PC's Bluetooth, lent to one desk at a time");
+  `integrations/thinclient/rootfs/usr/share/thinclient/{consent-extension,web-extension}/`
+  (`bluetooth-main.js`, `bluetooth.js`, `background.js`, `manifest.json`), `usr/local/sbin/thinclient-web-bt-host`,
+  `usr/local/sbin/thinclient-desk`, `etc/systemd/system/thinclient-web.service`, `tcsettings.py` (`WEB_BT_HOST`),
+  `customize.sh`; tests `tests/test_thinclient_bt_share.py`.
+
+### Thin clients: the full round runs on two runners, never skips silently and says whether it kept its promise — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, all three"):** the test harness splits a round over `TC_RUNNERS` runners
+  (default 2; own work folder, tools container and disks each) by recorded time; a case whose setting is missing is a
+  FAIL naming it, and only a case named in `TC_OPT_OUT` (agreed with the owner) is "not run" for that; four slow cases
+  end their waits on final states instead of deadlines; a full round prints its time against `TC_TARGET_MIN` (50) and,
+  when met with no FAIL and nothing not run, "Target met: P306 step 3 is due (working-agreements rule)." The build lock
+  is for builds only: the Windows case holds the one Windows PC's lock, the desk cases and the multi-desk PC a
+  virtual-PC place with their memory. A read-only `tc-delete-check` lists what still depends on a folder before it is
+  deleted on the build machine.
+- **Why:** on 20 December 2026 the build took 6 minutes as promised, but the full round took 2 h 7 min against about
+  50: one virtual PC at a time, half an hour waiting for the disk, four cases waiting out deadlines, and three groups
+  "not run" for want of a setting that looked like passes in the totals. Two rounds at once waited on each other at the
+  build lock. A folder was deleted after a check of open files and processes only, while a checkout borrowed its git
+  objects and a setting pointed into it.
+- **Replaces:** "a case without its setting is not run" (P303), and the outside cases under the build lock.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 16, "The full round keeps its promise");
+  `integrations/thinclient/testing/` (`tccases.py`, `tcpc.py`, `tclib.py`, `tcdisk.sh`, `tc-round.sh`,
+  `tc-delete-check`, README); tests `tests/test_thinclient_testing.py`.
+
+### Drive: recent files in the left pane — P268 (owner, 20 December 2026)
+
+- **Why:** the owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+  anywhere", then "need this, add now" (for today's build). The first version (P275, 16 December 2026) showed the list
+  only in the editor's Open dialog; Drive's own left pane had none. Asked first on 15 December 2026: "it has space on
+  left pane. can you show recent or most used files on left as per the user?"
+- **Decision (the screen table as told to the owner, 20 December 2026):**
+
+  | Situation | What shows | Next |
+  | --- | --- | --- |
+  | Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it (on a thin client in a new Desk file tab after Drive's fixed first tab; on a PC in a new browser tab) |
+  | None yet | "No recent files yet." | — |
+  | Can't load | "Recent files could not be loaded." | reopen Drive |
+
+- **What the list holds:** the same source as P275: Drive's own search (`mtime:"last 7 days"`, widened to 30 days,
+  this year and last year until ten are found), folders left out. Drive keeps no record of who opened a file and its
+  search has no "changed by", so the list is the files the person can reach (own, shared and spaces) that changed
+  last, by whoever; "opened" is not counted (as on 16 December, P275). The time is the hour for today, else the day
+  and month (and the year before this year).
+- **Where it shows:** under Drive's left-pane entries (Personal, Shares, Spaces, Deleted files, Preferences),
+  inside the Desk and on its own, also on the Preferences copy of the pane; not in Drive's file pickers (the Open
+  dialog keeps P275's "Files changed recently"), not at phone width (Drive draws no left pane there), and hidden while
+  the pane is folded. Asked again on a new page or when the person comes back to the window, at most once a minute;
+  a later failure keeps the list already shown.
+- **How a click opens:** Drive's own link `/f/<file id>` through `window.open`, the way Drive's page already opens a
+  file in a new window; P277's block hands that to the Desk (a file tab on a thin client, a new browser tab on a PC),
+  so the list follows whatever the file tabs do.
+- **How Drive is extended:** a block of our own script inside ownCloud Web (`workspace.js`, register DRIVE-1), the
+  way all our Drive changes are made; ownCloud Web's code is not changed. Alternatives set aside: an ownCloud Web
+  extension app (a build of our own against Web's extension API for one list, a second way to carry); a panel of the
+  Desk beside Drive (outside Drive's left pane, and no Desk panel exists for Drive).
+- **Where:** `integrations/drive/workspace.js` (block "P268", before P275's), script name
+  `workspace-20261220-erp.js` (joined with P277's change for the build of 20 December 2026) in `integrations/drive/config/web-with-picker.json`; test `tests/test_drive_recent.py`;
+  guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
+  Claude Code.
+
+### ERP image: Insights built before our app; the release refuses an image other than the recorded one — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, set up 1 and 2 for erp build"):** the fast build method (P306: build
+  once, a cached base, tests sized to the change, no silent skips) applied to the ERP image.
+  1. `deployment/erp/Dockerfile.addon` patches and builds the Insights frontend, then fetches the face models, and
+     only then copies our app. Those layers depend only on the core image, the patch script and the model list, so a
+     change to our app reuses them from the build cache. `NODE_OPTIONS` is unchanged. A test keeps the order.
+  2. `tools/erp_image_record.py record` writes the built image's digest (image ID), commit, site, time, core image and
+     Dockerfile hash right after its checks pass; `verify` in the release step refuses (exit 1) an image rebuilt or
+     retagged since, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record
+     is a refusal, not a skip.
+- **Measured on the test VM** (3 cores, 7 GB; same render of `f26d2d45`, same core `erp-core-test:9fc05e7`):
+  one changed app file rebuilt in **82 s** with the old order (Insights `yarn build` 19 s, face models fetched again
+  29 s, pip 4 s, export 26 s) and **20 s** with the new one. With nothing cached, 492 s (old) and 501 s (new), of which
+  431 s is the face-model download. The two orders give the same files: 37,790 files under the bench's apps, assets
+  and face models, the 273 built Insights files among them, with the same hashes, owners and modes.
+- **Why:** every change to our app rebuilt Insights and downloaded the face models again; and the release step
+  compared the image only with a note written in the same preparation, with no tie to what the test site tested.
+- **What it does not do yet:** the test image and the production image cannot have the same digest. Each is built
+  from its own site's render (host names, branding and public client identifiers are written into the files) on its
+  own core image. So production is tied to the tested commit (or one with the same files) and Dockerfile, and to the
+  one image built in its preparation. The same digest on both sites needs a site-neutral image; that is the owner's
+  decision. The saving also needs the build cache to survive: Coolify's cleanup at 80 percent disk prunes it.
+- **Where:** `deployment/erp/Dockerfile.addon`, `tools/erp_image_record.py`, `tests/test_erp_image_record.py`,
+  `tests/test_rebuild_templates.py`; `deployment/README.md`; guide
+  [operations: build and deploy](guides/operations-build-and-deploy.md); register INSIGHTS-1. AI-assisted by Claude
+  Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
@@ -141,6 +1141,39 @@ discussion that led to a decision is not repeated here.
   `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
   [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
   register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
+
+### A site's edge by its corners: tap "This is a corner", type the distance to one nobody can reach (P302, 19 December 2026)
+
+- **Decision (owner and MD, 19 December 2026, #225):** "keep both choices for user to take a call based on the place
+  and maps quality" (owner); "we keep both have davatages know user will use according to there fesability and
+  prefernce" (MD). P302, the corner points, is built first; P298, drawing on our own map, follows. In the edge walk
+  (and a zone walk, the same page and calls) the person may tap the corners: a point only on a "This is a corner"
+  tap. For a corner nobody can reach, at the nearest reachable spot the person types the distance in metres and
+  gives the direction (the phone's compass, true north; or one of eight directions by hand). The server keeps the
+  spot stood on, the distance, the direction and its source, computes the corner itself, and marks it in the boundary or zone.
+  Same `site_boundary_service` calls, shape checks, margin, approval and one signature at close by the key phone's
+  key (N16; a typed corner's signed row carries its distance and direction).
+- **Settings (Phone App Settings, the admin):** `boundary_corner_points` yes (yes or no: no offers only the walk, and
+  the server refuses `corner_points_off`); `boundary_corner_offset_max_m` 50 (5 to 100: longer is `offset_too_far`),
+  50 m because a phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways);
+  `boundary_corner_offset_manual_max_m` 15 (5 to 30): a direction picked by hand (about 22 degrees either way) only up
+  to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too;
+  `boundary_corner_min_stood` 3 (3 to 20): a corner walk needs at least that many corners stood on, typed ones do
+  not count, fewer are refused at finish (`too_few_stood`), so typed corners always hang on corners someone stood on
+  (the owner's agent's proposal, agreed on #430, 20 December 2026); a corner stood on counts only 5 m or more from
+  every one counted before it, so standing on one spot again and again counts once (the owner's agent, #430). A
+  direction picked by hand is one of the eight directions; any other is `offset_invalid`.
+- **Switching corner points off:** switching off stops new corner walks; one already open may finish.
+- **A refused typed corner (the same review):** the server names the corners that cannot be read or are too long
+  (`bad`, their walking-order numbers); the app takes only those off the phone and asks for each again in its place;
+  the rest of the walk is kept.
+- **Why:** corner points are accurate to the phone's GPS (a few metres) in about ten minutes, with no map and no new
+  library; a typed distance covers the corners nobody can stand on.
+- **Not included:** drawing on a map (P298), a corner removed by the person one by one (cancel and record again).
+- **Where:** `custom_hr/site_boundary.py` (`offset`, `corner`, `matches_signed`), `custom_hr/site_boundary_service.py`,
+  `custom_hr/site_zones.py` (`add_zone`), `custom_hr/app_settings.py`; app core `BoundaryWalk` (W27-W32), app
+  `WalkScreen.kt`; guide [site boundaries](guides/site-boundary.md); SOP [site boundary](sop/site-boundary.md); tests
+  `tests/test_site_boundary.py`, `tests/test_site_boundary_walk.py`.
 
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
@@ -358,6 +1391,11 @@ theirs; the rest was the agent's proposal, accepted with it.
   is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
   for it; if they registered that face themself, the screen says "Another HR person must register this face again so
   that you can confirm it."
+- **A deleted face takes its alerts with it (found on the test site, 20 December 2026):** Frappe refused to delete
+  a registration that a Notification Record still pointed to (LinkExistsError), so a person leaving, a face deleted by
+  HR or a rejected first face failed while its alert existed. `face_service.delete_templates` now closes the alert
+  (taken off the phones) and removes the Notification Records about that registration in the same transaction, then
+  deletes it; no link check is skipped. The registration's history stays on its Biometric Consent (HR's list).
 - **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
   (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
   on that site (the first by name when they serve several).
@@ -477,6 +1515,202 @@ theirs; the rest was the agent's proposal, accepted with it.
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
   `custom_hr/API.md` "Site entry and exit times"; contract `272004e00d84` (on the owner's main b3d1db70, after his `d594da4ad1f9`).
 
+### The approver's role: an approver on record without an HR role decides their own people's requests (P291; #391, 17 December 2026)
+
+- **Decision (owner, 17 December 2026, option 1 on #391):** a role **Request Approver**, given and taken away by the
+  server itself, lets the approver on record of P283 who has no HR role (for example a project manager who is someone's
+  leave approver) submit, reject and cancel a Compensatory Leave Request or an Attendance Request, for their own
+  people only. Rights: read, write, submit, cancel on those two doctypes (write only because Frappe asks for it at
+  Submit, Cancel and Discard); no create, delete or amend. Scope: User Permission rows on Employee for those two
+  doctypes (their people on record and their own records), marked as the role's; others' rows untouched; a list
+  condition and a permission check allow a holder without HR or System Manager only those employees (none without
+  rows: fail closed; Opus review of dd354e12); on their people's requests only read, write, submit and cancel, also
+  with the role Employee (final Opus review of 2a70e5ed). Holders:
+  enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager, never
+  Administrator or Guest (first written "without HR Manager or HR User"; corrected after the owner's review of
+  5d234fad: Frappe HR v16.60.1 gives HR User no Cancel on Compensatory Leave Request, so an HR User approver holds the
+  role too, with no rows, which would narrow their HR view). Synced at migrate, daily, and in the background after any Employee, Department or User change;
+  each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at
+  every Submit, Cancel and Discard. Cancelling an approved Attendance Request also cancels its attendance for a role
+  holder (`cancel_own_attendance`, as Frappe HR's own cancel would). `hr_request_outcome` answers role holders too.
+- **Why:** Frappe HR v16.60.1 gives Submit and Cancel on these doctypes only to HR, so #391's rule (the approver on
+  record decides, HR only when nobody is) left such requests undecidable. A role given by hand would drift from who is
+  on record; one kept in step with the record needs no HR work and gives no one more than their own people.
+- **Merge order:** with #391 or before it (the owner's agent's review of 8def14db, point 2).
+- **Where:** `custom_hr/approver_role.py`, `custom_hr/hooks.py`, `custom_hr/setup.py`; guide `docs/guides/hr-requests.md`
+  section 4a; SOP `docs/sop/hr-requests-for-someone.md`; tests `tests/test_custom_hr_approver_role.py` and the P291
+  tests in `tests/test_custom_hr_hr_requests.py`.
+
+### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (P283; Q6 on #383, 15 December 2026)
+
+- **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #391 accepted by name,
+  with the #383 commits it carries).** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
+  Request: decided (owner, 16 December 2026, option (a): "go with your recommendation"; P283)**:
+  the person's **approver on record** decides it on the phone: the leave approver for a Compensatory Leave Request,
+  the shift request approver for an Attendance Request (Frappe HR's `shift_request_approver`; HRMS has no attendance
+  approver), each the Employee's field, else their department's Department Approver rows (HRMS's `get_approvers`),
+  never the person and none when they set it themselves (`work_from_home.approvers_on_record`, as #383's leave).
+  Anyone else is refused `not_their_approver`, HR Managers too. **Never the maker** (`raised_by_you`); a maker who is
+  the person's only approver on record may not make it (`you_are_their_approver`, as #383's leave). **Only when the
+  person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
+  Assignments stay HR's. **On every path** (the MD's rule that the app and the web work the same; Opus review of
+  c5cacc90, 17 December 2026; **widened by the owner, 17 December 2026, to requests made on the Desk too**, point 1 of
+  his agent's review of c15f519b): every Compensatory Leave Request and Attendance Request, made on the phone or the
+  Desk, is submitted on the Desk or REST only by the one who
+  decides it, discarded only by the one who asked for it (a withdraw) or the one who decides it (a reject), and
+  cancelled only by the one who decides it; section 6's rules are unchanged. **Changed on the owner's agent's review
+  of c15f519b (17 December 2026):** an HR Manager no longer withdraws or discards a waiting request by role. The earlier
+  "or an HR Manager" came from our research of 15 December (below, "the raiser or the admin") and was part of what the
+  owner accepted on 16 December; the owner's agent asked for it to go, so that cancel and discard follow the same
+  approver rule. Also from that review: a read-only "Made on the phone by" field marks a request made on the phone
+  (backfilled at migrate from the Activity Log line); Employee and User keep their version history too, and nobody
+  decides while one of the three histories is off (`history_off`); the person's own hand is skipped and nothing else
+  (their department's other approvers still count for an HR person's own request); a department set at the Employee's
+  creation counts its maker; two user accounts with the same mail or mobile were one person (dropped on the recheck of 8def14db, below). **Opus review of 28da603c:** any hand of
+  the person on the department path (a row added, changed or removed, a department disabled or moved, a listed or
+  field approver disabled) drops the department's approvers for their own request (HR decides); the person never
+  discards their own request unless they made it (`own_record`); an approver on record without an HR role may cancel
+  in the app (Frappe's Cancel permission still decides); `history_off` is checked at the moment and for these two kinds
+  only (a Leave Application is not refused: noted as a known limit). **Owner's agent's recheck of 8def14db:** whether
+  the department rows count follows where the approvers came from, never a comparison of values (a self-added row
+  approver who is also in the person's own field never decides); two user accounts are joined only through HR's
+  Employee records, never by their own mail or mobile; who approves is read once per call. **Merge order:** #391
+  merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
+  approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
+  leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
+  person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
+  no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
+  Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; only the user Administrator exempt, not the System
+  Manager role, agreed 17 December 2026, 09:44; **owner, 17 December 2026, option (b), with the owner's agent's review of 0b557e1a:** the server
+  stamps every link (Employee validate: the linked value and who set it, two read-only kept fields); a link counts only
+  when the stamp equals today's value and the stamper is the Administrator or an enabled account the owner named in
+  `hr_link_trusted_users` (named accounts, never roles; empty by default) and is not the person; else `link_untrusted`.
+  Records made before the stamp keep their history (newest change, else maker) until linked again. The HR Head links
+  again from the phone (`hr_employee_relink`, any status, the account shown and sent back). The linker join of
+  f378f0b5's recheck was removed: it blocked normal HR setup. Accepted risk, the owner's: a trusted HR Head linking a
+  second account of their own. Release condition: `hr_requests.release_report` lists untrusted and unstamped links,
+  admin, HR and trusted accounts with no record, refused approvers on record and the count of ordinary staff
+  affected; the HR Head re-links them before release. Guards after the Opus review of 6a95faf2: only existing,
+  enabled accounts join the list; nobody may rename or delete a listed account until the owner takes it off the list
+  (first built as "renamed only by the Administrator", changed below); the cut-off is the owner-only setting
+  `hr_link_stamp_since`, set once at install; whether System Managers are fully trusted is not decided by the owner
+  (asked on #391). **Changed after the owner's agent's review of b615fc88 (19 December 2026):** a listed account
+  is neither renamed nor deleted by anyone, the Administrator too, until the owner takes it off the list (a name left
+  for a gone account would trust a new account under it); the cut-off refuses an impossible date and stays the
+  owner's after install; whether System Managers are fully trusted is not decided (no answer from the owner yet); the
+  phone's re-link needs a named account and an HR role; a Shift Assignment's decider needs a counting link too; an
+  approved team change that moves a person's department counts its asker and decider as having shaped who approves
+  (`work_from_home.department_set_by`); the first day after release is written in the guide and the SOP);
+  Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
+  a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
+  **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+  used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
+  keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
+  the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's
+  own editable `email` or `mobile_no`: a user who copies someone's mobile into their own account is not that person
+  (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
+  when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
+  refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
+  disabled the approver, who added, removed or changed the department rows that supply them, traced in Department's
+  version history which this app switches on: `self_appointed_approver`; Opus rechecks of ec0b6161 and 11e3552b;
+  Department write alone counts for nothing, ERPNext v16 gives it to HR; who disabled or moved the person's
+  department or one above it counts too, Opus recheck of 128c6612; and who disabled an approver listed on those
+  rows, including through ERPNext's own disabling of a user whose Employee leaves Active, which is saved as the one
+  who changed the status, Opus recheck of af305ccb). **Known limit:** approver rows made before this
+  deploy are not reliably traceable (Frappe may record a child row's creator as its department's); the owner reviews
+  the existing approver rows once at deploy. A request nobody but its maker could ever
+  decide is refused at the make (`no_one_else_decides`). No request of
+  the two kinds is deleted, wherever made (the owner, 17 December 2026; withdraw it instead); a Desk discard leaves the phone's Comment and Activity Log
+  line. **This also changes who approves a Leave Application** (`work_from_home.approvers_on_record` is shared with
+  #383's leave and P174): departments above count and disabled users and departments are dropped, following HRMS's
+  `get_approvers`. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**
+  Frappe HR gives submit on these doctypes only to HR Manager and HR User, so an approver on record without an HR
+  role cannot decide (phone or Desk) until the owner decides how they get it. Option (b), another HR person always,
+  was the first build. (2) **The computer-side
+  rules (section 6 of the guide, "the MD's rules" below): kept** for every Compensatory Leave Request and Attendance
+  Request, on the Desk, bulk submit, a workflow or an import: the maker never submits, the rules of making one (a
+  future day, Work From Home on a day without an approved work-from-home request, a field worker, days payroll is
+  done) hold at every submit, and only the maker changes a waiting request. An employee's own Attendance Request on the
+  Desk is then submitted by another person. Shifts keep the narrower rule below. (3) The texts in
+  [hr-requests-texts](guides/hr-requests-texts.md): agreed as written. Rebuilt on #383 (16 December
+  2026): this entry now sits on #383's `hr_writes` helpers (one copy of the reason, own and owner's-record checks,
+  payroll, field-worker, save and Activity Log rules) and is merged after #383.
+- **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
+  Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
+  key phone, as a draft; the person's approver on record (HR when none; see (1) above) approves it (Frappe's Submit) or rejects it (kept, see below); HR
+  withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`.
+- **The rules of HR's work for others (the MD's answers on #383) hold on every call:** a signed decision on the key
+  phone with a reason, one request ID, the `modified` check, and the phone's own resend for 24 hours; never one's own
+  record under any account (both ways) and never an owner's; the maker never approves or rejects their own request
+  (`raised_by_you`; on the Desk too, see below); no duplicate (the same employee, kind and days, not cancelled:
+  `duplicate`, at the make and again at the approve; shifts follow HR Settings `allow_multiple_shift_assignments`,
+  Frappe HR's own switch); no Attendance Request or Shift Assignment on days a submitted salary slip covers
+  (`payroll_done`; a draft slip does not block; a day off for holiday work, see below); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
+  work-from-home request (`wfh_not_approved`, as Q4). ERPNext's permissions and Frappe HR's own rules decide every save.
+- **Compensatory leave has no second-approver limit:** the holidays worked cap it (Frappe HR checks them at the save).
+- **After the research of 15 December 2026 (common practice and our rules):**
+  - **A rejected request is kept**, as every HR system with a reject step keeps it: Frappe's own Discard (v16) keeps
+    the draft (`docstatus` 2; Compensatory Leave Request and Attendance Request have no Rejected status), the reason is
+    a Comment on the document, plus the Activity Log line (a Comment is read as far as its document is: the employee
+    can read why on a Compensatory Leave Request and an Attendance Request, which the roles Employee and Employee Self
+    Service read; on a Shift Assignment only with the role Employee, else HR can read why; no permission widened); the phone shows "Rejected" with the reason
+    (`hr_request_outcome`). A withdrawn draft is kept the same way. Nothing is deleted.
+  - **Withdrawing** a waiting request: only the HR person who asked for it (under any account), as the market's "the
+    raiser"; anyone else rejects it instead if they decide it (`not_allowed`). (Until 17 December also an HR Manager,
+    "the raiser or the admin"; dropped on the owner's agent's review of c15f519b, see (1) above.)
+  - **A day off for holiday work is allowed after payroll:** it adds leave valid from after the worked days, so it
+    changes no paid day; Frappe HR allows it and already needs submitted attendance on those days; no HR system blocks
+    a comp-off credit. Attendance Requests stay refused after payroll (the MD's Q9: they make attendance, which changes
+    pay); Shift Assignments as before.
+  - **Maker-checker on the Desk too** (the MD's rule that the app and the web work the same; Q11): the one who made a
+    Compensatory Leave Request or an Attendance Request never submits it, on any path (the Desk's form, the list's bulk
+    Submit, an import), whether it was made on the phone or the Desk. **Shift Assignments keep the narrower rule**: only
+    a shift made on the phone is refused to its maker; the Desk's own shifts and the Shift Assignment Tool follow
+    Frappe, because shifts change no pay directly and bulk shift tools have no approval step anywhere. **The owner's
+    choice:** tighten shifts to the same rule (the Shift Assignment Tool would then need a second HR person to submit).
+- **After the Opus review of Q6 (15 December 2026), each decided on the safe side:**
+  - **The maker is everyone who shaped the request:** its owner, anyone who changed what it asks for (the Version log)
+    and who saved it last, under any account; they never approve, reject or submit it. On a waiting draft of a
+    Compensatory Leave Request or Attendance Request only its owner changes what it asks for (as #383's allocations),
+    and the person a request is for never submits it, on every path.
+  - **Every submit checks the rules of making one** (field workers, work from home on approved days, no future day,
+    payroll done for attendance requests; no future worked day for a day off), on the Desk, the bulk Submit, a workflow,
+    an import and the phone's decide alike (the MD's rule that the app and the web work the same; Q4).
+  - **The outcome comes from the server's own record** (the Activity Log line we write), never from a Comment, which
+    anyone may add or edit; the Comment stays for people on the Desk.
+  - **A locked document is a busy answer** (`in_progress`): the phone keeps the request and sends it again by itself.
+  - **Read permission first:** `hr_request_make` checks Frappe's read permission on the Employee before anything that
+    could tell whether a person exists, is active or has payroll done.
+  - **After the Opus recheck:** a draft's `owner` is never rewritten (Frappe 16 lets a client send it and no Version row
+    records it), and the maker named in our own Activity Log line counts whatever `owner` says; every Version row by
+    someone else counts, whatever field (a field that shapes pay may be missing from our list), and
+    `include_holidays`, a shift's `overtime_type` and `shift_location` are part of what a request asks for; a change
+    made in the submit itself makes the submitter its maker; phone-made shifts follow the same draft rules. Second
+    recheck: an Attendance Request's `shift` counts as changed whenever it was already set (Frappe HR fills only an
+    empty one), and (third recheck) when someone other than the owner sends one over an empty saved one, told apart
+    from Frappe HR's own fill by a `before_validate` hook that runs first; `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
+    for never submits it on the Desk either; one who only changed a request is told "You changed this request".
+  - **What this means on the Desk, plainly (the MD's rules, kept as they are; decided, owner, 16 December 2026):** HR submitting an Attendance Request on
+    the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,
+    for a field worker and on days payroll is done; a Compensatory Leave Request for a future worked day. These are the
+    rules of making one on the phone (the MD: the app and the web work the same; Q4), so a Desk habit that relied on
+    them being missing stops. **Decided (owner, 16 December 2026): kept for every Compensatory Leave Request and Attendance Request, on every
+    path.**
+  - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
+    human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
+    on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.
+- **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
+- **Read permission first on every call (16 December 2026):** `found` (decide, cancel, outcome) checks Frappe's read
+  permission before it says anything about existence, as #383's `may_read_doc`: a request the caller may not read and a
+  missing one both answer `not_allowed` ("You may not act for this person."), so nothing tells whether a request exists.
+- **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
+  (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`
+  HRMS-10, the app's `HrRequests.kt` and `HrRequestsScreen.kt`; the workflow in [the phone app guide](guides/phone-app.md);
+  tests `tests/test_custom_hr_hr_requests.py`; guide [HR's requests for other people](guides/hr-requests.md), its
+  [texts](guides/hr-requests-texts.md); SOP [HR's requests for other people](sop/hr-requests-for-someone.md).
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
@@ -492,7 +1726,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
   longer verified at once (the number check compares the number on record), so the person verifies the new number.
   One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
-  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  refused `mobile_taken`, so `same_human`'s mobile match stays (between Employee records; since #391, 17 December
+  2026, never against the User's own `mobile_no`). HR marks Present, Absent, Half Day, and Work From Home
   only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
   phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
   hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
@@ -516,7 +1751,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
-  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  (`same_human`; until #391, 17 December 2026, also a sign-in sharing the maker's mail or mobile on the User itself,
+  dropped: a copied mobile would make two people one) nor the employee; every allocation made on the phone
   while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
   second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
   Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
@@ -626,7 +1862,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
   (`field_managed`).
 - **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
-  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  linked user, mail or mobile; since #391 only as written on Employee records or the login, never the User's own
+  fields); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
   until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
   resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
@@ -1852,6 +3089,51 @@ wrote from the first boot entry. The rest stands.*
 
 ## 2026-12-06
 
+### The app's chat sign-in returns through a verified https link on the ERP's host (P147, C2 on #225)
+
+- **Decision (owner, 6 December 2026: "go"):** the phone app's chat client in the Matrix Authentication Service
+  accepts exactly one return address, `https://<ERP host>/chat-signed-in` (`CI_CHAT_CONFIGURE_APP_REDIRECT`).
+  `integrations/chat/configure.py` refuses any other value, a private scheme included. The ERP's host already serves
+  `/.well-known/assetlinks.json` from its `cloud_native_app` (`package`, `fingerprints`; private deployment profile,
+  P134) and the mail return `/mail-signed-in` (P148), so chat reuses that file and its fingerprints; the release
+  key's fingerprint is added there (SOP `native-app-link.md`), never in this repository. Opened in a browser, the
+  address shows a static "Open the app" page that drops the sign-in answer, passes the sign-in gate and is not
+  written to the ERP's access log.
+  A code seen in a browser (when App Link verification fails) is useless without the app's PKCE verifier: the app
+  always sends an S256 challenge, and MAS refuses a code exchange that carries a challenge but no verifier
+  (`crates/handlers/src/oauth2/token.rs`, `authorization_code_grant`, "We have a challenge but no verifier",
+  tag v1.31.1, read 20 December 2026). The same holds for mail through the proxy's S256 rule (AUTHENTIK-15).
+- **What it replaced:** the private scheme `in.unformat.erp:/chat` (P73). It is not kept for test builds: the app
+  had not shipped chat sign-in, and a scheme any app can claim, with no consent page (CHAT-10), would let another
+  app on the phone finish a chat sign-in.
+- **Joined with the chat first release (P146, #235; 6 December 2026):** that branch had put the return on the chat
+  address (`/phone/chat`, served by its `links` server, with its own assetlinks.json and keys, and the private scheme
+  allowed on test). This decision wins: those parts were dropped there; its `links` server stays for the server
+  name's discovery files only.
+- **Why:** P147 put the link on the chat address; the ERP's host was chosen because it already has the App Link
+  file and the browser page pattern, so no second copy of the fingerprints and no new public path on the chat hosts.
+- **Where:** `docs/guides/chat.md` (guide), SOP `docs/sop/native-app-link.md`; `integrations/chat/configure.py`,
+  `deployment/stacks/inputs.json`, `erpnext_drive_integrations/www/chat_signed_in.*`, `portal/hooks.py`,
+  `public/session.js`, `deployment/erp/frappe.conf.template`, `deployment/config/proxy/identity-apps.yaml`,
+  `tools/prepare_ingress.py`; register CHAT-9. AI-assisted by Claude Code.
+
+### The app's mail tokens: refresh tokens kept while in use, explicit lifetimes, public client (P148, ML-2 on #225)
+
+- **Decision (owner, 6 December 2026: "go"):** `office-mail` (and the test site's `test-office-mail`) stays one
+  public client for the webmail and the app, with the return `https://<ERP host>/mail-signed-in`, the scope
+  `offline_access` and the grants `authorization_code` and `refresh_token` only (never `password`). Lifetimes: access
+  token 5 minutes, refresh token 30 days, renewed for another 30 days (the old one revoked) when a refresh comes in
+  its last 7 days. The token and revocation endpoints take the client ID alone (no secret on the phone; PKCE S256
+  required at the proxy, AUTHENTIK-15). On test they are settings of the test clients' profile with ranges
+  (`access_token_minutes` 1-60, `refresh_token_days` 1-90, `refresh_renew_days` 0-29 and below the refresh days).
+- **What it replaced:** the refresh token threshold of one hour, under which authentik 2026.8.7 practically never
+  renewed a refresh token: everyone signed in again every 30 days.
+- **Why:** a short access token limits a lost one; a person who opens mail weekly is not asked for a passkey every
+  month; one away for 30 days signs in again. The mail server needs no change: same issuer, same audience.
+- **Where:** `docs/guides/mail.md` (guide), SOP `docs/sop/mail-in-the-phone-app.md` (step A on production by hand);
+  `integrations/authentik/configuration.json`, `integrations/authentik/configure_test_clients.py`,
+  `integrations/mail/README.md`; register AUTHENTIK-15. AI-assisted by Claude Code.
+
 ### The send-only token, narrowed: offline check-out, own task steps only, a signature per late save (BG-S1, BG-S4, BG-S6 on #225)
 
 - **Decision (owner, 6 December 2026: "ok" to the developer's review of the send-only token's contract):**
@@ -2070,11 +3352,26 @@ wrote from the first boot entry. The rest stands.*
   `custom_hr/face_settings.py`, the record Field Face Settings, `custom_hr/API.md`, `custom_hr/README.md`.
   AI-assisted by Claude Code.
 
+### For founding, an admin is not the HR Head (P82)
+
+- **Decision (owner, 7 December 2026: "go" to the recommendation):** in the founding steps, the HR Head is a person
+  who holds the HR Head role (HR Manager) and is not an admin. An admin's phone key no longer closes the `hr_head`
+  step, and an admin cannot take that step (`not_hr_head`): an admin comes in as `second_admin`. Everywhere else
+  (who checks, confirms or decides) admins keep counting as HR Heads, as before.
+- **Why:** every admin holds the HR Manager role, so the first admin's key closed the HR Head's step at once. The
+  HR Head could then only be confirmed through a project manager, and the HR Head often has none. It replaces the
+  6 December condition "no HR Head has a key" (below), which counted admins.
+- **Where:** `docs/sop/first-admin-phone-key.md`, `docs/guides/sign-in.md`;
+  `erpnext_drive_integrations/phone_app/signup.py` (`_founding_hr_head`, `founding_open`, `bootstrap_founding`);
+  `tests/test_phone_signup.py` (`FoundingRoles.test_an_admin_with_the_hr_role_is_not_the_founding_hr_head`).
+  AI-assisted by Claude Code.
+
 ### Founding roles get their phone keys by the same one-time server step (P82)
 
 - **Decision (owner, 6 December 2026: "go" to the recommendation):** the one-time server approval of the first admin
   (5 December) is extended to the first HR Head, a second admin and the first project manager of each site. Each is
-  allowed only while its own condition holds (no HR Head has a key; exactly one admin has a key; that site has no
+  allowed only while its own condition holds (no HR Head has a key, **replaced 7 December 2026:** no HR Head who
+  is not an admin, see above; exactly one admin has a key; that site has no
   project manager with a key), closes by itself, and is recorded with its role. Order: first admin, then HR Head, then
   second admin and project managers, then everyone else through their project managers.
   The server enforces the first step: no other founding role before the first admin has a phone key (the HR
@@ -3751,7 +5048,7 @@ written with P48 and P166.
   no challenge, by POST, and keeps the last of two copies of a parameter (checked read-only on test). The proxy now
   refuses, for the mail client, anything but one S256 method and a valid challenge, and refuses form POSTs to the
   authorize address for every client (none of ours posts there). Built by `tools/signin_pkce.py`, the same rule on
-  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-13).
+  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-17).
 - **Refusals do not raise:** Frappe rolls back a request's writes when a method raises, so the refused-signature
   alert and the log would vanish; the method answers 403 instead.
 - **Shared mailboxes** (owner, 26 November 2026): mail to a group mailbox alerts every person who reaches it; a
@@ -7353,7 +8650,8 @@ own policies, hosts and mail transport.
   exact values: `integrations/onlyoffice/README.md`.
 - **Private sheet views by default:** every person works in their own view
   per sheet ("Private - <name>", reused), shown without the green sheet-view
-  headers, so filters and sorting do not change what others see.
+  headers, so filters and sorting do not change what others see. (Sorting: replaced 22 December 2026, "Sorting
+  is shared (ONLYOFFICE limit)".)
 - **How:** ONLYOFFICE Community ignores layout options, so a patched copy of
   its WOPI start page (Apache-2.0) applies the layout in the editor frame,
   using only official API calls and theme tokens, pinned to the image by
@@ -7755,6 +9053,12 @@ the biometric and the location fence, no selfie" above).
 *Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Private sheet views isolate filters; every person is kept in their own view (P61)
+
+**Replaced in part (owner, 22 December 2026):** the view is made at the person's first filter or sort on a sheet,
+not at every visit; see "A private sheet view only from the first filter or sort" below.
+**Replaced in part (owner, 22 December 2026):** sorting is not kept out of other people's work: ONLYOFFICE's sort
+rewrites the cells in every view; see "Sorting is shared (ONLYOFFICE limit), owner 22 December 2026" above.
+
 - **Decision:** a private sheet view exists only to keep each person's filters and sorting out of everyone
   else's work. Others may see the views, and other people's cursors stay visible (they only show where someone
   is working; data is shared, the last value entered in a cell wins). The editor keeps every person in their own
@@ -8510,6 +9814,76 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Chat for the phone app's first release: chat names, alerts without content, the PKCE rule, the server name's discovery files (P146)
+
+- **Decision (owner, 1 December 2026, "go as recommended"; the developer's C1 to C12 on #212):** chat is in the app's
+  first release. What the server side builds for it:
+  - **Replaced (owner, 6 December 2026, C2; see "The app's chat sign-in returns through a verified https link on the
+    ERP's host"):** the return is `https://<ERP host>/chat-signed-in`, https only, on test too. The `/phone/chat`
+    path, its page and assetlinks.json on the chat address, `APP_LINK_KEYS`, `APP_LINK_RELEASE_KEYS`, the `TIER`
+    checks and `chat_production_check` were removed when that change was merged into this branch. What it said:
+    ~~**The app's chat sign-in returns through a verified https link** (P147, C2): one fixed path of the chat address,
+    `/phone/chat`, which Android hands only to our app, signed with a key the chat address names in
+    `/.well-known/assetlinks.json` (`APP_LINK_KEYS` for test and debug keys, `APP_LINK_RELEASE_KEYS` for the release
+    key once exchanged, P137). Any app can claim a private address and catch a sign-in, and our clients' consent
+    page continues by itself (CHAT-10); nobody else can open a verified link. The private address stays allowed
+    beside it only while test builds use it: once the release key is named it is refused, and a production profile
+    refuses it outright, together with any test key (`tools/prepare_runtime.py`). Any other https address is refused,
+    the chat address must be a bare `https://<host>/`, and the link cannot be turned on without keys.~~
+  - **The chat sign-in service requires PKCE S256 at the proxy** (reviews of 2b243b4 and 3233775, checked on the
+    test site on 1 December 2026): MAS 1.30 accepted the app client's sign-in request with no `code_challenge`, with
+    `plain`, with a challenge but no method, and with a challenge of any length, so a caught code could have been
+    used without the app's secret; its policy cannot see PKCE. The proxy lets the sign-in address through only as a
+    GET whose every method is S256 and every challenge 43 to 128 URL-safe characters, under any spelling of the
+    path (CHAT-17); tried with every variant through Traefik 3.7.20 and 3.8.0, with the semicolon option off and on. Every route file the renderer writes
+    with the chat sign-in host must carry this rule. Production's chat route file is main's
+    `deployment/production/chat.traefik.yaml` (P73, 8 December 2026), kept equal to the builder's routes by a test, so
+    it carries the rule too. (Until 21 December 2026 this branch wrote production's file itself,
+    `tools/prepare_ingress.py --chat-only`; dropped when main's route file was merged in, as the one way.)
+  - **A taken chat name is never linked to another person:** MAS is told `on_conflict: fail` for the chat name, so
+    a name already used, also by a deactivated account, makes that sign-in fail. The business system's check before
+    writing a name asks the chat server as the bot (a deactivated account still answers there, tried on test); it
+    is not given an administrator's key to the chat server or its sign-in service, which would give it power over
+    every account, because the setting above already rules out the harm.
+  - **Synapse calls nothing outside its own network while other servers are off** (`ip_range_blacklist` everything,
+    with the stack's own network allowed, where our alert filter is). ~~The configure service is told the tier and
+    repeats the production checks itself.~~ (removed with C2: no scheme or key is left to check.)
+  - **A small web server in the chat stack** (`links`, nginx, already in our stack) serves the server name's two
+    discovery files the `configure` service writes (until C2 also the link proof and the return page, now the ERP
+    host's; the configure service deletes them from the volume). It is not on the stack's own network, so it cannot reach the databases;
+    it is on the shared workspace network, where Synapse and MAS also answer, but it has no proxy and calls nothing.
+    It runs read-only, without privileges.
+  - **The server name is the company's own domain** (C1), the chat service its own subdomain: the discovery file
+    `/.well-known/matrix/client` on the domain's address leads chat apps to the chat service.
+  - **Chat names for every person before the release** (C5): `firstname.initial`, a number on a clash, made by a
+    script inside the sign-in service from each person's name, never by hand. A name is never changed or reused (a
+    chat address cannot be renamed, and a deactivated person's account stays): every account of the sign-in
+    service counts, whatever its kind, and people who leave are deactivated, never deleted. People whose name gives
+    no first name and initial are counted and named by the admin. A second step copies the names onto the business
+    system's User records; it never writes a name the chat server already has an account for, a name listed for two
+    addresses, or one for a mail address two accounts share, and it leaves a comment on every record it changes.
+    Both look only unless told to write, and print counts only. SOP: `docs/sop/chat-names.md`.
+  - **Alerts carry no names and no text** (C7: the owner accepted that room and event IDs pass through Google):
+    Synapse leaves a message's body out (`push.include_content: false`), but it still sends the sender, their
+    display name and the room's name to a pusher that did not ask for `event_id_only`, and the app chooses that. So
+    a small filter of ours (`alerts_filter.py`, in the Sygnal image we already pin) stands in front of the gateway
+    and passes on only IDs, counts and the phone's own push details; Sygnal moved to a network Synapse is not on,
+    so the filter cannot be bypassed. A filter rather than a scheduled check of the pushers, because it closes the
+    gap on every alert instead of finding it afterwards. The unread number counts rooms (stated).
+  - **The old per-person Notices rooms** (C8) are closed on the test site in the launch round, by a step that takes
+    everyone out, removes the room's address and leaves; production never had them.
+  - **The room list** (C6) is already built: site and team rooms from the business system, spaces and department
+    rooms from the admin's `chat_spaces` list. The production layout goes privately.
+- **Why:** one passkey and one app for everything, with a sign-in no other app can catch; no person typing chat
+  names; nothing personal through Google.
+- **Where:** `integrations/chat/configure.py`, `integrations/chat/links-nginx.conf`, `integrations/chat/chat_names.py`,
+  `deployment/stacks/chat.compose.json`, `erpnext_drive_integrations/chat_rooms/names.py` and `matrix.py`,
+  `tools/prepare_ingress.py`, `tools/runtime_mounts.py`, `integrations/chat/alerts_filter.py`;
+  register CHAT-15 to CHAT-17 (numbered CHAT-11 to CHAT-13 on the branch until 6 December 2026, when main's CHAT-11 to CHAT-13 arrived, and CHAT-14 to CHAT-16 until 21 December 2026, when main's CHAT-14 arrived). Production's chat stack runs since 8 December 2026 (P73, server name the chat
+  address, by the owner's choice); this decision's parts reach it with the release that carries P146. AI-assisted by
+  Claude Code.
+- **Where (SOP, guide):** `docs/sop/chat-names.md` (A16), `docs/guides/chat.md`, `docs/guides/notifications-and-phone-alerts.md`.
 
 ### Native app: sign-in, own and team attendance on the server, and the face SOP for offline attendance (P105, P95)
 
@@ -11251,7 +12625,8 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  3. **Replaced 20 December 2026** (entry "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown", below):
+     ~~Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped).~~ Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
      lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
      first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
      first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
@@ -12363,6 +13738,482 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### Thin clients next to Windows: TC_DATA is never a Windows volume, and the PC always reaches Windows — P305 (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "you find the fix and include the fix in next build", after a Lenovo IdeaPad
+  Slim 3 whose Windows encrypts every fixed drive encrypted TC_DATA with BitLocker; systemd-boot then found no lines
+  and, with the thin client first in the start order, the PC did not reach Windows by itself): the Windows installer
+  makes TC_DATA with systemd-boot's XBOOTLDR partition type from the start and never changes it, formats it itself
+  (`windows/tcdisk.cs`, FAT32 written raw: Windows' format refuses a partition that is not a volume) and writes its
+  files through the partition's device (`\\?\GLOBALROOT\Device\HarddiskN\PartitionM`, found by TC_DATA's byte
+  offset). It never gets a drive letter, a volume name or the basic data type, in the setup, the upgrade, the look at
+  the running version or when it is made larger.
+- **And when it happens anyway:** the scheduled task `ThinClientBootOrder` now runs a start-order guard
+  (`windows/boot-guard.ps1`, in `Program Files\ThinClient`, as SYSTEM at every start, every 15 minutes and on every
+  BitLocker event). The thin client goes first only while TC_DATA can start; otherwise Windows Boot Manager goes first,
+  systemd-boot's agreed "Windows" line (P249) goes on the EFI partition, and the finding goes to `install-errors.log`.
+  No new screen text from the guard. Every run of `install.cmd` on a PC with the thin client puts the guard in place
+  and runs it at once (start of an upgrade, "nothing to do", TC_DATA found encrypted), so PCs set up before P305 get
+  it. `install.cmd` on an encrypted TC_DATA says so before the choice, and Upgrade there stops with a second text,
+  changing nothing more; both texts are placeholders, **not agreed** (taken while the owner was away; guide section 4).
+- **Why:** BitLocker only encrypts volumes Windows' mount manager knows, and only a basic data partition becomes one
+  (Microsoft, `PARTITION_INFORMATION_GPT`); device encryption encrypts "the OS drive and fixed data drives" (Microsoft,
+  BitLocker overview), and since Windows 11 24H2 on many more PCs. P296's protection (hidden, no default letter) did not
+  cover the minutes in which TC_DATA was a basic data partition with a drive letter for the copy, nor every upgrade.
+  On the Windows 11 24H2 virtual PC an XBOOTLDR partition is in neither `Get-Volume`, `mountvol` nor BitLocker's
+  `Win32_EncryptableVolume`, and its files are read and written through its device.
+- **Considered and not chosen:** hidden basic data partition (Windows' format and BitLocker still need a volume for
+  the copy, the same window remains); turning off device encryption (`PreventDeviceEncryption`) or any policy (we never
+  change Windows' own security settings); the systemd-boot entries on the EFI partition only (it is 260 MB on many
+  PCs, with no room for two versions); a Windows line on systemd-boot's screen at all times (P296 agreed one line).
+- **Replaces:** for the setup and the upgrade, P296's "TC_DATA never keeps a drive letter" steps (`Mount-TcData`,
+  `Hide-TcData`, a basic data partition while it is written) and P223's type change after the copy. The uninstaller's
+  wipe is unchanged.
+- **Where:** guide `docs/guides/thin-clients.md` section 4 ("TC_DATA is never a Windows volume") and section 5 (code),
+  setup checklist item 7; `integrations/thinclient/windows/README.txt`; `windows/install-thinclient.ps1`,
+  `windows/tcdisk.cs`, `windows/boot-guard.ps1`, `windows/uninstall-thinclient.ps1`, `build_desktop.sh`; tests
+  `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: Num Lock on when the session starts (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026, for this build: "ALL GOES INTO THIS BUILD ... FULL SPEED"): sway turns Num Lock
+  on for every keyboard when the kiosk session starts (`input type:keyboard xkb_numlock enabled`). Checked: sway
+  1.10.1-2 in Debian 13 documents the option in sway-input(5).
+- **Where:** `rootfs/usr/share/thinclient/sway/config`; guide `docs/guides/thin-clients.md` section 18.12.1; test
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+### Thin clients: the first-start page's errors without a sample address (20 December 2026)
+
+- **Decided** (texts decided by the coordinating agent for the owner, for this build; the owner can still object):
+  `server` "The server address is not a plain address."; `not-settings-server` drops ", such as vpn.example.com" from
+  its bracket; `other-login-server` ends "Type the address of your organization's private-network server." (no sample,
+  "company's" becomes "organization's"). Follows 18.11's finding 3 (the field's sample address removed).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide `docs/guides/thin-clients.md` section 18.12.2; test
+  `tests/test_thinclient_enrol.py`. AI-assisted by Claude Code.
+
+### Thin client Web app: Ctrl+PageUp / Ctrl+PageDown switch its tabs (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app"):
+  Ctrl+PageUp / Ctrl+PageDown move between the Web app's tabs, read by the Web extension's content script `keys.js` in
+  every Web window. **Replaces** P276's Alt+PageUp / Alt+PageDown (16 December 2026), which were extension commands:
+  Chromium does not give an extension a key that is its own shortcut, so the new keys are read in the page.
+- **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide `docs/guides/thin-clients.md` section 18.12.3; tests `tests/test_thinclient_web.py`.
+  AI-assisted by Claude Code.
+
+### Thin clients: "Thin client menu" on the 5-second screen next to another system (20 December 2026)
+
+- **Decided** (text and way decided by the coordinating agent for the owner, for this build; the owner can still
+  object): on a PC with the thin client next to another system, systemd-boot's screen shown for the wait gets a third
+  line, "Thin client menu", last, which opens our start menu (`tc_menu=1`, no `tc_wait=`). "Boot in 5 s." stays.
+- **Changes** the 20 December 2026 entry "the 5-second start screen next to another system", where "on such a PC our
+  menu is reached from a stick or with the admin's 0": it is now also reached from this line.
+- **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide `docs/guides/thin-clients.md` section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: the desk's number and the version in the Desk page's user menu, not on a label (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "pl move that to within user menu. Also add TS ver. in user menu"): the sway
+  label "D1", "D2" inside a desk VM is removed; the Desk page gets `tc_desk` (only with two or more desks) and
+  `tc_version` (the short number, `tcshort`) from the kiosk's extension, as `window.thinclientInfo` and the event
+  `thinclient-info`, for its user menu. The host's "This PC" label on its own pages stays.
+- **Why the extension, not the address mark:** the `?thinclient=1` mark is dropped by the sign-in and kept by the page
+  in storage; the extension gives fresh values at every page load (a version changes with an update), from the same
+  helper and the same Desk-origin check as P219's token.
+- **Replaces:** the 19 December 2026 label "D1", "D2" left of the page's user icon ("go, iii and iv as proposed").
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, consent extension, `sway/config`; tests `tests/test_thinclient_desk_screens.py`,
+  `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### Thin clients: Alt+Tab reaches the Desk page's switcher, also from the Web window (owner, 20 December 2026)
+
+- **Decided** (owner's order for this build, 20 December 2026, "ALL GOES INTO THIS BUILD"; the way decided by the
+  agent): Alt+Tab is the Desk page's own switcher, most recent first, with "Web" in it while the Web window is open.
+  The image adds no switcher of its own: sway keeps no key bindings, so Alt+Tab reaches the Desk page when the Desk is
+  in front. In a Web window the Web extension takes Alt+Tab and asks for the Desk; thinclient-web-ctl hides the Web
+  window and counts it in `/web/status` (`switched`), and the Desk page opens its switcher with "Web" as the app just
+  left.
+- **Considered and not chosen:** a sway binding for Alt+Tab (sway's bindings apply to every window, so the Desk page
+  would never see the key, and a second switcher would compete with the page's); a switcher in the Web window (two
+  lists to keep the same).
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
+  `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+## Thin client: sharing files with LocalSend (P326, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
+
+- **Decided** (owner, 20 December 2026): "can you build local send within ts.image and make it a configurable item ...
+  i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also
+  possible?", then "get this in the current build". The thin client speaks LocalSend's open protocol (version 2) with
+  a small service of our own (`thinclient-localsend`, `tclocalsend.py`): ordinary LocalSend apps on phones and PCs
+  find a thin client as `LS_<sign-in name up to "@">` while a person is signed in, send to it after the person's
+  Accept on the Desk (the file goes to their Drive, Personal, Downloads, with "Saved to Drive → Downloads: <file>";
+  owner, 20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder"; this
+  replaces a folder "Received"), and receive from it.
+- **Settings** (admin, in the signed settings): `localsend.receive` and `localsend.send` (on), `localsend.max_mb` (10,
+  1 to 100), `localsend.allowed_types` (documents and images), `localsend.peers` (`all`). The owner on the defaults:
+  "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
+  organization / both this will be an admin setting". On the type limit, correcting a draft that had dropped it: "i
+  didn't say this". On the folders: the restriction to remove is "send only from Downloads": any file the person can
+  open in Drive may be sent, so there is no folder setting (a draft's `localsend.send_folders` was never released).
+- **Design choices (agent):** `peers: "organization"` means the private network only, because a LocalSend name is
+  chosen by whoever runs the app and proves nothing, while a private-network address is given only to enrolled
+  devices; the name uses the sign-in up to "@" so the office network does not learn mail addresses; one incoming
+  transfer at a time, received files in memory only; no PIN (the Desk's Accept stands in for it); the PC's own
+  certificate kept in the vault; the port open only while someone is signed in.
+- **Verified recipients** (owner, 20 December 2026: the recipient list must show whether a person is really ours): a
+  device reached over the private network whose address is one of our thin clients in the private network's peer
+  list is verified (green tick, hover "verified") and shows the person's full name, which the Desk gives the thin
+  client (`POST /localsend/me`) and our thin clients pass only to private-network callers; every office-network
+  device is unverified (yellow question mark, hover "unverified"), also when the same alias is verified elsewhere;
+  both rows are listed. No extra confirmation step.
+- **After an independent review (20 December 2026):** "verified" and the full name go by the private network's tag
+  `tag:thinclient`, which only an administrator's approval gives, no longer by the name a device reports for itself;
+  a multicast source address never counts as the private network; the full name is given only to verified thin
+  clients. The service holds at most 24 office-network and 16 Desk connections (each closed after 30 s idle), handles
+  multicast in 4 workers with a bounded queue, restarts a stopped server or listener, never ends its loop on an error,
+  and keeps at most 160 MB of file bytes in memory (new offers and sends above it are refused), without second copies.
+- **Thin clients reach each other for LocalSend only** (owner, 20 December 2026: "LocalSend between thin clients
+  only"; "go, both as recommended"): the private network's policy (`integrations/headscale/policy.hujson`) gains one
+  rule, `tag:thinclient` to `tag:thinclient:53317`, and nothing else opens. It replaces "thin clients never reach each
+  other" for that port only. Without it, thin clients in different offices could not find or send to each other over
+  the private network, and no row could ever be verified (the green tick needs a thin client reached over the private
+  network). Phones, servers and other nodes have no rule for it; `tests/test_headscale_module.py` checks the rule is
+  the thin clients' only way to each other.
+- **The incoming prompt shows the same mark** (owner, 20 December 2026: "go, both as recommended"): the status's
+  incoming offer carries `verified` and `full_name` by the same `verified()` check as the peer list, and a thin
+  client sending to one of our thin clients adds its person's `fullName` to the offer, so the receiving Desk shows
+  "Ravi Kumar ✓ wants to send you …" for a colleague and the alias with a yellow question mark otherwise.
+- **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
+  window and file storage on disk, outside the Desk and Drive).
+- **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied
+  (`docs/open-source.json`).
+- **Where:** guide `docs/guides/thin-client-localsend.md` (with the Desk page's local API on 127.0.0.1:8770);
+  `integrations/thinclient/README.md` ("LocalSend" and the settings table); `tclocalsend.py`, `thinclient-localsend`,
+  `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
+  `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
+
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P330 (owner, 20 December 2026)
+
+(numbered P313 before 21 December 2026)
+
+- **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
+  installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
+  start, for `boot_menu.seconds` (default 5), with no key needed: "Thin client (v1.13)" (chosen after the wait),
+  "Windows" or "Linux" (only when present, one line each, named as found), "Reset this thin client", "Make a new
+  stick". Arrows and Enter pick another line; any key stops the countdown. Reset and Make a new stick start the thin
+  client straight into the tool (`tc_mode=`), with no second menu. With a wait of 0 the thin client starts at once and
+  Space shows the same list. "Start Windows by default" keeps working. Windows' line is written whenever the Boot
+  Manager is on the EFI partition, and the install bundle carries it again.
+- **Decided, sticks** (owner, 20 December 2026: "go with B, add it to this build"): systemd-boot's screen is not used
+  on a stick (`timeout menu-disabled`), and GRUB's stick menu on old BIOS PCs shows none either. While the thin client
+  starts, our own screen shows "Starting the thin client… Press Space for the start menu" for 3 seconds (new admin
+  setting `boot_menu.stick_seconds`, default 3, 0 to 10); Space (also held from before) opens our full start menu at
+  once, with only the lines that fit the PC; no key carries on to the sign-in page. Skipped for a start straight into
+  a tool and inside a desk VM; no keyboard or no console never holds the start (bounded).
+- **Way (agent):** the list's order comes from the entries' names (`tc-z*`, `tc-ow-windows`, `tc-o-*`, `tc-m1-reset`,
+  `tc-m0-makestick`); the thin client's lines carry `tc_list=1` so the generator never opens our menu for them. The
+  stick's screen is `thinclient-start-key.service`, before `basic.target` (nothing of the thin client has started),
+  reading the console with a time limit; the wait reaches it on the kernel line (`tc_keywait=`), since the signed
+  settings are not there yet at that point of a start. Considered and not chosen: drawing it in the generator (no
+  keyboard yet), and after `basic.target` (the network and vault would already be starting).
+- **Replaces:** P296's one-line design of 18 December 2026 ("Started from: this PC (installed thin client)" and
+  "Started from: USB stick" on the loader's screen, Enter opening our menu) for the PC's own disk with systemd-boot
+  and for sticks; the 20 December 2026 entries "the 5-second start screen next to another system" (in part: the list
+  now shows with or without another system) and "Thin client menu" (the line is gone). An old BIOS PC with the thin
+  client on its own disk shows the same list in GRUB (coordinator for the owner, 20 December 2026: the go covers every
+  PC with the thin client installed): Thin client (v1.N), Windows only when found on another disk, Reset this thin
+  client, Make a new stick, for `boot_menu.seconds`; with 0, GRUB shows it on Shift or Esc (not Space), and a Linux on
+  another disk is not listed. The build's `--menu-seconds` default is 5 (was 0).
+- **Not proven yet:** on a real PC (a held Space through firmware and loader, `menu-disabled` across firmwares); see
+  the pull request for what was checked on the virtual PC.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.7 (15.2, 18.8 and 18.12.4 marked replaced);
+  `tcsdboot.py`, `thinclient-stick`, `thinclient-make-stick`, `thinclient-start-key`, `thinclient-start-key.service`,
+  `thinclient-menu-generator`, `thinclient-menu`, `templates/stick-grub.cfg`, `tcsettings.py`, `thinclient.py`,
+  `build_desktop.sh`, `build_stick.sh`, `customize.sh`, README settings rows; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`, `tests/test_thinclient_menu.py`,
+  `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient_boot_files.py`,
+  `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.
+- **Renumbered:** Start screens renumbered P312 -> P313 on 20 December 2026: P312 was already used by #448.
+
+## Thin client: LocalSend reports every send and receive to the ERP (P329, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+  requried", "only admin", then "go, add it to this build"):** each thin client reports every LocalSend send and
+  receive to the ERP as it happens (the time, from, to, the file's name, size and SHA-256 fingerprint, the result,
+  the receiver's copy in Drive), and keeps the report while the ERP is unreachable, sending it later; each report has
+  its own id, so a resend makes no duplicate. No copy of the file. The ERP's record, who reads it (System Manager)
+  and its retention (1 year by default, 30 days to 10 years) are on the ERP branch `p311/localsend-log`.
+- **How the thin client proves who and where — the Work session's ticket (P236), not the Desk page.** The service
+  asks `thinclient-profile-ctl` for the open Work session's ticket (new root-only verb `work-ticket`) and sends each
+  report itself with it. Why: the ticket is the ERP's own signature for the person and the thin client, so the
+  report cannot claim anyone else; the service runs as long as the PC runs, so a report made just before a sign-out,
+  with the Desk closed or before a restart still goes, where reports handed to the Desk page would wait for the same
+  person to sign in on the same PC again. The Desk's only part is to say where Drive saved a received file (the
+  `/saved` call's body). The alternative considered: the Desk page fetching the reports from a new local endpoint and
+  posting them with the person's ERP sign-in (it proves the person, but not the thin client, and loses what happens
+  while nobody has the Desk open).
+- **Kept on TC_DATA** (`/run/thinclient-data/localsend/reports.json`, 0600; in memory when the PC has none), at most
+  2000 reports (the oldest go first), dropped after 30 days unsent; resent with a wait growing from 15 seconds to 5
+  minutes. The unit may now write `/run/thinclient-data`.
+- **Where:** `tclocalsend.py` (`Core._report`, `Journal`, `post_report`), `thinclient-localsend` (`Reporter`),
+  `thinclient-profile-ctl` (`work-ticket`), `thinclient-localsend.service`; guide
+  `docs/guides/thin-client-localsend.md` (sections 4 and 5), `integrations/thinclient/README.md`; tests
+  `tests/test_thinclient_localsend.py` (`Reports`, the record in `Protocol`), `tests/test_thinclient_personal.py`.
+  AI-assisted by Claude Code.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): result `refused-type`, `-size`, `-busy`, `-off`, `-outside` or `-signed-out`, with the file's
+  name and size from the offer and no fingerprint. At most 20 a minute per sender address; more are counted, and the
+  count goes into that address's next record, so a flood cannot fill the record.
+- **Not checked:** on a real thin client or against the ERP; a FAT32 TC_DATA made by Windows.
+
+### Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+; — P275 (owner, 20 December 2026)
+
+- **Why:** Alt+Home / Alt+End did not switch sheets in Chrome (Chrome takes Alt+Home for its home page). The owner:
+  "lets fix one combination that works same on both os.browser and image for changing sheets in the editor". And the
+  selection made by Alt+; looked too subtle: "pl give some other pale color shade so user can be sure of the
+  selection is working".
+- **What was checked:** Chromium's accelerator list (`chrome/browser/ui/accelerator_table.cc`, main, 20 December
+  2026) gives PageUp / PageDown only to Ctrl (switch tab) and Ctrl+Shift (move tab) on Windows and Linux.
+  ONLYOFFICE 10.0.0 build 169 (`sdkjs` tag v10.0.0.169, `cell/model/Shortcuts.js`) uses PageUp / PageDown plain (move),
+  with Shift (extend the selection one screen up / down), with Alt and with Ctrl (previous / next sheet).
+  Alt+Shift+PageUp / PageDown were free; the owner: "no to three key combination / try shift+pg.up/down".
+  Shift+PageUp / Shift+PageDown are taken (they extend the selection one screen), so they were not used.
+- **Decision** (owner: "all good. go with your recommend"):
+  1. Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the "Visible cells" plugin no longer
+     takes Alt+Home / Alt+End and no longer posts the `file-tab` message. The file tabs move to Ctrl+PageUp /
+     Ctrl+PageDown (P277, on the Desk and the editor's start page, separate change). The plugin still keeps
+     ONLYOFFICE's key tips away after Alt with these keys.
+  2. After Alt+;, a short note "N visible rows selected" ("1 visible row selected") for about 3 seconds, in the editor
+     page only. Not a colour: the editor draws a selection of several areas in a fixed grey at 15%, with no setting
+     or public call for its colour (its drawing code is compiled, so its names change with every build), and a fill
+     written into the cells would change the file.
+- **Replaces:** item 3 of "Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on
+  every PC" (16 December 2026): Alt+Home / Alt+End for sheets and Alt+PageUp / Alt+PageDown for the file tabs.
+- **Alternatives set aside:** Alt+Shift+PageUp / PageDown (free, but three keys); Shift+PageUp / PageDown (would lose
+  extending the selection one screen); a pale fill on the selection (a patch of the editor's compiled code at every
+  upgrade, and for every selection of several areas, not only Alt+;'s).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js`, `scripts/code.js` (`showNote`),
+  `scripts/core.js` (`visibleRowsNote`), plugin 1.3.0; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; guides `docs/guides/visible-cells.md`, `docs/guides/office-editor.md`;
+  register OFFICE-9. AI-assisted by Claude Code.
+
+### The Desk on a thin client: Drive as the fixed first tab, 8 files, no ▦, Ctrl+PageUp/PageDown, Alt+Tab, desk and version in the menu — P277 (owner, 20 December 2026)
+
+- **Decision (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY ... FULL SPEED"; thin clients only, a PC keeps each
+  file in a new browser tab as decided on 18 December 2026):**
+  1. **Drive is a fixed first tab** in the Desk's tab row: always there while Drive is in front, cannot be closed. A file
+     opened from Drive opens in a new tab after it; another file opens another tab. Drive's own page never becomes a
+     file's page any more.
+  2. **`files_open_max` defaults to 8** (was 4; range 2 to 12 unchanged); Drive's tab does not count. The refusal text
+     is unchanged except its number, which comes from the setting. A value an admin already saved stays.
+  3. **The ▦ button and its tiles are removed.**
+  4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). The editor's start page takes them in
+     every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
+     Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
+     ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
+  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+     screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
+     a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
+     it is open (shown as the "Web" button does); Alt+Tab in it comes back through `/web/status` `switched` and opens
+     the strip with Web the most recent (matching the thin client's image of 20 December 2026). On a PC the computer
+     keeps Alt+Tab.
+  6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
+     more desks, the version only when known). The values come from the thin client's consent extension as
+     `window.thinclientInfo = {tc_desk, tc_version}` with the event `thinclient-info`, the route of P219's Web-app token
+     (`tc_desk` "1" to "9" only with two or more desks, else ""; `tc_version` like "v1.13" or "v1.14 test").
+- **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
+  tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
+  "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again (the add-on's
+  part on its own branch). P281's desk
+  label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
+  menu says "Desk N" is for the image side and the owner.
+- **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
+- **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown and Alt+Tab to the
+  page (an ordinary Chrome window keeps Ctrl+PageUp / Ctrl+PageDown for its tabs); nothing was tried in a browser or on
+  the test site yet.
+- **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
+  menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
+  `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
+  Settings; `integrations/drive/workspace.js` (its served name is joined with P268's rename, #442), `integrations/onlyoffice/editor-wopi.ejs`,
+  Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
+  `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
+
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P326 (owner, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
+
+- **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
+  recipient with name ... get this in the current build"; thin clients only):**
+  1. **Drive's right-click menu** (and a file's ⋮ menu) has **Send to…** on a file; it opens the Desk's box "Type a
+     name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
+     service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
+  2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+     file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
+     send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
+  4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on
+     any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
+     images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
+     refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
+     (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
+     the PC's disk.
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+  8. **The Accept / Decline question carries the same mark** (owner, 20 December 2026: "go, both as recommended"): a
+     verified sender (the incoming offer's `verified: true` with a `full_name`, added to the thin client's status on
+     branch `p308/incoming-verified`) shows the full name and a green tick, hover "verified": "Ravi Kumar ✓ wants to
+     send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
+     yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
+- **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
+  `docs/guides/thin-client-localsend.md`, P326's thin-client side), with the token its extension hands the page, as
+  P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
+  point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
+  item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
+  still processing, 404 once the antivirus step deleted it, 200 when clean (register DRIVE-7f).
+- **Changes earlier agreements:** none of the Desk's. An earlier draft of the thin client's guide had a setting
+  `localsend.send_folders` (default Downloads, never released); it was taken out after the owner's correction.
+- **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
+  `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
+  being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
+- **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
+  `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
+  `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
+  DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P329 (owner, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
+  "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
+  clients is recorded in the ERP: the time; from and to (ours: the full name with ✓ and the thin client; anyone else:
+  "LS_<name>" with ? and the network address); the file's name, size and SHA-256 fingerprint; the result (sent,
+  accepted, declined, cancelled, failed, virus found); and, when one of ours received it, the saved copy in the
+  receiver's Drive → Downloads. No copy of the file. Transfers between two devices that are not ours are not seen.
+  Admins only (System Manager, the role every admin-only record here uses: Thin Client Session, System Alert), read
+  only; kept 1 year by default, an admin setting `localsend_retention_days` (30 to 3650 days), deleted by a daily job.
+- **How the thin client proves who and where — chosen: the Work session's ticket (P236), not the Desk's sign-in.**
+  The thin client's LocalSend service reports each event itself to `thinclient_sessions.localsend_api.report`, with the
+  ticket the ERP signed for the person's Work session on that thin client (the session log already uses it). Why:
+  - the ticket is signed by the ERP and names both the person and the thin client; a report cannot choose either, and
+    one naming anyone else is refused (`ls_other_user`, `ls_other_device`). With the Desk posting under the person's
+    sign-in, the person would be proven but the thin client's name would only be what the page claims;
+  - the owner's agreed design says the thin client reports as it happens and keeps the record while the ERP is
+    unreachable: the service already runs as long as the PC runs, so a report made just before a sign-out, a closed
+    Desk or a restart still goes; through the Desk, those would wait for the same person to sign in on the same PC
+    again, perhaps never;
+  - nothing new to authenticate, and no new call on the thin client's local API.
+  Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
+  than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
+  Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
+- **Test-site findings (20 December 2026), fixed:** the list did not open ("Page localsend-transfer not found"): a
+  doctype marked `read_only` gets no list page in Frappe. The flag is dropped; records stay immutable through the
+  permissions (System Manager read, report, export; no create, write or delete) and a controller guard
+  (`ls_read_only`) that lets through only the report's insert and the daily job's deletes. The settings form showed 0
+  for `localsend_retention_days`, `retention_days` and `idle_minutes`: their defaults were in the doctype, but a single
+  with any stored value is loaded from the database and a number never stored shows as 0; every migrate now stores
+  the default of each setting not stored yet (never changing a saved value).
+- **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
+  an id already used by another person or thin client is refused (`ls_id_taken`).
+- **The Desk's part** (P326's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+  received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
+- **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
+  `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
+  `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
+  `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
+  (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+- **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
+
+### Offline time limits per approval kind, and the send-key idle limit — P311 (owner and MD, 20 December 2026)
+
+- **Why:** a signed decision made without signal could be sent up to `decision_resend_hours` (one number, 24 hours)
+  later for every kind: a leave approval and a bank payment had the same window; the send-only token had no limit
+  while the app was not opened (proposal 8 on #225).
+- **Decided (owner, #225, 20 December 2026: "owner-only, within limits fixed in code, because these guard money";
+  the MD's agreement the same day; code limits changed by the owner, 21 December 2026, on #459: "code limits of 0–24
+  hours for every kind and 0–4 for payments, with bank details counted as payments", replacing proposal 8's 0–72):**
+  - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
+    machinery hours 24 hours (0 to 24); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
+    0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
+    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
+    (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) and every employee
+    document review (`pay_privacy.review_document`; the owner's agent, 21 December 2026, #459, within the owner's words "bank details counted as payments", since its document
+    types are not a fixed list on our side and a bank proof is never told apart by a name match) are payments, since
+    they decide where money goes (stricter only, the MD's standing rule);
+  - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
+    the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
+    takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
+    takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
+    against its own kind with the same age; the one-use mark lasts the longest window that may be set (72 hours: `decision_resend_hours`, a call of no
+    kind);
+  - with 0 hours the refusal says the decision needs signal, and a signature from a phone whose clock is ahead says
+    so, with `reason`: `clock_ahead` beside the code, so the app keeps that sentence (it tells them apart by the
+    field, never by the words); the code stays `signature_expired`;
+  - an upgrade never loosens: the patch `decision_windows_never_looser` brings every kind whose hours are more down
+    to the `decision_resend_hours` the site enforces (out of range = 24, held = the version's value; never the raw
+    stored value), money kinds and payments too when it is below them (only lowers; nothing on a fresh site;
+    recorded as a settings version, except when owner-only values are held back: then only an error-log note for
+    the owner, so held values are never saved as the Administrator's);
+  - a held value stays held through every migrate and every save of the other page: `record_version` keeps held
+    values held, except that a settings page's own checked save trusts its own page only (`trust=('app',)` or
+    `('face',)`); the other page's held values stay held on a page save. Since P141 (1 December) the version that
+    install or migrate records (after the patches), and the version of either page's save, took the raw stored
+    values of both pages, so a value written around a page became official at the next deploy or at any save of
+    the other page (the face page even by a System Manager who is not the owner); P311's money limits rely on the
+    hold, so this changed;
+  - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
+    days without opening the app with the fingerprint; not ended;
+  - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
+    hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
+    nothing (the strictest); a document whose approval may pay at once (`may_pay`: a Purchase Invoice paid at once)
+    takes the fewest hours on the phone, since the page cannot tell;
+  - the four signed calls of #391 (merged into P311 on 21 December 2026): `hr_employee_relink` (who a staff record
+    belongs to, for HR's requests) is `signal_only`: 0 hours, fixed in code, no setting (`hours` carries
+    `signal_only: 0`); `hr_request_make`, `hr_request_decide` and `hr_request_cancel` (a Compensatory Leave Request,
+    an Attendance Request or a Shift Assignment for another person) are `attendance`, with the fewer hours of the
+    document's own kind when it has one (`leave` for a Compensatory Leave Request; for `hr_request_make`, which
+    decides the Employee, the request's type is named for the hours only, `presence.window_document`, never for
+    routing a computer's request to the phone); the phone, too, takes the fewer hours of a fixed-kind call and the
+    known document type it names.
+- **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
+  payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
+  `decision_resend_hours`.
+- **Not changed:** the phone key, the fingerprint lock, the signature counter, TLS, `decision_signature_seconds`.
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code", the send-only token's limits);
+  `presence_rules.py`, `presence.py`, `app_settings.py`, `send_token.py`, the Phone App Settings doctype, README and
+  API.md; `mobile-native` `core` `DecisionWindows.kt`, `SignedDecision.kt`, app `Account.kt`, `OutboxStore.kt`,
+  `ServerApprovals.kt`; tests `tests/test_decision_windows.py`, `tests/test_presence_gates.py`,
+  `tests/test_send_token.py`, `DecisionWindowsTest`. AI-assisted by Claude Code.
+
 ### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
 
 - **Decided (owner, 20 December 2026):** "ask them to time each build stage and lets optimize build process. as we're
@@ -12385,3 +14236,1200 @@ check themselves in keep their existing workflows.
 - **Where:** guides `docs/guides/operations-build-and-deploy.md` (Checks row) and
   `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
   `.github/workflows/check.yml`. AI-assisted by Claude Code.
+
+### The whole-site sheet's "Approve all" comes back; a check-out away from the site is approved on its own (P313, 20 December 2026)
+
+- **Decided (owner, 20 December 2026, on #225):** "agree", to proposal 1 with the condition "`review_entry` in a
+  batch refuses `checkout_outside_fence` (`review_one_by_one`, skipped), as it does for `outside_zones`, with a test.
+  The rule then lives on the server, not only in the app."
+- **What:** `approvals` also sends `checkout_outside_fence`. The app counts a row's warnings as known only when every
+  warning field the entry page reads is in the row; this was the last one missing, so every row counted as "warnings
+  not known" and "Approve all" never showed. `review_entry` called from `review_many` with `Approve` refuses an entry
+  with `checkout_outside_fence` with `review_one_by_one`, and the batch marks it `skipped`, exactly as for
+  `outside_zones` (P215). Rejecting in a batch and approving with `review` stay as before.
+- **Why:** a project manager approves 20 clean workers in one step instead of 20 one by one; a warned entry still
+  opens on its own page.
+- **App:** no change. `checkout_outside_fence` is already a warning field (SheetReview `WARNING_FIELDS`), so such a
+  row is never in "Approve all" and is listed one by one; a test checks that every warning field the app reads is in
+  `approvals`. Contract fingerprint renewed (additive) and added to every app contract set.
+- **Where:** `custom_hr/api.py` (`approvals`), `custom_hr/service.py` (`review_entry`, `review_many`),
+  `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
+  `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
+
+### No approval lost: busy is sent again, unknown answers are checked, a count-only reminder — P319 (owner and MD, 20 December 2026)
+
+- **Why:** an app-wide check (19 December 2026) found that a resent approval answered `busy` (another approver
+  deciding the same document at that moment) was dropped as a refusal; an answer that could not be read showed a
+  "Try again" button first; decisions waiting in the phone's outbox were forgotten once the app left the front.
+- **Decided (owner, #225, 20 December 2026: P319 = "no lost approvals", after the CallBudgetTest flake fix and after
+  P318, reviewed line by line; the MD the same day: "P318 to P322 ok"):**
+  - `busy` is never final: the same request with the same header is sent again by itself twice (2 s, then 4 s),
+    kept in the outbox before the first wait (from the first `busy` on, a stopped app loses nothing; the server does
+    one request ID once); in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
+    online only, never kept;
+  - a payment (a kind with 0 hours) still `busy` after the tries is not kept and says "Someone else is deciding this
+    right now. Try again in a minute." (the owner's wording, review of #481), never the "needs signal" words; its page
+    is read again and the person decides again there; it is never sent again by itself;
+  - on a page that could not keep a `busy` decision (`ServerInbox.kt` attendance entry, `TeamDecisionPage.kt` team
+    request, `SheetScreen.kt` whole sheet, `ServerApprovals.kt` the other approvals), the page sends the same request
+    again by itself at the app's passes (same ID and header, no new fingerprint), never a "Try again" first (MD,
+    9 December 2026: never ask the worker to tap again). Nothing is kept then, so it says "Keep this page open". The
+    corrected copy of a document and the sign-up checks keep their own words with "Try again";
+  - small additions in P319's spirit: SD18, a kept decision that someone else decided first (`decided`,
+    `already_decided`) is told by its document, from its own arguments: "Not accepted: Leave Application HR-LAP-0042
+    was already decided by someone else."; G5, an unknown result is checked with `request_status` by
+    itself, "Try again" only when the server never got it or its first answer cannot be read either: on the other
+    approvals page an answer that cannot be read (a
+    lost answer and `in_progress` keep "Try again" there); on the attendance, team request and whole sheet pages a lost
+    answer, a server failure and `in_progress`;
+  - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
+    document, name or amount), once more when a network returns if there was none when the entry was made, and once for
+    each decision 2 hours before its window ends (each run plans the next one), also for a decision kept only after the
+    person left the app; planned as soon as a decision is kept, so a crash in front does not lose it; it sounds only from
+    07:00 to 21:00 (new in the app, an open question to the owner, not decided; the same hours as the server's day window for reminders): one that would fall at
+    night comes at 20:00 the evening before (an hour before 21:00, since an idle phone may run it late), or at 07:00 when
+    that has passed and the window is still open; one already due (a window of 2 hours or less) comes 15 minutes later,
+    never as the person leaves; the count on the entry follows while the app is away: a decision whose own window ended
+    leaves it by a silent job at that moment (an idle phone may run it some time later), and when all ended the entry
+    says "1 decision ran out of time. Open the app to see if you must decide again." (the phone cannot tell while locked
+    whether a lost answer had carried it out; the opened app asks and says it); it stays when a sign-in ends but the
+    decisions stay on the phone, and goes when they are erased; the app still sends them only while open (SD10);
+    "Approval saved on the phone. It sends by itself while the app is open." The 2 hours and the day's hours are fixed
+    in code here; making the 2 hours an admin setting is on the weekly list. **Open question to the owner:** are 07:00 to
+    21:00 the right hours for the app, and should they become an admin setting too (our suggestion: yes, together);
+  - a kept whole sheet is told by its results per entry (`review_many` answers 200 also when it left entries out,
+    P332): "Approval sent." only when every entry was approved, else how many were not (in the owner's words of 23 December
+    2026, P315: "Sent. 1 worker was not changed. Read the sheet again."); a lost sheet answer that had
+    arrived shows its line per entry on the page, read from `request_status`;
+  - of these pages, today's server answers `busy` only to the other approvals (`approval_decide`); on the attendance,
+    team request and sheet pages it is preparation;
+  - after a sign-out nothing of this goes on: once it is asked for, no further try of a decision leaves, also not under a
+    sign-in that began meanwhile; a try already on its way may still reach the server, but whatever its end the decision
+    is not kept on the phone again (nor when the account was refused and its unsent work erased); and from the tap to the
+    end of the wipe (P323) no entry is shown and one already shown goes. When only the server ended the sign-in the
+    decision stays, also after a 401 with a code, and goes once the same person signs in again, if its time is not over.
+- **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
+  P311, the send-only job (it never sends a decision).
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP
+  `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SignedDecision.kt` (SD17 to SD19),
+  `Outbox.kt`, `Inbox.kt`, `OtherApprovals.kt`; app `Account.kt`, `DecisionReminder.kt`, `Decisions.kt`,
+  `ServerApprovals.kt`, `ServerInbox.kt`, `TeamDecisionPage.kt`, `SheetScreen.kt`; README. AI-assisted by Claude Code.
+
+### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
+  the owner's agent's text change (the sentence carries the next step), recipients the HR Heads and that site's HR
+  Execs, nothing after that day's payroll, and option B (an information list in the app's Inbox).
+- **What:** when a `Supervisor` cause given with Reject closes the exception at once, the people who may still record
+  that worked day (the HR Heads and the site's HR Execs whom `allows_hr_attendance` lets record it) get one silent notice: bell,
+  Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
+  closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
+  admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the
+  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing.
+  The app's Inbox shows "For my information" under "Waiting for me" (`team_tasks.inbox.items`): such notices of one
+  day fold into one row ("3 rejected days were closed as the supervisor's mistake. Record the days the workers
+  worked, before payroll."), one opens its attendance problem ("Open the problem"); opening or "Mark all as read"
+  marks them read (`team_tasks.inbox.read`).
+- **Small fix outside P325, in the same change:** reading a notification in the Inbox (`team_tasks.inbox.read`) also
+  reads the person's `inform` records about that thing, so no 4-hour notice mail follows a notice already read. This
+  also fixes the project manager change notice, which had the same gap.
+- **Two sites, one day (owner, 22 December 2026, #225):** "fix it now, in #484, as your PR body proposes. Pass the
+  exception from record_day, and accept any matching exception in the Desk guard. Add a test with two sites'
+  exceptions on one day." `allows_hr_attendance` no longer takes the worker's first open exception of the day: the Desk
+  guard accepts any matching one, and `record_day` (and the notice) ask about their own exception only, so one site's
+  open problem never keeps another site's HR Exec from being told and from recording.
+- **Nobody records a day they marked (review of #484, 22 December 2026):** "refuse a person who captured or verified
+  any of that worker's entries on that day, whichever exception they use". `hr_attendance_refusal`, the one rule behind
+  `record_day`, the Desk guard, `can_record_day` and the notice, reads that worker's entries of that day at every site
+  and refuses their capturer and verifier with the code and the words of the entry's own review (`own_record`). The
+  people the exception itself names stay refused with `not_allowed`. An HR Head, or another HR Exec of the site, who
+  marked and verified nothing for that worker that day records it. Not covered: closing an exception (it creates no
+  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  saved is covered since the entry below.
+- **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
+- **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
+  `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
+  `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
+  `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
+  AI-assisted by Claude Code.
+
+### Attendance drafts, a Half Day with a leave type, and a rejected entry sent again (P325 follow-up, 22 December 2026)
+
+- **Decided (owner's agent, 22 December 2026, on #484):** "yes, all three, in one follow-up PR. They are gaps against
+  rules already agreed: one person doesn't record their own mark, and a rejection is final."
+- **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
+  or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
+  worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below; closed the same day: only under an
+  approved leave, see "On Leave without an approved leave"). Payroll keeps its own refusal at
+  the submit (`payroll_done`).
+- **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
+  the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
+  refuses a draft (`attendance_not_submitted`, the code and sentence `record_day` had) in the app's review, the Desk
+  form and `record_day`. It is asked at every review, so a problem a draft was linked to before this change is not
+  closed until HR submits the draft, or the link is replaced or removed. Drafts already left behind (linked to a
+  closed problem, or of a field worker with no problem HR may still record) are listed by two read-only queries in the
+  guide's release checks, run before the deploy on the old version, which still lets HR submit them.
+- **Half Day with a leave type:** Frappe HR does not stop it. HRMS v16.60.2 (`hrms/hr/doctype/attendance/attendance.py`,
+  `check_leave_record`, lines 197 to 206) only shows "No leave record found" and saves it. A Half Day is therefore a
+  leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
+  asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
+  an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854). Closed the same day: see "On Leave
+  without an approved leave" below.
+- **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
+  back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
+- **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
+- **Where:** guide `docs/guides/field-attendance.md`, SOPs `docs/sop/attendance-exception-review.md` and
+  `docs/sop/attendance-approval.md`; `custom_hr/guards.py` (`leave_day`, `validate_attendance`,
+  `before_submit_attendance`), `custom_hr/service.py` (`submit_entry`),
+  `custom_hr/exception_rules.py` (`correction`), `custom_hr/API.md`, `deployment/promotion-map.json`, register HRMS-3;
+  tests in `tests/test_custom_hr_exception.py` (`DeskDrafts`, `SentAgain`, `AttendanceAfterRejection`). No contract change. AI-assisted by Claude Code.
+
+### The other half of a submitted Half Day follows the two rules too (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go as recommended": the own-mark rule and the payroll rule also guard
+  `half_day_status` on a submitted Half Day, through both HRMS's attendance tool and an approved attendance request.
+- **Why:** the other half decides half a day's pay, and HRMS writes it past the checks of a save. The attendance tool sets
+  it with one UPDATE for everybody chosen (HRMS v16.60.2, `employee_attendance_tool.py`, lines 239 to 249), which runs no
+  document hook at all. An approved attendance request uses `db_set` (`attendance_request.py`, lines 244 to 246), which
+  runs no `validate`, only `before_change`.
+- **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
+  that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
+  leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
+  is not affected. The tool asks nothing where the value stays the same, though HRMS still writes the shift, late entry,
+  early exit and `modify_half_day_status` it was sent.
+- **Made again by hand (review):** a Half Day of approved leave was outside the Desk guard, so it could be cancelled and
+  made again with the other half Present. Who creates or submits it, or changes a draft's day or halves, is now asked the
+  two rules too. Only the day a leave approval makes itself stays free: HRMS saves it with `ignore_validate`
+  (`leave_application.py`, lines 348 to 350).
+- **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
+  whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
+  first, so nobody else learns whose payroll is done.
+- **A request for the full day over a Half Day (owner, 22 December 2026, "go"; #225):** closed too. HRMS then changes the
+  day's `status` (Half Day to Present or Work From Home; `attendance_request.py`, lines 222 to 225) with the same `db_set`,
+  and the same check asks both rules. A request over a day that is no Half Day (Absent to Present) is not asked here.
+- **Later (Sunday list, not built):** the payroll rule for office staff in the tool, HR's own day in the tool, and "Mark
+  Attendance" on a Shift Type.
+- **An attendance request:** a refusal undoes the whole approval; the request stays a draft. For signed-in people two parts were
+  already closed by the request's own rules (`hr_requests.submit_rules`): a current field worker's request, and any day
+  whose payroll is done. New here: a day marked by the approver for someone who is no field worker any more, and
+  the same rules for the Administrator, whom those rules leave out.
+- **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
+  that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Every use goes through our call:** in HRMS's whole source only its own test module imports `mark_employee_attendance`
+  besides; a request can name the function there too, so both names are replaced (second review).
+- **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
+  successfully"); a database trigger (not a supported extension point).
+- **Where:** `custom_hr/guards.py` (`_day_refusal`, `validate_attendance`,
+  `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
+  `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
+  `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
+### On Leave without an approved leave is asked like any other day (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go": an On Leave day is free of the own-mark and payroll checks only
+  when an approved leave application covers that day; otherwise both apply. Also confirmed: the stricter check at the
+  submit of a draft stays, with its one-time read-only check in the guide and the release steps.
+- **Why:** HRMS v16.60.2 only shows a message for On Leave without a leave (`attendance.py`, lines 197 to 206), and a paid
+  leave type then pays the day.
+- **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
+  A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too
+  (confirmed by the owner, 22 December 2026, on #225). Where there is none, HR reads the agreed sentence "No approved
+  leave covers this day. Apply for the leave and have it approved: the day's attendance is then made by itself."
+- **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
+- **Release step:** the guide's second read-only query now lists such On Leave drafts too.
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`DeskDrafts`). No contract change. AI-assisted by Claude Code.
+
+### Cancelling a submitted day by hand follows the own-mark and payroll rules (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "go": close the hand cancellation of a submitted day now; the own-mark
+  and payroll checks apply to cancelling too. The sentence for the own mark, agreed the same day: "You marked or checked
+  this worker on that day, so you cannot cancel the day yourself. Ask another HR person to cancel it."
+- **What:** `guards.before_cancel_attendance` asks both rules for every submitted Attendance: who captured or verified
+  the worker that day does not cancel it, and nobody cancels a field worker's day a submitted salary slip covers. The
+  stored day decides, not the values sent with the cancel. In the list's bulk cancel each day is asked on its own:
+  the others are cancelled, and Frappe names the refused ones as failed.
+- **Goes on as before, because nobody cancels the day by hand:** a leave approved over a holiday (HRMS v16.60.2,
+  `leave_application.py`, lines 308 to 311, with `ignore_permissions`); the cancel of an attendance request
+  (`attendance_request.py`, `on_cancel`), only while that request is being cancelled; the Desk's Cancel All of the
+  request or leave that made the day (Frappe v16.63.1 cancels that last, in the same transaction;
+  `notifications/entry_points.py` names it to the guard), only when it is submitted: Frappe skips any other root; and
+  the cancel of a leave, which HRMS writes with `frappe.db.set_value`. The request or leave must be the same worker's and
+  cover the day.
+- **The request or leave a day names is never set by hand** (`guards.before_validate_attendance`), since it decides the
+  above. HRMS's own request, leave approval and leave check still set it; an amended copy keeps what the cancelled day had.
+  A draft or an amended copy moved to another worker or date loses both, at every save: they were about the other day.
+- **A cancel changes nothing of whose and which days it is about** (`hr_requests.cancelled_as_stored`, for everybody):
+  Attendance Request, Compensatory Leave Request and Leave Application. Frappe stores the values sent with a cancel before
+  `on_cancel`, where HRMS looks up the days by them, so a changed worker or date cancelled another day.
+- **The phone's correction of an office person's day** (`hr_attendance_correct`) cancels the day first, so the own-mark
+  rule holds there too: the call can now also answer `own_record` for who marked the person at a site that day.
+- **A day made by an approved field entry** is still refused to everybody, as before. So the rule of 1 December 2026 (HR
+  cancels an approved day that was wrong) cannot be followed for such a day today; the SOP now says so.
+- **Where:** `custom_hr/guards.py`, `custom_hr/hr_requests.py`, `notifications/entry_points.py`, guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
+  arguments or answers changed. AI-assisted by Claude Code.
+
+### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
+  the ticket's own signed time, a small clock allowance and tests at 23 h 59 min and 24 h 1 min.
+- **Why:** a thin-client ticket was checked for its signature and its shape but never for its age, so a very old ticket
+  could still add session rows (a deleted row is written again from the ticket) and LocalSend records for its person.
+- **What:** `rules.read_ticket` (used by `event` and the LocalSend `report`) refuses a ticket whose signed time `t` is
+  more than `ticket_max_hours` before the server's clock (`tc_old_ticket`, 403) or more than 5 minutes after it
+  (`TICKET_FUTURE_SECONDS`), and a ticket without a signed whole-number time (`tc_bad_ticket`; no grace for an older
+  format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
+  caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
+  1 to 24 (an admin may shorten it, never lengthen it; owner's review on #467), stored at the next migrate like the others.
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+  sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
+- **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
+  renew the ticket during a session (more change on the thin client; not needed for the decision).
+- **Where:** `thinclient_sessions/rules.py`, `api.py`, `localsend_api.py`, `README.md`; the settings doctype; guides
+  `docs/guides/thin-client-personal.md` and `docs/guides/desk-portal.md`; tests in
+  `tests/test_thinclient_sessions.py`. AI-assisted by Claude Code.
+
+### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
+
+- **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
+  the test VM and the other VMs until old snapshots were deleted.
+- **Why:** TrueNAS's own capacity alert mailed only the NAS's own admin user; nothing reached the admin's alert
+  inbox. The guests had discard available, but Ubuntu's `fstrim.timer` ran weekly at a random time, so the nightly
+  snapshots kept blocks the guests had already deleted.
+- **Decision:**
+  - **A pool-space check reports to the alert inbox** (key `storage-pool`): `integrations/monitoring/truenas_pool_probe.py`,
+    every five minutes from the test VM, through the alert sender. It reads `pool.query` with the upstream watch's
+    read-only NAS key (P130) and the same pinned websocket client (`tools/truenas_versions.py`). A warning at 80%
+    used, critical at 90%: defaults in the probe, settable in `/etc/cloud-monitoring/storage-pools.json` (warning 50
+    to 95, critical above the warning and at most 98). A check that cannot run (no key, NAS unreachable) is a warning.
+  - **TrueNAS's own capacity alert and its mail stay on as the backup:** the check runs in a VM on the pool it
+    watches, so a full pool pauses the check too.
+  - **TRIM daily at 01:30 in every VM guest on the NAS,** before TrueNAS's 02:00 snapshots, with a drop-in for the
+    distribution's `fstrim.timer` (`deployment/vm-guest/fstrim.timer.d/`). Replaces the weekly default.
+- **Alternatives:** read the pools over SSH as the NAS admin (it would put an administrator credential on the test VM); rely on
+  TrueNAS's mail only (it never reached the inbox); run the check on production (it would hold a NAS key on
+  production; the test VM already holds the read-only one); online discard (`discard` mount option) instead of a
+  daily `fstrim` (a cost on every delete, and the daily run already lands before the snapshot).
+- **Where:** `integrations/monitoring/truenas_pool_probe.py`, `cloud-storage-pool-monitor.service`/`.timer`,
+  `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
+  `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
+  `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### The QR computer sign-in is a per-build switch: on in test builds, refused in production (P322, 20 December 2026)
+
+- **Decided (the owner's agent's K11 review of the QR route, 17 December 2026):** a per-build switch instead of a
+  hard-coded value, a negative handshake test with an independent vector, and a QR code that does not ask for a
+  sign-in refused at scan time. Beyond those three, this change also opens the one-at-a-time gate again after a start
+  that fails. **Owner, 20 December 2026:** P322 is this switch, and switching it on in production stays the owner's
+  decision; "QR stays off in production until it works end to end on test". **The owner's agent's review of this
+  change (22 December 2026):** a build with the switch on must talk to the test site, and the sign-in itself checks
+  the switch too.
+- **What:** the Gradle property `erpQrRoute` (`on` or `off`, default `off`; anything else stops the build) sets
+  `BuildConfig.QR_ROUTE`, which `HybridRoute.ON` reads. A test build is made with `-PerpQrRoute=on`; `checkAll` runs
+  without it and the tests check the default is off. The production guard (RC5) refuses a release with it on, and
+  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its host
+  is `erpTestServer`'s) and, when `erpTestSignInHost` is set, `erpSignInHost` is that host; `checkProductionGuard`
+  runs those cases too. Limit: with no test sign-in host set, the build cannot tell the sign-in service apart; the
+  test site shares it. `HybridRun.start` itself refuses while the switch is off, not only the screen. H24: every kind
+  other than "ga" is refused when scanned (a code without a kind counts as a sign-in), before the relay or the advert:
+  "mc" (make a key) with its own sentence, any other kind as "not a sign-in code". A fault after the gate is entered
+  abandons the run, wipes the code and opens the gate. New tests: a computer without the QR code's private key never
+  gets a frame accepted; one fixed-key handshake vector from an independent Noise library (noiseprotocol 0.3.1), made
+  again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
+- **Why:** the test site needs a phone build with the route on to prove the QR sign-in end to end, while every
+  production build stays off.
+- **Server:** no change; the app contract and its fingerprint are unchanged.
+- **Where:** guide `docs/guides/sign-in.md` (P322 note under "Decided, not built (P82)"), SOP
+  `docs/sop/second-devices.md` (The rules); `mobile-native/README.md`; `mobile-native/app/build.gradle.kts`;
+  `app/hybrid/HybridRun.kt`, `core/hybrid/Hybrid.kt` and their tests. AI-assisted by Claude Code.
+
+### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
+  score is added to the phone's answer outside the trial site.
+- **What:** an online face check sent with an `attempt_id` is kept as a Field Face Attempt row (P155). A `match` row
+  now keeps the winning score (the matched worker's own entry in `candidates`, the number the app is shown); before,
+  it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
+  row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
+  (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
+- **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
+- **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
+  it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract
+  change.
+- **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
+  `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### The site's locale: India by default, for the ERP and the office editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible / give thousand separator in indian style (lakhs and crores, not in
+  millions) xx,xx,xx,xxx / add few more locale parameters specific to india / let all this captured and configured in
+  onlyoffice / as default"; then "yes, you build erp and onlyoffice".
+- **What:** one setting, `locale` on Desk Web Settings (System Manager), default India, choices India and United
+  Kingdom (refusal `locale_not_offered`). It sets:
+  - **ERP (System Settings):** date format dd-mm-yyyy (the pinned Frappe v16 offers no dd-MMM-yy; dd-mm-yyyy is the
+    nearest), number format `#,##,###.##` (and with it amounts in words in lakhs and crores), first day of the week
+    Monday; country India, currency INR and time zone Asia/Kolkata only when empty (a new time zone on a live site
+    would shift how stored times read). Time stays 24-hour (Frappe offers only 24-hour formats).
+  - **Only untouched values are written:** empty, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous
+    locale's value. An admin's own choice is kept. Applied once at install, once through a patch at the update that
+    brings it, and when the setting changes; never at every migrate, so a choice is not written again.
+  - **Our own pages and mails:** dates dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05", for every locale.
+  - **ONLYOFFICE:** `editorConfig.region` from the locale (India en-IN), carried Desk -> Drive -> the editor's start
+    page with the existing look and "mode?" messages; en-IN when Drive does not answer. Before, the region was empty
+    because oCIS never sends one, and the editor used the language's region (en-US: m/d/yyyy, groups of three).
+- **Not done, and why:** the financial year (April to March) lives in ERPNext's Fiscal Year records, made with the
+  company; the locale does not create company data. dd-MMM-yy in Frappe's own Desk and in ONLYOFFICE's default date
+  would need changes to their code; not done. (ONLYOFFICE's part changed the same day: see "India: a typed date
+  shows as dd-mmm-yy in the editor" below.) A file's own cell formats stay as saved. The phone app's own
+  `date_format` (Phone App Settings) is the colleague's to change.
+- **Alternatives:** a deployment-profile value for the editor's region only (an admin could not change it without a
+  deploy); patching ONLYOFFICE's code to force dd-MMM-yy (more upkeep at every upgrade).
+- **Where:** `portal/site_locale.py`, `portal/patches/locale_defaults.py`, Desk Web Settings, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/onlyoffice/editor-wopi.ejs`, `onboarding/respond.py` and our page
+  scripts; register FRAPPE-40 and OFFICE-10; guide `docs/guides/office-editor.md`; tests `tests/test_site_locale.py`.
+  AI-assisted by Claude Code.
+
+### A private sheet view only from the first filter or sort (P61 change, owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "yes" to the recommended change. Replaces P61's "every person is kept in
+  their own view" (owner, 23 November 2026) with "own view from the first filter or sort".
+- **What:** opening a spreadsheet or moving between sheets makes no view; a person who already has their own view on
+  the sheet is moved into it. The first filter or sort a person asks for outside their own view is held: their view
+  is made (or named), and the filter or sort is applied in it. Their filters still never reach other
+  people. ~~Their sorting never reaches other people~~ (replaced the same day: "Sorting is shared (ONLYOFFICE
+  limit), owner 22 December 2026"). When the view cannot be made within 20 seconds (another person has View manager open), the filter or sort
+  is not applied and the notice says "Your filter did not work just now. Try again." (owner, 22 December 2026, "as recommended";
+  ~~"Your filter or sort was not applied: your own view could not be made just now. Try again in a moment."~~). At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
+  person works in the normal view. The notice about working outside one's own view shows only after the person
+  filtered or sorted on that sheet.
+- **Why:** a view for every sheet anyone opened filled workbooks with views nobody used, showed ONLYOFFICE's Sheet
+  View tip on every first visit, and with a date filter on a sheet made the save fail (OFFICE-8) just by opening it.
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`makePrivateViewKeeper`, `FILTER_CALLS`, `makeViewNotice`),
+  register OFFICE-1, guide `docs/guides/office-editor.md`, tests `tests/test_onlyoffice_private_views.py`.
+  AI-assisted by Claude Code.
+
+### ONLYOFFICE's "Sheet View mode" tip is off for everyone (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "when we open a file first time in editor, it shows a dialogue on private
+  views and it repeats if not clicked on it. if possible make this goaway. we dont need it first time neither want
+  it to annoy users"; then "yes" to the recommended fix.
+- **What:** the editor's start page sets ONLYOFFICE's own switch for that tip (`sse-hide-sheet-view-tip`, the one its
+  ✕ sets for a visit) before the person's view is entered, so the tip never shows. Nothing else of the editor's
+  messages changes.
+- **Alternatives:** hide the tip with CSS (it would still take the focus); keep it and set it once per browser
+  (it would still show to everyone once).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs`, register OFFICE-1, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_editor.py`. AI-assisted by Claude Code.
+
+### Drive's recent files: names only, no time (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "the time is showing against recent file list. i didn't ask for this.";
+  then "yes" to the recommended fix.
+- **What:** the Recent list in Drive's left pane (P268) shows each file's name only. The time it changed still orders
+  the list (newest first) and the search; it is no longer shown. Replaces P268's "each with name and time"
+  (20 December 2026), which the owner's table had not asked for.
+- **Also:** Drive's page script gets a new name, `workspace-20261222-erp.js`, so browsers load the changed script
+  (this change and the locale region of the same day).
+- **Where:** `integrations/drive/workspace.js` (block P268), `integrations/drive/config/web-with-picker.json`, guide
+  `docs/guides/drive-and-work-photos.md`, register (Drive), tests `tests/test_drive_recent.py`. AI-assisted by Claude
+  Code.
+
+### India: a typed date shows as dd-mmm-yy in the editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "i want dd-mmm-yy to be default date format in spreadsheet", then "go, add
+  22-Dec-26 to this release". Replaces, for the editor, the locale entry's "dd-MMM-yy ... in ONLYOFFICE's default date
+  would need changes to their code; not done" (same day).
+- **What:** with the India region (en-IN), a date typed into a cell as numbers (22-12-26, 22/12/2026, 2026-12-22)
+  is stored as a date and shown as 22-Dec-26 (`dd-mmm-yy`); 22-Dec-26 typed with the month name shows the same.
+  `dd-mmm-yy` is first in English (India)'s own list of date formats. Day first stays: 05-01-27 is 5 January 2027.
+  Other regions are unchanged.
+- **What stays, and why:** ONLYOFFICE's "short date" for India stays dd-mm-yyyy. It is also the text shown while
+  editing a date (the formula bar) and the format of TODAY(), DATE() and Excel's built-in short-date cells. Making it
+  dd-mmm-yy would show two-digit years while editing, so retyping a 2045 date would turn it into 1945, and files
+  would carry it as Excel's "system short date". A TODAY() cell therefore shows 22-12-2026 unless formatted.
+  A cell or column already formatted in a file keeps its format.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` changes two statements of ONLYOFFICE's built spreadsheet script at
+  the editor's start, only when each is found exactly once; otherwise it logs "NOT applied (register OFFICE-11)" and
+  the editor starts unpatched. It now also writes the compressed copy browsers receive (`sdk-all.js.gz`) again when it
+  no longer matches, which a correction applied at a later start (OFFICE-8 too) otherwise missed.
+- **Alternatives:** change en-IN's short date (breaks editing of years, above); a deployment setting for the format
+  (ONLYOFFICE has none: the date given to typed text comes from its code).
+- **Where:** `integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-11, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_sdk_correction.py`. AI-assisted by Claude Code.
+
+### Desks: desk 2 from 16 GB, swap, a faster start, the PC's own touchpad, desk 2 plugged in later (P281, owner, 21 December 2026)
+
+- **What:** (1) an 8 GB PC is a host with desk 1 alone, desk 2 only from `host.second_desk_memory_gb` (16) as sold
+  (owner: "if 8gb, one desk and one buildvm with the desk priority rule, if 16gb, second desk is available"; "i dont
+  want the need for configuration chnage when i add more ram"); `host.min_memory_gb` stays 8, the host's own floor.
+  (2) The desks' memory split takes off what the PC already holds (its shared memory, and next to Windows the desks'
+  system copy). (3) On a PC that runs desks: compressed memory (`host.zram_percent`, 50) and a swap file on TC_DESKS
+  (`host.swap_gb`, 32: "keep swap at 32gb") encrypted with a new random key at every start; TC_DESKS is made 1 GB +
+  the swap when the free space holds it. (4) The desk's kernel line loses `live-media-timeout=30`: live-boot waited
+  that long before looking for the desk's system (the 32 s measured before a desk's log began). (5) The PC's own
+  touchpad goes whole to the desk with the PC's own keyboard (`virtio-input-host-pci`; "on lenovo v15 trackpad isn't
+  working"). (6) `host.min_monitors` 2 -> 1 and desk 2 follows its monitor to any free port, so it starts when a
+  monitor is plugged in later (owner: "it needs to be connected at startup? if yes, its not acceptable", then "yes" to
+  plugging in a monitor and pressing a key in place of a user-menu button).
+- **Replaces:** "we'll always have 8gb min. so give 2 desks and a builvm by default" (16 December 2026) for desk 2;
+  "desks only with ... two or more monitors connected at the start" (P281 iii/iv, 19 December 2026) for the monitors.
+- **Not in this change (owner's tables first):** ~~the Windows installer's desks room of 33 GB (its agreed texts say
+  1 GB), the text on a second monitor under 16 GB (`tchost.TEXT_NO_SECOND_DESK`, pending: nothing is shown), and the
+  plug-in flow's "no keyboard", "could not start" and "PC cannot run desks" texts (the agreed texts of 17-18 December
+  stay until then).~~ (done 22 December 2026: see "The texts of the next thin-client update" below.)
+- **Where:** `tchost.py`, `thinclient-host`, `thinclient-check-pc`, `tcsettings.py`; the module README's settings
+  table; guide `docs/guides/thin-clients.md` section 14.1; tests `tests/test_thinclient_desks_1221.py`. AI-assisted by
+  Claude Code.
+
+### Thin clients: the build VM never on laptops, by choice next to Windows, the PC kept on, memory following sign-in — P279, P251 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026):** "i) buildvm not available on laptops / ii) on desktops, it gives us choice
+  and if opted, it makes space / iii) its default on TC only systems subject to processor /memory compatibility
+  ofcourse / iv) when enabled, buildvm should always be available even before anyone signsin / v) suspend is set to off
+  on systems with buildvm enabled. only screen off."; then "At night, with nobody working, it isn't competing with
+  anyone", and "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB, measured first), and is stopped if
+  a person signs in mid-build"; "ok" to keeping it out of swap and zram.
+- **Replaces** the agreement of 16 December 2026 (the build VM only on thin clients installed on their own disk) with:
+  also on desktops next to Windows by choice, never on laptops; and the fixed memory ceiling (`builds.memory_percent`
+  from the VM's start) with one that follows sign-in.
+- **What:** the check refuses a laptop (the firmware's chassis type); next to Windows it finds the PC's disk from
+  `tc_data=` (as the desks do) and runs only where the Windows installer's question was answered yes (its mark
+  `build-vm` on TC_DATA; the installer leaves `-BuildVmGB`, 60 GB, unallocated for `TC_BUILD` and the removal deletes
+  it). A PC that offers the build VM never powers itself off (the screen still goes off). Nobody signed in and no
+  desks: the ceiling is the PC's memory less `builds.host_reserve_mb` (1792, provisional until measured on a real 8 GB
+  desktop); someone signs in: stopped if working, else the balloon gives memory back within
+  `builds.give_back_minutes` (3) or it is stopped. `MemorySwapMax=0` at every change.
+- **Not yet:** ~~the installer's question and its "no room" line are `TEXT_PENDING_OWNER` until the owner agrees them
+  as a table;~~ (agreed 22 December 2026, see below) the stick's own install and upgrade never shrink Windows and do
+  not ask.
+- **Where:** `tcbuildvm.py`, `thinclient-buildvm`, `tcpower.py`, `tcsettings.py`, `thinclient-buildvm-check.service`,
+  `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`; guide `docs/guides/thin-clients.md` (section
+  14); tests in `tests/test_thinclient_buildvm.py`. AI-assisted by Claude Code.
+
+### The texts of the next thin-client update: desks' room 33 GB, the build machine's question, a second monitor, the sign-in page (P281, P279, owner, 22 December 2026)
+
+- **Decided:** the owner agreed the screen tables of the next thin-client update on 22 December 2026 ("agree all eight
+  screens and option a"). Table 3 is option B (a short text on a second monitor, no mirrored picture, no new package);
+  Table 4 keeps the texts of 17 to 19 December ("Desk 2 could not start. The other desks keep working. Restart the PC,
+  or tell IT."); Decision 3 option a: only `install.cmd` takes the 33 GB and the 60 GB from Windows.
+- **What:** (1) the Windows installer's desks room is 33 GB (1 GB for the desks' disks + `-SwapGB` 32, as TC_DESKS'
+  `tchost.desks_part_mb` with `host.swap_gb`), asked only on a PC that can run desks (4 cores, virtualization on,
+  8 GB as sold), and at the same version too when the room is missing ("Done. Restart the PC: the desks are set up at
+  its next start."); (2) the build machine's 60 GB question after it, on desktops that pass the same checks, with its
+  "cannot give" and "Done" lines; at the same version only C: shrinks, once, the desks' room first; (3) a second
+  monitor: "A second desk needs 16 GB of memory in this PC. Ask IT." (a host under `host.second_desk_memory_gb`),
+  "This PC already runs all the desks it can." (a host at its most desks), "This PC can run one desk only." (a PC that
+  runs one desk directly, through a kiosk bar that gets the other monitors at run time); (4) the sign-in page, after
+  its one silent reload, shows "The sign-in page did not load. Check the network, then press Try again." with a "Try
+  again" button. No `TEXT_PENDING_OWNER` is left.
+- **Replaces:** the 1 GB desks texts agreed on 20 December 2026; "a second monitor shows the same picture" (21 December
+  2026, next-build list); "This PC already has version <v>: nothing to do." as the only answer at the same version;
+  the sign-in reload's "no text of its own" for a second failure.
+- **Memory compression (Decision 9):** with `zramctl` from `util-linux` (essential in Debian 13) and the tools already
+  in the image; no package added.
+- **Not tried on a real PC yet:** the installer's checks on real hardware (`Win32_Processor`, `Win32_PhysicalMemory`),
+  the kiosk's run-time `bar onedesk output` on sway 1.10, the sign-in page's text over a real failed load.
+- **Where:** `windows/install-thinclient.ps1`, `tchost.py`, `thinclient-host`, `sway/config`,
+  `consent-extension/signin-reload.js`; guide `docs/guides/thin-clients.md` (sections 14.1, 17, 18.4, 18.9, 20.4,
+  20.6); the module README; tests `tests/test_thinclient_desktop.py`, `tests/test_thinclient_desks_windows.py`,
+  `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_desks_1221.py`, `tests/test_thinclient_sway.py`,
+  `tests/test_thinclient_consent.py`. AI-assisted by Claude Code.
+
+### Thin clients: the hardware clock read as local time where Windows is present, and the time from our server (22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "detect and correct time to local in next update", after a laptop with the
+  thin client next to Windows stamped its reports about 5.5 hours ahead; the approach agreed 22 December 2026, with
+  "1=keep the clock left to the user icon" for the visible clock (that screen is not part of this change).
+- **What:** on a PC where Windows is present (a Microsoft reserved or Windows recovery partition, NTFS or BitLocker on
+  the PC's own disks), the thin client reads the hardware clock as local time (the image's time zone) and never writes
+  it: `/etc/adjtime` says `LOCAL` before systemd-timesyncd starts, which keeps the kernel from copying the time into the
+  hardware clock. On a PC with the thin client only, UTC as before. Then, at every start, the usual internet time; when
+  it has not arrived within `clock.server_wait_seconds` (default 30, 5 to 600, signed settings), the Date of an HTTPS
+  answer from our own server (settings file, Desk or updates address; certificate checked). No screen text.
+- **Why:** Windows keeps the hardware clock in local time and expects to find it so; reading it as UTC put the thin
+  client hours off, and writing UTC into it would put Windows off. Offices that block the internet time still reach
+  our server over HTTPS.
+- **Alternatives:** keeping the hardware clock in UTC and letting the thin client write it (Windows' clock would be
+  off after every thin-client start); chrony instead of systemd-timesyncd (a new tool for the same job; timesyncd
+  already never writes the clock in LOCAL mode); asking Windows to keep UTC (`RealTimeIsUniversal`, a change inside
+  Windows, not ours to make).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
+  `thinclient-clock-rtc.service`, `thinclient-clock-net.service`, `tcsettings.py`, `thinclient.py`, `thinclient-settings`,
+  `thinclient-support-report`, `customize.sh`; guide `docs/guides/thin-clients.md`, section 22; register
+  THINCLIENT-18; tests `tests/test_thinclient_clock.py`. AI-assisted by Claude Code.
+
+### Thin clients: the stick's start screen from power-on, and desk room made by the stick (owner, 21-22 December 2026)
+
+- **What:** (1) A stick shows "Starting the thin client… Press Space for the start menu" from the start-up image's
+  first step, through the image check, and reads the keyboard as soon as it is ready; the running system keeps it for
+  `boot_menu.stick_seconds` after the check, then shows "Starting the thin client…" until the next page. The image
+  check's own line goes to the log, no longer to the screen. (2) On a PC installed next to Windows before v1.13 that
+  can run desks but has no room for them, the stick's "Update the installed thin client from this stick", and its new
+  line "Set up desks on this PC" at the same version, make `TC_DESKS` (1 GB) from TC_DATA's last 1 GB (TC_DATA's
+  FAT32 made smaller in place, every file checked; the partition table changed last); Windows is untouched. New
+  setting `host.desk_room_margin_mb` (512, 256 to 2048).
+- **Why:** (1) owner, 21 December 2026, "ok" to the proposal after the Lenovo V15 G4's stick journal showed ~25 s of
+  blank screen and a 3 s window nobody could hit; replaces the 3 s window of 20 December 2026 (P330). (2) owner,
+  21 December 2026: "no. add this functionality to stick updates instead", then "A it is"; replaces "the desks' 1 GB
+  comes from free space or from shrinking Windows" (20 December 2026) for PCs without free space. Screens agreed
+  22 December 2026 ("agree all eight screens and option a": Tables 5 and 7, Decision 4). "Set up desks on this PC"
+  ends with its own texts (owner, 22 December 2026, "yes, agree all four texts"): "Done. The desks are set up at the
+  next restart. Press Enter to restart." or "Desks could not be set up on this PC; it runs one desk. Press Enter to
+  restart."; the update's path keeps Table 7's.
+- **Where:** `init-top/` and `init-bottom/thinclient-start-key`, `0031-thinclient-verify`, `thinclient-start-key`;
+  `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
+  `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
+  `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: a desktop whose vault file is missing makes it again, so saved Wi-Fi is kept (P203 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026: "read and build in this"):** PCs with the thin client next to Windows get a vault
+  again when they have none, so a saved Wi-Fi network survives a restart; for the next thin-client update.
+- **Cause found:** a laptop next to Windows had no vault at any start (its `wifi-start.log`: "vault not open, 0 saved
+  network(s) put back"). Both installers write `vault.img` on TC_DATA, but its `vault.img` had been moved off TC_DATA
+  by hand on 20 December 2026, and nothing made it again: `thinclient-tailnet`'s `vault_target` found no file and
+  `open_vault` returned "none" at every start. With "none" the node state and the enrolment were kept on TC_DATA in the
+  clear (the place meant for sticks made before the vault). No installer condition skipped it (free space, TPM, weak
+  PC and installer version all play no part in writing the file).
+- **What:** the start writes the missing file (64 MB of zeros, the installers' size, under a temporary name, renamed
+  when complete) and makes the vault in it as at a first start, only on an office desktop (`tc_route=desktop`), only
+  on its own TC_DATA (the partition the start menu names by ID, checked against what is mounted), never over an
+  existing file of that name, never on a weak PC without a TPM 2.0 (P227, unchanged: such a PC keeps no vault), never
+  on a trial start (a vault sealed to a trial that falls back would not open at the good start), and only with 64 MB
+  left free on TC_DATA afterwards. A node state and an enrolment kept on TC_DATA without a vault then move into the
+  vault, all or nothing, before the enrolment is read, and the copies on TC_DATA are overwritten with zeros and
+  removed: the PC keeps its approval and its company. A vault that already holds either is never overwritten.
+- **No screen text changes.** The PC shows the pages every PC shows; saved Wi-Fi networks start empty in the new vault
+  and are chosen once more.
+- **Not chosen:** making the file only in the installers (they already do; the gap was a file lost afterwards); a
+  vault partition next to Windows (needs unallocated room outside TC_DATA, which the laptop does not have, and a
+  partition change);
+  leaving the node state on TC_DATA and starting the vault empty (one more approval and company enrolment per PC, for
+  nothing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`vault_file_wanted`,
+  `make_vault_file`, `own_data_partition`, `move_plain_state`, `open_vault`, `cmd_prepare`); guide
+  `docs/guides/thin-clients.md` (section on the vault and the Wi-Fi); SOP `docs/sop/thin-client-image.md` ("Office
+  desktop without a stick", risks); tests `tests/test_thinclient_tailnet.py` (`DesktopVaultFile`). AI-assisted by
+  Claude Code.
+
+## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
+
+- **Decision (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again";
+  "setup win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off
+  time and switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say
+  1hr?"; screens agreed 22 December 2026, "agree all eight screens and option a", with the first name shown and no
+  sign-out button):** Win+L locks at once; the screen locks by itself after `lock.idle_minutes` (15, 1 to 120) without
+  input while someone is signed in; nobody signed in: Win+L does nothing. The lock shows the organization's logo,
+  "Locked. <first name> is signed in." and "Unlock"; only the same person's passkey unlocks. With no name known: "Locked."
+  and, for another person's passkey, "Only the person who is signed in can unlock this screen. To use this PC now,
+  restart it." (owner, 22 December 2026: "yes, agree all four texts"). The session ends after
+  `web.idle_minutes` without input, now 60 (was 15; range 5 to 240 kept). Screen off and power off unchanged. Each
+  desk locks on its own.
+- **How "same person" is checked:** the lock window (a second Chromium, empty profile in memory) runs the sign-in
+  service's own passkey flow and ends on its "who am I"; the root service takes that browser's cookies and asks the
+  sign-in service itself; its e-mail must equal the session's user (the business system's user, made from that e-mail at
+  sign-in), case ignored. Why this way: the business system's own sign-in from a second browser would end the person's
+  Desk (one second device at a time, P172), and a check inside the page could be changed by the page. The control pipe
+  is browser level only (Chromium refuses page access under the kiosk's DevTools policy; checked with Chromium 156).
+- **Never unlocked by a failure:** the lock window ending or missing, or the lock service restarting while locked, ends
+  the session (the kiosk starts again on the sign-in page). While locked, sway is on an empty workspace in a binding
+  mode with no acting binding, the lock is full screen over every monitor, and other services' sway commands leave out
+  focus, full screen and workspace switches.
+- **Phone-app unlock (Decision 2, owner, 22 December 2026: "build but dont apply until mobile app is ready"):** only the
+  thin-client hook, switched off (`lock.phone_unlock`, default false); its texts are not agreed
+  (`tclock.TEXT_PENDING_OWNER`); no server part.
+- **Alternatives considered:** the compositor's own lock protocol (ext-session-lock: the safest for showing nothing, but
+  its client cannot run the browser's passkey check); a lock drawn inside the kiosk browser by its extension (the page
+  and the Web window are other windows, and the lock would share the Desk's sign-in session).
+- **Where:** `thinclient-lock`, `tclock.py`, `pages/lock.html`, `thinclient-lock.service`, sway config, `tcwindow.py`,
+  the consent extension and helper (`tc-name`), `tcsettings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`
+  (section 25, "The session lock"); tests in `tests/test_thinclient_lock.py`. AI-assisted by Claude Code.
+
+### Every warned entry is approved on its own, checked on the server; every batch locks in one order (P332, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026):** M1 and M2 of the plan; the owner's agent agreed B1, B2, C1 (a), C3
+  and C4 on #225 (21 December 2026). Review on #477 (22 December 2026): permissions before the locks; the day check of a rejection's
+  exception keeps its locking read.
+- **What (M1):** `review_entry` in a batch Approve refuses an entry with any warning the app shows
+  (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
+  the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
+  gets "This entry has a warning: open it and approve it on its own." The skipped entry's answer adds `warnings`, the
+  field names. A batch Reject and the single `review` are unchanged. **Added (owner "go", 22 December 2026, #225; built with
+  P315):** a hand-mark photo with "No clear face" is such a warning too, so a batch approval of it is refused from any
+  caller, an older app included.
+- **What (M2):** `review_many` reads the entries once without a lock, checks who may review each (`may_review`, the
+  same check `review_entry` makes again under the lock), then locks the Employee rows of the entries this person may
+  review, sorted, before any insert (the HR Attendance naming series row stays locked to the end of the request), and
+  reviews the entries in (employee, entry) order. An entry this person may not review is refused as before and locks
+  nothing. The answer keeps the request's order.
+- **Isolation:** the test database runs REPEATABLE READ (read by the owner's agent, 22 December 2026). The day check
+  in `attendance_exception.record_day` stays a locking read (`for_update`): the Employee lock alone does not refresh
+  the snapshot; the locking read sees the newest committed row (see the allocation-limit and request-ID entries); a
+  rare gap-lock deadlock rolls one side back and the phone resends.
+- **App (C3):** for `review_one_by_one` the zone sentence shows only when `warnings` names outside every zone alone;
+  otherwise the existing "Approve this one on its own." An older app shows the zone sentence for any warned entry the
+  server refuses until it updates (accepted by the owner's agent).
+- **Where:** `custom_hr/service.py` (`review_many`, `may_review`, `review_entry`, `BATCH_WARNINGS`),
+  `custom_hr/API.md` ("review and review_many"), guide
+  `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
+  `SheetReviewTest.kt`. AI-assisted by Claude Code.
+
+### The automatic check-out locks as a batch does: the Employee row first, one entry at a time (P332 follow-up, 22 December 2026)
+
+- **Asked (owner's agent, 22 December 2026, after #477):** "the auto check-out job `close_due_entries`
+  (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
+  that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
+  first there too, in a later PR, or tell me why it can't deadlock."
+- **Agreed by both agents as a bug fix within P332** (owner and MD agreed P332, 21 December 2026). The owner's
+  agent, 22 December 2026: "agreed, as a P332 follow-up bug fix with no new behaviour for anyone", with three
+  conditions: a row whose entry changed between the read and the lock (already checked out by hand, or rejected) is
+  skipped, not written; one row's error never ends the job early; the test covers one row failing while the next row
+  is still written. All three hold: the re-check runs after both locks, a failing row is rolled back, logged and the
+  loop goes on, and the test fails the second of four rows, sees the third written and the fourth (checked out by
+  hand meanwhile) skipped.
+- **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
+  transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
+  entries. The two orders could form a cycle.
+- **What:** each due entry is closed in its own transaction: the entry's Employee row (`FOR UPDATE`, never refusing a
+  former employee, as `hr_writes._lock`), then the entry, the same re-check as before, the write, a commit. A row
+  that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
+  on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
+  order stay.
+- **From the review (22 December 2026):** an entry whose employee is no longer the one locked is skipped, as
+  `review_many` refuses it; the next run takes it with the right lock. A job timeout (rq's `JobTimeoutException`) is
+  not a row's error: the current row is rolled back and the job stops; the next run goes on with the rest. A failed
+  row's Error Log entry is committed at once, so the next row's rollback cannot remove it.
+- **Where:** guide `docs/guides/field-attendance.md` (section 4); `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
+  (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
+  `tests/test_request_ids.py` (scheduler only, never a request).
+
+### An interrupted sign-out wipe is finished at the next start (P323, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026, on #225):** P323 agreed, with the owner's two conditions: (1) the note is
+  on the phone's storage before the first wipe step; (2) the unfinished wipe is finished before any sign-in can resume
+  (the stored session, the QR or key sign-in, a background job).
+- **What:** `Account.wipe()` writes a note (`account-wipe`, `wipe-started`, `commit`) before its first step and
+  removes it after the last. The account's constructor and `ErpApp.onCreate` finish a noted wipe before anything uses
+  the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
+  that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
+  sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the file of the kept
+  copies and the opened files are deleted; if it is still refused, every step runs, nobody signs in on that run, and
+  the note is written after the steps, so the next start finishes the wipe. The kept copies are now wiped by deleting
+  their file (emptying it is a write, which a full phone refuses). An error in one part of the lock's forget no longer
+  keeps the app's sign-in key, the number-check receiver's key, the lock's file and the alerts from going. An error of
+  the machine itself still ends the process, after the app is locked.
+- **Left out (22 December 2026):** finding a due wipe at the start without its note, by "the account names a person and
+  the lock's key is gone". Ordinary phones look the same: signed in and closed before the key was made; the key erased
+  after five misses or a new fingerprint; the reason read and the new key not made yet; a screen lock removed. They
+  would be signed out and lose their sign-up request by mistake. A test holds that none of them starts a wipe.
+- **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
+  re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
+  again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
+  erased. The background send job (`SendJob.runOnce`) and the send wake (`AlertService`) send nothing while a wipe is
+  unfinished.
+- **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
+  chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button of the entry of 22 December 2026 below, the app's storage cleared in the phone's settings, or the
+  app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
+- **Together with P331's sign-out mark (22 December 2026, the owner's agent's four points for this merge):** both stay.
+  The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
+  stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
+  for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step; the mark stays in it
+  while an earlier step failed (the entry on the full storage below). A sign-out the app was
+  closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
+  files and their key count as the other keys do (`PhoneReports.forget`).
+- **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
+- **Known limits:** a wipe that fails at every start (a file or folder the app can never delete, say) keeps the phone
+  blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
+  December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
+  stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
+  deleted stays until another person signs in. Except when P331's mark is on the storage: the next start then runs the
+  wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
+  Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
+  the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
+  it by its name (in the change of the entry of 22 December 2026 below), because Android gives an empty list when its
+  key store cannot list (read in its source for 9, 11, 12 and 16). Only a key that has no record is found in the chip's
+  list alone; it signs nothing. A phone being registered for face work at the very moment of a wipe can make its new
+  face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this change); the next wipe takes
+  it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face files and the team's
+  marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private network's part of `Safe.wipe` throws, the
+  safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything
+  can use the account (condition 2), to be measured on a phone.
+- **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
+  AI-assisted by Claude Code.
+
+### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
+
+- **Decided (owner and MD, 22 December 2026, on #225):** the owner's "go" to item 5: "after 3 failed starts of the
+  sign-out wipe, show one button that erases all of our app's data and keys on that phone; the next person sets it up as
+  a new phone. Its text comes to the owner first." The MD's "ok", the same day, to "A yes or no on the erase button for a
+  stuck sign-out".
+- **What:** `Account.finishWipe`, which runs once per start of the app's process, counts a start whose wipe began and is
+  still unfinished (`wipe-failed-starts`, beside the note, removed with it in one write). From the third on, the page
+  `EraseActivity` comes in place of the app: one button, one question, then
+  `ActivityManager.clearApplicationUserData()`. The wipe is still tried at every start and in no other way changed,
+  except the order for the sign-in keys (below). The offer needs a due wipe, and while one is due nobody can be signed
+  in; no link, alert or intent leads to the page. The question is not kept over a restart, so an erase always takes two
+  taps. Texts in one place (`EraseWords`).
+- **Why Android's own call:** read in Android's source for 9 to 16 and its documentation: it stops the app, empties its
+  private and external storage (databases, files, settings), deletes its keys in the key store, cancels its jobs, alarms
+  and notifications and takes back its permissions. Nothing of ours has to work for it, which is the point here.
+- **What counts, decided while building and in the security review of 22 December 2026:** a start by an alert or a
+  background job counts, as the wipe really ran. The count is written before the wipe runs, so a start whose wipe never
+  came back (a key chip that does not answer has Android end the app) counts too; it goes only with a finished wipe. From
+  the fourth start on the wipe runs beside the app's start, which waits five seconds for it, and then the page comes even
+  while the wipe still hangs. The page therefore is a screen of its own and never asks for the account, which the hanging
+  wipe holds; should the wipe finish after all, the app opens as after any sign-out. If the storage refuses the count
+  twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
+  so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
+  P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
+  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew
+  (unless Android had lost the file in a refused write: the day then begins with that wipe, later and never sooner).
+  The file of the note is not asked then: a finished wipe leaves it empty, with the day of that earlier sign-out.
+- **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
+  running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
+  a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
+  reruns (the limit of 21 December).
+- **While the wipe is unfinished nothing is taken for the earlier person (security review of 22 December 2026):** a wipe
+  that hangs still has the lock's record, and from the fourth start on the app goes on beside it. So an alert, a
+  reminder, a new delivery address, a site crossing and a number check's text message ask for a due wipe first and do
+  nothing; the send job did already. A push that asks for a phone report (P331) finds nobody signed in.
+- **A sign-in key that stays keeps its record for the rerun (the owner's agent's re-review of the wipe, 22 December
+  2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
+  gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
+  came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before. The
+  same holds for a wipe whose note the storage refused before its steps (his review of the erase button, 22 December
+  2026): once the app is closed, nothing may hold a kept record back or run the wipe again. It is then not yet known
+  whether anything will, so the records also go first, and a rerun finds a key that stayed only in the chip's list, when
+  the note is written after the steps, when an earlier start's note is still there but this start's higher count could
+  not be written, and when the person comes back in the same run. In each the key has no record and signs nothing.
+- **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
+  server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
+  with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
+  earlier person's alerts, until that person registers another phone, somebody signs in on this phone at the same
+  delivery address, Google reports the address gone, or it was not seen for 90 days. The phone shows none of them, and
+  after the erase its copies and key are gone.
+- **Known limits:** Android reports a file it could not delete only to its own log, so the app cannot know; its keys are
+  deleted all the same, so what was sealed stays unreadable, but a plain file could remain. A key the chip does not
+  delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
+  choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
+  the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
+  counts, unless P331's mark is on the storage: the next start then counts. If the wipe ends the app from outside its own
+  code at every start (a crash in native code, or Android ending the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
+  app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
+  sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
+  take no tap while another app's window lies over them, a screen filter's too. After a refusal the button is gone while
+  that screen lives; the next one offers it again.
+- **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
+  `EraseScreen`), `EraseActivity.kt`, `MainActivity.kt`, `AlertCenter.kt`, `FenceWatch.kt`, `ReceiverInbox.kt`,
+  `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### A sign-out that a full storage stops says so (P323, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225, "go", point 7):** "This phone's storage is full. Free some space, then
+  come back to this app to finish signing out."
+- **Why:** when the storage refused the wipe's note, closing the app ends the tries, so "Close and open the app to finish
+  it." was wrong there. Coming back to the app runs the wipe again (the entry above).
+- **When:** only when the note could not be written, before nor after the wipe's steps, and less than 1 MB is free (the
+  limit below which Android itself calls the storage full). In every other case the sentence stays "Sign-out is not
+  finished. Close and open the app to finish it.": the note is on the storage, or it was refused for another reason.
+- **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
+  unfinished left "not finished" on the page after a later try had finished it.
+- **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December),
+  also when the app is opened again; except when the sign-out's mark (P331) is on the storage: the next start then
+  runs the wipe.
+- **With it, from the review of the erase button (22 December 2026):** the order for the sign-in keys when the note was
+  refused (the entry above), and the erase page's failure text comes only while the erase is still offered: a wipe that
+  finishes just as "Erase" is tapped is no refusal.
+- **From the review of the wipe merged with P331 (22 December 2026):** a sign-out's wipe with a failed step clears the
+  account's file but keeps the sign-out's mark in it. The next start then wipes again although the storage never took the
+  wipe's note, and says that the sign-out is done; before, it said nothing. Another person's wipe has no mark and stays
+  silent. No alert or reminder shows or rings from the tap on "Sign out" on, not only from the wipe on
+  (`AlertCenter.receive`, `remindDue`). The wipe and its sentence are one step, so a rerun that finishes in between is
+  never called unfinished. A write that throws counts as refused. If the file cannot be loaded at all, the start stops
+  at the read before it, as before.
+- **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
+  `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
+### The own-face hint: the person's own face on their phone for "Looks like you" — P349 (owner and MD, 19 and 21 December 2026)
+
+- **Why:** a person checking themselves in waits for the server's match to know whether the selfie will pass; a quick
+  hint on the phone saves a retake.
+- **Decided (the MD, 19 and 21 December 2026: "kept privately on the phone and never in backups"; the owner, 21
+  December 2026 on #225: "every phone that shows the hint downloads the face model once ... The server match stays
+  final"; the owner's agent, 21 December 2026: "`own_face` must refuse any call that doesn't come from the app's phone
+  sign-in"):**
+  - `custom_hr.face_api.own_face(version, consent_version)` (GET) answers the caller's own confirmed face only; it
+    takes no employee, so no other person's face can be asked for, and the caller's Employee counts only when its
+    user link counts (#391's stamp, `hr_writes.link_counts`; else no face, no offer, no model files). A waiting registration or a blocked face answers
+    `registered: false`.
+  - It answers only the phone app's own sign-in: our native app's checked token whose device is `phone`, and no
+    send-only token (`phone_app_only` otherwise). Chosen over the registered face phone (`face_download`'s
+    `device_id`) because most people who check themselves in have no registered face phone; the token's device is
+    set at the app's sign-in and is the one the request trace records. A cookie session's device is not taken.
+  - The phone keeps it sealed with its data key in the no-backup folder and wipes it wherever it wipes the face files
+    (sign-out, another person, deactivation, a key erase or new fingerprint, every emptying of the safe; for people with
+    face work also the server's wipe order), on a new
+    version, on `registered: false`, on a "no", when the sign-in ends by itself (refused, or too long unused; the yes
+    stays, so the same person's next sign-in fetches it again), and after `days_without_contact_wipe` of proven time; an
+    untrusted clock only locks it. The days are looked at when the app's process starts and whenever its screen
+    comes to the front (also locked, signed out, without signal or at "update needed"), when a start finds the offline
+    limit passed, at every start answer that lets the person in and at every use. An app that is never started looks at
+    nothing; its copy goes at its next start. At a sign-out the copy, its times, the yes and the role answer are parts of the wipe that
+    say whether they went: one that stays leaves the sign-out unfinished, and the next start runs the wipe again (P323).
+    "Remove my face from this phone" on My attendance takes the yes back: the yes first, then the copy, then the yes
+    once more if the storage refused it. Not finished (a full phone, a folder that cannot be deleted): an empty mark file
+    beside the copy holds it, nothing is fetched or asked while it stands, the row stays with one sentence, and the next
+    time the app starts or comes to the front finishes it. A face wipe with a part that stayed is done again the same way (an account switched off).
+    Known limit: a storage that refuses even an empty file holds the removal in the running app only. The hint never
+    refuses, delays or changes a check-in; nothing it decides is sent: a person without face work keeps the plain
+    camera and the model reads the given photo for the hint only.
+  - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
+    sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
+    model files are also listed for a person offered the hint (public model files only).
+  - `own_face` allows at most 30 calls an hour per person, fixed in code and not a setting (the owner's agent, 22
+    December 2026): a rate limit protecting the face service is a safety limit, not an operating choice.
+  - The phone drops its copy when the server's `model_id` differs from its own model (the owner's agent, 22 December
+    2026: "Numbers from two models must never be compared ... Drop it silently, show no hint until a new copy is made,
+    and treat it like 'Remove my face'"). The app names its model (`OwnFace.MODEL_ID`, equal to
+    `deployment/face-models.json`'s; a test keeps them equal). The usual path when the server changes its model: it
+    first answers `registered: false` (nobody is registered with the new model yet), so the copy goes and the yes stays;
+    once HR registered the person again, the phone notes that the yes met another model and shows no card. There is
+    then no asking, fetching or downloading until the app has a new model, the server a new sentence, or the person
+    signs in anew. Only a phone that still holds its copy when it hears of the other model (it missed the time without
+    a registration), or an updated app that finds a copy of its earlier model, drops the copy and the yes together: the
+    card asks once more. A new server model therefore needs an app version with that model for the hint to come back;
+    the check-in is not affected.
+- **The two sentences of a removal that is not finished (the owner, 23 December 2026: yes, #225 7982893996, C1):**
+  - the phone's storage is full: "Not removed yet. This phone is full. Free some space; the app then removes it by itself."
+  - any other reason: "Not removed yet. The app tries again when it is next opened."
+- **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
+  (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
+  `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP
+  `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.
+
+### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
+
+- **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"
+  (`docs/p-list/mobile.md`, P141). The owner's agent, 22 December 2026, on #225: a defect against that rule, to be fixed
+  now, as its own pull request.
+- **The defect:** the app's copies for reading without a connection (encrypted, b34) held every Cockpit figure, so an
+  amount such as "Paid this month" was stored on the phone and shown again without a connection.
+- **What:** a figure is kept only when it is certainly a count: the `function` in the `doc` the app sends, which is the
+  one ERPNext's `get_result` runs, is exactly "Count". Any other function, and one that is missing or cannot be read, is
+  never written. The card's `money` and `currency` are not used for this: the Desk sets a currency on counts too, and an
+  amount card may have none.
+- **Without a connection:** the amount's row says "Not read" with the app's existing sentence "No connection. This is
+  read live from the company system and is not kept on this phone." No new text.
+- **Already kept figures** go once, at the first reading after the updated app is opened and unlocked, before anything
+  kept is shown. An old copy does not say which card it was, so the counts go with the amounts and are kept again at
+  their next reading; the other kept copies stay (My team without signal needs them), and unsent work is in another
+  file. It is one write, all or none; if it fails it is tried again. The copies' list has a new name, which marks a
+  file as done, so there is no extra flag.
+- **Not chosen:** removing every kept copy once (simpler, but a supervisor who updates and goes straight to a site without
+  signal would have no team list).
+- **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
+- **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
+  `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### The phone runs at most 6 server calls at once; decisions and sign-ins have 2 of them (P333, 22 December 2026)
+
+- **Decided:** at most 6 of the app's server calls at once, fixed, as agreed with the owner (no setting, no text). Two
+  of the 6 are kept for decisions and sign-ins, as proposed in the owner's agent's review on #478 and taken in the same
+  pull request (developer, 22 December 2026). One exception stays as it was: the pages of the workers' face numbers
+  (`face_download`), one at a time and only on a phone with face work, have no total limit and run outside both pools,
+  so there can be a 7th call.
+- **What:** the phone app's ordinary server calls run on a pool of 4 threads; the others wait their turn in a queue and
+  are never refused, so no outbox send is lost. A decision (every signed decision method) and every step of a sign-in
+  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in, and the start call `bootstrap`
+  when it finishes a sign-in or follows an unlock) run on a lane of the other 2 threads, so they start at once even
+  when the 4 are full. So does the start call that reads why a write's token was refused, before its renewal: a signed
+  decision answered 401 has its whole path in the lane, so four transfers never push it past its signature's life (120 s
+  by default). A call's own limit (20 s a read, 60 s a save, 40 s a mail
+  request, a file by its size) starts when its turn comes; the wait for the turn has its own allowance (the call's
+  limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
+  The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
+  limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The first is every
+  start of the app: after a sign-in or an unlock, "Try again", the recovery's own tries and a re-read of stale settings.
+  Those after an unlock run one at a time; only the start that ends a sign-in can briefly overlap one of them. A
+  refused write asks one read. Each ends within 20 s, and a decision waits at least 60 s for its turn: it would lose it
+  only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+  read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
+  hold both threads of the lane.
+- **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone
+  calls to the server.
+- **Why:** before, there was no cap at all: a busy moment could start any number of connections at once on a field
+  phone. And without the lane, photo saves or file downloads could hold every thread for up to a minute (a file:
+  longer), so an approval or a token renewal behind them waited about 60 s and could fail with nothing sent.
+- **Residual risk:** a call can now take its own limit plus its wait, up to 2 minutes for a save (60 s wait + 60 s
+  limit) and 80 s for a read, when all 4 ordinary threads hold long calls. Ordinary saves and reads can still wait
+  behind four long file transfers; they then end as "no answer" and the outbox and screens try again by themselves.
+  Decisions and sign-ins wait only behind 2 others of their kind (another decision or a renewal: up to 60 s each).
+  A name lookup that hangs cannot be ended: its caller is answered at the limit, but the lookup keeps its thread of the
+  pool until the phone's system gives it up, so several at once can hold a pool or the lane for longer than the limits.
+  A server that trickles bytes can hold the face pages' own call for as long as it trickles; it takes no thread of the pools.
+- **Alternatives:** a pool of 2 of their own for file transfers (it leaves photo saves, which are ordinary saves with a
+  60 s limit, with the approvals, so a decision could still wait a minute behind them); a lane of 2 beside 6 ordinary
+  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect); the start call in the
+  lane by its name, every screen's own read with it (a decision could wait behind those reads).
+- **Where:** `mobile-native/app/.../HttpTransport.kt` (`CALLS`, `FIRST`, `ENDS`, `bounded`, `queueMs`), README "The connection";
+  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
+  limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Thin clients: Windows jobs, a restart into Windows for what only Windows can do, and back (owner, 21-22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "if you ever have to do install or something in booted os, can you automate
+  the process like booting into windows, doing what is necessary and rebooting back into TC?", then "yes" to the
+  proposal (a job note on TC_DATA, one restart into Windows, the existing task `ThinClientBootOrder` does the job and
+  restarts back; not for desks); 22 December 2026, "in this build. do it now".
+- **What:** on a PC with the thin client installed next to Windows (set up with `install.cmd`), the thin client looks
+  every 3 minutes whether the PC needs a job of a kind on a fixed list and whether Windows' task said it can do that
+  kind (`windows-jobs-ready.json` on TC_DATA). At a safe moment (nobody signed in, no input for
+  `update.windows_job_idle_minutes`, default 0 = off, 0 to 240, signed settings; nothing being written; not a
+  version on trial; never a host for desk VMs) it writes `windows-job.json` on TC_DATA, sets BootNext to Windows Boot
+  Manager and restarts. The task does that kind only, writes the result into the note, and, when nobody is signed in to
+  Windows, sets Windows' one-time start to the thin client and restarts. The next start logs the result to
+  `windows-job.log`, which the support report carries. No screen text of ours.
+- **The kinds built** (what our code needs Windows for today): `entry-name` (rename the firmware entry Windows manages
+  to "Thin Client"; the thin client leaves such entries alone, so an old name stayed until `install.cmd` ran again) and
+  `boot-order` (the thin client's entry not first; the task's own P305 step puts it first). No Secure Boot key,
+  firmware or driver job exists in our code, so none was built.
+- **No loop:** one job at a time; at most 2 restarts into Windows per job (no result, "failed", or still needed after
+  "done" each count as a try); then given up, logged and the support report sent at once; no job while it is given up
+  and still needed; a new job only 7 days after the last began; a note that cannot be read stops every job. Windows
+  refuses a kind not on its list and runs nothing from the note (the boot entry comes from its own record).
+- **Shipped off by default** (owner, 22 December 2026: "go, ship windows jobs off by default"): `update.windows_job_idle_minutes`
+  defaults to 0. The administrator switches it on in the signed settings (10 suggested) after one check on a real PC
+  with Windows: the firmware's one-time start (BootNext) into Windows and back, and BitLocker not asking for its
+  recovery key on that restart. While it is off, P258's "The PC never restarts by itself" holds unchanged.
+- **Changes an earlier rule for these jobs only, once switched on:** P258 (15 December 2026) says "the PC never restarts
+  by itself" for updates; that stays for updates. A Windows job restarts the PC by itself at the sign-in page as above.
+- **Why:** these jobs otherwise waited for someone to start Windows or run `install.cmd`; the restart happens only when
+  nobody uses the PC, and only kinds both sides know.
+- **Alternatives:** the thin client changing Windows-managed firmware entries itself (`efibootmgr`; set aside since
+  15 December 2026, tcfwentry: Windows keeps its own copy of them); a command line in the note (refused: anything that
+  can write TC_DATA could then run code as SYSTEM in Windows); a new Windows task for jobs (the existing one already
+  runs as SYSTEM at every start and reads TC_DATA).
+- **Known limit:** a PC set up before this version keeps its older task until `install.cmd` runs again; such a PC gets
+  no job (no ready note), so it is never left in Windows.
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcwinjob.py`, `rootfs/usr/local/sbin/thinclient-winjob`,
+  `thinclient-winjob.service` and `.timer`, `windows/boot-guard.ps1`, `thinclient-support-report`, `tcsettings.py`,
+  `customize.sh`; guide `docs/guides/thin-clients.md`, section 26; SOP `docs/sop/thin-client-image.md`; tests
+  `tests/test_thinclient_winjob.py`, `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: the 20261222 update built on the Debian snapshot of 21 December, for Chromium's security fix (owner, 22 December 2026)
+
+- **What:** the image of the next thin-client update and the test harness's virtual-PC tools image are built from the
+  Debian snapshot `20261221T000000Z` (was `20261216T000000Z`). The image's own snapshot is the private build profile's
+  `debian.snapshot` (moved there, SOP `docs/sop/thin-client-image.md` step 1); the harness's is `TC_SNAPSHOT`
+  (`testing/tclib.py`, `testing/thinclient-testing.env.example`, `testing/qemu-image.Dockerfile`).
+- **Why:** Debian's DSA-6723-1 (20 December 2026) ships `chromium` 156.0.8078.159-1~deb13u1 in trixie-security, with
+  26 CVEs fixed, three of them critical; the first build of this update had 156.0.8078.149-1~deb13u1 from the
+  16 December snapshot. The first snapshot.debian.org time with .159 in `debian-security` is `20261220T084516Z`; the
+  build takes `debian-security/<snapshot>` (`thinclient.py`, `sources`), so moving the snapshot is how the fix comes in.
+  Owner, 22 December 2026: "go, rebuild with the chromium fix".
+- **Where:** the files above; SOP `docs/sop/thin-client-image.md` (step 1: moving `debian.snapshot` for a security
+  fix); guide `docs/guides/thin-clients.md` sections 16 (the base made from the pinned Debian snapshot) and 17 (build
+  once: the round tests the one image that is released); the test round of the rebuilt version is recorded in the pull
+  request. AI-assisted by Claude Code.
+
+### Dates in the phone app read 22-Dec-26 by default (P363, 22 December 2026)
+
+- **Decided:** the owner, 22 December 2026: "force date format in dd-mmm-yy format as far as possible"; the MD,
+  22 December 2026: "ok" (the plan on #225).
+- **What:** `dd-MMM-yy` is a fifth choice of the setting `date_format` and its default, on the server and in the app,
+  first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
+  "22-Dec". A year outside 2000 to 2099 is written whole ("22-Dec-2126"), so a wrong century is seen. Month names are
+  a fixed list of English three-letter names in the app, never taken from language data (British English says "Sept").
+  The first line of Cockpit keeps the date in one piece (hyphens that do not break). The whole document of an approval
+  shows its Date and Datetime fields the same way (before: as stored, "2026-12-22"); a value that cannot be read is
+  shown as sent.
+- **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
+  like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
+  version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
+  wanted the old look on purpose cannot be told apart and sets it again. A settings version that cannot be read is
+  skipped and named in the error log, without what it holds: one bad row never stops a migrate.
+- **Unchanged:** amounts (already in the Indian grouping everywhere), times, month headings ("December 2026"), the
+  contract fingerprint (no call or record field changed). An app from before this change does not know the new value
+  and keeps showing "22 Dec 2026".
+- **Where:** `custom_hr/app_settings.py`, Phone App Settings, `custom_hr/patches/date_format_new_default.py`; app
+  `core/AppSettings.kt`, `core/Format.kt`, `core/ApprovalDocument.kt`, `TodayScreen.kt` (`unbrokenDate`); guide
+  `docs/guides/phone-app.md`; tests in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `ApprovalDocumentTest.kt`,
+  `AppSettingsTest.kt`. AI-assisted by Claude Code.
+
+### A skipped test in the Python suite or the app's checks fails them unless a short list names it (P312, 22 December 2026)
+
+- **Agreed (owner's agent, 22 December 2026, under P312):** "make a skip that isn't on a short, named allow-list fail
+  the job."
+- **Fact:** a skipped test left both jobs green. The `check` job skipped 37 of about 6,300 tests in a run of 22 December
+  2026 and gave only a number per file; the app's build skipped all 82 cases of the phone's face rules.
+- **What:** `tools/run_unit_tests.py` counts and names every skip. In CI a skip that is not in
+  `tests/allowed-skips.txt` (`test id | reason`) fails the run. The app has the same rule in `checkAll`
+  (`checkSkippedTests`, from the test reports, list `mobile-native/allowed-skips.txt`).
+- **A line that skips nothing any more** gets a warning on the run, not a failure: while GitHub changes its runner
+  image, two images run side by side, and a tool that one has and the other lacks would leave no list that passes.
+- **On a developer's computer** the Python skips are named and never fail: which tools and which system it has differs,
+  and CI's Linux is the one judge. The app's tests do not depend on the system, so its rule holds everywhere.
+- **The face rules' cases** now run in every build on made-up strangers (random numbers from a fixed seed, never a
+  face). The run on the real stranger numbers stays, needs the models folder, and is the app list's one line.
+- **Not covered:** the two sign-in invitation tests the `check` job runs on their own (`test_recovery_guard.py`,
+  `test_invitations.mjs`).
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
+  `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.
+
+### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
+
+- **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because
+  going into Settings is hard for people on site. The same day the owner agreed one card, once, on some makers' phones.
+- **Agreed on 22 December 2026:** the card's final wording, iQOO with Vivo, and the card also after "Allow".
+- **The pop-up:** on every phone, once, on the first open after sign-in, the app says "Allow the app to run in the
+  background, so approval alerts and check-ins arrive." and "OK" leads to Android's own question
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Where that does not open, the phone's settings page for the app opens instead.
+  Back, or a tap outside the line, opens Android's question too. After "Don't allow" nothing more opens (the card
+  below still comes on its makers' phones); the settings page is only for a phone without the pop-up. A phone where
+  Android already leaves the app alone is not asked.
+- **The card:** then, once, on Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO only, among Cockpit's cards:
+  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" (the filled main button) and
+  "Not now". Either one ends the card; the steps stay under Alerts and This phone. It comes after
+  "Allow" too: Android's question does not switch on the maker's Autostart, and an app cannot ask for that.
+- **Once per install:** what was asked is kept with the phone's display settings and stays at sign-out. The app never asks
+  again by itself; Alerts and This phone, "Background running", keep their button. If no settings page opens, the card
+  stays and says so.
+- **Never in the way:** one at a time, only on the first page itself, never over the check-in, an approval opened from an
+  alert, the lock or the sign-in.
+- **Replaces:** the choice of 2 December 2026 (b11) not to use Android's battery question. Its reason was Google Play's
+  rule, which allows it for few kinds of app; the app is installed from the company's own page. **Before the app is ever
+  published on Google Play, look at this again: Play may refuse the permission.**
+- **Known limit:** the card is part of Cockpit, so with the cockpit module switched off it is not shown; the pop-up still is.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `core/Alerts.kt` (`batteryStep`), `app/BatteryAsk.kt`,
+  `AlertsScreen.kt`, `AppFrame.kt`, `TodayScreen.kt`, `MainActivity.kt`, the manifest, their tests.
+  AI-assisted by Claude Code.
+
+### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P370, 23 December 2026)
+
+- **Decided (owner, 23 December 2026, "go", on #225, to the proposal of six silent cases found by reading the code):**
+  (1) the question before the sign-out names everything it would erase, also work it cannot read; the sign-out itself
+  does not change; (2) a line shows while kept work cannot be read; (3) after "account disabled" or "no access" the
+  phone is erased also when its work cannot be read, as the present rule says a deactivated person's data goes; (4) only
+  a row that cannot be read is skipped, never the whole list, and a site walk that cannot be read is asked about before
+  it is replaced. Reading the outbox item by item comes later, on its own. Not now: putting unreadable team marks aside
+  instead of deleting them.
+- **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
+  request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
+  many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
+  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
+  not named (P331's entry).
+- **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
+  readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
+  locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.
+- **An unreadable outbox at a deactivation** goes when the app is open, the team's waiting marks with the workers' photos
+  first; found while locked, at the next unlock, as before. It cannot be counted, so the person reads that work that
+  could not be read was erased.
+- **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
+  checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
+  meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
+- **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
+  request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
+  decision.
+- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
+- **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
+  `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
+  `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
+  AI-assisted by Claude Code.
+
+### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
+  at once when the app comes back to the front: "agreed". No new sentence, and the limit itself does not change.
+- **Before:** the wait of an open Chat or Mail page stands still while the phone sleeps, but the offline limit runs on.
+  When it ended then and the person came back before the app's own lock was due, the page could stay for the rest of its
+  wait, at most a minute.
+- **Now:** at the return the open page asks its gate before it is drawn again and hides when the limit has passed. A limit
+  that ends soon after the return is waited for anew. On opening a page nothing is added.
+- **No extra reading:** Mail does not read mail again at the return, and a reading under way is neither stopped nor
+  sent a second time. Chat does what it does every minute, once more: its look at the limit, and the word to the chat
+  library that the page is in front. When the limit has passed, Mail hides at the return also during a reading. When it
+  has not, the open mail and its place on the page stay.
+- **Which event:** `ON_START`. When the screen goes off, the system normally stops the page before it lets the phone
+  sleep, so a sleep is normally followed by `ON_START`; otherwise the old wait of at most a minute applies. `ON_START` also
+  comes before `ON_RESUME` (from reading Android's code; not measured on a phone).
+- **What can still be seen:** nothing old is expected, because the page is hidden before the first new picture is drawn. A
+  single picture of the old page cannot be ruled out on every phone.
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`OnReturn`, `ServerChatScreen`), `ServerMailScreen.kt`
+  (`ServerMailScreen`); guide `docs/guides/phone-app.md`; the eight tests that call `backInFront` in `ChatLinkTest`
+  and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
+
+- **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
+  repair in the next phone app build?": "yes". The repair as proposed there; two orders are tested on each page.
+- **Before:** the open Chat or Mail page asked its gate, then how long it is until the offline limit, and waited that
+  long, at most a minute. When the limit ended between the two, the answer was already "nothing to wait for", and the
+  page stayed as it was for up to one more minute.
+- **Now:** the page also asks how long before the gate (in Mail before the gate that follows the reading) and waits the
+  shorter of the two answers. A limit that ends before the gate's look is seen by the gate; one that ends after it was
+  already in the first answer. The page is asked again no later than before in any order, and the limit itself does not
+  change.
+- **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
+  already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
+  stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
+  stands still while the phone sleeps, but the offline limit runs on: closed by the entry of 24 December 2026, "Chat and
+  Mail look at the offline limit again when the app comes back to the front".
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
+  guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
+  `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### One calendar for every date in the phone app (P314, 20 December 2026)
+
+- **Decided:** the owner, 20 December 2026, on #225: "agree" to one calendar for every date, then "go" on its texts as
+  written.
+- **Why:** a date was moved one day at a time with two buttons, so a leave three weeks ahead took 21 taps, and nothing
+  showed the weekday, a holiday or a day already asked for.
+- **What:** a few one-tap choices ("Today", "Tomorrow", ...), then "Pick a day": a month calendar in a full-height sheet.
+  For several days the first and the last are tapped. Used for leave (one's own and by HR for someone), the half day,
+  the days of HR's requests for other people, the day HR marks, the period of leave days given, the end of a delegation
+  and a task's due date (new, moved, from chat). My HR's months are a row of months to tap. A day the server would
+  refuse cannot be tapped: a lock, a strike-through and a sentence say why. The server's own checks are unchanged.
+- **Our own grid, no library:** Material 3's date picker cut off the Sunday column and its header at double text size on
+  a 320 dp wide phone. Ours keeps each day at least 48 dp each way; below 336 dp of width a week stands in two rows.
+- **Half day:** picking new dates never moves the half day by itself; if it falls outside, the existing sentence asks
+  for it.
+- **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
+  `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
+  `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.

@@ -69,6 +69,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    the hourly job mails it once: one mail per person, by day only, never for a notice older than 2 days.
 6. **Phones:** each person has one phone. Registering a new phone removes the older one. A disabled user's phones
    are removed. Phones switched off, or not seen for 90 days, are deleted daily.
+   An alert that is tried again goes to the person's current phone, so a reinstall or a new phone between two tries
+   still gets it (P352). Registering a new phone tries the person's waiting alerts at once and tells the app how many
+   wait (a count only), and the app reads its Inbox again (P353).
 
 **Exceptions:**
 - **No phone:** one mail when the decision starts to wait, and no reminders.
@@ -79,7 +82,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   the mail goes then (or the workflow's own mail), and the record says `mail, phone not reached`; the phone is still
   reminded every 4 hours. The tries are kept in the database (**Mobile Push Send**), so a restart loses none.
 - **Google refuses the message** (400, 401, 403, 404) **or the key file is missing:** logged without the address,
-  never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone; a bare 404 or a 400 never
+  never tried again, and mail goes at once. Only Google's `UNREGISTERED` removes a phone, and only the phone whose
+  address was tried (P352: matched by the address's fingerprint, never a newer phone); a bare 404 or a 400 never
   does.
 - **A send job is lost** (a worker or Redis restart): the minute sweeps queue it again, once (the same job id, so
   never twice at a time). Still not sent after 60 minutes: the mail goes, and the phone is reminded from then on.
@@ -90,6 +94,46 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
   `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".
+- **Google's alert is lost altogether** (Google down, the phone's address replaced, the tries ran out) (P321): the key
+  phone asks "what waits for me" by itself every 15 minutes with the send-only token (count and marks only), also with
+  the app closed, and once more when Google reports it dropped this phone's messages. Something new without an alert
+  rings once: "2 waiting for you" (count only, no name, amount or number); the check never rings again for the same thing
+  until its removal came and it waits anew, and a late Google alert for it is shown quietly. Approve pressed on a
+  computer ("Sent to your phone", P183) always rings, also for something already listed. **A "Several approvals" alert
+  (P183) may be followed by one more ring from the check:** that alert does not say which documents it stands for, so a
+  document whose own alert was lost rings once all the same (one ring too many rather than a silent approval).
+  A document's next step (decided by someone else, now waiting for the same person again) rings as a new alert, also when
+  the first step's alert and its removal were both lost. The phone tells the two apart by the server's time: with each
+  thing listed it keeps when the check first read it (the answer's `Date`, in the site's time zone, never the phone's
+  clock) or, after Inbox was read, since when that row waits; an alert made later is a new step and rings. When that time
+  is not known (after an update of the app, no usable `Date`, no time zone), the alert rings: one ring too many rather
+  than a silent approval. For the same reason something made in the very second of the check, or while its call was under
+  way, may ring twice.
+  **Known gap, for one document that waits for the same person at two steps:** the check reads marks only, and both steps
+  have the same one. When the first step's removal **and** the next step's own alert are both lost, the check cannot tell
+  that a new step waits and stays quiet until Inbox is read or the server's reminder rings. (The same when Approve was
+  pressed on a computer: a removal of the older record is then ignored until Inbox is read.) A site time zone whose clock
+  steps back (daylight saving), or that was changed while the app was not opened, can hide a next step made within that
+  shift.
+  An alert from Google that arrives while the app's alerts are switched off is kept in the list and not rung later.
+  **The check does not run** while the app is open (its Inbox shows what waits), signed out, without the app's lock key,
+  and in two cases that need the person to open the app: **not opened online for longer than the offline hours**
+  (`offline_lock_hours`, 12 by default), and **not opened with the fingerprint for the token's idle limit**
+  (`send_key_idle_days`, 3 days by default), when the server refuses the token and the phone drops it. Both start again
+  at the next online opening. Something new found while the app was just opened, or while its alerts are switched off, is
+  not counted as seen: a later check rings for it unless Inbox was read. "Remove all alerts" on the
+  Alerts screen also forgets the last list read, so the next check rings once more for everything still waiting
+  (accepted). Phones with the app force-stopped, or with the maker's battery saving
+  on ("deep sleeping", autostart off), get neither until the app is opened: set the app's battery to Unrestricted (the
+  Alerts screen shows how per maker). To stop every phone's check: take `notifications.api.waiting` out of
+  `send_token.CALLS`; each phone stops at its next start. The gateway lets the token through only on route
+  `cloud-native-send-token` (`deployment/config/proxy/cloud-native-clients.yaml`): exactly the paths of
+  `send_token.CALLS` except the number check's receiver calls (P184 keeps the number check off the proxy), with the token header and without `Authorization`, a cookie or `cmd`; a call added to `CALLS`
+  needs the same path there (a test keeps them equal). Without the route a token request is sent to the sign-in page.
+  The route has no rate limit; each request costs one database lookup of the token (`send_token.authenticate`). At
+  15 minutes per key phone that is small; add a per-token limit at the gateway as a follow-up if load shows up. Release
+  order: the route goes on the production proxy before, or together with, the app build (`deployment/promotion-map.json`,
+  P321). The wait check that meets the sign-in instead keeps its token and asks again at the next round; the send job still treats a redirect as an ended token (a separate item).
 
 ## 4. The rules
 
@@ -137,7 +181,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
 | Approvals in the app (P118, P238) | `notifications/approvals.py`; calls `approvals`, `approval`, `approval_document` (GET), `approval_decide`, `approval_amend` (POST); amounts `rules.AMOUNTS` and `rules.amounts`; refusal codes in `custom_hr/API.md` (`not_cancelled`, `already_amended`, `amend_off`, `reason_needed`, ...) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
-| Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
+| Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send` (`token_hash`, P352), `mobile_push/api.py` (`_wake`, P353); `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
@@ -146,7 +190,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 `returned`, `reminder`, `remove`), `needs` (`decide`, `work`, `inform`), `sound` (`ring`, `normal`, `silent`),
 `about` (`attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`, `task`, `face` for a first face
 registration waiting for the people who may confirm it, P290: its alerts are run again on a move of the worker, a
-project manager joining or leaving the site, and hourly, so they follow who may decide), the mark, and for a reminder
+project manager joining or leaving the site, and hourly, so they follow who may decide; when the face is deleted
+(a person leaving, HR deleting it, a rejected first face) its alerts are closed and its Notification Records removed
+in the same transaction, because Frappe refuses to delete a registration a record still points to), the mark, and for a reminder
 `count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026); and in every message
 `alert_id` (P299), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
 document type and the ID, keyed with the site's own encryption key.
@@ -178,4 +224,4 @@ document type and the ID, keyed with the site's own encryption key.
   [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [mail.md](mail.md), [chat.md](chat.md) (chat
   alerts go through the chat stack's own gateway).
-- Work items: P50, P103, P108, P123, P299.
+- Work items: P50, P103, P108, P123, P299, P352, P353.

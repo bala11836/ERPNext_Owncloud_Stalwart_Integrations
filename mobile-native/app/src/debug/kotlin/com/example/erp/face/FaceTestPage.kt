@@ -69,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -78,12 +77,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.app.AppDialog
 import com.example.erp.app.TopBar
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /*
  * The face trial's screens, copied from its `MainActivity` (MD, 1 Dec 2026: "exactly like the face trial"). Changed
@@ -160,7 +157,7 @@ fun FaceTestPage(onBack: () -> Unit) {
         "capture" -> session?.let { s ->
             // A dialog with SecureOn, as every face capture in this app: the live face never shows in a screenshot
             // or in the recent apps (MD, 30 Nov).
-            Dialog(onDismissRequest = { s.cancel(); session = null; screen = "home" }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+            AppDialog(onDismissRequest = { s.cancel(); session = null; screen = "home" }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
                 key(s) {
                     FaceCapture(s, front, onClose = { s.cancel(); session = null; screen = "home" }, onAgain = { s.cancel(); start(s.register) }, failed = { face -> FailedCheck(face) })
                 }
@@ -369,4 +366,4 @@ private fun Results(attempts: List<JSONObject>, onBack: () -> Unit) {
     }
 }
 
-private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
+private fun clock(t: Long): String = com.example.erp.core.Format.dayTime(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t), java.time.ZoneId.systemDefault()))

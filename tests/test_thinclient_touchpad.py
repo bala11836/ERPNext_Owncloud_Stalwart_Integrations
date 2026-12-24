@@ -129,8 +129,11 @@ class SwayConfig(unittest.TestCase):
         self.assertIn('chmod 755 "$root' + TOOL + '"', customize)
 
     def test_no_pointer_or_touchpad_values_are_fixed_in_the_config(self):
+        # The touchpad's tap and scroll come from the signed settings (tctouchpad). The one fixed value is the pointer
+        # speed (owner, 21 December 2026: "increase the mouse speed by lets say 25%", mice and touchpads, no setting).
+        speed = ('input type:pointer pointer_accel 0.25', 'input type:touchpad pointer_accel 0.25')
         for line in config_lines():
-            if line.startswith('input '):
+            if line.startswith('input ') and line not in speed:
                 self.assertTrue(line.startswith('input type:keyboard '), line)
 
 

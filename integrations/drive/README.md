@@ -39,7 +39,7 @@ Render the example domain and deploy these public files through the native oCIS 
 | config/app-registry.yaml | Office MIME registry (default app ONLYOFFICE); DOCX/XLSX/PPTX creation enabled, ODF creation disabled |
 | config/csp.yaml | Native Web CSP; only the retained portal origin is included in the example |
 | config/apps.yaml | Native external-app registry |
-| workspace.js | Serve as `/assets/apps/cloud-workspace/workspace-20261218-p277b.js` |
+| workspace.js | Serve as `/assets/apps/cloud-workspace/workspace-20261222-erp.js` |
 | mail-picker.js | Serve as `/assets/apps/office-mail-picker/bridge.js` |
 
 The native oCIS Web config and app-registry environment variables must point to these mounted files. Preserve upstream CSP directives when adapting hosts; frame ancestors, WOPI hosts and cross-window message origins must match the intended installation.
@@ -52,7 +52,7 @@ File tabs (P277): inside the Desk the workspace adapter tells the Desk what its 
 editor, whether its changes are still saving, or the place it is at) and, once the Desk keeps file tabs, offers a
 file about to open in a page that already holds another file to the Desk first (through ownCloud Web's router), so
 every open file keeps its own page and editor; a file Drive would open in a new window (its Open dialog, a link)
-becomes a file tab too. Alt+PageUp / Alt+PageDown pressed in Drive go to the Desk. File tabs are for thin clients
+becomes a file tab too. Ctrl+PageUp / Ctrl+PageDown (Alt+PageUp / Alt+PageDown until 20 December 2026) and Alt+Tab pressed in Drive go to the Desk. File tabs are for thin clients
 only (owner, 18 December 2026): on a PC the Desk says "new-tabs" instead, and a file about to open in Drive's page in
 the Desk opens in a new browser tab from the person's click; the page stays where it was. See `docs/guides/desk-portal.md`, "Files open at once", and register DRIVE-1.
 
@@ -66,6 +66,10 @@ screen (87% of the width and height), lets Esc close it like its Cancel button, 
 changed recently in its left pane (Drive's own search, newest first, opened through `/f/<file id>` in a new tab);
 see `docs/guides/office-editor.md`.
 
+Recent files in Drive's left pane (P268): under the pane's entries, "Recent" lists the ten files changed last
+(the same search as the Open dialog's list), each with its name and time; a click opens `/f/<file id>` through
+`window.open`, which the file-tabs block hands to the Desk; see `docs/guides/drive-and-work-photos.md`.
+
 The workspace adapter hides duplicate Drive chrome in editors, retains filename/actions, slims TXT/Markdown headers and checks exact editor origins before processing messages. The attachment bridge never transfers an OIDC token to Mail. The native Office hostname remains required for WOPI/editing even without an Office launcher.
 
 Preview sizes: oCIS makes thumbnails only in the sizes listed in `THUMBNAILS_RESOLUTIONS` and serves the next larger one for any other request. The stack setting `CI_DRIVE_OCIS_THUMBNAILS_RESOLUTIONS` keeps the upstream default list and adds `256x256` for the photo store's previews (P74); without it a 256 px request returns a 1080 px image.
@@ -76,6 +80,7 @@ Per-owner worker credentials and application data remain private. Editing-format
 
 - `tests/test_rebuild_templates.py`
 - `tests/test_drive_open_dialog.py` (the Open dialog over the editor, P275)
+- `tests/test_drive_recent.py` (recent files in Drive's left pane, P268)
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

@@ -12,13 +12,17 @@
      2026); the uninstaller puts the old setting back.
   A record (install.json) is written before C: changes and updated at every step. If a step fails, what was made so far
   is undone at once by uninstall-thinclient.ps1, which also cleans up after a setup that stopped part-way.
-  3. Shrinks C: by -PartitionMB (default 2048) and makes one FAT32 partition, label TC_DATA, without a drive letter.
-     It holds the system files and the node's vault file. Nothing on C: is touched.
+  3. Shrinks C: by -PartitionMB (default 4096) and makes one FAT32 partition, label TC_DATA, of systemd-boot's XBOOTLDR
+     type from the start (P305): Windows never mounts it, gives it no drive letter, and BitLocker (device encryption,
+     a policy that encrypts every fixed drive) cannot encrypt it. tcdisk.cs formats it and the files are written
+     through its partition device. It holds the system files and the node's vault file. Nothing on C: is touched.
   4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (\EFI\thinclient, the menu in
      \EFI\debian\grub.cfg), so Secure Boot stays on.
   5. Adds a firmware boot entry and puts it first, named "Thin Client" (15 December 2026; P206 named it by the profile's brand_name). The
      menu shows that name, "Windows" and any other system it finds at each start (P218); the thin client starts after
-     a few seconds. A scheduled task puts the entry first again if a Windows update moves it.
+     a few seconds. A scheduled task (boot-guard.ps1, P305) puts the entry first again if a Windows update moves it,
+     but only while TC_DATA can be started from: if Windows encrypted it anyway, or it is gone or unreadable, Windows
+     Boot Manager goes first instead, so the PC always reaches Windows (the finding in install-errors.log).
   The first start shows "This stick needs an administrator's approval" and a code: the administrator approves it on the
   private network's server (approve-thinclient.sh CODE). Undo everything with .\uninstall-thinclient.ps1.
 
@@ -63,9 +67,23 @@
   is refused; without it the fingerprint is shown for the person to compare.
 .PARAMETER Desks
   Room for desks (several people on one PC, each with their own monitor and keyboard; owner, 20 December 2026: "keep
-  windows, add desks next to windows"): the thin client needs 1 GB more on the disk for the desks' own disks, which
-  it makes itself (TC_DESKS) at its first start that can run desks. When the disk has no 1 GB free, C: gives it, once:
-  Ask (default: asked on screen before Windows is shrunk), Yes or No. Nothing is shrunk without the answer.
+  windows, add desks next to windows"): the thin client needs 33 GB more on the disk (owner, 21 December 2026: "keep
+  swap at 32gb"; texts agreed 22 December 2026): 1 GB for the desks' own disks and -SwapGB for its disk memory, which
+  it makes itself (TC_DESKS) at its first start that can run desks. Only on a PC that can run desks (4 processor cores,
+  virtualization on, 8 GB of memory). When the disk has no such room free, C: gives it, once: Ask (default: asked on
+  screen before Windows is shrunk, at a setup and at an upgrade, also at the same version when the room is missing),
+  Yes or No. Nothing is shrunk without the answer.
+.PARAMETER SwapGB
+  The desks' disk memory in GB, as the thin client's host.swap_gb (default 32, 0 to 64): part of the desks' room.
+.PARAMETER BuildVm
+  The build VM next to Windows (P279; owner, 21 December 2026: "on desktops, it gives us choice and if opted, it makes
+  space"; "buildvm not available on laptops"): Ask (default: asked on screen before Windows is shrunk, at a setup and
+  at an upgrade that does not have it yet, also at the same version), Yes or No. Never asked, and never given room, on
+  a laptop (the firmware's chassis type) or on a PC that cannot run desks (the same processor and memory checks). On yes, C: gives -BuildVmGB (the thin client's builds.disk_gb) more, left free next to the thin
+  client's room; the thin client makes its build VM disk (TC_BUILD) there itself, and the mark "build-vm" on TC_DATA
+  tells it the build VM was chosen. Without that mark the build VM stays off on this PC.
+.PARAMETER BuildVmGB
+  The room for the build VM in GB of 1000^3 bytes, as the thin client's builds.disk_gb (default 60, 30 to 200).
 .PARAMETER WhatIf
   Show what would be done; change nothing.
 #>
@@ -73,16 +91,44 @@
 param([ValidateRange(1024, 8192)][int]$PartitionMB = 4096,
       [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SumsSha256,
       [ValidateSet('Ask', 'Upgrade', 'Remove')][string]$Action = 'Ask',
-      [ValidateSet('Ask', 'Yes', 'No')][string]$Desks = 'Ask')
+      [ValidateSet('Ask', 'Yes', 'No')][string]$Desks = 'Ask',
+      [ValidateSet('Ask', 'Yes', 'No')][string]$BuildVm = 'Ask',
+      [ValidateRange(30, 200)][int]$BuildVmGB = 60,
+      [ValidateRange(0, 64)][int]$SwapGB = 32)
 $partitionGiven = $PSBoundParameters.ContainsKey('PartitionMB')
 $growToMB = 4096      # P222: an upgrade makes a smaller TC_DATA this large when C: can give the room
 $floorMB = 2048       # a new setup on a C: that cannot give $PartitionMB gets this, when PartitionMB was not given
-# Desks next to Windows (owner, 20 December 2026: "shrink windows by 1 gb"): the room the thin client makes TC_DESKS in
-# (tchost.DESKS_PART_MB, 1024 MiB, plus whole-MiB alignment), left unallocated; the thin client makes the partition
-# itself. Asked before Windows is shrunk. The two texts are placeholders until the owner agrees the words.
-$desksMB = 1026
-$desksAskText = 'Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no'   # PLACEHOLDER, not agreed (20 December 2026)
-$desksNoRoomText = 'Windows (C:) cannot give 1 GB for desks: the thin client runs without desks.'   # PLACEHOLDER, not agreed (20 December 2026)
+# Desks next to Windows (owner, 20 December 2026: "shrink windows by 1 gb"; 21 December 2026: "keep swap at 32gb"): the
+# room the thin client makes TC_DESKS in, left unallocated; the thin client makes the partition itself. Its size is
+# tchost.desks_part_mb's: the desks' disks (tchost.DESKS_PART_MB, 1024 MiB) and the swap file (host.swap_gb, -SwapGB),
+# plus whole-MiB alignment: 33 GB by default. Asked before Windows is shrunk, only on a PC that can run desks. The texts
+# are agreed (owner, 22 December 2026, Table 1 of the next thin-client update: "agree all eight screens and option a";
+# they replace the 1 GB texts agreed on 20 December 2026).
+$desksGB = 1 + $SwapGB
+$desksMB = 1024 + $SwapGB * 1024 + 2
+$desksAskText = "Desks need $desksGB GB on this disk. Take $desksGB GB from Windows (C:) for them? Type 1 for yes, 2 for no"   # agreed, 22 December 2026
+$desksNoRoomText = "Windows (C:) cannot give $desksGB GB for desks: the thin client runs without desks."   # agreed, 22 December 2026
+$desksDoneText = 'Done. Restart the PC: the desks are set up at its next start.'   # agreed, 22 December 2026 (same version)
+# A PC that can run desks (tcsettings host.min_cpu_cores, host.min_memory_gb as sold: tchost.MEMORY_SOLD_SHARE of it;
+# virtualization on). The thin client checks again at its every start; this only decides whether the room is offered.
+$deskCores = 4
+$deskMemoryGB = 8
+$memorySoldShare = 90
+# The build VM next to Windows (P279; owner, 21 December 2026): the room the thin client makes TC_BUILD in, exactly
+# builds.disk_gb (GB of 1000^3 bytes, whole MiB; tcbuildvm.plan_partition) plus 1 MiB for alignment, left unallocated.
+# Asked after the desks' question, on desktops only. The texts are agreed (owner, 22 December 2026, Table 2 of the next
+# thin-client update); 60 GB is builds.disk_gb's default (-BuildVmGB).
+$buildMB = [int][math]::Ceiling($BuildVmGB * 1e9 / 1MB) + 1
+$buildAskText = "This PC can also be a build machine for your organization when nobody is using it. It needs $BuildVmGB GB on this disk. Take $BuildVmGB GB from Windows (C:) for it? Type 1 for yes, 2 for no"   # agreed, 22 December 2026
+$buildNoRoomText = "Windows (C:) cannot give $BuildVmGB GB for the build machine: it is not set up on this PC."   # agreed, 22 December 2026
+$buildDoneText = 'Done. Restart the PC: the build machine is set up at its next start.'   # agreed, 22 December 2026 (same version)
+$buildChoiceFile = 'build-vm'   # on TC_DATA: "yes" (tcbuildvm.DESKTOP_CHOICE)
+# The firmware's chassis types of a laptop (SMBIOS: portable, laptop, notebook, hand held, sub notebook, tablet,
+# convertible, detachable), as tcbuildvm.LAPTOP_CHASSIS.
+$laptopChassis = @(8, 9, 10, 11, 14, 30, 31, 32)
+# P305: the thin client's data was encrypted by Windows BitLocker (found when install.cmd runs on a PC with the thin client).
+$lockedText = 'Windows BitLocker has locked the thin client''s data, so the thin client cannot start. This PC now starts Windows.'   # agreed, 20 December 2026
+$lockedUpgradeText = 'The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again.'   # agreed, 20 December 2026
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -90,7 +136,8 @@ $stateDir = Join-Path $env:ProgramData 'ThinClient'
 $state = Join-Path $stateDir 'install.json'
 $espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 # P223: TC_DATA is systemd-boot's second partition (XBOOTLDR): its entries and the system's kernel are read there.
-# Windows does not mount a partition of that type, so it is a basic data partition for as long as we write to it.
+# Windows does not mount a partition of that type (no volume, no letter, nothing BitLocker can encrypt). Since P305 it
+# has that type from the moment it is made and keeps it; tcdisk.cs formats it and it is written through its device.
 $xbootldrType = '{bc13c2ff-59e6-4262-a352-b275fd6f7172}'
 $basicType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
 $sdMark = '# thinclient-sdboot'
@@ -140,14 +187,15 @@ function Log-Failure($err, $where) {
   } catch { }
 }
 function Show-Failure {
+  # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not start
+  # until install.cmd is run again, so it is not said (owner's text, 18 December 2026). Also when this run stopped
+  # before its upgrade began (the checks, the desks' question): "Nothing was changed" would be false to the person.
+  if ($phase -in @('check', 'upgrade')) {
+    $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
+    if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish. Run install.cmd again, or tell IT.'; return }
+  }
   switch ($phase) {
-    'upgrade' {
-      # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not
-      # start until install.cmd is run again, so it is not said (owner's text, 18 December 2026).
-      $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
-      if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish. Run install.cmd again, or tell IT.' }
-      else { Say $updateFailText; Say $hint }
-    }
+    'upgrade' { Say $updateFailText; Say $hint }
     'remove' { if ($global:ThinClientRemoveChanged) { Say $removeFailText } else { Say $failText; Say $hint } }
     default { if ($undoFailed) { Say $removeFailText } else { Say $failText; Say $hint } }
   }
@@ -191,7 +239,7 @@ Note-Pc
 # grub's state file (the same format grub writes): exactly 1024 bytes, "key=value" lines, padded with '#'.
 function Read-GrubEnv($path) {
   $map = [ordered]@{}
-  if (Test-Path $path) {
+  if ([IO.File]::Exists($path)) {
     foreach ($line in ([IO.File]::ReadAllText($path) -split "`n" | Select-Object -Skip 1)) {
       if ($line -match '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $map[$Matches[1]] = $Matches[2] }
     }
@@ -204,9 +252,10 @@ function Write-GrubEnv($path, $map) {
   [IO.File]::WriteAllBytes($path, [Text.Encoding]::ASCII.GetBytes($text.PadRight(1024, '#')))
 }
 # The FAT32 volume's ID, as Linux and grub name it (XXXX-XXXX).
-function Get-DataUuid($drive) {
-  $serial = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$drive'").VolumeSerialNumber
-  if ($serial -notmatch '^[0-9A-Fa-f]{8}$') { throw "Could not read the ID of the TC_DATA partition ($drive)." }
+# P305: read from the file system on TC_DATA's partition device (it has no drive letter to name it by).
+function Get-DataUuid($dev) {
+  $serial = (TcData-Volume $dev).Serial
+  if ($serial -notmatch '^[0-9A-Fa-f]{8}$') { throw "Could not read the ID of the TC_DATA partition." }
   ($serial.Substring(0, 4) + '-' + $serial.Substring(4, 4)).ToUpper()
 }
 # The bundle's menu with this PC's partition ID written in; line ends kept as they are (grub reads LF).
@@ -236,6 +285,35 @@ function Sd-Entry($slot, $uuid, $v, $title) {
   if ($v) { $t = $t -replace '(?m)^version .*$', "version $v" }
   if ($title) { $t = $t -replace '(?m)^title .*$', "title $title" }
   $t
+}
+# P313 follow-up (21 December 2026): the PC's own list is whole from the first start, before the thin client has ever
+# run (until then the running thin client's sd_sync wrote the tool lines, about a minute after its first start, so the
+# first starts showed only "Thin client" and "Windows"). The same in linux/install-thinclient.sh (sd_title, sd_tools).
+# Sd-Title: the title of a thin-client line for the slot in $folder, "Thin client (v1.13)" (tcsdboot.shown_title) from
+# the slot's short-version; '' (the bundle's own "Thin client") when it has none. sd_sync writes the number again from
+# the signed list first (tcshort).
+function Sd-Title($folder) {
+  $p = "$folder\short-version"
+  if (-not [IO.File]::Exists($p)) { return '' }
+  $short = ([IO.File]::ReadAllText($p) -split "`n")[0].Trim()
+  if ($short -cnotmatch '^v1\.[1-9][0-9]{0,4}( test)?$') { return '' }
+  $base = ([IO.File]::ReadAllText((Join-Path $here 'efi\entries\tc-z1-good-A.conf')) -split "`n" |
+           Where-Object { $_ -like 'title *' } | Select-Object -First 1).Substring(6).TrimEnd("`r")
+  "$base ($short)"
+}
+# Write-SdTools: "Reset this thin client" (tc-m1-reset) and "Make a new stick" (tc-m0-makestick) from the bundle, for the
+# good slot, as tcsdboot.desktop_entries writes them (tc_check=<slot>, no tc_slot), under the same names, so sd_sync
+# later rewrites the same two files (no second copy). A bundle from before P313 has none.
+function Write-SdTools($slot, $uuid, $folder) {
+  foreach ($id in 'tc-m1-reset', 'tc-m0-makestick') {
+    $src = Join-Path $here "efi\entries\$id.conf"
+    if (-not [IO.File]::Exists($src)) { continue }
+    $t = [IO.File]::ReadAllText($src).Replace('@DATA_UUID@', $uuid)
+    if ($slot -eq 'B') {
+      $t = $t.Replace(' /live/', ' /live-b/').Replace('live-media-path=/live ', 'live-media-path=/live-b ').Replace('tc_check=A', 'tc_check=B')
+    }
+    Write-Text "$folder\$id.conf" $t
+  }
 }
 function Write-Text($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), [Text.Encoding]::ASCII) }
 # P249: systemd-boot's own lines are off (no "EFI Default Loader", no "Reboot Into Firmware Interface"), so Windows is
@@ -403,40 +481,116 @@ function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
   Assert-Layout $before (Get-Layout $disk) $offset @{} -Removed
 }
 # ---- partitions by place, never by number: end ----
-# P223: TC_DATA as a basic data partition while we write to it ($to = $basicType), XBOOTLDR again after ($xbootldrType)
+# P223: TC_DATA's type. Since P305 only ever to XBOOTLDR ($xbootldrType): a TC_DATA set up before P223 as a basic data
+# partition becomes one once, at its upgrade.
 function Set-TcDataType($r, $to) {
   $p = Get-Partition -DiskNumber $r.disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
   if ($p -and $p.GptType -ne $to) { Set-PartType $r.disk ([int64]$r.partition_offset) $to }
 }
 function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1 }
-# P296 (owner, 18 December 2026): TC_DATA never keeps a drive letter, not even while a setup runs. A laptop whose setup
-# stopped part-way left it visible as a drive, and Windows' automatic device encryption began BitLocker on it; its
-# removal then stopped on BitLocker's own files. So TC_DATA gets no default letter from the moment it is made, is hidden
-# right after it is formatted, and a step that writes to it mounts it at a letter for that step only, hiding it again
-# in a finally block (Mount-TcData ... finally Hide-TcData), also when the step fails.
-# Both take the partition (or anything with its DiskNumber and Offset) and find it again by its place (above).
-function Hide-TcData($p) {
-  $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
-  Set-Part $disk $at @{ NoDefaultDriveLetter = $true }
-  foreach ($path in @(Part-Letters (Find-Part $disk $at))) { Remove-PartPath $disk $at $path }
-  # Hidden from Windows (GPT attribute), so nobody formats it by mistake; the thin client finds it by its ID.
-  try { Set-Part $disk $at @{ IsHidden = $true } }
-  catch {
-    if ("$_" -like 'LAYOUT:*') { throw }
-    Note "TC_DATA could not be marked hidden (it has no drive letter, which is enough): $_"
+# P305 (owner, 20 December 2026: "you find the fix and include the fix in next build"): TC_DATA is never a volume
+# Windows can encrypt. A Lenovo IdeaPad whose Windows encrypts every fixed drive encrypted TC_DATA with BitLocker after
+# a setup; systemd-boot then found no lines and the PC no longer reached Windows by itself. BitLocker (device
+# encryption, a policy, a person) works on volumes the mount manager knows, and only a basic data partition becomes one
+# (Microsoft: PARTITION_INFORMATION_GPT); P296's hidden and no-letter attributes did not cover the minutes in which
+# TC_DATA was a basic data partition with a drive letter for the copy (and again at every upgrade). So TC_DATA is made
+# with systemd-boot's XBOOTLDR type from the start and keeps it: formatted by tcdisk.cs (FAT32 written raw; Windows'
+# format refuses such a partition) and read and written through its partition device (\\?\GLOBALROOT\Device\HarddiskN\
+# PartitionM), found by its place on the disk. It never gets a drive letter, a volume name, or a basic data type again
+# (Mount-TcData, Hide-TcData and the type changes of P223 and P296 are gone from the installer).
+if (-not ('TcDisk' -as [type])) { Add-Type -Path (Join-Path $here 'tcdisk.cs') }
+# The partition device of TC_DATA at $offset on $disk ("\\?\GLOBALROOT\Device\Harddisk0\Partition5"), checked: one
+# device at that place, systemd-boot's XBOOTLDR type. File commands on it take -LiteralPath (the path holds a "?").
+function TcData-Path([int]$disk, [int64]$offset) {
+  $dev = [TcDisk]::Find($disk, $offset)
+  if (-not $dev) { throw "LAYOUT: no partition device at offset $offset on disk $disk`: not touched." }
+  $type = ([TcDisk]::Info($dev) -split '\|')[2]
+  if ($type -ne $xbootldrType) { throw "LAYOUT: the partition at offset $offset has type $type, not systemd-boot's XBOOTLDR: not touched." }
+  $dev
+}
+# What Windows' FAT driver reads on it: Label, Serial (8 hex digits), FileSystem, Size, Free. BitLocker is named
+# first: an encrypted TC_DATA has no file system Windows reads there.
+function TcData-Volume([string]$dev) {
+  if ([TcDisk]::BitLocker($dev)) { throw 'BITLOCKER: Windows BitLocker has encrypted the thin client''s data (its first sector reads -FVE-FS-).' }
+  $f = [TcDisk]::Volume($dev) -split '\|'
+  [pscustomobject]@{ Label = $f[0]; Serial = $f[1]; FileSystem = $f[2]; Size = [int64]$f[3]; Free = [int64]$f[4] }
+}
+# A new TC_DATA: an XBOOTLDR partition at $offset, $size bytes, nothing else on the disk changed, then FAT32 labelled
+# TC_DATA (a random volume ID; the menu names it by that ID). Returns the partition.
+function New-TcData([int]$disk, [int64]$offset, [int64]$size) {
+  $layout = Get-Layout $disk
+  $part = New-Partition -DiskNumber $disk -Offset $offset -Size $size -GptType $xbootldrType
+  Assert-Layout $layout @(Get-Layout $disk | Where-Object { $_.Offset -ne [int64]$part.Offset }) 0 @{}
+  $part
+}
+function Format-TcData($part) {
+  $disk = [int]$part.DiskNumber; $at = [int64]$part.Offset
+  $layout = Get-Layout $disk
+  $dev = TcData-Path $disk $at
+  $b = [byte[]]::new(4); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  [void][TcDisk]::FormatFat32($dev, $at, [int64](Find-Part $disk $at).Size, 'TC_DATA', [BitConverter]::ToUInt32($b, 0))
+  Assert-Layout $layout (Get-Layout $disk) $at @{}
+  if ((TcData-Volume $dev).Label -ne 'TC_DATA') { throw 'The new TC_DATA cannot be read back after the format.' }
+  $dev
+}
+# Every file under $from copied to $to (folders made), Windows' own folders left out; each copy checked by its hash.
+function Copy-Tree([string]$from, [string]$to, [string]$what) {
+  $from = $from.TrimEnd('\')
+  foreach ($f in @(Get-ChildItem -LiteralPath $from -Recurse -File -Force)) {
+    $rel = $f.FullName.Substring($from.Length + 1)
+    if ($rel -like 'System Volume Information\*' -or $rel -like '$RECYCLE.BIN\*') { continue }
+    $dest = Join-Path $to $rel
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
+    [IO.File]::Copy($f.FullName, $dest, $true)
+    if ((Get-FileHash -LiteralPath $f.FullName).Hash -ne (Get-FileHash -LiteralPath $dest).Hash) { throw "The copy of $rel $what does not match." }
   }
 }
-# TC_DATA at a free letter for one step: returns "X:". The caller hides it again (Hide-TcData) in a finally block.
-function Mount-TcData($p) {
-  $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
-  # A letter it has already is used: Windows refuses a second one ("Cannot assign multiple drive letters").
-  $have = @(Part-Letters (Find-Part $disk $at))
-  if ($have.Count) { return $have[0].Substring(0, 2) }
-  if ((Find-Part $disk $at).IsHidden) { Set-Part $disk $at @{ IsHidden = $false } }
-  $letter = Free-Letter
-  if (-not $letter) { throw 'No free drive letter for TC_DATA.' }
-  Add-PartPath $disk $at "$($letter):\"
-  "$($letter):"
+# The start-order guard (boot-guard.ps1, P305): the scheduled task runs it as SYSTEM at every Windows start, every 15
+# minutes and whenever BitLocker logs something. It puts the thin client first only while TC_DATA can be started from;
+# otherwise Windows Boot Manager, and systemd-boot's Windows line on the EFI partition, so the PC always reaches Windows.
+# Its files go to Program Files\ThinClient (only administrators can change them: it runs as SYSTEM).
+$guardDir = Join-Path $env:ProgramFiles 'ThinClient'
+function Install-Guard {
+  New-Item -ItemType Directory -Force $guardDir | Out-Null
+  foreach ($name in 'boot-guard.ps1', 'tcdisk.cs') { Copy-Item -Force (Join-Path $here $name) (Join-Path $guardDir $name) }
+  $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $script = Join-Path $guardDir 'boot-guard.ps1'
+  $xml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Thin client: start order and its data partition (P305)</Description></RegistrationInfo>
+  <Triggers>
+    <BootTrigger><Enabled>true</Enabled></BootTrigger>
+    <TimeTrigger><StartBoundary>2026-01-01T00:00:00</StartBoundary><Enabled>true</Enabled><Repetition><Interval>PT15M</Interval></Repetition></TimeTrigger>
+    <EventTrigger><Enabled>true</Enabled><Subscription>&lt;QueryList&gt;&lt;Query Id="0"&gt;&lt;Select Path="Microsoft-Windows-BitLocker/BitLocker Management"&gt;*&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription></EventTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><StartWhenAvailable>true</StartWhenAvailable></Settings>
+  <Actions Context="Author"><Exec><Command>$ps</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$script"</Arguments></Exec></Actions>
+</Task>
+"@
+  Register-ScheduledTask -TaskName $taskName -Xml $xml -Force | Out-Null
+}
+# What the guard finds right now ('ok', or 'problem: ...'), for the log; never stops the script.
+function Guard-Check {
+  try { [string](& (Join-Path $guardDir 'boot-guard.ps1') -Check) } catch { "not checked: $($_.Exception.Message)" }
+}
+# P305 follow-up: the guard put in place (or brought up to date) and run once now, so the start order is right before
+# the next restart, also on a PC set up before P305 whose task still put the thin client first whatever it found.
+# Never stops the script: a failure is logged.
+function Run-Guard {
+  try {
+    Install-Guard
+    & (Join-Path $guardDir 'boot-guard.ps1') | Out-Null
+    Note "guard run: $(Guard-Check)"
+  } catch { Note "the start-order guard could not be put in place or run: $($_.Exception.Message)" }
+}
+# Whether Windows encrypted TC_DATA (its first sector reads -FVE-FS-); $false when it cannot be told (logged).
+function Test-TcEncrypted($r) {
+  try {
+    $dev = [TcDisk]::Find([int]$r.disk, [int64]$r.partition_offset)
+    return [bool]($dev -and [TcDisk]::BitLocker($dev))
+  } catch { Note "whether BitLocker encrypted TC_DATA could not be read: $($_.Exception.Message)"; return $false }
 }
 # The copy of the record on the EFI partition (P218, 11 December 2026), where the stick finds a setup made in Windows.
 # $esp is the EFI partition's drive (mounted with mountvol). Only what the stick needs, as text.
@@ -478,33 +632,25 @@ function Grow-TcData($r) {
       Say "The thin client's data is $mb MB and keeps its size: C: cannot give $([math]::Round($delta / 1MB)) MB more. It holds two versions of today's size."
       return
     }
-    $letter = (Mount-TcData $part).Substring(0, 1)   # P296: by its place, hidden again below
-    try {
-      $vol = Get-Volume -DriveLetter $letter
-      if ($vol.FileSystemLabel -ne 'TC_DATA') { throw "The partition at the recorded place is '$($vol.FileSystemLabel)', not TC_DATA: not touched." }
-      $used = $vol.Size - $vol.SizeRemaining
-      if ((Get-Volume -DriveLetter C).SizeRemaining -lt ($used + $delta + 1GB)) {
-        Say "The thin client's data is $mb MB and keeps its size: C: has too little free space to hold its files for a moment."
-        return
-      }
-      Say "Making the thin client's data $growToMB MB (now $mb MB): its files go to C: for a moment ($([math]::Round($used / 1MB)) MB)"
-      if (Test-Path $copy) { Remove-Item -Recurse -Force $copy }
-      New-Item -ItemType Directory -Force $copy | Out-Null
-      Copy-Item -Recurse -Force "$($letter):\*" $copy
-      foreach ($f in Get-ChildItem -Recurse -File "$($letter):\") {
-        $rel = $f.FullName.Substring(3)
-        if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $copy $rel)).Hash) { throw "The copy of $rel on C: does not match: TC_DATA is left as it was." }
-      }
-    } finally {
-      Hide-TcData $part
+    $d = TcData-Path $r.disk ([int64]$part.Offset)   # P305: by its place, never mounted
+    $vol = TcData-Volume $d
+    if ($vol.Label -ne 'TC_DATA') { throw "The partition at the recorded place is '$($vol.Label)', not TC_DATA: not touched." }
+    $used = $vol.Size - $vol.Free
+    if ((Get-Volume -DriveLetter C).SizeRemaining -lt ($used + $delta + 1GB)) {
+      Say "The thin client's data is $mb MB and keeps its size: C: has too little free space to hold its files for a moment."
+      return
     }
+    Say "Making the thin client's data $growToMB MB (now $mb MB): its files go to C: for a moment ($([math]::Round($used / 1MB)) MB)"
+    if (Test-Path $copy) { Remove-Item -Recurse -Force $copy }
+    New-Item -ItemType Directory -Force $copy | Out-Null
+    Copy-Tree $d $copy 'on C: (TC_DATA is left as it was)'
     $r | Add-Member -Force regrow_offset ([string]([int64]$r.partition_offset - $delta))
     $r | Add-Member -Force stage 'regrow-copied'; Save-Upgrade $r
   }
   if ($r.stage -eq 'regrow-copied') {
     $part = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
     if ($part) {
-      $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
+      $label = try { (TcData-Volume (TcData-Path $r.disk ([int64]$part.Offset))).Label } catch { '' }
       if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
       Remove-Part $r.disk ([int64]$part.Offset) ([int64]$part.Size)   # P296: by its place, nothing else touched
     }
@@ -515,12 +661,10 @@ function Grow-TcData($r) {
     $c = Get-Partition -DriveLetter C
     if (($c.Offset + $c.Size) -gt $newOffset) { Say "Shrinking C: for the larger thin client's data"; Resize-Partition -DriveLetter C -Size ($newOffset - $c.Offset) }
     $new = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq $newOffset }
-    if (-not $new) { $new = New-Partition -DiskNumber $r.disk -Offset $newOffset -Size ([int64]($growToMB - 1) * 1MB) }
+    if (-not $new) { $new = New-TcData $r.disk $newOffset ([int64]($growToMB - 1) * 1MB) }   # P305: XBOOTLDR from the start
     $newOffset = [int64]$new.Offset
-    # P296: no drive letter, hidden right after the format (as a new setup); by its place, never its number
-    Set-Part $r.disk $newOffset @{ NoDefaultDriveLetter = $true }
-    Format-Volume -Partition (Find-Part $r.disk $newOffset) -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false | Out-Null
-    Hide-TcData $new
+    $label = try { (TcData-Volume (TcData-Path $r.disk $newOffset)).Label } catch { '' }
+    if ($label -ne 'TC_DATA') { [void](Format-TcData $new) }
     Set-Field $r partition_offset $newOffset
     $r | Add-Member -Force partition_size ([int64]$new.Size)
     $r | Add-Member -Force partition_mb $growToMB
@@ -529,18 +673,10 @@ function Grow-TcData($r) {
   if ($r.stage -eq 'regrow-made') {
     $part = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
     if (-not $part) { throw 'The new TC_DATA partition is not where the record names it: run install.cmd again.' }
-    $d = Mount-TcData $part
-    try {
-      Say "Putting the files back on the thin client's data"
-      Copy-Item -Recurse -Force "$copy\*" "$d\"
-      foreach ($f in Get-ChildItem -Recurse -File $copy) {
-        $rel = $f.FullName.Substring($copy.Length + 1)
-        if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash "$d\$rel").Hash) { throw "The copy of $rel on TC_DATA does not match: run install.cmd again (the files stay on C: until it does)." }
-      }
-      $uuid = Get-DataUuid $d
-    } finally {
-      Hide-TcData $part   # P296
-    }
+    $d = TcData-Path $r.disk ([int64]$part.Offset)   # P305
+    Say "Putting the files back on the thin client's data"
+    Copy-Tree $copy $d 'on TC_DATA (run install.cmd again; the files stay on C: until it does)'
+    $uuid = Get-DataUuid $d
     # The menu names the new partition at once, so the PC starts the thin client even if the rest stops.
     $esp = "$(Free-Letter):"
     & mountvol $esp /S
@@ -554,18 +690,13 @@ function Grow-TcData($r) {
 # P296 follow-up (owner, 18 December 2026): the version this PC really starts, from TC_DATA's boot state (grubenv: the
 # good slot and its version), not the record. A laptop was told "This PC already has version X: nothing to do" while
 # it started the version before from slot A: X sat in slot B, downloaded, and its trial had fallen back. '' when it
-# cannot be read (the record's version is used then). TC_DATA is mounted for the read only and hidden again; its type
-# (systemd-boot's XBOOTLDR, which Windows does not mount) is put back.
+# cannot be read (the record's version is used then). P305: read through TC_DATA's partition device, its type unchanged.
 function Read-RunningVersion($r) {
   try {
     $p = Get-Partition -DiskNumber $r.disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
     if (-not $p) { return '' }
-    $type = $p.GptType
-    try {
-      Set-TcDataType $r $basicType
-      $d = Mount-TcData $p
-      try { $boot = Read-GrubEnv "$d\grubenv" } finally { Hide-TcData $p }
-    } finally { Set-TcDataType $r $type }
+    if ($p.GptType -ne $xbootldrType) { Note "TC_DATA is not systemd-boot's XBOOTLDR ($($p.GptType)): its version is not read"; return '' }
+    $boot = Read-GrubEnv "$(TcData-Path $r.disk ([int64]$r.partition_offset))\grubenv"   # P305: read where it is, never mounted
     $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
     return (Plain-Version $boot["version_$($good.ToLower())"])
   } catch {
@@ -594,10 +725,31 @@ function Ask-PartWay {
   if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return $false }
   return $true
 }
-# Desks next to Windows: $true when C: is to give $desksMB for the desks. Not asked when the disk already has that room
-# free (the thin client makes TC_DESKS there), or when C: cannot give it (the second placeholder says so).
+# Whether this PC can run desks (and so the build VM too): $deskCores processor cores, virtualization on in the
+# firmware (or Windows' own hypervisor running, which needs it), $deskMemoryGB GB of memory as sold. Read once; $false
+# when it cannot be read (nothing is offered then).
+$script:canRunDesks = $null
+function Test-CanRunDesks {
+  if ($null -ne $script:canRunDesks) { return $script:canRunDesks }
+  try {
+    $cpus = @(Get-CimInstance Win32_Processor -ErrorAction Stop)
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    $cores = [int](($cpus | Measure-Object -Sum NumberOfCores).Sum)
+    $virt = [bool]$cs.HypervisorPresent -or [bool]($cpus | Where-Object { $_.VirtualizationFirmwareEnabled })
+    $memory = [int64](@(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue) | Measure-Object -Sum Capacity).Sum
+    if (-not $memory) { $memory = [int64]$cs.TotalPhysicalMemory }
+  } catch { Note "desks: the processor or memory could not be read: $_"; $script:canRunDesks = $false; return $false }
+  $enough = $memory -ge ([int64]$deskMemoryGB * 1GB * $memorySoldShare / 100)
+  $script:canRunDesks = ($cores -ge $deskCores) -and $virt -and $enough
+  Note "desks: $cores processor cores, virtualization $(if ($virt) { 'on' } else { 'off' }), $([math]::Round($memory / 1GB, 1)) GB of memory: $(if ($script:canRunDesks) { 'can run desks' } else { 'cannot run desks' })"
+  return $script:canRunDesks
+}
+# Desks next to Windows: $true when C: is to give $desksMB for the desks. Not asked on a PC that cannot run desks (no
+# text), when the disk already has that room free (the thin client makes TC_DESKS there), or when C: cannot give it
+# ($desksNoRoomText says so).
 function Ask-Desks([int]$diskNumber, [int64]$alsoTaken) {
   if ($Desks -eq 'No') { return $false }
+  if (-not (Test-CanRunDesks)) { Note 'desks: this PC cannot run desks; not offered'; return $false }
   $room = (Get-Disk -Number $diskNumber).LargestFreeExtent
   if ($room -ge ([int64]($desksMB - 2) * 1MB)) { Note "desks: $([math]::Round($room / 1MB)) MB free on the disk already: C: is not shrunk for them"; return $false }
   $cNow = Get-Partition -DriveLetter C
@@ -610,13 +762,74 @@ function Ask-Desks([int]$diskNumber, [int64]$alsoTaken) {
 # An upgrade with the desks' room asked for: C: gives it, left free right after C: (the thin client makes TC_DESKS
 # there). The record keeps where, so a removal deletes TC_DESKS and C: grows back over it.
 function Shrink-ForDesks($r) {
-  Note 'desks: shrinking C: by 1 GB'
+  Note "desks: shrinking C: by $desksMB MB"
   $c = Get-Partition -DriveLetter C
   Resize-Partition -DriveLetter C -Size ($c.Size - [int64]$desksMB * 1MB)
   $c = Get-Partition -DriveLetter C
   $r | Add-Member -Force desks_offset ([int64]($c.Offset + $c.Size))
   $r | Add-Member -Force desks_mb $desksMB
   Note "desks: C: shrunk by $desksMB MB; the room starts at $($r.desks_offset)"
+}
+# The build VM is never offered on a laptop (owner, 21 December 2026): the firmware's chassis type says so. $false when
+# it cannot be read.
+function Test-Laptop {
+  try {
+    $types = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes)
+  } catch { Note "build VM: the chassis type could not be read: $_"; return $false }
+  return [bool]($types | Where-Object { $laptopChassis -contains [int]$_ })
+}
+# The build VM next to Windows: $true when C: is to give $buildMB for it. Not asked on a laptop or on a PC that cannot
+# run desks (no text), or when C: cannot give it after $alsoTaken ($buildNoRoomText says so).
+function Ask-BuildVm([int64]$alsoTaken) {
+  if ($BuildVm -eq 'No') { return $false }
+  if (Test-Laptop) { Note 'build VM: a laptop; not offered'; return $false }
+  if (-not (Test-CanRunDesks)) { Note 'build VM: this PC cannot run desks; not offered'; return $false }
+  $cNow = Get-Partition -DriveLetter C
+  if (($cNow.Size - $alsoTaken - [int64]$buildMB * 1MB) -lt (Get-PartitionSupportedSize -DriveLetter C).SizeMin) {
+    Say $buildNoRoomText; Note 'build VM: C: cannot give the room'; return $false
+  }
+  if ($BuildVm -eq 'Yes') { return $true }
+  return (Ask-Choice $buildAskText @('1', '2')) -eq '1'
+}
+# An upgrade with the build VM chosen: C: gives its room, left free right after C: (next to the desks' room, if any;
+# the thin client makes TC_BUILD there). The record keeps where, so a removal deletes TC_BUILD and C: grows back.
+function Shrink-ForBuildVm($r) {
+  Note "build VM: shrinking C: by $buildMB MB"
+  $c = Get-Partition -DriveLetter C
+  Resize-Partition -DriveLetter C -Size ($c.Size - [int64]$buildMB * 1MB)
+  $c = Get-Partition -DriveLetter C
+  $r | Add-Member -Force build_offset ([int64]($c.Offset + $c.Size))
+  $r | Add-Member -Force build_mb $buildMB
+  Note "build VM: C: shrunk by $buildMB MB; the room starts at $($r.build_offset)"
+}
+# The choice, on TC_DATA (written through its partition device, P305), where the thin client reads it.
+function Write-BuildVmChoice([string]$dataPath) {
+  Set-Content -LiteralPath "$dataPath\$buildChoiceFile" -Value 'yes' -NoNewline
+  Note 'build VM: chosen (its mark is on TC_DATA)'
+}
+# At the same version (owner, 22 December 2026, Tables 1 and 2): the rooms chosen, in one shrink of C:, the desks' room
+# first and the build machine's after it, as at a setup. The build machine's mark goes on TC_DATA before C: changes (a
+# mark without its room does nothing: the thin client finds no room for TC_BUILD and leaves the build VM off), and the
+# record is saved right after the shrink, so a failure leaves the PC as it was (the trap then says "It did not work.
+# Nothing was changed." and "Run install.cmd again, or tell IT.", Table 1's last row).
+function Add-Room($r, [bool]$desks, [bool]$build) {
+  if ($build) {
+    Set-TcDataType $r $xbootldrType   # P305: a TC_DATA made before it becomes XBOOTLDR first, as at an upgrade
+    Write-BuildVmChoice (TcData-Path $r.disk ([int64]$r.partition_offset))
+  }
+  $roomMB = $(if ($desks) { $desksMB } else { 0 }) + $(if ($build) { $buildMB } else { 0 })
+  Say "Shrinking C: by $roomMB MB"
+  $c = Get-Partition -DriveLetter C
+  Resize-Partition -DriveLetter C -Size ($c.Size - [int64]$roomMB * 1MB)
+  $c = Get-Partition -DriveLetter C
+  $end = [int64]($c.Offset + $c.Size)
+  if ($desks) { $r | Add-Member -Force desks_offset $end; $r | Add-Member -Force desks_mb $desksMB }
+  if ($build) {
+    $r | Add-Member -Force build_offset ($end + $(if ($desks) { [int64]$desksMB * 1MB } else { 0 }))
+    $r | Add-Member -Force build_mb $buildMB
+  }
+  Save-Upgrade $r
+  Note "room: C: shrunk by $roomMB MB at $end (desks: $desks, build VM: $build)"
 }
 # uninstall-thinclient.ps1, run from here: its failure comes back to this script (-FromInstaller), which shows the text.
 function Run-Uninstall { & (Join-Path $here 'uninstall-thinclient.ps1') -FromInstaller }
@@ -685,8 +898,17 @@ if ($damaged) {
       Set-Field $upgrade version $running   # written back to the record when the upgrade finishes
     }
   }
+  # P305 follow-up: a TC_DATA that Windows encrypted (the laptop of 20 December 2026; set up before P305) cannot start
+  # and cannot be updated. The guard goes in and runs at once (Windows first in the start order), and the person is
+  # told before the choice; Remove still works (the uninstaller deletes an encrypted TC_DATA without a wipe, P296).
+  $locked = (([string]$was) -notlike 'regrow-*') -and (Test-TcEncrypted $upgrade)
+  if ($locked) {
+    Log-Failure 'Windows BitLocker has encrypted TC_DATA (its first sector reads -FVE-FS-): the guard puts Windows first' 'install-thinclient.ps1 found'
+    Run-Guard
+  }
   Write-Host ''
   Say 'The thin client is already on this PC.'
+  if ($locked) { Say $lockedText }
   Say "  Installed: $(if ($upgrade.version) { $upgrade.version } else { 'unknown' }) $([char]0x00B7) This bundle: $bundleVersion"
   $regrowing = ([string]$was) -like 'regrow-*'
   if ($regrowing) { Say "  The thin client's data was being made larger when it stopped: Upgrade picks that up." }
@@ -700,6 +922,7 @@ if ($damaged) {
   }
   if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
   if ($choice -eq 'Remove') { $phase = 'remove'; Run-Uninstall; return }
+  if ($locked) { Say $lockedUpgradeText; return }   # P305 follow-up: Upgrade on locked data changes nothing more
   if (-not $upgrade.partition_offset) { throw "The record ($state) does not say where TC_DATA is: run uninstall-thinclient.ps1 first, then this again." }
 } elseif ($Action -ne 'Ask' -and -not $damaged) {
   throw "-Action ${Action}: the thin client is not set up on this PC ($state is missing)."
@@ -738,7 +961,17 @@ if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----
   if ($upgrade.version -eq $version -and -not $regrowing) {
     if ($running -and $running -eq $version) { $upgrade | ConvertTo-Json | Set-Content $state }   # the record matches what starts
-    Say "This PC already has version ${version}: nothing to do."
+    Run-Guard   # P305 follow-up: a PC brought to this version by the thin client's own update gets the guard too
+    # Owner, 22 December 2026 (Tables 1 and 2): at the same version the desks' room and the build machine's room are
+    # still offered when this PC has not got them (a PC that reached this version over the network): the same
+    # questions, then only C: shrinks; the system is not touched.
+    $desksWanted = (-not $upgrade.desks_offset) -and (Ask-Desks $upgrade.disk 0)
+    $buildWanted = (-not $upgrade.build_offset) -and (Ask-BuildVm $(if ($desksWanted) { [int64]$desksMB * 1MB } else { 0 }))
+    if (-not ($desksWanted -or $buildWanted)) { Say "This PC already has version ${version}: nothing to do."; return }
+    if (-not $PSCmdlet.ShouldProcess('this PC', 'make room for desks or the build machine')) { return }
+    Add-Room $upgrade $desksWanted $buildWanted
+    if ($desksWanted) { Say $desksDoneText }
+    if ($buildWanted) { Say $buildDoneText }
     return
   }
   if (-not $regrowing) {
@@ -747,94 +980,98 @@ if ($upgrade) {
   }
   if (-not $PSCmdlet.ShouldProcess('this PC', "upgrade the thin client from $($upgrade.version) to $version")) { return }
   $desksWanted = (-not $upgrade.desks_offset) -and (Ask-Desks $upgrade.disk 0)
+  $buildWanted = (-not $upgrade.build_offset) -and (Ask-BuildVm $(if ($desksWanted) { [int64]$desksMB * 1MB } else { 0 }))
   $phase = 'upgrade'   # P296: from here a failure says the update did not finish
+  Run-Guard   # P305 follow-up: the guard first, so a step below that stops still leaves the start order guarded
   $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
   if ($bl -and $bl.ProtectionStatus -eq 'On') {
     Say 'BitLocker is on: suspending it for the next restart only (it resumes by itself)'
     Suspend-BitLocker -MountPoint 'C:' -RebootCount 1 | Out-Null
   }
-  Set-TcDataType $upgrade $basicType
-  try {
+  # P305: TC_DATA stays systemd-boot's XBOOTLDR (one set up before P223 as a basic data partition becomes one first,
+  # once), and is read and written through its partition device, never mounted. One that Windows encrypted is not
+  # touched: the update stops with its text, and the start-order guard keeps the PC starting Windows.
+  Set-TcDataType $upgrade $xbootldrType
   Grow-TcData $upgrade
   $part = Get-Partition -DiskNumber $upgrade.disk | Where-Object { $_.Offset -eq [int64]$upgrade.partition_offset }
   if (-not $part) { throw 'The TC_DATA partition is not at the place the record names: not touched.' }
-  $letter = (Mount-TcData $part).Substring(0, 1)   # P296: by its place, never its number; hidden again below
-  try {
-    $d = "$($letter):"
-    $label = (Get-Volume -DriveLetter $letter).FileSystemLabel
-    if ($label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not touched." }
-    $uuid = Get-DataUuid $d
-    $envPath = "$d\grubenv"
-    $boot = Read-GrubEnv $envPath
-    $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
-    if ($boot["version_$($good.ToLower())"] -eq $version) { Say "This PC already runs version ${version}: nothing to do."; return }
-    $idle = if ($good -eq 'A') { 'B' } else { 'A' }
-    $dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }
-    $inIdle = 0
-    if (Test-Path "$d\$dir") { $inIdle = (Get-ChildItem "$d\$dir" -File | Measure-Object -Sum Length).Sum }
-    $free = (Get-Volume -DriveLetter $letter).SizeRemaining + $inIdle
-    if ($free -lt $system * 1.05) {
-      throw "TC_DATA has no room for a second version ($([math]::Round($free / 1MB)) MB free, $([math]::Round($system / 1MB)) MB needed). Run uninstall-thinclient.ps1, then this again with a larger -PartitionMB."
-    }
-    Say "Copying version $version into slot $idle; the version in use ($($upgrade.version), slot $good) stays as the way back"
-    if (Test-Path "$d\$dir") { Remove-Item -Recurse -Force "$d\$dir" }
-    New-Item -ItemType Directory -Force "$d\$dir" | Out-Null
-    Copy-Item (Join-Path $here 'live\*') "$d\$dir\"
-    # P221: a release stick's bundle carries the signed list and the release-stick mark in live\ (copied above); the mark
-    # also goes on TC_DATA itself, so a slot whose list is missing is refused at the start, not started unverified.
-    if (Test-Path (Join-Path $here 'live\release-stick')) { Copy-Item (Join-Path $here 'live\release-stick') "$d\release-stick" -Force }
-    Set-Content -Path "$d\$dir\version" -Value $version
-    foreach ($name in 'vmlinuz', 'initrd.img', 'filesystem.squashfs') {
-      if ((Get-FileHash "$d\$dir\$name").Hash -ne (Get-FileHash (Join-Path $here "live\$name")).Hash) { throw "The copy of $name on TC_DATA does not match the bundle." }
-    }
-    # A PC set up before the slots: its system is in \live (slot A) and its menu found TC_DATA by the label.
-    if (-not $boot['slot']) { $boot['slot'] = 'A'; $boot['version_a'] = $upgrade.version }
-
-    $esp = "$(Free-Letter):"
-    & mountvol $esp /S
-    try {
-      if ((Test-Path "$esp\EFI\debian\grub.cfg") -and -not ((Get-Content "$esp\EFI\debian\grub.cfg" -TotalCount 1) -like "$marker*")) {
-        throw 'The EFI partition has a Debian boot menu that is not ours: not touched.'
-      }
-      if ((Test-Path "$esp\loader\loader.conf") -and -not ((Get-Content "$esp\loader\loader.conf" -TotalCount 1) -like "$sdMark*")) {
-        throw 'The EFI partition has systemd-boot settings that are not ours (\loader\loader.conf): not touched.'
-      }
-      # P223: systemd-boot's menu before systemd-boot goes in. A PC that started GRUB until now keeps it as one more
-      # line (the way back) until systemd-boot has started it once; its first start through systemd-boot is a trial.
-      $moving = -not ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$esp\EFI\thinclient\grubx64.efi")).Contains('.sdmagic'))
-      Say 'Writing systemd-boot''s menu (its settings on the EFI partition, its lines on the thin client''s data)'
-      New-Item -ItemType Directory -Force "$d\loader\entries", "$esp\loader\entries" | Out-Null
-      Get-ChildItem "$d\loader\entries" -Filter 'tc-*.conf' -File | Remove-Item -Force
-      $goodName = if ($moving) { "tc-z1-good-$good+2-0.conf" } else { "tc-z1-good-$good.conf" }
-      Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] '')
-      Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version '')   # P296: the same words
-      Write-Text "$esp\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))
-      Write-EspEntries "$esp"   # P249
-      if ($moving) {
-        New-Item -ItemType Directory -Force "$esp\EFI\thinclient\grub" | Out-Null
-        Copy-Item "$esp\EFI\thinclient\grubx64.efi" "$esp\EFI\thinclient\grub\grubx64.efi" -Force
-        Write-Text "$esp\loader\entries\tc-z0-grub.conf" (((Sd-Entry 'A' $uuid '' '') -replace '\n(version|linux|initrd|options) [^\n]*', '').TrimEnd("`n") + "`nefi /EFI/thinclient/grub/grubx64.efi`n")   # P296: the same words
-        $boot['sdboot'] = 'trial'
-      }
-      Say 'Replacing the boot files and the menu on the EFI partition'
-      Copy-Item (Join-Path $here 'efi\shimx64.efi'), (Join-Path $here 'efi\mmx64.efi'), (Join-Path $here 'efi\grubx64.efi') "$esp\EFI\thinclient\" -Force
-      Write-Menu "$esp\EFI\debian\grub.cfg" $uuid
-      $upgrade | Add-Member -Force data_uuid $uuid
-      $upgrade | Add-Member -Force version $version
-      Save-EspRecord $esp $upgrade
-    } finally {
-      & mountvol $esp /D
-    }
-    # Last: the trial. Until this is written, the PC starts the version it had.
-    $boot['trial'] = $idle; $boot['tries'] = '2'; $boot["version_$($idle.ToLower())"] = $version
-    Write-GrubEnv $envPath $boot
-  } finally {
-    Hide-TcData $part
+  $d = TcData-Path $upgrade.disk ([int64]$part.Offset)
+  $vol = TcData-Volume $d
+  $label = $vol.Label
+  if ($label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not touched." }
+  $uuid = Get-DataUuid $d
+  $envPath = "$d\grubenv"
+  $boot = Read-GrubEnv $envPath
+  $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
+  if ($boot["version_$($good.ToLower())"] -eq $version) { Say "This PC already runs version ${version}: nothing to do."; return }
+  $idle = if ($good -eq 'A') { 'B' } else { 'A' }
+  $dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }
+  $inIdle = 0
+  if (Test-Path -LiteralPath "$d\$dir") { $inIdle = (Get-ChildItem -LiteralPath "$d\$dir" -File | Measure-Object -Sum Length).Sum }
+  $free = $vol.Free + $inIdle
+  if ($free -lt $system * 1.05) {
+    throw "TC_DATA has no room for a second version ($([math]::Round($free / 1MB)) MB free, $([math]::Round($system / 1MB)) MB needed). Run uninstall-thinclient.ps1, then this again with a larger -PartitionMB."
   }
+  Say "Copying version $version into slot $idle; the version in use ($($upgrade.version), slot $good) stays as the way back"
+  if (Test-Path -LiteralPath "$d\$dir") { Remove-Item -LiteralPath "$d\$dir" -Recurse -Force }
+  [void][IO.Directory]::CreateDirectory("$d\$dir")
+  foreach ($f in Get-ChildItem (Join-Path $here 'live') -File) { [IO.File]::Copy($f.FullName, "$d\$dir\$($f.Name)", $true) }
+  # P221: a release stick's bundle carries the signed list and the release-stick mark in live\ (copied above); the mark
+  # also goes on TC_DATA itself, so a slot whose list is missing is refused at the start, not started unverified.
+  if (Test-Path (Join-Path $here 'live\release-stick')) { Copy-Item (Join-Path $here 'live\release-stick') -Destination "$d\release-stick" -Force }
+  Set-Content -LiteralPath "$d\$dir\version" -Value $version
+  foreach ($name in 'vmlinuz', 'initrd.img', 'filesystem.squashfs') {
+    if ((Get-FileHash -LiteralPath "$d\$dir\$name").Hash -ne (Get-FileHash (Join-Path $here "live\$name")).Hash) { throw "The copy of $name on TC_DATA does not match the bundle." }
+  }
+  # A PC set up before the slots: its system is in \live (slot A) and its menu found TC_DATA by the label.
+  if (-not $boot['slot']) { $boot['slot'] = 'A'; $boot['version_a'] = $upgrade.version }
+
+  $esp = "$(Free-Letter):"
+  & mountvol $esp /S
+  try {
+    if ((Test-Path "$esp\EFI\debian\grub.cfg") -and -not ((Get-Content "$esp\EFI\debian\grub.cfg" -TotalCount 1) -like "$marker*")) {
+      throw 'The EFI partition has a Debian boot menu that is not ours: not touched.'
+    }
+    if ((Test-Path "$esp\loader\loader.conf") -and -not ((Get-Content "$esp\loader\loader.conf" -TotalCount 1) -like "$sdMark*")) {
+      throw 'The EFI partition has systemd-boot settings that are not ours (\loader\loader.conf): not touched.'
+    }
+    # P223: systemd-boot's menu before systemd-boot goes in. A PC that started GRUB until now keeps it as one more
+    # line (the way back) until systemd-boot has started it once; its first start through systemd-boot is a trial.
+    $moving = -not ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$esp\EFI\thinclient\grubx64.efi")).Contains('.sdmagic'))
+    Say 'Writing systemd-boot''s menu (its settings on the EFI partition, its lines on the thin client''s data)'
+    [void][IO.Directory]::CreateDirectory("$d\loader\entries")
+    New-Item -ItemType Directory -Force "$esp\loader\entries" | Out-Null
+    Get-ChildItem -LiteralPath "$d\loader\entries" -Filter 'tc-*.conf' -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+    $goodName = if ($moving) { "tc-z1-good-$good+2-0.conf" } else { "tc-z1-good-$good.conf" }
+    $goodDir = if ($good -eq 'A') { 'live' } else { 'live-b' }
+    Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] (Sd-Title "$d\$goodDir"))
+    Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version (Sd-Title (Join-Path $here 'live')))   # P296: the same words
+    Write-SdTools $good $uuid "$d\loader\entries"   # P313 follow-up: the tools start the good slot, as sd_sync's
+    Write-Text "$esp\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))
+    Write-EspEntries "$esp"   # P249
+    if ($moving) {
+      New-Item -ItemType Directory -Force "$esp\EFI\thinclient\grub" | Out-Null
+      Copy-Item "$esp\EFI\thinclient\grubx64.efi" "$esp\EFI\thinclient\grub\grubx64.efi" -Force
+      Write-Text "$esp\loader\entries\tc-z0-grub.conf" (((Sd-Entry 'A' $uuid '' '') -replace '\n(version|linux|initrd|options) [^\n]*', '').TrimEnd("`n") + "`nefi /EFI/thinclient/grub/grubx64.efi`n")   # P296: the same words
+      $boot['sdboot'] = 'trial'
+    }
+    Say 'Replacing the boot files and the menu on the EFI partition'
+    Copy-Item (Join-Path $here 'efi\shimx64.efi'), (Join-Path $here 'efi\mmx64.efi'), (Join-Path $here 'efi\grubx64.efi') "$esp\EFI\thinclient\" -Force
+    Write-Menu "$esp\EFI\debian\grub.cfg" $uuid
+    $upgrade | Add-Member -Force data_uuid $uuid
+    $upgrade | Add-Member -Force version $version
+    Save-EspRecord $esp $upgrade
+  } finally {
+    & mountvol $esp /D
+  }
+  # Last: the trial. Until this is written, the PC starts the version it had.
+  $boot['trial'] = $idle; $boot['tries'] = '2'; $boot["version_$($idle.ToLower())"] = $version
+  Write-GrubEnv $envPath $boot
   if ($upgrade.entry) {
     & bcdedit /set $upgrade.entry description $bootName | Out-Null   # an entry made before P206 is renamed
     & bcdedit /set '{fwbootmgr}' displayorder $upgrade.entry /addfirst | Out-Null
   }
+  Install-Guard   # P305: the start-order task runs the guard (in place since the start of the upgrade; brought up to date)
   $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
   if ($null -eq $upgrade.hiberboot_before) {
     $before = (Get-ItemProperty -Path $power -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
@@ -842,17 +1079,15 @@ if ($upgrade) {
     if ($before -ne 0) { Say 'Turning off Fast startup'; Set-ItemProperty -Path $power -Name HiberbootEnabled -Value 0 -Type DWord }
   }
   if ($desksWanted) { Shrink-ForDesks $upgrade }   # last, once the new version is in place
+  if ($buildWanted) { Shrink-ForBuildVm $upgrade; Write-BuildVmChoice $d }   # the room first, then the mark
   $upgrade | Add-Member -Force upgraded_from $upgrade.version
   $upgrade | Add-Member -Force upgraded (Get-Date).ToString('s')
   $upgrade | Add-Member -Force data_uuid $uuid
   Set-Field $upgrade version $version
   $upgrade | ConvertTo-Json | Set-Content $state
-  Note "upgrade done: version $version"
+  Note "upgrade done: version $version; guard: $(Guard-Check)"
   Say "Done. Restart the PC: it starts version $version. If it does not start twice, it goes back to the version before by itself."
   Say 'No new approval is needed: the PC keeps its vault.'
-  } finally {
-    Set-TcDataType $upgrade $xbootldrType   # P223: systemd-boot's XBOOTLDR again, also after a failure
-  }
   return
 }
 
@@ -880,6 +1115,10 @@ if (-not $esp) { throw 'No EFI system partition on the system disk.' }
 # Desks next to Windows: asked here, before anything changes. Yes: C: gives $desksMB more, left free after TC_DATA.
 $desksWanted = Ask-Desks $c.DiskNumber ([int64]$PartitionMB * 1MB)
 if ($desksWanted) { $newSize -= [int64]$desksMB * 1MB }
+# The build VM next to Windows: asked here too, before anything changes. Yes: C: gives $buildMB more, left free after
+# the desks' room (or TC_DATA).
+$buildWanted = Ask-BuildVm ([int64]$PartitionMB * 1MB + $(if ($desksWanted) { [int64]$desksMB * 1MB } else { 0 }))
+if ($buildWanted) { $newSize -= [int64]$buildMB * 1MB }
 
 $letter = Free-Letter
 & mountvol "$($letter):" /S
@@ -924,52 +1163,51 @@ try {
   }
 
   # ---- 3. the thin client's partition ----
-  Say "Shrinking C: by $(if ($desksWanted) { $PartitionMB + $desksMB } else { $PartitionMB }) MB"
+  Say "Shrinking C: by $($PartitionMB + $(if ($desksWanted) { $desksMB } else { 0 }) + $(if ($buildWanted) { $buildMB } else { 0 })) MB"
   Resize-Partition -DriveLetter C -Size $newSize
   $rec.stage = 'shrunk'; Save-Record
   $c = Get-Partition -DriveLetter C
   $offset = [int64][math]::Ceiling(($c.Offset + $c.Size) / 1MB) * 1MB
-  # P296: no drive letter from the start (no -AssignDriveLetter, no default letter), hidden right after the format.
-  # P296 (19 December 2026): from here TC_DATA is found by its place on the disk only, never by Windows' partition
-  # number (see "partitions by place"), and the disk's other partitions (EFI, MSR, C:, Recovery) are checked unchanged
-  # after every step.
+  # P305: TC_DATA is systemd-boot's XBOOTLDR partition from the moment it is made, so Windows never has a volume, a
+  # drive letter or anything BitLocker could encrypt there; tcdisk.cs formats it and the files go in through its
+  # partition device. P296 (19 December 2026): from here TC_DATA is found by its place on the disk only, never by
+  # Windows' partition number (see "partitions by place"), and the disk's other partitions (EFI, MSR, C:, Recovery)
+  # are checked unchanged after every step.
   $layout = Get-Layout $c.DiskNumber
-  $part = New-Partition -DiskNumber $c.DiskNumber -Offset $offset -Size ([int64]($PartitionMB - 1) * 1MB)
+  $part = New-Partition -DiskNumber $c.DiskNumber -Offset $offset -Size ([int64]($PartitionMB - 1) * 1MB) -GptType $xbootldrType
   $rec.partition_offset = $part.Offset; $rec.partition_size = $part.Size; $rec.stage = 'partition'
   if ($desksWanted) { $rec.desks_offset = [int64]($part.Offset + $part.Size); $rec.desks_mb = $desksMB }   # left free
+  if ($buildWanted) {   # left free, after the desks' room
+    $rec.build_offset = [int64]($part.Offset + $part.Size) + $(if ($desksWanted) { [int64]$desksMB * 1MB } else { 0 })
+    $rec.build_mb = $buildMB
+  }
   Save-Record
   $tcAt = [int64]$part.Offset
   Assert-Layout $layout @(Get-Layout $c.DiskNumber | Where-Object { $_.Offset -ne $tcAt }) 0 @{}
-  Set-Part $c.DiskNumber $tcAt @{ NoDefaultDriveLetter = $true }
-  $layout = Get-Layout $c.DiskNumber
-  $vol = Format-Volume -Partition (Find-Part $c.DiskNumber $tcAt) -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false
-  Assert-Layout $layout (Get-Layout $c.DiskNumber) $tcAt @{}
-  Hide-TcData $part
-  $d = Mount-TcData $part
-  try {
+  $d = Format-TcData $part
   Say "Copying the system files to the thin client's data"
-  New-Item -ItemType Directory -Force "$d\live" | Out-Null
-  Copy-Item (Join-Path $here 'live\*') "$d\live\"
-  if (Test-Path (Join-Path $here 'live\release-stick')) { Copy-Item (Join-Path $here 'live\release-stick') "$d\release-stick" -Force }   # P221
-  Copy-Item (Join-Path $here 'version') "$d\version"
-  Set-Content -Path "$d\live\version" -Value $version
+  [void][IO.Directory]::CreateDirectory("$d\live")
+  foreach ($f in Get-ChildItem (Join-Path $here 'live') -File) { [IO.File]::Copy($f.FullName, "$d\live\$($f.Name)", $true) }
+  if (Test-Path (Join-Path $here 'live\release-stick')) { Copy-Item (Join-Path $here 'live\release-stick') -Destination "$d\release-stick" -Force }   # P221
+  Copy-Item (Join-Path $here 'version') -Destination "$d\version"
+  Set-Content -LiteralPath "$d\live\version" -Value $version
+  foreach ($name in @(Get-ChildItem (Join-Path $here 'live') -File | ForEach-Object Name)) {
+    if ((Get-FileHash -LiteralPath "$d\live\$name").Hash -ne (Get-FileHash (Join-Path $here "live\$name")).Hash) { throw "The copy of $name on TC_DATA does not match the bundle." }
+  }
   # The partition's own ID, for the menu (never the label: a stick plugged in has a TC_DATA too), and the boot state
   # the menu and the updates keep: slot A is \live.
   $uuid = Get-DataUuid $d
   $rec.data_uuid = $uuid; Save-Record
   Write-GrubEnv "$d\grubenv" ([ordered]@{ slot = 'A'; trial = ''; tries = '0'; version_a = $version; version_b = ''; sdboot = 'on' })
-  # P223: systemd-boot's line for the thin client, on TC_DATA
-  New-Item -ItemType Directory -Force "$d\loader\entries" | Out-Null
-  Write-Text "$d\loader\entries\tc-z1-good-A.conf" (Sd-Entry 'A' $uuid $version '')
+  # P223: systemd-boot's line for the thin client, on TC_DATA (systemd-boot's XBOOTLDR partition)
+  [void][IO.Directory]::CreateDirectory("$d\loader\entries")
+  Write-Text "$d\loader\entries\tc-z1-good-A.conf" (Sd-Entry 'A' $uuid $version (Sd-Title (Join-Path $here 'live')))
+  Write-SdTools 'A' $uuid "$d\loader\entries"   # P313 follow-up: the whole list from the first start
   # The vault file: zeros here; the thin client makes it an encrypted vault at its first start, bound to this PC.
   & fsutil file createnew "$d\vault.img" 67108864 | Out-Null
   if ($LASTEXITCODE) { throw 'Could not make the vault file on the TC_DATA partition.' }
-  Set-Content -Path "$d\wifi-name" -Value '' -NoNewline
-  } finally {
-    Hide-TcData $part   # P296: the letter goes and it is hidden again, also when a step above failed
-  }
-  # P223: systemd-boot's XBOOTLDR partition (its type), where systemd-boot reads its lines and the system's kernel
-  Set-PartType $c.DiskNumber $tcAt $xbootldrType   # P296: diskpart, by its place, the disk checked after
+  Set-Content -LiteralPath "$d\wifi-name" -Value '' -NoNewline
+  if ($buildWanted) { Write-BuildVmChoice $d }
 
   # ---- 4. boot files on the EFI partition ----
   $letter = Free-Letter
@@ -1003,12 +1241,12 @@ try {
   if ($LASTEXITCODE) { throw 'bcdedit could not point the new entry at the boot files.' }
   & bcdedit /set '{fwbootmgr}' displayorder $guid /addfirst | Out-Null
   if ($LASTEXITCODE) { throw 'bcdedit could not put the thin client first in the boot order.' }
-  $taskAction = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\bcdedit.exe" -Argument "/set {fwbootmgr} displayorder $guid /addfirst"
-  $trigger = New-ScheduledTaskTrigger -AtStartup
-  Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  # P305: the task runs the start-order guard (boot-guard.ps1) instead of a plain bcdedit line: the thin client first
+  # only while TC_DATA can be started from, Windows first otherwise.
+  Install-Guard
 
   $rec.stage = 'done'; Save-Record
-  Note "setup done: version $version, TC_DATA $uuid, boot entry $guid"
+  Note "setup done: version $version, TC_DATA $uuid, boot entry $guid; guard: $(Guard-Check)"
 } catch {
   $failure = $_
   Note "setup failed at stage $($rec.stage): $failure"

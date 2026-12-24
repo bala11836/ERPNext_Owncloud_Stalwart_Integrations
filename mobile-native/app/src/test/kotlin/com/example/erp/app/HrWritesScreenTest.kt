@@ -17,7 +17,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.DayWords
 import com.example.erp.core.DocLists
+import com.example.erp.core.HrRequests
 import com.example.erp.core.HrWrites
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -43,6 +45,7 @@ import org.robolectric.annotation.GraphicsMode
 class HrWritesScreenTest {
     private companion object {
         const val WAIT_MS = 30_000L
+        val REQUESTS = setOf("Compensatory Leave Request", "Attendance Request", "Shift Request", "Shift Assignment")
     }
 
     @get:Rule
@@ -69,6 +72,9 @@ class HrWritesScreenTest {
     @Volatile
     private var hrHead = true
 
+    @Volatile
+    private var mayRelink = true
+
     private val reader = Transport { method, args, _ ->
         when {
             method == HrWrites.CONTACT -> Reply.Answer(
@@ -77,6 +83,7 @@ class HrWritesScreenTest {
                     "employee" to args["employee"], "employee_name" to "Worker 01", "modified" to "2026-12-10 10:00:00", "own" to own.toString(), "owner_record" to ownerRecord.toString(),
                     "person_to_be_contacted" to "Parent One", "emergency_phone_number" to "", "relation" to "Mother", "current_address" to "Street 1", "permanent_address" to "",
                     "cell_number" to "9000000001", "personal_email" to "",
+                    "user_id" to "worker01@x", "link_counts" to "false", "linked_by" to "hr9@x", "may_relink" to mayRelink.toString(), "user_enabled" to "true",
                 ),
             )
             method != DocLists.LIST -> Reply.Answer(404)
@@ -86,6 +93,8 @@ class HrWritesScreenTest {
             args["doctype"] == "Leave Allocation" && waitingDays && args["filters"]!!.contains("\"owner\",\"!=\",\"hr2@x\"") -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "LAL-1", "employee": "HR-EMP-0002", "employee_name": "Worker 02", "leave_type": "Casual Leave", "new_leaves_allocated": 12.0, "from_date": "2027-01-01", "to_date": "2027-12-31", "owner": "hr1@x", "modified": "2026-12-14 09:00:00", "docstatus": 0}]"""))
             args["doctype"] == "Leave Allocation" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             args["doctype"] == "Leave Type" -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "Casual Leave"}, {"name": "Sick Leave"}]"""))
+            args["doctype"] == "Shift Type" -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "Day Shift"}]"""))
+            args["doctype"] in REQUESTS -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
     }
@@ -96,7 +105,10 @@ class HrWritesScreenTest {
 
     @Volatile
     private var on = true
-    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on }, markOn = { marking }, hrHead = { hrHead }, me = { "hr2@x" })
+
+    @Volatile
+    private var requests = false
+    private val server = ServerHrPeople(reader, ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }), writesOn = { on }, requestsOn = { requests }, markOn = { marking }, hrHead = { hrHead }, me = { "hr2@x" })
     private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(true, null) }
     private var view: android.view.View? = null
 
@@ -191,6 +203,58 @@ class HrWritesScreenTest {
         assertEquals("HR-EMP-0001", ask.args["employee"])
     }
 
+    /** P314: the days of an on-duty request on the calendar: none ahead of today, and a new range leaves the half day alone. */
+    @Test
+    fun onDutyDays_onTheCalendarWithAHalfDay() {
+        requests = true
+        openPerson()
+        tap("Ask for on-duty or work-from-home days")
+        tap("On duty (working away from the office)")
+        val today = LocalDate.now()
+        compose.openCalendar()
+        compose.assertBlocked(today.plusDays(1), today, today)
+        shown(HrRequests.NOT_FUTURE)
+        compose.closeCalendar()
+        compose.pickDays(today, today.minusDays(3), today.minusDays(1))
+        tap("Half day")
+        shown(DayWords.WHICH_DAY)
+        // The half day stays where it was (the first day), now outside the days: never moved without a word.
+        compose.pickDays(today, today.minusDays(2), today.minusDays(1))
+        type("Your reason", "Site visit for the client")
+        checkLayout("on duty")
+        tap("Ask with your fingerprint")
+        shown(HrRequests.HALF_DAY)
+        assertTrue(writes().isEmpty())
+        tap(DayWords.halfDayChips(today.minusDays(2), today.minusDays(1))!!.last().first)
+        tap("Ask with your fingerprint")
+        compose.waitUntil(WAIT_MS) { writes().isNotEmpty() }
+        val ask = writes().single()
+        assertEquals(HrRequests.MAKE, ask.method)
+        val payload = org.json.JSONObject(ask.args["payload"]!!)
+        assertEquals(listOf("${today.minusDays(2)}", "${today.minusDays(1)}", "${today.minusDays(1)}"), listOf("from_date", "to_date", "half_day_date").map(payload::getString))
+    }
+
+    /** P314: a shift without a last day picks one day, also ahead of today; "Has a last day" makes it a range. */
+    @Test
+    fun aShift_oneDayOrARange() {
+        requests = true
+        openPerson()
+        tap("Give a shift")
+        tap("Day Shift")
+        val today = LocalDate.now()
+        absent("Last day")
+        compose.pickDays(today, today.plusDays(4))
+        shown(DayWords.day(today.plusDays(4), today))
+        tap("Has a last day")
+        compose.pickDays(today, today.plusDays(4), today.plusDays(9))
+        type("Your reason", "Night work ends")
+        checkLayout("shift")
+        tap("Ask with your fingerprint")
+        compose.waitUntil(WAIT_MS) { writes().isNotEmpty() }
+        val payload = org.json.JSONObject(writes().single().args["payload"]!!)
+        assertEquals(listOf("${today.plusDays(4)}", "${today.plusDays(9)}"), listOf("start_date", "end_date").map(payload::getString))
+    }
+
     @Test
     fun contactDetails_onlyWhatChanged() {
         openPerson()
@@ -208,6 +272,32 @@ class HrWritesScreenTest {
     }
 
     @Test
+    fun linkAgain_onlyForTheHrHead_signedWithAReason() {
+        openPerson()
+        tap("Link to this user again")
+        shown("A staff record counts for HR's requests only when the HR Head or the admin linked it")
+        shown("worker01@x")  // the account the HR Head confirms (review of 4e59b676, point 1)
+        shown("Counts now: no")
+        shown("hr9@x")
+        shown("Account: enabled")
+        shown("Other staff records of this account")
+        type("Your reason", "Link checked at the office")
+        tap("Link again with your fingerprint")
+        shown("Link set again.")
+        val link = writes().single()
+        assertEquals(HrWrites.RELINK, link.method)
+        assertEquals(listOf("HR-EMP-0001", "2026-12-10 10:00:00", "worker01@x", "Link checked at the office"), listOf(link.args["employee"], link.args["modified"], link.args["user_id"], link.args["reason"]))
+    }
+
+    @Test
+    fun linkAgain_notOfferedWhenTheServerSaysNo() {
+        mayRelink = false
+        openPerson()
+        shown("Change contact details")
+        absent("Link to this user again")
+    }
+
+    @Test
     fun aFieldWorkersDay_isRefusedInWords() {
         answers += Reply.Answer(403, fields = mapOf("code" to "field_managed"))
         openPerson()
@@ -215,7 +305,7 @@ class HrWritesScreenTest {
         tap("Absent")
         type("Your reason", "Wrong status")
         tap("Correct with your fingerprint")
-        shown("Use Attendance exceptions.")
+        shown("Use Attendance problems.")
     }
 
     @Test

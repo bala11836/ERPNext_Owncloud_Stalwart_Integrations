@@ -24,6 +24,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.NextStep
 import com.example.erp.core.Saver
 import com.example.erp.core.Settled
+import com.example.erp.core.SheetReview
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.Spread
@@ -104,9 +105,9 @@ class OutboxStore private constructor(private val app: Context) {
 
     private data class Kept(val items: List<Pending> = emptyList(), val told: List<Told> = emptyList(), val clock: Long? = null, val clockAt: ClockMark? = null)
 
-    /** The last opened value, by the stored text it came from (the same text is never opened twice); dropped at the lock. */
+    /** The last opened value (P370: null: it cannot be read), by the stored text it came from (the same text is never opened twice); dropped at the lock. */
     @Volatile
-    private var memo: Pair<String, Kept>? = null
+    private var memo: Pair<String, Kept?>? = null
 
     private val running = AtomicBoolean(false)
 
@@ -133,18 +134,19 @@ class OutboxStore private constructor(private val app: Context) {
 
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
-     * (locked, or not sealed with this key). A failed opening is never remembered, and nothing is written over it.
+     * (locked, or not sealed with this key), and nothing is written over it. Locked is never remembered as damaged.
+     * [damaged] is called only when the open app cannot read it (P370), never for a locked one.
      */
     @Synchronized
-    private fun opened(): Kept? {
+    private fun opened(damaged: () -> Unit = {}): Kept? {
         val text = safe.sealed(NAME) ?: return Kept()
         if (!Session.isOpen) return null
-        memo?.let { (from, value) -> if (from === text) return value }
-        val value = safe.get(NAME)?.let(::parse) ?: return null
+        memo?.let { (from, value) -> if (from === text) return value ?: null.also { damaged() } }
+        val value = parse(safe.read(NAME) ?: return null)
         memo = text to value
         // Locked while it was opened: nothing opened stays in memory.
         if (!Session.isOpen) memo = null
-        return value
+        return value ?: null.also { damaged() }
     }
 
     /** For showing: what [opened] gives, nothing when it cannot be opened. */
@@ -247,7 +249,7 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * S10 (core `SignedDecision` SD6): a signed decision sent once whose answer was lost, or that met no signal or a
      * busy server, kept with its [header] (the same request ID and signature are sent again, never signed again) for
-     * `decision_resend_hours`. Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
+     * its kind's hours (P311, SD14; `bootstrap`'s `decision_windows`). Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
      * outbox sends again, nobody signed in, or the safe could not take it). Kept already: true, unchanged.
      */
     fun keepDecision(
@@ -256,12 +258,19 @@ class OutboxStore private constructor(private val app: Context) {
         mark: ClockMark? = phoneClock(), madeAt: Long = mark?.wallMs ?: System.currentTimeMillis(),
     ): Boolean {
         if (!SignedDecision.resends(method)) return false
+        // P311 (SD15): a kind with 0 hours (payments by default), or no table read: never kept.
+        val limitMs = SignedDecision.resendMs(SettingsInUse.windows, method, args)
+        if (limitMs <= 0) return false
         val me = user() ?: return false
         val item = Pending(
             id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
-            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
+            limitMs = limitMs, tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
         )
-        return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
+        var added = false
+        val kept = change { now -> if (now.items.any { it.id == id }) null else { added = true; now.copy(items = now.items + item) } }
+        // P319 (Opus): kept after the person left the app: the reminder is made now (leaving met an empty outbox).
+        if (kept && added) DecisionReminder.changed(app, this, kept = true)
+        return kept
     }
 
     /** SD5: the kept decision's header for request ID [id], or null. */
@@ -280,7 +289,11 @@ class OutboxStore private constructor(private val app: Context) {
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)
 
     /** Something is stored that cannot be opened although the app is open (damaged): nothing is written over it. */
-    val unreadable: Boolean get() = Session.isOpen && safe.sealed(NAME) != null && opened() == null
+    val unreadable: Boolean get() {
+        var bad = false
+        opened { bad = true }
+        return bad
+    }
 
     /** The ID of the waiting item made for [key] on this screen, so the same action made again is the same request (I3). */
     fun idOf(key: String): String? = waiting.firstOrNull { it.key == key }?.id
@@ -291,6 +304,7 @@ class OutboxStore private constructor(private val app: Context) {
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
         SendBox.remove(app, id)
+        if (gone?.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
 
     /** The person read what they were told. */
@@ -308,9 +322,15 @@ class OutboxStore private constructor(private val app: Context) {
     /** OB7: the newest waiting own check-in's `<signed>.<signature>`, for the header; null when none waits. */
     fun pendingCheckIn(): String? = waiting.lastOrNull { it.header != null }?.header
 
+    /** P319: how often the outbox was erased in this run (a wipe, a refused account): a decision on its way then is not kept again. */
+    @Volatile
+    var erasures = 0
+        private set
+
     /** The memory goes with the safe (sign-out, another person): nothing of it is kept after the wipe. */
     @Synchronized
     fun forgetMemory() {
+        erasures++
         memo = null
         DECISIONS.forget()
         changes++
@@ -319,13 +339,15 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
      * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
+     * [Outbox.UNCOUNTED]: the open app cannot read it, now or later, so it goes all the same (P370; the owner, 23 Dec 2026).
      * Each sender's own store goes before the outbox, outside this store's lock (a sender's store takes its own lock):
      * an item a sender keeps meanwhile is either here when the outbox goes, or its sender sees its store gone and takes
      * it back (b38).
      */
     fun forget(): Int? {
         // Opus S-1: something kept is counted first; a lock in between (nothing opens) erases nothing.
-        val count = synchronized(this) { if (safe.sealed(NAME) == null) 0 else opened()?.items?.size } ?: return null
+        var bad = false
+        val count = opened { bad = true }?.items?.size ?: if (bad) Outbox.UNCOUNTED else return null
         for (own in senders.values) own.forget()
         return synchronized(this) {
             safe.remove(NAME)
@@ -351,17 +373,27 @@ class OutboxStore private constructor(private val app: Context) {
     /** OB10: a new start answer: what was parked is sent again at the next pass (a new process starts unparked). */
     fun unpark() = parked.clear()
 
-    /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
-    private fun settle(item: Pending, told: Told) {
+    /**
+     * Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox).
+     * [end]: how its wait ended, for the speed records (P336, [Speed.waited]); null: the job recorded it.
+     */
+    private fun settle(item: Pending, told: Told, end: String? = if (told.ok) "done" else "refused") {
+        var offset: Long? = null
         var gone = false
         // Opus: only a write that took the item out counts (a failed write leaves it, so it is settled again later).
-        val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
+        val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; offset = now.clock; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
         gone = gone && written
+        if (gone && end != null) Speed.waited(item, end, phoneClock, offset)
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
+        if (gone && item.decision != null) DecisionReminder.changed(app, this, kept = false) // b137: the reminder's count follows
     }
+
+    /** P319 (core SheetReview S16): a kept whole sheet the server took, told by its results per entry ([answer]); any other item: [told]. */
+    private fun toldBy(item: Pending, answer: Any?, told: Told): Told =
+        if (item.method == SheetReview.METHOD) SheetReview.told(item.id, ServerAttendance.nested(item.args["names"]), answer) else told
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
@@ -404,7 +436,7 @@ class OutboxStore private constructor(private val app: Context) {
             Log.e(TAG, "the send list could not be read; every waiting item is asked about first")
             // Every mark saved first: a mark not saved leaves the unreadable list, so the next run takes this path again.
             for (item in here) if (!markTried(item)) return null
-            SendSafe.wipe(app)
+            SendSafe.wipe(app, outboxStays = true)
             return here.map { it.id }.toSet()
         }
         for ((id, _) in SendBox.ids(app).orEmpty()) {
@@ -426,7 +458,7 @@ class OutboxStore private constructor(private val app: Context) {
         if (answers.isEmpty()) return tried
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->
             // A team mark the job sent: its sender reads the first answer by sending again under the same ID (TM-S3).
-            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item))
+            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) { if (!markTried(item)) return null } else settle(item, BackgroundSend.told(answer, item), end = null)
         }
         SendBox.forgetAnswers(app)
         return tried
@@ -529,16 +561,16 @@ class OutboxStore private constructor(private val app: Context) {
                 keepDays = status.keepDays
                 when (status.next) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
-                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, toldBy(item, SheetReview.firstAnswer(ServerAttendance.nested((reply as? Reply.Answer)?.fields?.get("found"))), Told(item.id, Outbox.doneWords(item), ok = true))); continue }
                     NextStep.ASK_AGAIN_LATER -> {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
-                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
+                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false), "past_limit"); continue }
                         // OB11 (b77): an offline own check-in or check-out still being saved past its one day (OF-1) is
                         // closed the same way, so it never holds the day's next item until the server's keep days run out;
                         // b78: so is a late save past its `late_save_max_days`.
                         if (own == null && !item.online && (item.method in Outbox.OWN_DAY || item.method in Outbox.LATE_SAVES) && Outbox.tooOld(item, now(), keepDays, clockOffsetS)) {
-                            settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue
+                            settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false), "past_limit"); continue
                         }
                         held += item.doc; again = true; continue
                     }
@@ -549,7 +581,7 @@ class OutboxStore private constructor(private val app: Context) {
             // A sender judges its own age.
             val old = own == null && (Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock())))
             if (old) {
-                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false))
+                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false), "past_limit")
                 continue
             }
             if (!markTried(item)) return again
@@ -559,7 +591,7 @@ class OutboxStore private constructor(private val app: Context) {
                 is ProofPhotos.Read.Photo -> item.args - ProofPhotos.FILE - ProofPhotos.SHA + (PHOTO to photo.photo)
                 ProofPhotos.Read.Later -> return again
                 ProofPhotos.Read.Lost -> {
-                    settle(item, Told(item.id, photoLost(item), ok = false))
+                    settle(item, Told(item.id, photoLost(item), ok = false), "dropped")
                     continue
                 }
             }
@@ -572,7 +604,8 @@ class OutboxStore private constructor(private val app: Context) {
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
-                Outbox.settle(item, result, codes.take(item.id))
+                val done = Outbox.settle(item, result, codes.take(item.id))
+                if (done is Settled.Done && done.told.ok) Settled.Done(toldBy(item, ServerAttendance.nested(result.fields["results"]), done.told)) else done
             }
             when (settled) {
                 is Settled.Done -> settle(item, settled.told)
@@ -686,8 +719,13 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
     val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
-    if (waiting.isEmpty() && told.isEmpty()) return
+    val unreadable = outbox.unreadable
+    if (waiting.isEmpty() && told.isEmpty() && DrawnWaiting.count == 0 && !unreadable) return
     Column(modifier) {
+        // P370: said for as long as it is so; the store itself is left as it is.
+        if (unreadable) Notice(StatusKind.WARN, Outbox.CANNOT_READ, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        // P298 (M1): a fence drawn on the map, signed, waiting to be sent (it goes by itself).
+        if (DrawnWaiting.count > 0) Notice(StatusKind.WAIT, com.example.erp.core.DrawnFence.WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
@@ -717,9 +755,32 @@ private fun rememberOnline(context: Context, online: (Context) -> Boolean): andr
     return state
 }
 
-/** The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits. */
-internal fun unsentWords(waiting: List<Pending>, list: Boolean): String? = when {
-    waiting.isEmpty() -> null
-    !list -> "${waiting.size} saved on this phone not sent yet. Signing out erases them."
-    else -> "Not sent yet, and erased by signing out: " + waiting.joinToString("; ") { it.what } + "."
+/**
+ * The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits.
+ * [others] (P370): what is kept outside the outbox ([otherUnsent]), one of which may hold several, so then "at least".
+ * [unreadable]: the outbox cannot be read, so what it holds cannot be named. [refused]: team marks refused for good
+ * (X32), never sent again, so never counted as "not sent yet".
+ */
+internal fun unsentWords(waiting: List<Pending>, list: Boolean, others: List<String> = emptyList(), unreadable: Boolean = false, refused: Int = 0): String? {
+    val named = waiting.map { it.what } + others
+    return listOfNotNull(
+        when {
+            named.isEmpty() -> null
+            !list -> (if (others.isEmpty()) "" else "At least ") + "${named.size} saved on this phone not sent yet. Signing out erases them."
+            else -> "Not sent yet, and erased by signing out: " + named.joinToString("; ") + "."
+        },
+        Outbox.CANNOT_READ_ERASED.takeIf { unreadable },
+        "Also erased: $refused team ${if (refused == 1) "mark" else "marks"} the company system refused.".takeIf { refused > 0 },
+    ).joinToString(" ").ifEmpty { null }
 }
+
+/**
+ * P370: the unsent work sign-out erases outside the outbox, each by what it is, also when it cannot be read: the kept
+ * site walk, a leave request still sealed as a draft (not one the outbox holds already), the site entry and exit times,
+ * the receiver's messages. Only read here: nothing is changed or removed.
+ */
+internal fun otherUnsent(context: Context, waiting: List<Pending>): List<String> = listOfNotNull(
+    ServerWalk.keptWords(Safe(context).read(ServerWalk.KEPT)),
+    ServerHr.draftWords(Safe(context).read(ServerHr.DRAFT)) { id -> waiting.any { it.id == id } },
+    "Site entry and exit times".takeIf { com.example.erp.app.fence.FenceWatch.waiting(context) },
+) + ReceiverInbox.unsentWords(context)

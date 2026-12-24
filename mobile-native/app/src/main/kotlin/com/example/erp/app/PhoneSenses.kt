@@ -23,7 +23,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
@@ -46,6 +45,10 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val run: CaptureRun? = null,
         /** P172 (O30): the check-in's step, judged by the camera; the shot names it only when it was seen. */
         val cue: Cue? = null,
+        /** b136 (O45-O48): the online check-in's step, asked by the camera once it holds a steady face. */
+        val step: StepAsk? = null,
+        /** P318 (owner and MD 20 Dec): the self check-in's camera: calm hints and its own voice rule; false elsewhere. */
+        val calm: Boolean = false,
         val done: (FaceShot?) -> Unit,
     )
 
@@ -57,15 +60,26 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
     @Composable
     fun Camera() {
         val ask = asking.value ?: return
-        val answer = { shot: FaceShot? -> answerOnce(asking, ask, shot) }
         val context = LocalContext.current
+        // P349: a person without face work whose face files came only for the own-face hint keeps the plain camera; the
+        // model then reads the photo for the hint alone, after the photo is given (the check-in is not changed).
+        // Read off the main thread (a small file and the app's asset list); nothing is drawn until it is known.
+        val hintOnly = androidx.compose.runtime.produceState<Boolean?>(null, ask) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.erp.face.OwnFaceKeep.plainCamera(context) }
+        }.value ?: return
+        val answer = { shot: FaceShot? ->
+            if (hintOnly && ask.selfie && shot != null) ask.who?.let { com.example.erp.face.OwnFaceKeep.hintFromPhoto(context, it.employee, shot.photo) }
+            answerOnce(asking, ask, shot)
+        }
         // SecureOn: a worker's live face never shows in a screenshot or in the phone's list of recent apps (MD, 30 Nov).
-        Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        AppDialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // Without them the F-1 camera, which also takes the photo by itself with no button (cleanup 2.47).
-            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue)
-            // With a step, FaceCamera gives a photo only after it saw the step done (O30).
-            else FaceCamera(ask.selfie, ask.cue) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }
+            if (remember { FaceKit.available(context) } && !hintOnly) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue, ask.step, ask.calm)
+            // With a step, FaceCamera gives a photo only after it saw the step done (O30); b136: with [Ask.step] the
+            // camera asks the step itself and names the step the photo was taken after.
+            else if (ask.step != null) FaceCamera(ask.selfie, step = ask.step, calm = ask.calm, onStepped = { photo, held -> answer(photo?.let { FaceShot(it, cue = held?.step?.cue, step = held) }) }) { answer(null) }
+            else FaceCamera(ask.selfie, ask.cue, calm = ask.calm) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }
         }
     }
 }
@@ -120,7 +134,15 @@ fun rememberPhoneSenses(): PhoneSenses {
                 }
 
                 override fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) {
-                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, cue = cue, done = done)
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, cue = cue, calm = true, done = done)
+                }
+
+                override fun ownFace(who: FaceWho, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = true, calm = true, done = done)
+                }
+
+                override fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, step = ask, calm = true, done = done)
                 }
             },
             // Not allowed: the app's own page, where precise location is switched on; otherwise the phone's location switch.

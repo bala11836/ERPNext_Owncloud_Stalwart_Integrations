@@ -194,4 +194,11 @@ class ChatConnectTest {
         for (none in listOf(mapOf("chat_name" to null), mapOf("chat_name" to " "), mapOf("user" to "a@example.com"), mapOf("chat_name" to 7))) assertNull(none.toString(), ChatConnect.chatName(none))
         assertNull(ChatConnect.chatName(null))
     }
+
+    /** C24: removing a pusher is its `kind` as null, with the app's ID and the phone's address; nothing of the person in it. */
+    @Test
+    fun c24RemovingAPusherSaysNullAndNothingElse() {
+        assertEquals(mapOf("app_id" to "com.example.app", "pushkey" to "address-1", "kind" to null), ChatConnect.pusherOff("com.example.app", "address-1"))
+        assertEquals("/_matrix/client/v3/pushers/set", ChatConnect.PUSHERS)
+    }
 }

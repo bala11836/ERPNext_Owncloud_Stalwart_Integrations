@@ -83,7 +83,7 @@ OFFER_SIGN = os.path.join(os.environ.get('THINCLIENT_PAGES', tcsettings.PAGES_DI
 BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
 UNIT, DNS_UNIT, KIOSK_UNIT = 'thinclient-personal.service', 'thinclient-personal-dns.service', 'thinclient-kiosk.service'
 KIOSK_USER = 'kiosk'
-ROOT_ONLY = {'kiosk-start', 'stop'}
+ROOT_ONLY = {'kiosk-start', 'stop', 'work-ticket'}
 TICK_SECONDS = 5
 OFFER_SECONDS = 60
 OFFER_RETRY_SECONDS = 5        # until the ERP has answered since the kiosk started (the start page may be waiting)
@@ -111,7 +111,7 @@ def personal_settings(path=SETTINGS):
 
 def kiosk_look(path=KIOSK_FLAGS):
     """The language and display scale the kiosk uses (its flags, from the signed settings), for the personal browser."""
-    out = {'language': tcsettings.DEFAULTS['language'], 'display_scale': tcsettings.DEFAULTS['display_scale']}
+    out = {'language': tcsettings.language(tcsettings.DEFAULTS), 'display_scale': tcsettings.DEFAULTS['display_scale']}
     try:
         words = open(path, encoding='utf-8').read().split()
     except OSError:
@@ -291,6 +291,16 @@ class Ctl:
             return {'available': True, 'device': self.device, 'tz': self.zone, 'chosen': self.chosen,
                     'offered': self.offered_now(), 'current': current, 'next_id': self.next_id,
                     'personal': self._personal_state()}
+
+    def work_ticket(self):
+        """P311: the open Work session's ticket, person and this thin client's name, for the LocalSend service's
+        reports to the ERP (root only: the ticket is the ERP's proof of who and where). {} when none is open."""
+        with self.lock:
+            sid, entry = self.log_.current('work')
+            if not sid or not entry.get('ticket'):
+                return {}
+            return {'session_id': sid, 'ticket': entry['ticket'], 'user': entry.get('user', ''),
+                    'device': self.device}
 
     def presence(self):
         """P251: for thinclient-power. signed_in: a session is open, or a signed-in Desk is on the screen; idle_seconds:
@@ -626,6 +636,8 @@ class Ctl:
             return self.status(args.get('desk') is True)
         if verb == 'presence':
             return self.presence()
+        if verb == 'work-ticket':           # P311: root only (the LocalSend service's reports to the ERP)
+            return self.work_ticket()
         if verb == 'choose':
             return self.choose(args.get('profile'), args.get('late') is True)
         if verb == 'begin':

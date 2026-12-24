@@ -34,21 +34,28 @@ class HrWritesTest {
 
     @Test
     fun hw1TheServerHasThem() {
-        assertTrue(HrWrites.server("ca1b57b0b8a3"))
-        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641", "6ca52315dac9").any { it in SignIn.KNOWN_CONTRACTS })
+        assertTrue(HrWrites.server("fedeecfdd66f"))
+        // The owner's main after #383 (462bbf62): HR's writes on every set, but no HR requests.
+        val main383 = "ca1b57b0b8a3"
+        assertTrue(main383 in SignIn.KNOWN_CONTRACTS && HrWrites.server(main383) && AdminPhone.server(main383) && LeaveSend.served(main383))
+        assertTrue(BoundaryWalk.takesSeq(main383) && Zones.zonesServer(main383))
+        assertFalse(HrRequests.server("ca1b57b0b8a3"))
+        assertFalse("never merged: unknown, so tried", listOf("56a8fce8a43e", "664b93eadcd8", "75e736c8345b", "5fc08c9617a6", "376d24e9eab2", "a55aac3de641", "6ca52315dac9", "dc5d92087e8c", "4580f05d8420").any { it in SignIn.KNOWN_CONTRACTS })
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(HrWrites.CONTRACTS))
         assertTrue("newer: tried, the server decides", HrWrites.server("ffffffffffff"))
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs; so does P299's on it.
-        for (pr383 in listOf("ca1b57b0b8a3", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23")) {
+        for (pr383 in listOf("ca1b57b0b8a3", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "fedeecfdd66f", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8")) {
             assertTrue(HrWrites.server(pr383) && pr383 in SignIn.KNOWN_CONTRACTS)
             assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
             assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
             assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
             assertTrue(AdminPhone.server(pr383) && pr383 in AdminPhone.ADMIN_CONTRACTS)
         }
+        // #391's and P291's (#419) servers carry HR's requests too: a merge that drops one from a set fails here.
+        for (c in listOf("fedeecfdd66f", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5")) assertTrue(c, HrRequests.server(c) && c in HrRequests.CONTRACTS)
     }
 
     @Test
@@ -58,7 +65,7 @@ class HrWritesTest {
             assertEquals(method, SendClass.NEVER, Outbox.classOf(method))
         }
         assertFalse(SignedDecision.signs(HrWrites.CONTACT))
-        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64", "C65"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
+        assertEquals(listOf("C59", "C60", "C61", "C62", "C63", "C64", "C65", "C69"), Outbox.ROUTES.filter { it.method in HrWrites.CHANGES }.map { it.row })
     }
 
     @Test
@@ -147,7 +154,7 @@ class HrWritesTest {
     @Test
     fun hw10Refusals() {
         assertEquals(HrWrites.OWN, HrWrites.refusal("own_record"))
-        assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance exceptions"))
+        assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance problems"))
         assertNull("Frappe HR's own sentence", HrWrites.refusal("refused"))
         assertNull(HrWrites.refusal("not_allowed"))
         for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed",
@@ -224,6 +231,33 @@ class HrWritesTest {
         assertEquals(true to "Contact details saved. ${HrWrites.NOT_VERIFIED}", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "true")))
         assertEquals(true to "Contact details saved.", HrWrites.result(HrWrites.CONTACT_SAVE, mapOf("employee" to "HR-EMP-1", "number_check_needed" to "false")))
         assertTrue(HrWrites.refusal("mobile_taken")!!.contains("One number belongs to one person"))
+    }
+
+    @Test
+    fun hw19LinkAgain() {
+        val link = HrLink("asha@x", counts = false, linkedBy = "hr9@x", mayRelink = true)
+        val them = HrContact("HR-EMP-1", "Asha", "2026-12-17 10:00:00", mapOf(), own = false, link = link)
+        assertEquals(mapOf("employee" to "HR-EMP-1", "modified" to "2026-12-17 10:00:00", "user_id" to "asha@x", "reason" to "Link checked"), HrWrites.relinkArgs(them, "  Link checked "))
+        assertNull(HrWrites.relinkArgs(them.copy(link = link.copy(mayRelink = false)), "Link checked"))  // the server's answer gates it
+        assertNull(HrWrites.relinkArgs(them.copy(link = null), "Link checked"))  // an older server
+        assertEquals("Counts now: no", HrWrites.linkCounts(link))
+        assertEquals("Counts now: yes", HrWrites.linkCounts(link.copy(counts = true)))
+        val read = mapOf("employee" to "HR-EMP-1", "modified" to "m", "own" to "false", "owner_record" to "false") + HrWrites.CONTACT_FIELDS.keys.associateWith { "" }
+        assertNull(HrWrites.contact(read)!!.link)
+        assertEquals(HrLink("asha@x", true, "boss@x", false), HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "true", "linked_by" to "boss@x", "may_relink" to "false"))!!.link)
+        assertNull(HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "maybe", "may_relink" to "false")))
+        val full = HrWrites.contact(read + mapOf("user_id" to "asha@x", "link_counts" to "false", "may_relink" to "true", "user_enabled" to "false", "user_other_records" to listOf("HR-EMP-9")))!!.link!!
+        assertEquals(false to listOf("HR-EMP-9"), full.enabled to full.otherRecords)
+        assertEquals("Account: disabled", HrWrites.linkEnabled(full))
+        assertEquals("HR-EMP-9", HrWrites.linkOthers(full))
+        assertEquals("None", HrWrites.linkOthers(link))
+        assertNull(HrWrites.linkEnabled(link))
+        assertNull(HrWrites.relinkArgs(them, "no"))
+        assertNull(HrWrites.relinkArgs(them.copy(own = true), "Link checked"))
+        assertNull(HrWrites.relinkArgs(them.copy(ownerRecord = true), "Link checked"))
+        assertEquals(true to "Link set again. Their staff record now counts for HR's requests.", HrWrites.result(HrWrites.RELINK, mapOf("employee" to "HR-EMP-1")))
+        assertEquals("This staff record has no user linked. Ask the admin to set this person's user first.", HrWrites.refusal("no_user_linked"))
+        assertTrue(HrWrites.RELINK in HrWrites.CHANGES)
     }
 
     @Test

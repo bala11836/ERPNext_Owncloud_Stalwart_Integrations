@@ -382,6 +382,7 @@ def guard(action, doctype=None, name=None, amount=None, check_in=True):
     from erpnext_drive_integrations.custom_hr import send_token
     if send_token.in_use() and action in rules.PHONE_ONLY_ACTIONS:
         send_token.refuse_send_only()  # BG-1b: a send-only token never verifies, approves or pays
+    recheck_window(action, doctype)
     done = _local('p172_passed') or set()
     if action in done:
         return
@@ -451,7 +452,9 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
     per request, after the device rule. A resend of a request whose first answer is kept passes the one-use mark, so
     `request_log.once` answers it with the first answer. The app's own resend of a request that was not carried out (a
-    lost answer, no signal; MD, 11 December 2026) is accepted up to `decision_resend_hours` after the fingerprint.
+    lost answer, no signal; MD, 11 December 2026) is accepted up to the hours its kind allows after the fingerprint
+    (P311, owner and MD 20 December 2026: `decision_resend_hours_<kind>`, `presence_rules.decision_kind`; 0, payments by
+    default: only with signal; a call of no kind: `decision_resend_hours`).
 
     The two sign-ins that cannot sign (owner, 11 December 2026 on #225): an Apple sign-in of the Apple exception group
     passes unsigned only while the owner's `apple_signin_approvals` is on (O2; each such decision is recorded and goes
@@ -496,21 +499,92 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
             'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
-    resend = int(setting('decision_resend_hours')) * 3600
+    # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
+    # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
+    # `decision_resend_hours`, a document of no kind takes the fewest hours (fail closed).
+    resend = _hours(sent['method'], action, doctype) * 3600
     now = frappe.utils.now_datetime()
     problem = rules.decision_problem(document, sent, now, window, late_save._zone(), resend)
     late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
     if problem:
         code, field = problem
+        age = _age(document, now)
+        if code == 'signature_expired' and age is not None and age < 0:
+            _reason(CLOCK_AHEAD)
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
-                'signature_expired': _('The fingerprint for this was given too long ago. Do it again.'),
+                'signature_expired': _expired_sentence(resend, age),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
-    once_only(signature, user, sent['request_id'], window, resend, strict)
+    # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
+    _set_local(SIGNED_AGE_LOCAL, ((now - rules.signed_moment(document, late_save._zone())).total_seconds(),
+                                  sent['method']))
+    # The one-use mark lasts the highest any window may be set to: decision_resend_hours (1-72) for a call of no kind,
+    # so raising a window's hours later never outlives it.
+    once_only(signature, user, sent['request_id'], window, rules.MOST_HOURS * 3600, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
         _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+SIGNED_AGE_LOCAL = 'p311_signed_age'
+WINDOW_DOCTYPE_LOCAL = 'p311_window_doctype'
+
+
+def window_document(doctype):
+    """P311: a document type this request makes or decides besides the guard's (HR's request for another person:
+    `decides` names the Employee, the request is made of `doctype`), for the hours only: its kind can only make the
+    window shorter. Never used to route a computer's request to the phone (the guard's own document does that)."""
+    _set_local(WINDOW_DOCTYPE_LOCAL, doctype)
+
+
+def _hours(method, action, doctype):
+    """The hours of this signed decision (`rules.decision_hours`), and never more than those of the document type
+    `window_document` named."""
+    hours = rules.decision_hours(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting)
+    extra = _local(WINDOW_DOCTYPE_LOCAL)
+    if isinstance(extra, str) and extra in rules.DOCUMENT_KINDS:
+        hours = min(hours, rules.window_hours(rules.DOCUMENT_KINDS[extra], setting))
+    return hours
+
+
+CLOCK_AHEAD = 'clock_ahead'
+
+
+def _reason(reason):
+    """P311: a `reason` beside a refusal's `code`, for the app to tell two causes of one code apart without reading
+    the sentence (`signature_expired` with `clock_ahead`: the phone's clock is ahead, not a late decision)."""
+    response = getattr(getattr(frappe, 'local', None), 'response', None)
+    if isinstance(response, dict):
+        response['reason'] = reason
+
+
+def _expired_sentence(resend_seconds, age=None):
+    if age is not None and age < 0:  # signed later than the server's now: the phone's clock is ahead
+        return _("The phone's clock is ahead. Check the date and time, then do it again.")
+    if resend_seconds:
+        return _('The fingerprint for this was given too long ago. Do it again.')
+    return _('This needs signal: it is accepted only when sent at once. Do it again where there is signal.')
+
+
+def _age(document, now):
+    """Seconds from the signature to now on the server's clock (negative: the phone's clock is ahead); None."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    moment = rules.signed_moment(document, late_save._zone())
+    return None if moment is None else (now - moment).total_seconds()
+
+
+def recheck_window(action, doctype=None):
+    """P311 (fail closed): one signed decision is checked once per request, but a request can reach more guards (a
+    bulk call, a document hook that pays). Each later verify, approve or pay must also lie within its own document's
+    kind (a payment: only with signal by default), so a late decision never carries a stricter kind along."""
+    found = _local(SIGNED_AGE_LOCAL)
+    if not found or action not in rules.PHONE_ONLY_ACTIONS:
+        return
+    age, method = found
+    hours = _hours(method, action, doctype)
+    if age > rules.window_seconds(hours, setting):
+        refuse(_expired_sentence(hours * 3600), 'signature_expired', frappe.ValidationError)
 
 
 MADE_OFFLINE_LOCAL = 'p217_made_offline'
@@ -1207,6 +1281,7 @@ def check_request():
         second_device(user, device)
     elif device == rules.PHONE:
         note_phone(user)  # the network rule compares second devices with the address the phone's requests come from
+        note_opened()
     from erpnext_drive_integrations.notifications import entry_points
     request = _local('request')
     for doctype, doc_method in entry_points._rest_methods(request.method, request.path):
@@ -1319,6 +1394,17 @@ def heartbeat_authentic():
 BEAT_EVERY = 60  # seconds: the phone's address is written at most once a minute
 
 
+def note_opened():
+    """P311 (owner and MD, 20 December 2026): a request of the key phone's normal app sign-in (the app opened with the
+    fingerprint) keeps the time on that sign-in (`last_seen`, at most once a minute), for the send-only token's
+    `send_key_idle_days`. Never under the send-only token, never a browser session."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    from erpnext_drive_integrations.portal import mobile
+    binding = mobile.token_binding_now()
+    if binding is not None and not send_token.in_use():
+        mobile.touch(binding)
+
+
 def note_phone(user, network=None, force=False):
     """The address the ERP's own proxy sees for a request of the key phone (never one the phone reports), kept as its
     last heartbeat: every phone request counts, and the app's explicit heartbeat (with its own network fingerprint)."""
@@ -1392,7 +1478,9 @@ def cue_issued_at(cue_id):
 
 
 def take_cue(cue_id):
-    """The cue as the server gave it, once: a second use finds nothing."""
+    """The cue as the server gave it, once: a second use finds nothing. Any failure without a code (the database undid
+    the call, or it broke) gives it back for the rest of its own time (`request_log.give_back`), so the app's resend of
+    the same check-in is not refused."""
     if not isinstance(cue_id, str) or not 16 <= len(cue_id) <= 64:
         return None
     key = _cue_key(cue_id)
@@ -1402,7 +1490,18 @@ def take_cue(cue_id):
     used = frappe.cache.set(frappe.cache.make_key(key + ':used'), 1, ex=600, nx=True) if hasattr(
         frappe.cache, 'make_key') else True
     frappe.cache.delete_value(key)
-    return issued if used else None
+    if not used:
+        return None
+    ends = int(issued.get('at') or 0) + int(setting('check_in_cue_seconds')) + 60  # as `issue_cue` keeps it
+
+    def restore():
+        left = ends - int(time.time())
+        if left > 0:
+            frappe.cache.set_value(key, issued, expires_in_sec=left)
+            frappe.cache.delete_value(key + ':used')
+    from erpnext_drive_integrations.custom_hr import request_log
+    request_log.give_back(restore)
+    return issued
 
 
 def check_in_proof(data, photo_bytes, document=None):

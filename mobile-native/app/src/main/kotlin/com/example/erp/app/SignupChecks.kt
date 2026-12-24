@@ -280,7 +280,7 @@ fun SignupRequestPage(
                     if (SignupDecision.CONFIRM in choices) {
                         Notice(StatusKind.INFO, "Meet the person. Compare them and their photo with an original ID. Check the phone's fingerprints and faces together: only theirs may be left.")
                         OutlinedTextField(
-                            code, { code = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("The 6-digit code on their phone") }, singleLine = true,
+                            code, { code = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth().keyField(), label = { Text("The 6-digit code on their phone") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner),
                         )
                         Text("The original document you checked", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -432,7 +432,8 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(topStart = Look.Sheet, topEnd = Look.Sheet), containerColor = Look.Surface, contentColor = Look.Ink,
     ) {
-        CockpitType {
+        // P317: the sheet is a window of its own; the app's text size again.
+        KeepTextSize {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

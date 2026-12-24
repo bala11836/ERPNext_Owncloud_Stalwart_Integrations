@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +45,7 @@ import com.example.erp.core.SignInFailure
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupForm
 import com.example.erp.core.SignupState
+import com.example.erp.core.StartWait
 import com.example.erp.core.Welcome
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -130,7 +131,12 @@ data class WelcomeFacts(
     val faceLocked: Boolean = false,
     /** RK8: the photos of a lost answer wait to be sent again. */
     val photosWaiting: Boolean = false,
+    /** b133: the gate after a long time closed is waiting on the server (Working, or Stuck with its automatic tries). */
+    val gate: GateView? = null,
 )
+
+/** b133 (core `StartWait`): how many tries failed at the gate, whether the phone has a network (null: not known), and whether the last try got no answer at all (`Door.Stuck.noAnswer`). */
+data class GateView(val failed: Int, val online: Boolean?, val noAnswer: Boolean = false)
 
 /**
  * The first screen of the app. Which one is shown is decided by [com.example.erp.core.welcomeFor], never by the
@@ -145,6 +151,18 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         return
     }
     val openHelp = { help = true }
+    // b133: the seconds at the gate, counted while it is on screen (the count survives the switch between Working and Stuck,
+    // and, P308, a turn of the phone); it starts again from nothing only when the gate is over.
+    val gate = facts.gate
+    var waitedMs by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(gate != null) {
+        if (gate == null) waitedMs = 0L
+        while (gate != null) {
+            delay(1_000L)
+            waitedMs += 1_000L
+        }
+    }
+    val gateLine = gate?.let { StartWait.line(waitedMs, it.failed, it.online, it.noAnswer) }
     when (welcome) {
         Welcome.RequestAccess -> RequestAccess(facts, actions, openHelp)
         Welcome.SignUp -> SignUpForm(facts, actions)
@@ -156,8 +174,8 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         is Welcome.KeyGone -> KeyGone(welcome, facts, actions, openHelp)
         // The sign-in's own screens carry no "How it works": that page is about getting a key.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
-        Welcome.Working -> Working(facts.checking)
-        is Welcome.Stuck -> Stuck(welcome, actions)
+        Welcome.Working -> Working(facts.checking, gateLine)
+        is Welcome.Stuck -> Stuck(welcome, actions, gateLine)
         is Welcome.UpdateApp -> UpdateApp(welcome)
     }
 }
@@ -216,7 +234,7 @@ const val NEW_KEY_QUESTION = "Ask for a new key? The key on this phone is given 
 /** The one question before "Ask for a new key": Cancel, Back or a tap beside it change nothing (as [SignOutDialog]). */
 @Composable
 private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onCancel,
         text = { Text(NEW_KEY_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
         confirmButton = { SmallAction("Give up this key", onGiveUp, danger = true) },
@@ -224,8 +242,49 @@ private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
+/** P323: the erase page's words, in one place (the owner's table of 22 Dec 2026). */
+object EraseWords {
+    const val LEAD = "This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. " +
+        "You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay."
+    const val BUTTON = "Erase this app's data"
+    const val QUESTION = "Erase everything this app keeps on this phone? This cannot be undone."
+    const val YES = "Erase"
+    const val NO = "Not now"
+    const val REFUSED = "This phone could not erase the app's data. Remove the app and install it again."
+}
+
+/**
+ * P323: in place of every other screen once the wipe after a sign-out failed at three starts ([Account.eraseOffered]).
+ * It is given nothing of the earlier person. The question is not kept over a restart, so it always takes two taps.
+ * [onErase] answers false when the phone refused: the button is then gone while this screen lives.
+ */
 @Composable
-private fun Working(checking: Boolean) {
+fun EraseScreen(onErase: () -> Boolean) {
+    var confirm by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Notice(StatusKind.BAD, if (refused) EraseWords.REFUSED else EraseWords.LEAD)
+        },
+        buttons = { if (!refused) OutlineButton(EraseWords.BUTTON, { confirm = true }, danger = true) },
+    )
+    if (confirm) AppAlertDialog(
+        onDismissRequest = { confirm = false },
+        text = {
+            // The question is a window of its own: no tap through another app's window here either (as [EraseActivity]).
+            val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect { window?.decorView?.filterTouchesWhenObscured = true }
+            Text(EraseWords.QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
+        confirmButton = { SmallAction(EraseWords.YES, { confirm = false; refused = !onErase() }, danger = true) },
+        dismissButton = { SmallAction(EraseWords.NO, { confirm = false }) },
+    )
+}
+
+@Composable
+private fun Working(checking: Boolean, gateLine: String?) {
     Page(
         content = {
             TopBar()
@@ -233,13 +292,56 @@ private fun Working(checking: Boolean) {
             // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
             Title(if (checking) "Checking who you are…" else "Signing you in", centre = true)
             Lead("The company system is asked who you are and what you may do. This takes a few seconds.", centre = true)
+            // b133: a slow or silent server is said, with the seconds; the tries go on by themselves.
+            if (gateLine != null) Notice(StatusKind.WAIT, gateLine)
         },
         buttons = {},
     )
 }
 
+/**
+ * P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap,
+ * and Back does nothing (on Android 9 to 11 it would end the screen).
+ */
 @Composable
-private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
+internal fun SigningOut() {
+    BackHandler {}
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Title("Signing you out…", centre = true)
+        },
+        buttons = {},
+    )
+}
+
+/**
+ * P331: said once to each person signed in on this phone, before the app's screens, wherever reports are switched on (the
+ * owner, 22 Dec 2026). The words are the owner's, exactly; [test]: a test build. [contact]: the build's private
+ * `erpReportsContact`.
+ */
+@Composable
+internal fun ReportsNotice(test: Boolean, contact: String, onOk: () -> Unit) = Page(
+    content = {
+        TopBar()
+        Title(if (test) "This is a test app" else "This app sends reports to the app team")
+        for (line in REPORTS_NOTICE + "Questions? Ask $contact.") Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    },
+    buttons = { MainButton("OK", onOk) },
+)
+
+internal val REPORTS_NOTICE = listOf(
+    "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+    "Once a day it also sends how fast the app worked: which parts of the app you used, when, how long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it.", // P336, 23 Dec 2026: docs/decisions.md
+    "Passwords, invitation links and codes are blacked out.",
+    "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
+    "The app never sends pictures of other apps.",
+    "The app team deletes the reports after 14 days.",
+)
+
+@Composable
+private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     Page(
         content = {
@@ -247,6 +349,8 @@ private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
             Eyebrow("Sign-in")
             Title("Not finished")
             Notice(StatusKind.BAD, stuck.sentence)
+            // b133: the app keeps trying by itself; "Try again" below is an extra, never the only way.
+            if (gateLine != null) Notice(StatusKind.WAIT, gateLine)
         },
         buttons = {
             if (stuck.retry) MainButton("Try again", actions.tryAgain)
@@ -440,7 +544,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
             if (record.state == SignupState.PENDING_IDENTITY && code != null) {
                 Small("Show this code to your project manager", centre = true)
                 Text(
-                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
+                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
                     style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
                 )
             }

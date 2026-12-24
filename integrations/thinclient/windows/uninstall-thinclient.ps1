@@ -42,6 +42,15 @@ function Log($text) {
     Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
   } catch { }
 }
+# Routine details that are not failures (owner, 20 December 2026: "yes", to moving "not wiped, deleted as it is" out of the
+# errors log) go to install-checks.txt beside it.
+$checksLog = Join-Path $stateDir 'install-checks.txt'
+function Check($text) {
+  try {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    Add-Content -Path $checksLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
+  } catch { }
+}
 # P296: whether this run has changed anything yet (read by install-thinclient.ps1 too, after a failure handed back).
 $global:ThinClientRemoveChanged = $false
 function Changing { $global:ThinClientRemoveChanged = $true }
@@ -324,6 +333,12 @@ if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
   Changing
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 }
+# P305: the start-order guard's files (the task above ran them)
+$guardDir = Join-Path $env:ProgramFiles 'ThinClient'
+if (Test-Path -LiteralPath $guardDir) {
+  Changing
+  Remove-Item -LiteralPath $guardDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 if ((Reached 'efi') -and -not $fromStick) {
   Say 'Removing the boot files from the EFI partition'
@@ -424,14 +439,14 @@ function Wipe-TcData($part) {
     Log "TC_DATA at offset $at has the letter $($letter): already; it is used"
   } else {
     $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
-    if (-not $letter) { Log 'no free drive letter for TC_DATA: not wiped, deleted'; return }
+    if (-not $letter) { Check 'no free drive letter for TC_DATA: not wiped, deleted'; return }
     try {
       if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
       Add-PartPath $s.disk $at "$($letter):\"
       $added = $true
     } catch {
       if ("$_" -like 'LAYOUT:*') { throw }
-      Log "TC_DATA could not be given a letter ($($_.Exception.Message)): not wiped, deleted"
+      Check "TC_DATA could not be given a letter ($($_.Exception.Message)): not wiped, deleted"
       return
     }
   }
@@ -460,7 +475,7 @@ function Wipe-TcData($part) {
     if (-not $why -and (-not $vol -or -not [string]$vol.FileSystem -or -not [int64]$vol.Size)) {
       $why = 'its volume cannot be read (no file system: never formatted, or locked)'
     }
-    if ($why) { Log "$($why): not wiped, deleted as it is"; return }
+    if ($why) { Check "$($why): not wiped, deleted as it is"; return }
     try {
       Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
       $files = Wipe-Files "$($letter):\"
@@ -524,6 +539,22 @@ if ($s.desks_offset -and -not $fromStick) {
   $from = [int64]$s.desks_offset; $to = $from + [int64]$s.desks_mb * 1MB
   foreach ($p in @(Get-Partition -DiskNumber $s.disk | Where-Object { $_.GptType -eq '{0fc63daf-8483-4772-8e79-3d69d8477de4}' -and [int64]$_.Offset -ge $from -and ([int64]$_.Offset + [int64]$_.Size) -le $to })) {
     Log "removing the desks' disks (TC_DESKS) at offset $($p.Offset)"
+    Changing
+    Remove-Part $s.disk ([int64]$p.Offset) ([int64]$p.Size)
+  }
+}
+# The build VM next to Windows (P279; owner, 21 December 2026): TC_BUILD, made by the thin client in the room the setup
+# left free, goes too. The thin client makes TC_BUILD and TC_DESKS each in the largest free space, so when the two rooms
+# touch, TC_BUILD may start in the desks' room: the two count as one room then. Only a Linux data partition wholly
+# inside that room; anything else stays.
+if ($s.build_offset -and -not $fromStick) {
+  $from = [int64]$s.build_offset; $to = $from + [int64]$s.build_mb * 1MB
+  if ($s.desks_offset) {
+    $dFrom = [int64]$s.desks_offset; $dTo = $dFrom + [int64]$s.desks_mb * 1MB
+    if ($dTo -eq $from) { $from = $dFrom } elseif ($to -eq $dFrom) { $to = $dTo }
+  }
+  foreach ($p in @(Get-Partition -DiskNumber $s.disk | Where-Object { $_.GptType -eq '{0fc63daf-8483-4772-8e79-3d69d8477de4}' -and [int64]$_.Offset -ge $from -and ([int64]$_.Offset + [int64]$_.Size) -le $to })) {
+    Log "removing the build VM's disk (TC_BUILD) at offset $($p.Offset)"
     Changing
     Remove-Part $s.disk ([int64]$p.Offset) ([int64]$p.Size)
   }

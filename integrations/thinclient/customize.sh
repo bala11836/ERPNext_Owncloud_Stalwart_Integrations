@@ -21,13 +21,18 @@ chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thincl
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
 # P296: the log kept across restarts; the start menu (Space) and the switch that opens it in the same start
-chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" \
+chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" "$root/usr/local/sbin/thinclient-start-key" \
   "$root/usr/lib/systemd/system-generators/thinclient-menu-generator"
 chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
 chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
+# The stick's start screen from the first second (owner, 22 December 2026, Table 5): the start-up image's own steps
+# (initramfs-tools runs only those that may be run).
+chmod 755 "$root/etc/initramfs-tools/scripts/init-top/thinclient-start-key" \
+  "$root/etc/initramfs-tools/scripts/init-bottom/thinclient-start-key" \
+  "$root/etc/initramfs-tools/scripts/panic/thinclient-start-key"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
   chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 fi
@@ -35,6 +40,12 @@ fi
 # messaging only (a web page cannot), and the helper talks to the VNC gate over a socket only the kiosk user opens.
 mkdir -p "$root/etc/chromium/native-messaging-hosts"
 cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/chromium/native-messaging-hosts/"
+# P310: the Web app's browser sees its own folder of helpers in their place (its sandbox's unit), with one helper:
+# a site's passkey prompt borrows the PC's shared Bluetooth on a PC with several desks.
+mkdir -p "$root/etc/thinclient-web/native-messaging-hosts"
+cp "$root/usr/share/thinclient/in.unformat.thinclient_webbt.json" "$root/etc/thinclient-web/native-messaging-hosts/"
+chmod 644 "$root/etc/thinclient-web/native-messaging-hosts/in.unformat.thinclient_webbt.json"
+chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
 # 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here
@@ -42,7 +53,9 @@ cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/c
 mkdir -p "$root/etc/network" "$root/etc/resolvconf/resolv.conf.d"
 
 echo "== the kiosk user (no password, no shell) and a locked root"
-groups=video,render,input
+# audio (owner, 22 December 2026: "make sure cam, mic, speaker work"): the Desk plays and records through ALSA itself
+# (no sound server), so the kiosk user opens /dev/snd; video already opens the camera (/dev/video*).
+groups=video,render,input,audio
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
 # root: no password ever (locked) and no console login (no getty); its shell is bash only for the admins' SSH by key
@@ -60,6 +73,10 @@ in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --
 chmod 644 "$root/etc/thinclient-web/hosts"
 in_root systemctl enable thinclient-web-ctl.service thinclient-web-helper.service
 
+echo "== LocalSend (P308): files to and from LocalSend apps while a person is signed in (its port closed otherwise)"
+chmod 755 "$root/usr/local/sbin/thinclient-localsend"
+in_root systemctl enable thinclient-localsend.service
+
 echo "== Work and Personal (P236): the personal profile's user (no home on disk, no shell), its services"
 chmod 755 "$root/usr/local/sbin/thinclient-profile-ctl" "$root/usr/local/sbin/thinclient-personal-dns" \
   "$root/usr/local/bin/thinclient-personal-browser" "$root/usr/local/lib/thinclient/tcpersonal-bar"
@@ -71,9 +88,17 @@ if [ ! -s "$root/usr/share/thinclient/personal/blocklist/adult.txt" ]; then
 fi
 in_root systemctl enable thinclient-profile-ctl.service
 
+echo "== the session lock: Win+L, the lock after the idle time, unlocked by the person's passkey"
+chmod 755 "$root/usr/local/sbin/thinclient-lock"
+in_root systemctl enable thinclient-lock.service
+
 echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
+
+echo "== Windows jobs (owner, 21 December 2026): a job only Windows can do, by a restart into Windows and back"
+chmod 755 "$root/usr/local/sbin/thinclient-winjob"
+in_root systemctl enable thinclient-winjob.timer
 
 echo "== the host for desk VMs (P281): the host screen's user and each desk's QEMU user"
 chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
@@ -102,12 +127,32 @@ in_root systemctl enable thinclient-buildvm-fetch.timer
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"
+# The hardware clock where Windows is present, and the time from our server when the internet time does not answer
+# (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed 22 December 2026). No
+# /etc/adjtime in the image: thinclient-clock writes it at every start (LOCAL with Windows, UTC without).
+rm -f "$root/etc/adjtime"
+chmod 755 "$root/usr/local/sbin/thinclient-clock"
+in_root systemctl enable thinclient-clock-rtc.service thinclient-clock-net.service
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
 echo "== services"
 # P296: the log kept across restarts on TC_DATA (thinclient-journal), at a normal start and in the menu's tool modes
 in_root systemctl enable thinclient-journal.service
+# P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only (sticks blocked), early in every
+# start (the menu's tool modes too) and again just before the session; the udev rule decides each new device.
+# Its program must be executable: without this line it came out 0644 (cp -a keeps the rendered mode), so the
+# service, the udev rule and "Make a new stick" (its USB window) all failed with "Permission denied" (virtual-PC
+# round of 20 December 2026: early-stick-uefi restarted the PC instead of showing "Make a new stick").
+chmod 755 "$root/usr/local/sbin/thinclient-usb"
+in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
+# P309: the smart-card service for signature tokens, started when a program asks (its socket)
+in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
+in_root systemctl enable thinclient-start-key.service   # P313: a stick's "Press Space for the start menu"
+# The sound level (owner, 22 December 2026): the stored level and the microphone on at every start, and the Desk bar's
+# speaker (thinclient-consent-host "volume" asks it over its socket)
+chmod 755 "$root/usr/local/sbin/thinclient-sound"
+in_root systemctl enable thinclient-sound.service
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

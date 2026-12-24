@@ -72,7 +72,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * P314: one way to pick every date (texts table C:/w/p314-texts-table.md; the designer's spec of 20 Dec, group D).
+ * P314: one way to pick every date (the agreed texts are in core DayWords; the designer's spec of 20 Dec, group D).
  * Chips first, then "Pick a day" opens our own month grid ([MonthGrid]) in a full-height sheet; the chosen date is
  * always written with its weekday. Material's picker failed the Samsung trial at text 2.0 on a 320 dp phone.
  */
@@ -123,10 +123,10 @@ internal fun DaysPick(
 
 /** The half day (D3): one chip per leave day (CH8) up to 14 days; longer leave: the calendar, limited to the leave. */
 @Composable
-internal fun HalfDayPick(from: LocalDate, to: LocalDate, half: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit) {
+internal fun HalfDayPick(from: LocalDate, to: LocalDate, half: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, blockedWhy: String = DayWords.HALF_DAY_INSIDE) {
     val chips = DayWords.halfDayChips(from, to)
     if (chips == null) {
-        DayPick(DayWords.WHICH_DAY, half, today, emptyList(), { !it.isBefore(from) && !it.isAfter(to) }, DayWords.HALF_DAY_INSIDE, onPick)
+        DayPick(DayWords.WHICH_DAY, half, today, emptyList(), { !it.isBefore(from) && !it.isAfter(to) }, blockedWhy, onPick)
         return
     }
     Text(DayWords.WHICH_DAY, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Look.Accent)
@@ -167,56 +167,59 @@ private fun CalendarSheet(
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(topStart = Look.Sheet, topEnd = Look.Sheet), containerColor = Look.Ground, contentColor = Look.Ink, dragHandle = null,
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
-            // Spec section 2 with our 48 dp rule: 12 dp margins from 360 dp, 20 on tablets, none below 360 (7 x 48 = 336 dp).
-            val margin = when {
-                maxWidth >= 840.dp -> 20.dp
-                maxWidth >= 360.dp -> 12.dp
-                else -> 0.dp
-            }
-            val text = if (margin > 12.dp) margin else 12.dp
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(48.dp).semantics { contentDescription = DayWords.CANCEL }.clickable(role = Role.Button, onClick = onCancel),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(painterResource(R.drawable.ic_back), contentDescription = null, tint = Look.Ink) }
-                    Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        // P317: the sheet is a window of its own; the app's text size again.
+        KeepTextSize {
+            BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().navigationBarsPadding()) {
+                // Spec section 2 with our 48 dp rule: 12 dp margins from 360 dp, 20 on tablets, none below 360 (7 x 48 = 336 dp).
+                val margin = when {
+                    maxWidth >= 840.dp -> 20.dp
+                    maxWidth >= 360.dp -> 12.dp
+                    else -> 0.dp
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Summary(range, start, end, today, countFor, Modifier.padding(horizontal = text))
-                    Column(
-                        Modifier.padding(horizontal = margin).widthIn(max = 520.dp).fillMaxWidth().border(edge(), RoundedCornerShape(Look.Corner))
-                            .background(Look.Surface, RoundedCornerShape(Look.Corner)).padding(vertical = 8.dp),
-                    ) {
-                        MonthBar(shown) { shown = it }
-                        MonthGrid(shown, today, start, end, allowed, notes) { day ->
-                            val a = start
-                            if (!range) start = day
-                            else if (a == null || end != null || day.isBefore(a)) { start = day; end = null } else end = day
-                        }
+                val text = if (margin > 12.dp) margin else 12.dp
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).semantics { contentDescription = DayWords.CANCEL }.clickable(role = Role.Button, onClick = onCancel),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(painterResource(R.drawable.ic_back), contentDescription = null, tint = Look.Ink) }
+                        Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                     }
-                    Column(Modifier.padding(horizontal = text), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (YearMonth.from(today) == shown) TodayLegend()
-                        if (blockedWhy != null) Notice(StatusKind.WARN, blockedWhy)
-                        if (range && start != null && end == null) Status(StatusKind.INFO, DayWords.EARLIER_STARTS_AGAIN, style = MaterialTheme.typography.bodyMedium)
-                        for (note in notes.filter { !YearMonth.from(it.to).isBefore(shown) && !YearMonth.from(it.from).isAfter(shown) }) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Mark(note.kind, 20.dp)
-                                Text(note.words, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Summary(range, start, end, today, countFor, Modifier.padding(horizontal = text))
+                        Column(
+                            Modifier.padding(horizontal = margin).widthIn(max = 520.dp).fillMaxWidth().border(edge(), RoundedCornerShape(Look.Corner))
+                                .background(Look.Surface, RoundedCornerShape(Look.Corner)).padding(vertical = 8.dp),
+                        ) {
+                            MonthBar(shown) { shown = it }
+                            MonthGrid(shown, today, start, end, allowed, notes) { day ->
+                                val a = start
+                                if (!range) start = day
+                                else if (a == null || end != null || day.isBefore(a)) { start = day; end = null } else end = day
+                            }
+                        }
+                        Column(Modifier.padding(horizontal = text), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (YearMonth.from(today) == shown) TodayLegend()
+                            if (blockedWhy != null) Notice(StatusKind.WARN, blockedWhy)
+                            if (range && start != null && end == null) Status(StatusKind.INFO, DayWords.EARLIER_STARTS_AGAIN, style = MaterialTheme.typography.bodyMedium)
+                            for (note in notes.filter { !YearMonth.from(it.to).isBefore(shown) && !YearMonth.from(it.from).isAfter(shown) }) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Mark(note.kind, 20.dp)
+                                    Text(note.words, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
+                                }
                             }
                         }
                     }
-                }
-                // The fixed footer: the bar's ground with its top edge, Done 56 dp tall.
-                val line = Look.Line
-                val lineWidth = Look.LineWidth
-                Column(
-                    Modifier.fillMaxWidth().background(Look.Nav).drawBehind { drawLine(line, Offset.Zero, Offset(size.width, 0f), lineWidth.toPx()) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    val first = start
-                    MainButton(DayWords.DONE, { if (first != null) onDone(first, end ?: first) }, enabled = first != null)
+                    // The fixed footer: the bar's ground with its top edge, Done 56 dp tall.
+                    val line = Look.Line
+                    val lineWidth = Look.LineWidth
+                    Column(
+                        Modifier.fillMaxWidth().background(Look.Nav).drawBehind { drawLine(line, Offset.Zero, Offset(size.width, 0f), lineWidth.toPx()) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        val first = start
+                        MainButton(DayWords.DONE, { if (first != null) onDone(first, end ?: first) }, enabled = first != null)
+                    }
                 }
             }
         }

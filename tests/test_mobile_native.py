@@ -2227,6 +2227,17 @@ class MobileNativeTests(unittest.TestCase):
         for path in KOTLIN.parent.rglob('*.kt'):
             self.assertNotRegex(path.read_text(encoding='utf-8'), r'setStreamVolume|adjust\w*Volume|setRingerMode|ringerMode = |setInterruptionFilter', path.name)
 
+    def test_other_music_gets_quieter_only_at_the_own_check_in(self):
+        # P381 (owner, 24 Dec 2026): both cameras, only at the own check-in (`calm`), and no longer after an error.
+        # The three ways it is given back are run in CheckInVoiceTest; the session with the face files cannot run there.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('if (calm && !broken) QuieterMusic()', camera)
+        self.assertEqual(camera.count('broken = true'), 4)
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!crashed) QuieterMusic()', check.split('below = if (!calm) null else { ink ->')[1].split('\n            },')[0])
+        uses = [p.name for p in KOTLIN.parent.rglob('*.kt') if re.search(r'QuieterMusic\(\)|requestAudioFocus', p.read_text(encoding='utf-8'))]
+        self.assertEqual(sorted(uses), ['CheckInVoice.kt', 'FaceCamera.kt', 'FaceCheck.kt'])
+
     def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
         # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
         # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.

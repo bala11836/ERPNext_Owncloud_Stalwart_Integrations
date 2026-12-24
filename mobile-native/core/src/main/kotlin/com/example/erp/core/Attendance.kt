@@ -1287,8 +1287,8 @@ object Attendance {
     /** b136 (O47): while a new step is asked by itself, the camera still open. */
     const val ONE_MOMENT = "One moment…"
 
-    /** b136: said once when the check starts with the phone's sound off; it blocks nothing. */
-    const val SOUND_OFF = "Sound is off. Turn up the volume or switch off silent to hear the steps."
+    /** b136, P381 (the owner's words, 24 Dec 2026): shown when the check starts at media volume 0; it blocks nothing. */
+    const val SOUND_OFF = "Sound is off. Turn up the media volume to hear the steps."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */

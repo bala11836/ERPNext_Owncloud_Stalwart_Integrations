@@ -176,6 +176,8 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
     // The own check-in's round scan ([calm]): a picture of what is judged below, never asked back.
     var scan by remember { mutableStateOf(EMPTY_RING) }
     var faceCame by remember { mutableStateOf(false) }
+    // The camera or its face finder did not start: the page only says so, and Back is the way on.
+    var broken by remember { mutableStateOf(false) }
     val dot = remember { OneEuro() }
     val voice = remember { if (calm) CheckInVoice(context) else null }
     LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }
@@ -242,6 +244,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
             if (!alive.get()) return@addListener
             val provider = runCatching { future.get() }.getOrElse {
                 line = "The camera could not be opened."
+                broken = true
                 return@addListener
             }
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
@@ -262,7 +265,11 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                     // O30: a frame that could not be read is a break after the step's pass (review nit).
                     judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)
                     // The face finder could not start on this phone: said once, never a silent wait.
-                    if (finder.failed) main.post { if (alive.get()) line = "The face check could not start on this phone. Go back and mark by hand." }
+                    if (finder.failed) main.post {
+                        if (!alive.get()) return@post
+                        line = "The face check could not start on this phone. Go back and mark by hand."
+                        broken = true
+                    }
                     return@setAnalyzer
                 }
                 val (facts, overall) = frame.facts to frame.overall
@@ -328,8 +335,10 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                 line = LOOK_AT_CAMERA
             } catch (e: IllegalArgumentException) {
                 line = if (selfie) "This phone has no front camera." else "This phone has no rear camera."
+                broken = true
             } catch (e: IllegalStateException) {
                 line = "The camera could not be opened."
+                broken = true
             }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
@@ -431,7 +440,10 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
         screenLight = lit && selfie, slow = slow,
         // b136: calm while reading: a hint, never the error colour.
         kind = if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line = line, onBack = { onDone(null) },
-        below = { if (calm) SoundOff() },
+        below = {
+            if (calm) SoundOff()
+            if (calm && !broken) QuieterMusic()
+        },
     ) { AndroidView({ view }, Modifier.fillMaxSize()) }
     LaunchedEffect(autoShot) { if (autoShot > 0) take() }
 }

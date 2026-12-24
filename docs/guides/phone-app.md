@@ -99,7 +99,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shows the ring of the face trial and speaks each step and hint, also on a phone without the face files. The side to
   turn to lights up and fills with the turn; the ring turns green while the photo is taken; the tick comes only with the
   server's answer. The voice uses the phone's media volume and speaks also on silent or vibrate; at media volume 0 it is
-  quiet and one line says so. The app never changes the volume or Do Not Disturb. Marking a team, registering a face and
+  quiet and one line says so. The app never changes the volume or Do Not Disturb. Other music gets quieter while the
+  camera is open and comes back by itself. Marking a team, registering a face and
   the new phone's step are as before.
 - **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
   owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a

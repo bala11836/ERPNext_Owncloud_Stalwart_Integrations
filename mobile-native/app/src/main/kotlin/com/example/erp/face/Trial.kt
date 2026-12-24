@@ -716,6 +716,9 @@ class Session(
     @Volatile var done = false
         private set
     @Volatile private var cancelled = false
+    /** The session ended by an error ([crash]); set before `ui` gets the result. */
+    @Volatile var crashed = false
+        private set
     val ui = MutableStateFlow(Ui("Starting", 0, 1, false))
     private val plan = mutableListOf<Step>()
     private val reals = mutableListOf<Double>()
@@ -1166,6 +1169,7 @@ class Session(
     fun crash(t: Throwable) {
         if (done && ui.value.result != null) return
         done = true
+        crashed = true
         Log.e(TAG, "session stopped: ${t.javaClass.simpleName}")
         val r = Result("Error: ${t.javaClass.simpleName}. Not saved.", false, listOf(t.message ?: "", "Nothing was saved. Try again; if it repeats, tell the developer."))
         ui.value = Ui(r.title, plan.size, plan.size, false, r)

@@ -2,8 +2,12 @@ package com.example.erp.app
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.example.erp.face.voiceUsage
 
 /**
@@ -58,6 +62,23 @@ internal class SpokenTurns {
     }
 }
 
+private val SPEECH: AudioAttributes = AudioAttributes.Builder().setUsage(voiceUsage(checkIn = true)).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+/**
+ * P381 (owner, 24 Dec 2026): other music gets quieter while this is on the page of an open camera of the own check-in,
+ * and comes back by itself (Android's audio focus; the volume itself is never touched). Given back when the page closes,
+ * when the app goes to the back, and at an error that ends the camera: the page then no longer draws this.
+ */
+@Composable
+internal fun QuieterMusic() {
+    val audio = LocalContext.current.getSystemService(AudioManager::class.java)
+    LifecycleStartEffect(audio) {
+        val ask = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(SPEECH).build()
+        audio?.requestAudioFocus(ask)
+        onStopOrDispose { audio?.abandonAudioFocusRequest(ask) }
+    }
+}
+
 /** The camera's voice: one sentence at a time, a newer one stops the older. Used on the main thread only. */
 internal class CheckInVoice(private val context: Context) {
     private val turns = SpokenTurns()
@@ -70,10 +91,9 @@ internal class CheckInVoice(private val context: Context) {
         stop()
         // The rule of the voice on a phone with the face files (`Voice.say`), read at every sentence.
         if (soundOff(context)) return
-        val media = AudioAttributes.Builder().setUsage(voiceUsage(checkIn = true)).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         // A phone that cannot play it shows the sentence all the same; the check never stops for its voice.
         player = runCatching {
-            MediaPlayer.create(context, (STEP_SOUNDS + HINT_SOUNDS).getValue(words), media, AudioManager.AUDIO_SESSION_ID_GENERATE)?.apply { start() }
+            MediaPlayer.create(context, (STEP_SOUNDS + HINT_SOUNDS).getValue(words), SPEECH, AudioManager.AUDIO_SESSION_ID_GENERATE)?.apply { start() }
         }.getOrNull()
     }
 

@@ -15424,8 +15424,12 @@ check themselves in keep their existing workflows.
   8030777789). This changes point 4 of P318 (20 December 2026), which kept the voice quiet there.
 - **Raising a media volume of 0 for the check:** decided: no (owner, 24 December 2026, #225, 8030777789). The app never
   changes the volume. At 0 the voice stays quiet and the line "Sound is off..." shows, for that case only.
-- **Still open with the owner:** the words of that line (its "or switch off silent" no longer helps) and whether other
-  music gets quieter during the check. Neither is built.
+- **The words of that line:** "Sound is off. Turn up the media volume to hear the steps." (before: "Turn up the volume or
+  switch off silent", which no longer helps); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Other music gets quieter while the camera is open** and comes back when the page closes, the camera fails or the app
+  goes to the back (Android's audio focus); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Every other situation and text** as in the table posted before the build (#225, 8030842734); agreed: owner,
+  24 December 2026 (#225, 8031570681).
 - **How:** the ring is the trial's own drawing, fed by what the camera already measures; the head's turn comes from the
   small face finder every app has. Fifteen fixed sentences, none with a name and none new, were made once with the voice
   the app already uses (Kokoro-82M, voice Heart; Apache-2.0) and ship as sounds (213 kB). A test reads the sentences from
@@ -15435,7 +15439,7 @@ check themselves in keep their existing workflows.
 - **Known limits:** without the face files the ring turns green while the photo is taken, so for a moment it can be green
   over a photo that is then refused ("Once more."). In a "total silence" Do Not Disturb the phone itself blocks the sound
   and no line says so. Not tried on a real phone yet.
-- **Where:** `mobile-native` `CheckInScan.kt`, `CheckInVoice.kt`, `FaceCamera.kt` (`soundOff`), `Kokoro.kt`
+- **Where:** `mobile-native` `CheckInScan.kt`, `CheckInVoice.kt` (`QuieterMusic`), `FaceCamera.kt` (`soundOff`), `Kokoro.kt`
   (`Voice.say`), `FaceCheck.kt`, `core` `Attendance.kt` (`CueJudge.lean`), `tools/make_check_in_sounds.py`; guide
   `docs/guides/phone-app.md`; tests `CheckInScanTest`, `CheckInVoiceTest`, `CalmCheckTest`, `VoiceStartTest`,
   `AttendanceTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.

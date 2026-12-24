@@ -353,8 +353,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
   slim line without a number shows under the camera. The face voice plays at the media
   volume, also on silent and vibrate (P381; until then it said nothing there); at media volume 0 it says nothing, the app
-  never raises the volume, and one line, never spoken, says "Sound is off. Turn up the volume or switch off silent to
-  hear the steps." (its second half no longer fits; the new words wait for the owner). P318 (owner and MD, 20 Dec): the
+  never raises the volume, and one line, never spoken, says "Sound is off. Turn up the media volume to hear the
+  steps." Other music gets quieter while the camera is open (`QuieterMusic`, Android's audio focus) and comes back when the
+  page closes, the camera fails or the app goes to the back. P318 (owner and MD, 20 Dec): the
   calm hints and this voice rule are for the self check-in only (a flag from its caller); registration, team marking, the
   new phone's step and the trial page keep their earlier look and voice. Cleanup row 3.79.
   **The round scan and voice on every phone (P381, owner 24 Dec; `CheckInScan.kt`, `CheckInVoice.kt`):** a phone without
@@ -1707,7 +1708,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1351), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2009, one of them skipped) and a
+runs the rules module's unit tests (CORE_N), Android lint with warnings as errors, the app's screen, connection and sign-in tests (APP_N, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the

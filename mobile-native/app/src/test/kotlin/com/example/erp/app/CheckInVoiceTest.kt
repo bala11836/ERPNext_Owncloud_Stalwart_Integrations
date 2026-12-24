@@ -1,12 +1,26 @@
 package com.example.erp.app
 
 import android.media.AudioManager
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.Cue
+import com.example.erp.core.Palettes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,11 +35,65 @@ class CheckInVoiceTest {
     private val app = RuntimeEnvironment.getApplication()
     private val audio = app.getSystemService(AudioManager::class.java)
 
+    @get:Rule
+    val compose = createComposeRule()
+
     @Before
     fun sounds() {
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(1_500, 0) }
         audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+    }
+
+    private val focus = org.robolectric.Shadows.shadowOf(audio)
+
+    /** What was asked last, given back or not. */
+    private fun asked() = focus.lastAudioFocusRequest?.audioFocusRequest
+    private fun givenBack() = focus.lastAbandonedAudioFocusRequest
+
+    /** P381: other music gets quieter while the page is open, and comes back when it closes. */
+    @Test
+    fun musicComesBackWhenThePageCloses() {
+        val open = mutableStateOf(true)
+        compose.setContent { if (open.value) QuieterMusic() }
+        compose.waitForIdle()
+        assertEquals("quieter for a short time", AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, asked()!!.focusGain)
+        assertNull("still open", givenBack())
+        compose.runOnIdle { open.value = false }
+        compose.waitForIdle()
+        assertSame(asked(), givenBack())
+        assertEquals("the volume itself is never touched", 5, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+    }
+
+    @Test
+    fun musicComesBackWhenTheAppGoesToTheBack() {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        compose.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) { QuieterMusic() } }
+        compose.waitForIdle()
+        val first = asked()
+        assertNotNull(first)
+        assertNull(givenBack())
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        assertSame(first, givenBack())
+        // In front again with the camera still open: quieter again.
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        assertNotSame(first, asked())
+    }
+
+    /** The own check-in's real camera page, on a "phone" without a camera: it says so, and the music comes back at once. */
+    @Test
+    fun musicComesBackWhenTheCameraFails() {
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { FaceCamera(selfie = true, cue = Cue.BLINK, calm = true) {} } }
+        val errors = listOf("This phone has no front camera.", "The camera could not be opened.")
+        compose.waitUntil(30_000) { errors.any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Back").assertExists()
+        assertNotNull(asked())
+        assertSame(asked(), givenBack())
     }
 
     /** Each sound names its own sentence (its TITLE), so none can be swapped; together they stay small. */

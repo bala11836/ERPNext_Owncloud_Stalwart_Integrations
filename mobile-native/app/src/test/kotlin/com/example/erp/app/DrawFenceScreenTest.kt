@@ -753,8 +753,8 @@ class DrawFenceScreenTest {
     fun theCreditAndThePhotoDateAreOnTheMap() {
         show(StandIn(square))
         shown("Contains modified Copernicus Sentinel data 2026")
-        shown("Photo from")
         tap("Map data")
+        shown("Photo from") // on this small screen only behind the tap
         shown(MAP_SOURCES)
         shown(DrawnFence.ROUGH)
         tap("Map place 1")
@@ -949,9 +949,9 @@ class DrawFenceScreenTest {
 
     private fun laidOut(node: SemanticsNode) = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
 
-    /** The first line of [words] is whole on the screen, without scrolling: what is cut away by its panel or the scrolling does not count. */
-    private fun firstLineInSight(words: String, where: String) {
-        val node = compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode()
+    /** The first line of [words] is whole on the screen, without scrolling: what is cut away by its panel or the scrolling does not count. [more]: other words may follow. */
+    private fun firstLineInSight(words: String, where: String, more: Boolean = false) {
+        val node = compose.onNodeWithText(words, substring = more, useUnmergedTree = true).fetchSemanticsNode()
         val seen = node.boundsInRoot
         assertEquals("$where not at its start: $words", node.positionInRoot.y, seen.top, 1f)
         assertEquals("$where scrolled: $words", 0f, node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f, 0f)
@@ -1236,8 +1236,15 @@ class DrawFenceScreenTest {
             compose.runOnIdle { phone = Triple(size, scale, look) }
             val where = "$size at $scale${if (look == Palettes.OUTDOOR) ", Outdoor" else ""}:"
             val credit = DrawnFence.shortCredit(realCredit)
-            fun whole(vararg words: String) {
+            // Over the drawn map and over the photo, which has its date to say too.
+            fun bothViews(check: () -> Unit) {
                 compose.waitForIdle()
+                check()
+                word(SHOW_PHOTO)
+                check()
+                word(SHOW_MAP)
+            }
+            fun whole(vararg words: String) = bothViews {
                 for (word in words) assertTrue("$where $word in sight", compose.onNodeWithText(word).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 && it.size.height >= 48 * dense - 1 })
                 for (button in listOf("Menu", "Zoom in", "Zoom out", "Where am I", TO_NORTH) + if (size.width < size.height) listOf("Back") else emptyList()) {
                     val box = compose.onNodeWithContentDescription(button).fetchSemanticsNode().boundsInRoot
@@ -1252,11 +1259,16 @@ class DrawFenceScreenTest {
             whole("Undo", "Add corner", "Done")
             // The whole credit: in its panel, or on a low map in a window of its own.
             fun creditTap() = compose.onNodeWithTag("credit").performSemanticsAction(SemanticsActions.OnClick)
-            creditTap()
-            waitFor(MAP_SOURCES)
-            assertTrue("$where the whole credit", compose.onAllNodesWithText(realCredit, substring = true).fetchSemanticsNodes().isNotEmpty())
-            if (compose.onAllNodesWithText("Back").fetchSemanticsNodes().isEmpty()) creditTap() else word("Back")
-            gone(MAP_SOURCES)
+            firstLineInSight(DRAW_MORE, where)
+            bothViews {
+                val photo = compose.onAllNodesWithText(SHOW_MAP).fetchSemanticsNodes().isNotEmpty()
+                creditTap()
+                waitFor(MAP_SOURCES)
+                firstLineInSight(realCredit, "$where opened,", more = true)
+                assertEquals("$where the photo's date", photo, compose.onAllNodesWithText("Photo from", substring = true).fetchSemanticsNodes().isNotEmpty())
+                if (compose.onAllNodesWithText("Back").fetchSemanticsNodes().isEmpty()) creditTap() else word("Back")
+                gone(MAP_SOURCES)
+            }
             // Sides that cross: "Done" waits, and the reason starts in sight.
             compose.runOnIdle { for ((latitude, longitude) in bowtie) map.tap(latitude, longitude) }
             waitFor(FenceShape.CROSSES)
@@ -1275,9 +1287,37 @@ class DrawFenceScreenTest {
             word("Cancel")
             word("Done")
             waitFor("The shape is closed.")
-            firstLineInSight(credit, "$where closed,")
-            nothingCutOff(scrolls = credit, where = "$where closed,")
+            bothViews {
+                firstLineInSight(credit, "$where closed,")
+                nothingCutOff(scrolls = credit, where = "$where closed,")
+            }
         }
+    }
+
+    /** The opened credit of a map that gets low closes: no window comes up unasked. */
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun theOpenCreditClosesWhenTheMapGetsLow() {
+        gotMaps += withBuildings()
+        var high by mutableStateOf(853.dp)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                CompositionLocalProvider(LocalLifecycleOwner provides app) {
+                    Box(Modifier.size(384.dp, high)) { DrawFencePage(server, "SITE-A", "Site A", place, map = TouchMap, onWalk = {}, onBack = {}) }
+                }
+            }
+        }
+        tap("Map data")
+        shown(MAP_SOURCES)
+        compose.runOnIdle { high = 480.dp }
+        gone(MAP_SOURCES)
+        gone("Map data")
+        assertEquals("no window", 0, compose.onAllNodesWithText("Back").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("credit").performSemanticsAction(SemanticsActions.OnClick)
+        shown(MAP_SOURCES)
+        word("Back")
+        gone(MAP_SOURCES)
     }
 
     /** After Done the sheet: the name, the empty reason, the note, the signature; Back or "Change the shape" leads to the same corners. */

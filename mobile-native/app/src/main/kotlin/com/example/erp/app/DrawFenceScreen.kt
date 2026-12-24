@@ -516,23 +516,38 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                 }
                 if (big && !closed && !nameBelow) Box(Modifier.padding(end = nameStrip - 12.dp)) { siteName() }
             }
-            var sources by remember { mutableStateOf(false) }
             // One button: the credit always, and with a tap on it everything about the map's data.
             val room = if (low) maxHeight - 24.dp else if (closed) maxHeight - 100.dp else maxHeight / 2 - CROSS
             // On a low map there is no room for "Map data" too: at least one whole line of the credit, and the tap opens all of it in
             // a window. Beside two columns of map buttons large words need every dp: "Copernicus" stays whole.
-            val tight = room < with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() } * 2 + 20.dp
+            val small = MaterialTheme.typography.bodySmall
+            val line = with(LocalDensity.current) { small.lineHeight.toDp() }
+            val tight = room < line * 2 + 20.dp
+            // Closed again when the map gets low, or high: no window opens that nobody asked for.
+            var sources by remember(tight) { mutableStateOf(false) }
             val all = listOfNotNull(ready.map.credit, MAP_SOURCES, MAP_BLOCKS.takeIf { ready.shapes?.buildings != null }).joinToString("\n")
             val photoFrom = ready.map.photoDay?.takeIf { photo }?.let { "Photo from ${Format.date(it)}" }
             val snug = big && strip > 100.dp
-            MapPanel(room, Modifier.align(Alignment.BottomStart).padding(start = if (snug) 4.dp else 12.dp, end = strip, bottom = 12.dp).onGloballyPositioned { middle.covered = it.size.height; middle.credit = it.boundsInParent() }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }, side = if (snug) 8.dp else 14.dp) {
-                val words = if (!sources || tight) DrawnFence.shortCredit(ready.map.credit) else all
+            val start = if (snug) 4.dp else 12.dp
+            val side = if (snug) 8.dp else 14.dp
+            // The photo's date stands beside or under "Map data" (its rows measured) only where a line of the credit still fits; else it is
+            // with the words behind the tap.
+            val measurer = rememberTextMeasurer()
+            val dated = !tight && photoFrom != null && with(LocalDensity.current) {
+                val width = (maxWidth - start - strip - side * 2).roundToPx()
+                val date = small.copy(fontWeight = FontWeight.SemiBold)
+                val beside = measurer.measure("Map data", small.copy(fontWeight = FontWeight.Bold)).size.width + 16.dp.roundToPx() + measurer.measure(photoFrom, date).size.width < width
+                val rows = if (beside) 1 else 1 + measurer.measure(photoFrom, date, constraints = Constraints(maxWidth = width.coerceAtLeast(1))).lineCount
+                room >= line * (1 + rows) + 20.dp
+            }
+            MapPanel(room, Modifier.align(Alignment.BottomStart).padding(start = start, end = strip, bottom = 12.dp).onGloballyPositioned { middle.covered = it.size.height; middle.credit = it.boundsInParent() }.testTag("credit").heightIn(min = 48.dp).clip(PANEL).clickable { sources = !sources }, side) {
+                val words = if (!sources || tight) DrawnFence.shortCredit(ready.map.credit) else listOfNotNull(all, photoFrom.takeIf { !dated }).joinToString("\n")
                 // Every line equally high, the first and the last too: whole lines also at the end of the scrolling.
-                val even = MaterialTheme.typography.bodySmall.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None))
-                Text(words, Modifier.weight(1f, fill = false).wholeLines(words, even).verticalScroll(rememberScrollState()), style = even, color = Look.Ink)
+                val even = small.copy(lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None), textDecoration = if (tight) TextDecoration.Underline else null)
+                Text(words, Modifier.weight(1f, fill = false).wholeLines(words, even).verticalScroll(rememberScrollState()), style = even, color = if (tight) Look.Accent else Look.Ink) // alone, it looks like the button it is
                 if (!tight) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Map data", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = Look.Accent, textDecoration = TextDecoration.Underline)
-                    photoFrom?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
+                    Text("Map data", style = small, fontWeight = FontWeight.Bold, color = Look.Accent, textDecoration = TextDecoration.Underline)
+                    if (dated) photoFrom?.let { Text(it, style = small, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
                 }
             }
             if (sources && tight) AppAlertDialog(
@@ -717,14 +732,19 @@ private fun Counts(drawing: Drawing) = FlowRow(horizontalArrangement = Arrangeme
     if (drawing.corners.size >= 3) Text("Area: ${FenceShape.areaWords(drawing.areaM2)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
 }
 
-/** What is said while the corners are drawn: first what is wrong or picked (why "Done" waits), then how many, the lines about the map ([notes]), and with [guide] how to draw. */
+internal const val DRAW_MORE = "A fence needs at least 3 corners before it can be closed."
+
+/** What is said while the corners are drawn: first what is wrong or picked (why "Done" waits; with large text also that corners are missing), then how many, the lines about the map ([notes]), and with [guide] how to draw. */
 @Composable
 private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean) {
     run.told?.let { Notice(StatusKind.WARN, it) }
     run.problem?.let { Status(StatusKind.BAD, it, style = MaterialTheme.typography.bodyMedium) }
     run.picked?.let { Text(drawMove(it + 1), style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+    val missing = @Composable { if (run.drawing.corners.size < 3) Text(DRAW_MORE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    val big = bigText()
+    if (big) missing()
     Counts(run.drawing)
-    if (run.drawing.corners.size < 3) Text("A fence needs at least 3 corners before it can be closed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    if (!big) missing()
     for (note in notes) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     val words = if (!guide) emptyList() else listOfNotNull(DRAW_HOW, DRAW_CROSS, DrawnFence.ROUGH, run.saved?.let(DrawnFence::savedLine), DrawnFence.marginWords(run.limits))
     for (line in words) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import json
 from pathlib import Path
 import re
 import unittest
@@ -499,7 +500,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.post {\n            signingOut = false\n            onChange()\n', main['Account.kt'])
         self.assertLess(out.index('.putBoolean(SIGN_OUT_DUE, true).commit()'), out.index('if (marked) PhoneReports.sendLast(app, this)'))
         self.assertIn('AlertCenter.connect(this)\n', alerts)
-        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishWipe(this)\n    }\n'))
+        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishWipe(this)\n'))
+        # P349: only the own face's time check comes after the wipe, last, and never while a wipe is still due.
+        self.assertRegex(alerts, r'        Account\.finishWipe\(this\)\n        // P349: [^\n]+\n'
+                         r'        if \(!Account\.wipeDue\(this\)\) com\.example\.erp\.face\.OwnFaceKeep\.check\(this\)\n    \}\n')
         self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)
@@ -1203,10 +1207,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('link.kept('))
         self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('clear()'))
         self.assertEqual(screen.count('link.kept('), 2)
-        self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }'), 1)
+        self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, before, withContext(Dispatchers.IO) { current.hiddenIn() })'), 1)
         # b78: Chat also looks again when the offline limit ends, with the account's own time left.
         chat = (KOTLIN / 'ServerChatScreen.kt').read_text(encoding='utf-8')
-        self.assertEqual(chat.count('delay(minOf(RECHECK_MS, withContext(Dispatchers.IO) { here.hiddenIn() }'), 1)
+        self.assertEqual(chat.count('delay(minOf(RECHECK_MS, before, withContext(Dispatchers.IO) { here.hiddenIn() })'), 1)
         self.assertIn('hiddenIn = account::copiesHiddenInMs)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8').split('ChatHere(chatLink')[1].split('\n')[0])
         # Nothing of a mail in the state Android keeps, no other app, no web view, no saving.
         self.assertNotIn('rememberSaveable', screen)
@@ -2210,6 +2214,12 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
+    def test_the_phones_face_model_is_the_servers(self):
+        # P349: another `model_id` drops the hint without a word, so the two names move only together.
+        pinned = json.loads((ROOT / 'deployment/face-models.json').read_text(encoding='utf-8'))['model_id']
+        phone = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
+        self.assertIn(f'const val MODEL_ID = "{pinned}"', phone)
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')

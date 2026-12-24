@@ -76,6 +76,7 @@ private companion.
 | B19 | Checking a PC before installing the thin client: start from a stick, "Check this PC" (P296; "Check PC compatibility to install Thin Client alongside your OS" before), read the result and its reasons, fix what they say (AHCI, BitLocker, room, network) or install next to Windows in the same session (P293) | IT at the PC; admin reads the full result | before installing on a PC, or when an install failed | built, not released | [check a PC](thin-client-check-pc.md) | no |
 | B20 | Looking up a LocalSend transfer: who sent whom which file, its fingerprint and result, from the read-only record (P329) | admin, owner decides | a request about a file, a complaint, a virus found | draft, applies when built | [LocalSend transfer lookup](localsend-transfer-lookup.md) | yes |
 | B21 | Reports from phones: telling a person once what the app sends, reading reports with the reader account, checking the read log, ending the screen part (P331) | owner, owner's admin, agents | a new person; a problem; the end of the screen part | draft, applies when built | [reports from phones](test-phone-reports.md) | yes |
+| B22 | Admin work on a computer: starting a settings change there, confirming it on the key phone, what the owner does after a "Not me", reading the device mark once on the test site (P364) | admin, owner | a change at a desk; an alert | draft, applies when built | [admin on a computer](admin-on-a-computer.md) | no |
 
 ### C. Attendance and HR
 

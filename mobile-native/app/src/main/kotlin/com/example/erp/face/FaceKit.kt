@@ -24,8 +24,9 @@ object FaceKit {
 
     @Volatile
     var engine: Engine? = null
-        private set
-    val status = MutableStateFlow("Loading the face models")
+        internal set // the tests set it; otherwise only [start] and [forget]
+    private const val LOADING = "Loading the face models"
+    val status = MutableStateFlow(LOADING)
     lateinit var store: Store
         private set
     /** The Face trial page's own store (test builds): separate from [store], so the trial page never changes the app's faces. */
@@ -33,7 +34,9 @@ object FaceKit {
         private set
     lateinit var voice: Voice
         private set
-    private var started = false
+    /** Whether [start] ran since the process began or since the last [forget] (the tests set and read it). */
+    @Volatile internal var started = false
+    internal val isStarted: Boolean get() = started
 
     /**
      * Each label's display name, set by the screens from the employee list: in the app a face is labelled with the
@@ -82,19 +85,91 @@ object FaceKit {
         trialStore = trial
         voice = v
         started = true
-        worker.execute {
-            status.value = try {
-                val e = Engine(app)
-                // Every identity rule, on this phone, before anything can be registered (lesson E20).
-                val rules = RulesCheck.summary(RulesCheck.run(e.strangers.aura))
-                Log.i("Rules", "selftest $rules")
-                val maths = selfCheck(e.model)
-                engine = e
-                (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
-                    (if (e.gpu) " · graphics chip" else " · main processor") + " · ${e.strangers.size} strangers loaded · $rules"
-            } catch (t: Throwable) {
-                Log.e("Start", "could not start", t)
-                "Could not start: ${t.javaClass.simpleName}: ${t.message}"
+        startedFull = true
+        val began = generationNow
+        worker.execute { finishStart(app, began) }
+    }
+
+    /** The wipe count when a start or build began (the tests read it). */
+    internal val generationNow: Long get() = synchronized(engineLock) { generation }
+
+    /** The self-checks' status line for a new engine (a seam for the tests: MediaPipe and the models cannot run there). */
+    internal var checks: (Engine) -> String = { made ->
+        // Every identity rule, on this phone, before anything can be registered (lesson E20).
+        val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
+        Log.i("Rules", "selftest $rules")
+        val maths = selfCheck(made.model)
+        (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
+            (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
+    }
+
+    /**
+     * [start]'s work on the face thread: the engine and its self-checks. P349: a wipe while it ran wins; nothing of this
+     * start is shown after it (the next face screen starts again). The engine is shown only when the self-checks passed
+     * (the identity rules and the maths, "Self-check passed"); after a failure the status says so and [engine] stays
+     * null, so no screen reads an engine that failed its checks (owner, #482, 22 Dec 2026).
+     */
+    internal fun finishStart(app: Context, began: Long) {
+        var e: Engine? = null
+        val said = try {
+            val made = engineOnly(app) ?: error("the face engine could not be made")
+            checks(made).also { if (it.startsWith("Self-check passed")) e = made }
+        } catch (t: Throwable) {
+            Log.e("Start", "could not start", t)
+            "Could not start: ${t.javaClass.simpleName}: ${t.message}"
+        }
+        synchronized(engineLock) {
+            if (generation == began) {
+                if (e != null) engine = e
+                status.value = said
+            }
+        }
+    }
+
+    /** The full wipe's stored part: the face stores and the downloaded faces and face files; false: a part stayed (P323). A seam for the tests. */
+    internal var wipeStored: (Context) -> Boolean = { c ->
+        val folders = Store.wipe(c.applicationContext)
+        // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded
+        // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
+        val phone = PhoneFaces.wipe(c, files = true)
+        folders && phone
+    }
+    /** What a start holds in memory: the people and the spellings (a seam for the tests). */
+    internal var forgetMemory: () -> Unit = { store.forgetInMemory(); trialStore.forgetInMemory(); voice.sayAs = emptyMap() }
+    /** Closes the start's voice and its Kokoro (a seam for the tests). */
+    internal var closeVoice: () -> Unit = { voice.close() }
+
+    /** Guards [made] and [generation] only, held for an instant: [forget] never waits for an engine being built. */
+    private val engineLock = Any()
+    /** One engine build at a time (start and the hint), so two are never built together; [forget] never takes it. */
+    private val buildLock = Any()
+    /** Raised by [forget] after the files are deleted: a build that began before it is thrown away, never kept. */
+    private var generation = 0L
+    /** Builds the engine from the files on the phone, or null without them (a seam for the tests). */
+    internal var build: (Context) -> Engine? = { c -> if (!available(c)) null else Engine(c) }
+
+    /**
+     * The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. [forget]
+     * drops it, so the next one is made from the files then on the phone (a model update never meets a stale engine).
+     */
+    @Volatile internal var made: Engine? = null
+
+    /** Set when [start] runs (the voice, the stores and Kokoro are made); only the tests read and reset it. */
+    @Volatile internal var startedFull = false
+
+    /**
+     * P349: the face engine alone (AuraFace, the landmarker, the live check), with no voice, Kokoro or store, for the
+     * own-face hint of a person without face work. [start] then uses the same engine and still sets [engine] only after
+     * its self-checks. Blocks: off the main thread only. Null when the face files are not here or the engine could not be made.
+     */
+    fun engineOnly(context: Context): Engine? {
+        synchronized(buildLock) {
+            made?.let { return it }
+            val began = synchronized(engineLock) { generation }
+            val e = build(context.applicationContext) ?: return null
+            synchronized(engineLock) {
+                // A wipe while it was built: its files may be gone; it is dropped (Engine has no close; the collector frees it).
+                return if (generation != began) null else e.also { made = it }
             }
         }
     }
@@ -129,20 +204,28 @@ object FaceKit {
      */
     @Synchronized
     fun forget(context: Context): Boolean {
-        val folders = Store.wipe(context.applicationContext)
-        // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
-        // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
-        val phone = PhoneFaces.wipe(context, files = true)
+        // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
+        val role = OwnFaceKeep.forgetWork(context)
+        val stored = try {
+            wipeStored(context)
+        } finally {
+            // P349: after the files are gone (a build or start that began before is thrown away), even if a wipe above
+            // threw. The next face screen runs [start] and its self-checks again (owner's agent, #482, 22 Dec 2026).
+            synchronized(engineLock) { generation++; made = null; engine = null; status.value = LOADING }
+            if (started) {
+                try {
+                    forgetMemory()
+                } finally {
+                    closeVoice() // the next start makes its own: one voice (and Kokoro) at a time
+                    started = false
+                }
+            }
+        }
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
-        if (started) {
-            store.forgetInMemory()
-            trialStore.forgetInMemory()
-            voice.sayAs = emptyMap()
-        }
-        return folders && phone // P323: false when a face folder or the face wipe's last step was not done
+        return role && stored // P323: false when a face folder, the face wipe's last step or P349's own copy or role answer was not done
     }
 
     /**

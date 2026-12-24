@@ -265,7 +265,7 @@ MAP = {'groups': [
     {'id': 'people', 'title': 'People and roles', 'subtitle': 'Who <b>may</b>', 'jobs': [
         job('phones', 'New phones', 'key_phone', '/never-shown'), job('list', 'People', 'console', '#/people')]},
     {'id': 'alerts', 'title': 'Alerts and support', 'subtitle': 'Problems', 'jobs': [
-        job('alerts', 'Problems for the admin', 'page', '/admin-alerts'), job('help', 'Screen help', 'not_ready', note='Waits for the owner.'),
+        job('alerts', 'Problems for the admin', 'page', '/admin-alerts'), job('help', 'Screen help', 'not_ready', note='Not built.', badge='Waiting for the owner'),
         job('bad', 'Elsewhere', 'page', '//other.example'), job('bad2', 'Script', 'desk', 'javascript:x()')]}]}
 
 
@@ -309,10 +309,10 @@ class TheScripts(unittest.TestCase):
     def test_only_a_job_of_this_computer_gets_a_link(self):
         seen = self.run_page([('go', '#/home/people/phones'), ('go', '#/home/alerts')])
         rows = {row[2]: row[:2] for screen in seen[1:] for row in screen['rows']}
-        self.assertEqual(rows['New phonesnoteOn your key phone'], ['div', None])
+        self.assertEqual(rows['New phonesnoteOnly on your key phone'], ['div', None])
         self.assertEqual(rows['PeoplenoteOn this page'], ['a', '#/people'])
         self.assertEqual(rows['Problems for the adminnoteOpens its own page'], ['a', '/admin-alerts'])
-        self.assertEqual(rows['Screen helpWaits for the owner.Not ready yet'], ['div', None])
+        self.assertEqual(rows['Screen helpNot built.Waiting for the owner'], ['div', None])
         self.assertEqual((rows['ElsewherenoteOpens its own page'][0], rows['ScriptnoteOn the Desk'][0]), ('div', 'div'),
                          'an address of another place is not a link')
         self.assertIn('Who <b>may</b>', seen[1]['detail'], 'text, never HTML')
@@ -323,7 +323,7 @@ class TheScripts(unittest.TestCase):
 
     def test_search_over_groups_and_jobs(self):
         seen = self.run_page([('type', 'SCREEN'), ('type', 'alerts problems'), ('type', 'zzz'), ('type', '')])
-        self.assertEqual([row[2] for row in seen[1]['rows']], ['Screen helpAlerts and supportNot ready yet'])
+        self.assertEqual([row[2] for row in seen[1]['rows']], ['Screen helpAlerts and supportWaiting for the owner'])
         self.assertEqual(seen[2]['rows'][0][1], '#/home/alerts')
         self.assertIn('Nothing found. Try another word.', seen[3]['list'])
         self.assertIn('Needs you', seen[4]['list'])

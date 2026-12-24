@@ -5,11 +5,11 @@
   const AC = window.AdminConsole, {el, icon, line, button} = AC;
   const API = 'erpnext_drive_integrations.admin_board.console.';
   const STALE_MS = 60000; // back on this page after a minute or more: the counts are read again
-  const WHERE = {
+  const WHERE = { // the words when the server sends none of its own (`badge`)
     console: ['computer', 'On this page', 'ac-ok'],
     page: ['page', 'Opens its own page', ''],
     desk: ['desk', 'On the Desk', ''],
-    key_phone: ['phones', 'On your key phone', ''],
+    key_phone: ['phones', 'Only on your key phone', ''],
     not_ready: ['clock', 'Not ready yet', 'ac-warn'],
   };
   const LINKED = ['console', 'page', 'desk'];
@@ -121,7 +121,7 @@
     }
     function jobRow(job, marked, more) {
       const url = own(job), [name, words, tone] = WHERE[job.where] || WHERE.not_ready;
-      const row = [text(job.title, more || job.note), job.badge ? pill('info', String(job.badge)) : null, pill(name, words, tone)];
+      const row = [text(job.title, more || job.note), pill(name, job.badge || words, tone)];
       return url ? el('a', {className: 'ac-row', href: url, 'aria-current': marked ? 'true' : null}, ...row, icon('chevron'))
         : el('div', {className: 'ac-row', 'data-marked': marked ? '1' : null}, ...row);
     }

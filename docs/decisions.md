@@ -221,7 +221,7 @@ discussion that led to a decision is not repeated here.
 - **Until the new OK:** no speed record is taken or sent, and nothing measured before it is recorded later: a call on
   its way at the OK, or a queue item tapped before it, gives no record (`On.from`, `SpeedRecord.madeSince`; an item whose
   time cannot be told gives none either).
-- **Our proposal, to be confirmed by the owner:** the phone reports of a person who had tapped OK before go on until the
+- **Agreed (owner, 24 December 2026, "1-9, go as recommended", #225):** the phone reports of a person who had tapped OK before go on until the
   new OK. They read those words, and the words did not change (P331: read first, then send). Someone who never tapped OK
   sends neither, as before.
 - **What switches the recording on:** that OK, together with the owner's `speed_record` being yes for the person. The

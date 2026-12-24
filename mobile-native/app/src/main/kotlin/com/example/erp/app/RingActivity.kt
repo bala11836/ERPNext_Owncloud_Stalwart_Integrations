@@ -110,10 +110,10 @@ class RingActivity : ComponentActivity() {
         private const val CONFIRM_MS = 3_000L
         private var showing = WeakReference<RingActivity>(null)
 
-        /** The alert of [slot] is gone (decided elsewhere; null: every alert, as after a lost key): its page goes too. */
+        /** The alert of [slot] is gone (decided elsewhere; null: every alert, as after a lost key): its page goes too, but not the phone's own test's (P382). */
         fun close(slot: Slot?) {
             val page = showing.get() ?: return
-            page.runOnUiThread { if (slot == null || page.slot == slot) page.finish() }
+            page.runOnUiThread { if (slot == null || !page.test && page.slot == slot) page.finish() }
         }
     }
 

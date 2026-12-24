@@ -15598,12 +15598,14 @@ check themselves in keep their existing workflows.
 - **Order:** alerts first, then the battery question of P334, never both at once. The line and P334's battery card share
   one place; the line wins and the card comes after the repair.
 - **The phone's own test** ("Test my alerts") has its own place in the list and its own "Stop": it never replaces or
-  silences a real approval's alert.
+  silences a real approval's alert. While a real approval rings, a test does not ring: only its entry shows.
 - **Not on Cockpit, on purpose:** the battery setting (P334 asks for it), the full page over a locked screen (approvals
   still ring, as a banner) and a missing alert address from Google; Alerts says all three. The phone on silent or on Do
   not disturb is the person's own choice.
 - **Known limits:** with the cockpit module switched off there is no line. If alerts were switched off by hand in the
-  phone's settings, the phone may show nothing when "Allow alerts" is tapped; the button then becomes the setting.
+  phone's settings, the phone may show nothing when "Allow alerts" is tapped; the button then becomes the setting. A person
+  who already refused twice under an earlier version may meet two taps that show nothing (our page's and Cockpit's button);
+  then the button opens the phone's setting.
 - **Unchanged:** the server, what an alert says, the sign-in, the lock, the limits without signal and what a sign-out
   erases. What was asked is kept with the phone's display settings and says nothing about a person.
 - **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `app/AlertAsk.kt`, `AlertCenter.kt`, `AlertsScreen.kt`,

@@ -340,11 +340,14 @@ object AlertCenter {
         // The quiet entry first: it is what stays in the list after the ringing stops.
         manager.notify(entryId(alert), entry(context, alert).build())
         if (alert.strength != Strength.RING) return
+        // P382: the phone has one ringing sound: a test never takes it from a real approval that rings now, only its entry shows.
+        if (alert.test && rings(context, alert.slot)) return
         manager.notify(ringId(alert), ring(context, alert).build())
         if (!alert.test && alert.slot == Slot.DECIDE) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putString(RINGING, alert.item.orEmpty()) }
         // A locked or dark phone gets the full page from the phone itself. A phone in use gets only the banner,
-        // unless the person allowed this app to open over other apps: then the same page is opened here.
-        if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
+        // unless the person allowed this app to open over other apps: then the same page is opened here. A test does not
+        // use up the minute between two pages ([pageDue]): a real approval right after it still opens its own.
+        if (page && onTop(context) == true && inUse(context) && (alert.test || pageDue(context))) runCatching { context.startActivity(page(context, alert)) }
     }
 
     /**
@@ -632,6 +635,10 @@ object AlertCenter {
 
     /** A choice was made, or the full page closed: the ringing stops. The quiet entry stays in the list. */
     fun stopRing(context: Context, slot: Slot) = NotificationManagerCompat.from(context).cancel(ringId(slot))
+
+    /** Whether a real alert of [slot] rings now (its ringing entry goes with "Stop", or by itself after [RING_MS]). */
+    private fun rings(context: Context, slot: Slot) =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == ringId(slot) }
 
     /** P382: "Stop" on the phone's own test: only the test's ring. */
     fun stopTest(context: Context) = NotificationManagerCompat.from(context).cancel(TEST_RING_ID)

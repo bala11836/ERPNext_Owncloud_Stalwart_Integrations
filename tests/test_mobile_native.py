@@ -1677,7 +1677,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.setFullScreenIntent(page, true)', center)
         # "Over other apps" is used for one thing: opening the app's own full page for a ringing alert, where the
         # person allowed it and the phone is in use. No window is ever drawn over another app.
-        self.assertIn('if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }', center)
+        self.assertIn('if (page && onTop(context) == true && inUse(context) && (alert.test || pageDue(context))) runCatching { context.startActivity(page(context, alert)) }', center)
         self.assertEqual(center.count('context.startActivity('), 1)
         for name, text in ((p.name, p.read_text(encoding='utf-8')) for p in KOTLIN.glob('*.kt')):
             self.assertNotRegex(text, r'TYPE_APPLICATION_OVERLAY|TYPE_SYSTEM_ALERT|WindowManager\)?\.addView|\.addView\(', name)

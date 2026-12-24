@@ -65,12 +65,11 @@ class AlertCenterTest {
     /** P382: the phone's own test never takes a real approval's place in the list; its "Stop" stops only the test. */
     @Test
     fun p382_aTestKeepsARealApprovalInTheListAndRinging() {
-        AlertCenter.receive(app, payment)
-        val real = shown()
-        assertEquals(setOf(Slot.DECIDE.id, 100 + Slot.DECIDE.id), real.keys)
         AlertCenter.receive(app, mapOf("kind" to "test"))
+        AlertCenter.receive(app, payment)
         val both = shown()
-        assertEquals("the real one stays, in the list and ringing", real, both - setOf(AlertCenter.TEST_ENTRY_ID, AlertCenter.TEST_RING_ID))
+        val real = both - setOf(AlertCenter.TEST_ENTRY_ID, AlertCenter.TEST_RING_ID)
+        assertEquals("the real one has its own two entries", setOf(Slot.DECIDE.id, 100 + Slot.DECIDE.id), real.keys)
         assertEquals("Test alert. This is how an approval rings.", both[AlertCenter.TEST_RING_ID])
         val ring = shadowOf(app.getSystemService(NotificationManager::class.java)).activeNotifications.single { it.id == AlertCenter.TEST_RING_ID }.notification
         assertEquals("Stop", ring.actions[0].title)
@@ -82,11 +81,57 @@ class AlertCenterTest {
         assertFalse(shadowOf(rings.fullScreenIntent).savedIntent.getBooleanExtra(AlertCenter.TEST, false))
     }
 
+    /** P382 (review): the phone has one ringing sound: a test never takes it from a real approval that rings now. */
+    @Test
+    fun p382_aTestRingsNotWhileARealApprovalRings() {
+        AlertCenter.receive(app, payment)
+        val real = shown()
+        AlertCenter.receive(app, mapOf("kind" to "test"))
+        assertEquals("the test's entry only, no ring", real.keys + AlertCenter.TEST_ENTRY_ID, shown().keys)
+        assertEquals("the real one stays, in the list and ringing", real, shown() - AlertCenter.TEST_ENTRY_ID)
+        // Once the real one stopped ringing, a test rings again.
+        AlertCenter.stopRing(app, Slot.DECIDE)
+        AlertCenter.receive(app, mapOf("kind" to "test"))
+        assertTrue(AlertCenter.TEST_RING_ID in shown())
+    }
+
+    /** P382 (review): a test's full page does not use up the minute between two pages: a real approval's still opens. */
+    @Test
+    fun p382_aTestsPageLeavesTheRealOnesPageDue() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        try {
+            for (what in listOf(mapOf("kind" to "test") to true, payment to false)) {
+                AlertCenter.receive(app, what.first)
+                val page = shadowOf(app).nextStartedActivity
+                assertEquals(RingActivity::class.java.name, page.component?.className)
+                assertEquals(what.second, page.getBooleanExtra(AlertCenter.TEST, false))
+            }
+        } finally {
+            org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+        }
+    }
+
+    /** P382 (review): the approval was decided elsewhere: its page goes, the phone's own test's page stays; a lost key closes both. */
+    @Test
+    fun p382_aDecisionElsewhereLeavesTheTestsPageOpen() {
+        fun closes(test: Boolean, slot: Slot?): Boolean {
+            val ring = org.robolectric.Robolectric.buildActivity(
+                RingActivity::class.java,
+                Intent(app, RingActivity::class.java).putExtra(AlertCenter.SLOT, Slot.DECIDE.name).putExtra(AlertCenter.WORDS, "x").putExtra(AlertCenter.TEST, test),
+            ).setup()
+            RingActivity.close(slot)
+            return ring.get().isFinishing.also { ring.pause().stop().destroy() }
+        }
+        assertFalse(closes(test = true, Slot.DECIDE))
+        assertTrue(closes(test = false, Slot.DECIDE))
+        assertTrue(closes(test = true, null))
+    }
+
     /** P382: the same on the test's full page: its "Stop" (and Back) leaves a real approval ringing; the real page stops the real one. */
     @Test
     fun p382_theTestsFullPageStopsOnlyTheTest() {
-        AlertCenter.receive(app, payment)
         AlertCenter.receive(app, mapOf("kind" to "test"))
+        AlertCenter.receive(app, payment)
         fun page(test: Boolean) = Intent(app, RingActivity::class.java).putExtra(AlertCenter.SLOT, Slot.DECIDE.name).putExtra(AlertCenter.WORDS, "x").putExtra(AlertCenter.TEST, test)
         /** [then]: another alert's page comes while this one is in front. */
         fun back(test: Boolean, then: Boolean? = null) {
@@ -102,8 +147,8 @@ class AlertCenterTest {
         // A test never takes a real approval's page over; a real approval takes the test's.
         for ((first, then) in listOf(false to true, true to false)) {
             AlertCenter.clear(app)
-            AlertCenter.receive(app, payment)
             AlertCenter.receive(app, mapOf("kind" to "test"))
+            AlertCenter.receive(app, payment)
             back(first, then)
             assertFalse("$first, $then", 100 + Slot.DECIDE.id in shown())
             assertTrue("$first, $then", AlertCenter.TEST_RING_ID in shown())

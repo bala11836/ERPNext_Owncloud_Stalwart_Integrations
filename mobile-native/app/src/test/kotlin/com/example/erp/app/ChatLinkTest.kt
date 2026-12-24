@@ -870,6 +870,57 @@ class ChatLinkTest {
     @Test
     fun chatIsHiddenAtOnceWhenTheLimitEndsRightAfterTheGate() = theLimitEndsWhileItIsAskedFor(afterTheGate = true)
 
+    /**
+     * Chat shown and waiting its minute, then another app in front and back again, with the page's clock standing still (as
+     * while the phone sleeps); [away] is what happened meanwhile. One frame after the return the result can be read.
+     */
+    private fun backInFront(offline: () -> Boolean, hiddenIn: () -> Long, away: () -> Unit) {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        showChat(chat, offline = offline, hiddenIn = { hiddenIn().also { asked.incrementAndGet() } })
+        compose.waitUntil(5_000) { shows("Site A") && asked.get() >= 2 }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val before = compose.mainClock.currentTime
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        away()
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("the page's clock stood still", compose.mainClock.currentTime - before < 100)
+    }
+
+    /** The owner, 24 Dec 2026: the limit ended while the phone slept with Chat open: hidden at the return, before the page's own wait is over. */
+    @Test
+    fun chatIsHiddenAtTheReturnWhenTheLimitEndedMeanwhile() {
+        val ended = java.util.concurrent.atomic.AtomicBoolean()
+        backInFront(offline = ended::get, hiddenIn = { if (ended.get()) Long.MAX_VALUE else 600_000 }) { ended.set(true) }
+        assertTrue(shows(ChatGate.OFFLINE_TOO_LONG.sentence!!))
+        assertFalse(shows("Site A"))
+        assertTrue("the store is closed", made.single().closed)
+    }
+
+    @Test
+    fun aReturnBeforeTheLimitLeavesChatAsItWas() {
+        backInFront(offline = { false }, hiddenIn = { 600_000 }) {}
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(shows("Site A"))
+        assertFalse("the same client", made.single().closed)
+    }
+
+    /** The wait goes on where it stood when the phone fell asleep, so it is measured again at the return. */
+    @Test
+    fun chatIsHiddenAtTheLimitThatEndsSoonAfterTheReturn() {
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        backInFront(
+            offline = { compose.mainClock.currentTime >= ends.get() },
+            hiddenIn = { if (compose.mainClock.currentTime >= ends.get()) Long.MAX_VALUE else ends.get() - compose.mainClock.currentTime },
+        ) { ends.set(compose.mainClock.currentTime + 5_000) }
+        assertTrue("not yet", shows("Site A"))
+        hiddenSoonAfter(ends)
+    }
+
     /** The owner, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
     @Test
     fun c13TheChatReturnIsBelievedOnlyForThisPhonesOwnAttempt() {

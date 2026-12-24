@@ -53,7 +53,9 @@ PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts
 RECORD = 'site-zone'  # the Activity Log subject of zone decisions
 OFF_LOGGED = 'custom_hr:drawing-off'  # why drawing is off, already in the Error Log; cleared once the limits read again
 OFF_LOGGED_SECONDS = 30 * 24 * 3600  # about as long as an Error Log entry is kept
-NOT_NOW = ('no_check_in', 'send_only')  # guard refusals that only mean "not approvable now" (add_zone)
+# Guard refusals that only mean "not approvable now" (_may_approve_now). `signature_needed`: no signed decision came with
+# it (the phone app signs a drawing or a walk, not the approval); one that came and does not hold refuses everything.
+NOT_NOW = ('no_check_in', 'send_only', 'signature_needed')
 
 
 def values():
@@ -276,9 +278,9 @@ def _on_key_phone(reason):
 
 def _may_approve_now(reason):
     """Whether this request meets the key-phone rule for an approval at once (`add_zone`). Only "not approvable now"
-    (`NOT_NOW`: no check-in yet, a send-only token) leaves the zone waiting as `Proposed`, so proposing from a
-    computer still works; any other refusal (`away_today`, which has already ended the sessions, `key_suspended`, ...)
-    refuses the whole request, rolled back as everywhere else."""
+    (`NOT_NOW`: no check-in yet, a send-only token, no signed decision) leaves the zone waiting as `Proposed`, so
+    proposing from a computer still works; any other refusal (`away_today`, which has already ended the sessions,
+    `key_suspended`, a signature that does not hold, ...) refuses the whole request, rolled back as everywhere else."""
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
     if presence.request_device() != presence_rules.PHONE or presence_rules.reason_problem(str(reason or '').strip()):
         return False  # checked first: the guard is asked only for a request that could pass

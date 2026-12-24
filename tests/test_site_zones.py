@@ -850,8 +850,8 @@ class Drawn(Faked):
                            'points': [[i, p['latitude'], p['longitude']]
                                       for i, p in enumerate(signed_points or points, start=1)]}
         signed, signature = self.sign(body)
-        self.frappe.local.response = {}
         self.log.response.clear()
+        self.frappe.local.response = self.log.response  # one response per request, as in Frappe
         return self.z.propose_drawn('S1', label, json.dumps(points), signed=signed, signature=signature,
                                     request_id=request_id, **more)
 
@@ -1175,6 +1175,98 @@ class Drawn(Faked):
         self.assertEqual(len(self.z.zones_for('S1')), 1)
         self.as_user(ADMIN)
         self.refused(self.walk.start('S1', confirm=zone), 'zone_not_open', 409)
+
+    def real_guard(self, header=''):
+        """The rest of this test: the real `presence` (its guard, signed decisions on) for the key phone's app, and
+        `header` as its `X-Signed-Decision` (the app sends none with a zone it draws or walks)."""
+        from erpnext_drive_integrations import custom_hr, portal
+        mobile = types.SimpleNamespace(token_binding_now=lambda: Bag(device='phone'), method_path=lambda path: path)
+        send_token = types.SimpleNamespace(in_use=lambda: False)
+        name = 'erpnext_drive_integrations.custom_hr.presence'
+        stand_in = sys.modules.pop(name)
+        try:
+            real = importlib.import_module(name)
+        finally:
+            sys.modules[name] = stand_in
+        if hasattr(custom_hr, 'presence') and custom_hr.presence is real:
+            del custom_hr.presence  # the import left it on the package; the tests after this one take the stand-in
+        settings = {'decision_signature': 'yes', 'decision_web_view_unsigned': 'no', 'presence_day_start_hour': 9,
+                    'check_in_grace_minutes': 60, 'decision_signature_seconds': 120, 'decision_resend_hours': 24}
+        more = dict(p172_device='phone', form_dict={},
+                    request=types.SimpleNamespace(path='/api/method/x', method='POST', get_data=lambda: b'{}'))
+        for patch in (mock.patch.dict(sys.modules, {
+                          name: real, 'erpnext_drive_integrations.portal.mobile': mobile,
+                          'erpnext_drive_integrations.custom_hr.send_token': send_token}),
+                      mock.patch.object(custom_hr, 'presence', real, create=True),
+                      mock.patch.object(custom_hr, 'send_token', send_token, create=True),
+                      mock.patch.object(portal, 'mobile', mobile, create=True),
+                      mock.patch.object(real, 'setting', settings.__getitem__),
+                      mock.patch.object(self.frappe, 'flags', Bag(), create=True),
+                      mock.patch.object(self.frappe, 'get_request_header',
+                                        lambda key, default=None: header if key == 'X-Signed-Decision' else default,
+                                        create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for key, value in more.items():
+            setattr(self.frappe.local, key, value)
+            self.addCleanup(lambda key=key: hasattr(self.frappe.local, key) and delattr(self.frappe.local, key))
+        return real
+
+    def walk_closed(self, **start):
+        """A walk of four corners, closed with a reason and the walk's own signature (checked in its own tests)."""
+        started = self.walk.start('S1', **start)
+        self.assertTrue(started['ok'], started)
+        self.walk.add_points(started['session'], square(17.4452, 78.4001))
+        self.log.response.clear()
+        self.frappe.local.response = self.log.response
+        sb = self.walk.site_boundary
+        with mock.patch.object(sb, 'verify_recording', lambda *a: {'points': []}), \
+                mock.patch.object(sb, 'matches_signed', lambda *a: None):
+            return self.walk.close(started['session'], signed='s', signature='g', reason=WHY)
+
+    def waits(self, answer, status):
+        """[answer] was kept as Proposed, and nothing of the guard's refusal stays behind."""
+        self.assertEqual((answer['ok'], answer[status]), (True, 'Proposed'), answer)
+        zone = World.zones[answer['zone']]
+        self.assertEqual((zone.status, zone.decided_by, zone.decided_on), ('Proposed', None, None))
+        self.assertEqual(self.frappe.local.response, {}, 'no code and no http status of the refusal')
+        self.assertFalse(getattr(self.frappe.local, 'p172_passed', None), 'the guard did not pass')
+        self.assertFalse(getattr(self.frappe.local, 'p217_signed', None), 'and nothing counts as signed')
+        self.assertEqual(World.notices[-1][1], 'decide')
+        self.assertEqual(self.z.zones_for('S1'), [])
+
+    def test_a_reason_without_a_signed_decision_leaves_a_drawing_waiting(self):
+        guard = self.real_guard()
+        with self.assertRaises(self.frappe.ValidationError):
+            guard.guard('approve')  # the real rule: an approval without the header
+        self.assertEqual(self.log.response['code'], 'signature_needed')
+        self.waits(self.draw(reason=WHY), 'status')
+
+    def test_a_reason_without_a_signed_decision_leaves_a_walked_zone_waiting(self):
+        self.real_guard()
+        self.waits(self.walk_closed(zone='Portal'), 'zone_status')
+
+    def test_a_reason_without_a_signed_decision_leaves_a_confirmed_zone_waiting(self):
+        zone = self.draw(reason=WHY)['zone']
+        self.assertEqual(World.zones[zone].status, 'Approved')
+        self.real_guard()
+        answer = self.walk_closed(confirm=zone)
+        self.waits(answer, 'zone_status')
+        self.assertEqual((answer['zone'], World.zones[zone].site_confirmed), (zone, 1))
+
+    def test_a_signed_decision_that_does_not_hold_still_refuses_the_whole_drawing(self):
+        self.real_guard(header='bm90IGEgZG9jdW1lbnQ.c2ln')  # real rule, a header that is no signed document
+        with self.assertRaises(self.frappe.ValidationError):
+            self.draw(reason=WHY)
+        self.assertEqual((self.frappe.local.response['code'], World.zones, World.notices), ('signature_invalid', {}, []))
+
+    def test_only_a_missing_signature_waits_every_other_signature_refusal_refuses(self):
+        for code in ('signature_invalid', 'signature_mismatch', 'signature_expired', 'signature_used',
+                     'key_check_unavailable', 'decision_too_old', 'stale_decision', 'phone_only', 'apple_pay_limit'):
+            World.guard_code = code
+            with self.subTest(code=code), self.assertRaises(self.frappe.PermissionError):
+                self.draw(reason=WHY)
+            self.assertEqual((World.zones, World.activity, World.notices), ({}, [], []), code)
 
 
 class Stopped(Exception):

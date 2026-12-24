@@ -150,8 +150,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   look at the limit again at once (owner, 24 December 2026). Hidden, they open again by themselves when the signal is back:
   the open, unlocked app asks the server for the start answer when the signal returns, at half of the limit, and past it at
   the automatic recovery (about 5, 15 and 60 seconds, then every 5 minutes); before the limit by itself at most once in
-  5 minutes. These questions are no use of the app: only an opening renews the days a phone key may stay unused
-  (owner and the MD, 24 December 2026).
+  5 minutes. These questions are no use of the app: on the phone only an opening renews the days a key
+  may stay unused; the server counts them as a request of the open app (owner and the MD, 24 December 2026).
 - **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
 - **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
   page wherever the app is live, 30 November 2026).

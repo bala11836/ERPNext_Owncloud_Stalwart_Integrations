@@ -20,9 +20,12 @@ discussion that led to a decision is not repeated here.
 - **No storm of questions:** before the limit at least 5 minutes lie between two questions the open app asks by itself, and
   between the last answer and such a question, however often the signal comes and goes. A question of an unlock is not
   counted there. After the limit one never follows a failed one sooner than those waits of the recovery. While the
-  network is known to be lost nothing is asked, and nothing counts as failed.
+  network is known to be lost nothing is asked, and nothing counts as failed. That covers a network the phone
+  has joined but not confirmed as working: there the next unlock asks, as before.
 - **An unlock's own question is never lost** to one that is still on its way: it goes as soon as that one has ended.
 - **No use of the app:** these questions do not renew `key_unused_days` on the phone; only an opening does, as before.
+  On the server they count as a request of the open app: they renew `send_key_idle_days`, and on a tablet
+  `second_device_idle_minutes` (never past its `second_device_max_hours`), while the app is open, unlocked and in front.
 - **While a form is open** a good answer leaves it as it is, unless the person's roles changed. A refusal, or "update the app", closes it at once: what was
   typed and not kept yet is lost. Until now that came only at an unlock, or when a page read the settings again.
 - **Not changed:** the limit, its range, the server and all sentences. An answer that refuses the person works as at every

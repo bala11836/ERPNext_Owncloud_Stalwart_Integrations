@@ -99,6 +99,10 @@ class ServerInboxTest {
 
     /** b137 (G5): `request_status`' answers in turn; none queued: the request never arrived. */
     private val statuses = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+
+    /** Set: `request_status` answers only once this opens. */
+    @Volatile
+    private var statusHeld: java.util.concurrent.CountDownLatch? = null
     @Volatile
     private var listReply: Reply? = null
 
@@ -186,7 +190,7 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
-            com.example.erp.core.Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            com.example.erp.core.Requests.STATUS -> statuses.also { statusHeld?.await(60, java.util.concurrent.TimeUnit.SECONDS) }.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
@@ -293,7 +297,7 @@ class ServerInboxTest {
     }
 
     /** Worker Four rejected in the sheet, then approved on the own page, answered with [answer]; back on the sheet with [then], where the entry is gone. */
-    private fun rejectThenDecideOnTheOwnPage(answer: Reply, then: String = readyAndWarned(3, without = "FAE-4")) {
+    private fun rejectThenDecideOnTheOwnPage(answer: Reply, then: String = readyAndWarned(3, without = "FAE-4"), back: () -> Unit = ::backToTheList) {
         signedContract = "0d1b73eaf3e8"
         sheetRows = readyAndWarned(3, five = "FAE-5" in then)
         answers += answer
@@ -311,7 +315,7 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         sheetRows = then
-        backToTheList()
+        back()
         waitFor("Ready to approve")
     }
 
@@ -378,6 +382,24 @@ class ServerInboxTest {
         rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = false))
         absent(Approvals.CHANGED)
         absent("Worker Four")
+    }
+
+    /** S20: Back while the page still checks a lost answer: the own decision is noted already, so it is not called someone else's. */
+    @Test
+    fun s20_backDuringTheCheckOfALostAnswerIsNotCalledSomeoneElses() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        statusHeld = held
+        try {
+            rejectThenDecideOnTheOwnPage(Reply.NoConnection("timeout", sent = true, kept = false), back = {
+                waitFor(com.example.erp.core.Recovery.ASKING)
+                tap("Back to the list")
+            })
+            assertEquals("the check is still open", 1L, held.count)
+            absent(Approvals.CHANGED)
+            absent("Worker Four")
+        } finally {
+            held.countDown()
+        }
     }
 
     /** S20, SD15: 0 hours: a lost answer comes as the phone's own `phone_not_kept`: perhaps done, so the worker is not named. */

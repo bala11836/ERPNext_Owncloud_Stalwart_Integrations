@@ -9,7 +9,7 @@ already has is chosen, if "nothing newer" does not keep the current map (no uplo
 wrong, if the Copernicus sentence with the scene's year or the building and ground credits are missing, if buildings
 outside the box or unmeasured heights get in, if the upload sends the token anywhere but its header, goes over plain
 http to another machine, or takes the token from the command line, if a zoom above 16 is accepted, or if a picture that
-does not match its published checksum is used. Roads, water, green areas and measured heights: see Streets, Heights and
+does not match its published checksum is used. Roads, water, green areas and estimated heights: see Streets, Heights and
 Extras.
 """
 import contextlib
@@ -286,7 +286,7 @@ class Buildings(unittest.TestCase):
                     mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
                     mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
                     mock.patch.object(m, 'fetch_streets', return_value={}), \
-                    mock.patch.object(m, 'measured_heights', return_value=('2023', {})), \
+                    mock.patch.object(m, 'estimated_heights', return_value=('2023', {})), \
                     mock.patch.object(m, 'fetch_buildings', return_value=buildings), contextlib.redirect_stdout(out):
                 path = Path(folder) / 'map.pmtiles'
                 args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--no-upload', '--out', str(path)])
@@ -306,7 +306,7 @@ class Buildings(unittest.TestCase):
         with self.assertRaises(m.Refused):
             made(bare)
 
-    def test_only_buildings_in_the_box_with_measured_heights(self):
+    def test_only_buildings_in_the_box_with_estimated_heights(self):
         lines = (FIXTURES / 'buildings.geojsonl').read_text(encoding='utf-8').splitlines()
         kept = m.clip_buildings(lines, BOX)['features']
         self.assertEqual(len(kept), 3, 'the one far outside the box is left out')
@@ -437,7 +437,7 @@ CITY = (layer('roads', [feature(2, [[(100, 100), (200, 100), (200, 5000)]], (0, 
                 STREET_KEYS, STREET_VALUES))
 
 
-def world_file(tiles, leaf=False):
+def world_file(tiles, leaf=False, box=(-180, -85, 180, 85), zoom=15):
     """A small PMTiles file of vector tiles as Protomaps' daily one: gzip tiles, its root one entry to a leaf or not."""
     data, entries = bytearray(), []
     for tile_id, body in sorted((m.zxy_to_tileid(*k), gzip.compress(v)) for k, v in tiles.items()):
@@ -447,9 +447,12 @@ def world_file(tiles, leaf=False):
     if leaf:
         leaves = root
         root = gzip.compress(varint_bytes(1, entries[0][0], 0, len(leaves), 1))
+    details = gzip.compress(json.dumps({'planetiler:osm:osmosisreplicationtime': '2026-12-23T04:00:00Z'}).encode())
     head = 16384
-    return (struct.pack('<7sB11QBBBB', b'PMTiles', 3, 127, len(root), 0, 0, head, len(leaves), head + len(leaves), len(data),
-                        0, 0, 0, 1, 2, 2, 1).ljust(127, b'\0') + root).ljust(head, b'\0') + leaves + bytes(data)
+    at = head + len(details)
+    return (struct.pack('<7sB11Q6B4i', b'PMTiles', 3, 127, len(root), head, len(details), at, len(leaves), at + len(leaves),
+                        len(data), 0, 0, 0, 1, 2, 2, 1, 0, zoom, *(int(v * 1e7) for v in box)).ljust(127, b'\0')
+            + root).ljust(head, b'\0') + details + leaves + bytes(data)
 
 
 class Ranged(io.BytesIO):
@@ -489,7 +492,7 @@ class Streets(unittest.TestCase):
         for leaf in (False, True):
             with self.subTest(leaf=leaf), serving(self.files(world_file({TILE: CITY}, leaf))):
                 got = m.fetch_streets(BOX)
-            self.assertIn('20261223.pmtiles', got['streets_source'], 'the newest one whose layers are known')
+            self.assertIn('OpenStreetMap of 2026-12-23', got['streets_source'])
             roads = got['roads']['features']
             self.assertEqual([r['properties'] for r in roads], [{'class': 'major'}, {'class': 'minor'}, {'class': 'path'}],
                              'no rail, no road in a tunnel')
@@ -526,7 +529,31 @@ class Streets(unittest.TestCase):
         asked = []
         with serving(self.files(world_file({TILE: CITY})), asked):
             m.fetch_streets(m.bbox_from_center(17.4, 78.4, 20))
-        self.assertLessEqual(len(asked), m.BASEMAP_TILES + 3)
+        self.assertLessEqual(len(asked), m.BASEMAP_TILES + 4)
+        self.assertEqual({a for a in asked if a.startswith(m.BASEMAP)}, {m.BASEMAP + '20261223.pmtiles'},
+                         'the newest one whose layers are known')
+
+    def test_a_local_extract_is_read_without_the_network(self):
+        never = mock.patch.object(m.FETCHER, 'open', side_effect=AssertionError('no network'))
+        with tempfile.TemporaryDirectory() as folder, never:
+            path = Path(folder) / 'roads.pmtiles'
+            path.write_bytes(world_file({TILE: CITY}, box=(78, 17, 79, 18)))
+            got = m.fetch_streets(BOX, str(path))
+            self.assertEqual((len(got['roads']['features']), 'of 2026-12-23' in got['streets_source']), (3, True))
+            for why, world, box in (('the site is not in it', world_file({TILE: CITY}, box=(78, 17, 79, 18)), (77.99, 17.4, 78.01, 17.41)),
+                                    ('made with a lower zoom', world_file({TILE: CITY}, zoom=14), BOX),
+                                    ('cut off', world_file({TILE: CITY})[:-9], BOX), ('empty', b'', BOX)):
+                path.write_bytes(world)
+                with self.subTest(why=why), self.assertRaises(m.Refused):
+                    m.fetch_streets(box, str(path))
+
+    def test_an_endless_number_is_refused(self):
+        # The review of 6015d6718: a number had no limit, so a hostile tile of one long number took hours.
+        self.assertEqual(m.read_varint(b'\xff' * 9 + b'\x01', 0), ((1 << 64) - 1, 10), 'the longest real one')
+        with self.assertRaises(ValueError):
+            m.read_varint(b'\xff' * 10 + b'\x01', 0)
+        with self.assertRaises(ValueError):
+            list(m.tile_features(b'\xff' * 4_000_000))
 
     def test_a_wrong_answer_is_refused_never_no_roads(self):
         world = world_file({TILE: CITY})
@@ -562,7 +589,7 @@ def height_list(**changes):
 
 
 class Heights(unittest.TestCase):
-    """Heights measured by Google (Open Buildings 2.5D Temporal). These fail if a height is made up where Google saw no
+    """Heights estimated by Google (Open Buildings 2.5D Temporal). These fail if a height is made up where Google saw no
     building, if one building's edge or neighbour decides it, or if another year, zone or place is read."""
 
     def test_a_height_is_the_middle_of_what_google_saw_or_unknown(self):
@@ -603,34 +630,61 @@ class Heights(unittest.TestCase):
             with serving({**files, m.HEIGHTS_FILES + item['name']: changed}), self.assertRaises(m.Refused):
                 m.fetch_height_lists(BOX)
 
-    @unittest.skipUnless(importlib.util.find_spec('rasterio'), 'needs rasterio (tools/site_map/requirements.txt)')
-    def test_outlines_beside_google_s_picture_are_moved_onto_it(self):
+    def test_a_place_that_fits_is_taken_only_when_it_is_clearly_the_one(self):
+        steps = range(-m.SHIFT_STEPS, m.SHIFT_STEPS + 1)
+        flat = {(x, y): 0.2 for x in steps for y in steps}
+        self.assertEqual(m.clear_shift({**flat, (3, 4): 0.8, (3, 5): 0.79, (-5, 4): 0.7}), (3, 4), 'its neighbour does not count')
+        for why, scores in (('one house further fits as well', {(3, 4): 0.8, (-5, 4): 0.76}), ('too far away', {(10, 0): 0.8}),
+                            ('nothing fits', {})):
+            with self.subTest(why=why):
+                self.assertIsNone(m.clear_shift({**flat, **scores}))
+
+    def heights_of(self, rows, cols, size, pitch, east, south, near_edge=False):
+        """({position: height} found, the real ones) for a grid of houses, their outlines beside Google's picture."""
         import numpy as np
         import rasterio
         from rasterio.warp import transform
-        heights, seen, features = np.zeros((2000, 2000), 'float32'), np.zeros((2000, 2000), 'float32'), []
-        for i in range(40):  # 40 buildings of 20 m x 20 m, 5 m to 44 m high, each outline 6 m west and 8 m north of it
-            row, col = 200 + 200 * (i // 8), 200 + 200 * (i % 8)
-            heights[row:row + 40, col:col + 40], seen[row:row + 40, col:col + 40] = 5 + i, 0.8
-            x, y = 200000 + col / 2 - 6, 2000000 - row / 2 + 8
-            lons, lats = transform('EPSG:32644', 'EPSG:4326', [x, x + 20, x + 20, x, x], [y, y, y - 20, y - 20, y])
+        heights, seen, features, real = np.zeros((1600, 1600), 'float32'), np.zeros((1600, 1600), 'float32'), [], {}
+        first = 0 if near_edge else 60
+        for i in range(rows * cols):
+            x, y = first + pitch * (i % cols), first + pitch * (i // cols)  # metres from the picture's corner
+            real[i] = 4.0 + 7 * i % 31
+            heights[2 * y:2 * (y + size), 2 * x:2 * (x + size)], seen[2 * y:2 * (y + size), 2 * x:2 * (x + size)] = real[i], 0.8
+            left, top = 200000 + x - east, 2000000 - y + south
+            lons, lats = transform('EPSG:32644', 'EPSG:4326', [left, left + size, left + size, left, left],
+                                   [top, top, top - size, top - size, top])
             features.append({'type': 'Feature', 'properties': {}, 'geometry': {
                 'type': 'Polygon', 'coordinates': [[list(p) for p in zip(lons, lats)]]}})
         with tempfile.TemporaryDirectory() as folder:
             path = str(Path(folder) / 'heights.tif')
-            with rasterio.open(path, 'w', driver='GTiff', width=2000, height=2000, count=3, dtype='float32', nodata=-99.0,
+            with rasterio.open(path, 'w', driver='GTiff', width=1600, height=1600, count=3, dtype='float32', nodata=-99.0,
                                crs='EPSG:32644', transform=rasterio.Affine(0.5, 0, 200000, 0, -0.5, 2000000)) as out:
                 out.write(np.stack([seen, heights, seen]))
                 out.build_overviews([4, 2])
             with mock.patch.object(m, 'fetch_height_lists', return_value=('2023', [('EPSG:32644', {})])), \
                     mock.patch.object(m, 'height_tiles', return_value=[path]), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(m.measured_heights(features, BOX), ('2023', {i: 5.0 + i for i in range(40)}))
-                with mock.patch.object(m, 'SHIFT_OUTLINES', 41):  # too few to move them: unknown, not a wrong height
-                    self.assertEqual(m.measured_heights(features, BOX), ('2023', {}))
+                return m.estimated_heights(features, BOX)[1], real
+
+    @unittest.skipUnless(importlib.util.find_spec('rasterio'), 'needs rasterio (tools/site_map/requirements.txt)')
+    def test_closely_spaced_houses_get_their_own_height_or_none(self):
+        # The review of 6015d6718: 64 houses of 10 m, 15 m apart, were moved a row the wrong way (32 of 56 heights wrong),
+        # and 24 row houses, taken unmoved, got their neighbours' heights.
+        for grid in ((8, 8, 10, 15), (7, 8, 10, 15), (8, 8, 8, 10), (15, 15, 8, 12), (5, 8, 20, 100)):
+            for east, south in ((6, 8), (-6, -8), (0, 0), (10, -10)):
+                with self.subTest(grid=grid, east=east, south=south):
+                    found, real = self.heights_of(*grid, east, south)
+                    self.assertEqual(found, real)
+        for why, grid in (('under 30 outlines', (3, 8, 8, 10, 6, 8)), ('further away than it can be', (8, 8, 10, 15, 22, 8)),
+                          ('any row fits', (20, 20, 10, 15, 6, 8))):
+            with self.subTest(why=why):
+                self.assertEqual(self.heights_of(*grid)[0], {}, 'unknown, never the neighbour\'s')
+        found, real = self.heights_of(8, 8, 10, 15, 6, 8, near_edge=True)  # at the edge of Google's file
+        self.assertEqual({i: h for i, h in found.items() if h != real[i]}, {})
 
 
 class Extras(unittest.TestCase):
-    """The parts a map can do without: dropped in the agreed order when too large, left out when their source fails."""
+    """The parts a map can do without: dropped in the agreed order when too large. When a source fails the server keeps its
+    fuller map, unless the operator allows a map without."""
 
     def setUp(self):
         self.scene = stac()[1]
@@ -672,42 +726,53 @@ class Extras(unittest.TestCase):
                       'CC BY 4.0, https://creativecommons.org/licenses/by/4.0/'):
             self.assertIn(words, credit)
 
-    def made(self, streets, heights):
-        """make() with these two sources: the file's details, what was said, and whether the scene was kept as done."""
-        args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org'])
+    def made(self, streets, heights, outlines=None, *options):
+        """make() with these sources: the file's details, what was said, and whether the scene was kept as done."""
+        args = m.parser().parse_args(['--site', 'S', '--center', '17.4,78.4', '--server', 'https://erp.example.org', *options])
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(m, 'stac_search', return_value=stac()), \
                 mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
                 mock.patch.object(m, 'checked_download', return_value='visual.tif'), \
                 mock.patch.object(m, 'render', return_value={(16, 46810, 29972): b'jpeg'}), \
-                mock.patch.object(m, 'fetch_buildings', return_value=self.buildings), \
-                mock.patch.object(m, 'fetch_streets', **streets), mock.patch.object(m, 'measured_heights', **heights), \
+                mock.patch.object(m, 'fetch_buildings', **(outlines or {'return_value': self.buildings})), \
+                mock.patch.object(m, 'fetch_streets', **streets) as asked, mock.patch.object(m, 'estimated_heights', **heights), \
                 mock.patch.object(m, 'read_token', return_value=TOKEN), \
                 mock.patch.object(m, 'upload', return_value={'version': 1}) as sent, \
                 contextlib.redirect_stdout(io.StringIO()) as said:
             args.state_dir = folder
-            self.assertEqual(m.make(args), 0)
+            try:
+                self.assertEqual(m.make(args), 0)
+            except m.Refused:
+                sent.assert_not_called()
+                self.assertEqual(os.listdir(folder), [])
+                raise
+            self.assertEqual(asked.call_args.args[1], args.basemap)
             return read_pmtiles(sent.call_args.args[2])['metadata'], said.getvalue(), bool(os.listdir(folder))
 
-    def test_a_height_of_the_outlines_own_stays_and_the_others_are_measured(self):
-        meta, said, kept = self.made({'return_value': self.streets}, {'return_value': ('2023', {1: 12.5})})
+    def test_a_height_of_the_outlines_own_stays_and_the_others_are_estimated(self):
+        meta, said, kept = self.made({'return_value': self.streets}, {'return_value': ('2023', {1: 12.5})}, None,
+                                     '--basemap', 'roads.pmtiles')
         self.assertEqual([f['properties'] for f in meta['buildings']['features']], [{'height_m': 7.2}, {}, {'height_m': 12.5}])
-        self.assertIn('2023', meta['heights_source'])
+        self.assertIn('Model estimates: Google Open Buildings 2.5D Temporal Dataset 2023', meta['heights_source'])
+        self.assertIn('estimates adapted from Google', meta['attribution'])
         self.assertIn('3 buildings (2 with a height), 3 roads, 1 water and 1 green areas', said)
         self.assertTrue(kept)
 
-    def test_a_source_that_fails_leaves_its_part_out_and_never_stops_the_map(self):
+    def test_a_source_that_fails_keeps_the_server_s_map_unless_allowed(self):
+        good = ({'return_value': self.streets}, {'return_value': ('2023', {})}, {'return_value': self.buildings})
         for error in (m.Refused('a tile arrived cut off; the server keeps its current map'), OSError('timed out'),
                       http.client.IncompleteRead(b''), KeyError('x'), IndexError()):
-            with self.subTest(error=error):
-                meta, said, kept = self.made({'side_effect': error}, {'side_effect': error})
-                self.assertFalse({'roads', 'water', 'green', 'heights_source', 'streets_source'} & set(meta))
-                self.assertEqual(len(meta['buildings']['features']), 3)
-                self.assertNotIn('OpenStreetMap', meta['attribution'])
-                self.assertNotIn('Google', meta['attribution'])
-                self.assertIn('the map goes without roads, water and green areas: ', said)
-                self.assertIn('the map goes without measured building heights: ', said)
-                self.assertNotIn('the server keeps', said)
-                self.assertFalse(kept, 'the next run makes this scene\'s map again')
+            for i, what in enumerate(('roads, water and green areas', 'building heights', 'building outlines')):
+                sources = [{'side_effect': error} if i == n else source for n, source in enumerate(good)]
+                with self.subTest(error=error, what=what):
+                    with self.assertRaisesRegex(m.Refused, f'^no {what}: .*[^;]; the server keeps its current map \\(--allow'):
+                        self.made(*sources)
+                    meta, said, kept = self.made(*sources, '--allow-missing')
+                    self.assertIn(f'the map goes without {what}: ', said)
+                    self.assertNotIn('the server keeps', said)
+                    self.assertFalse(kept, 'the next run makes this scene\'s map again')
+                    self.assertEqual(('roads' in meta, 'OpenStreetMap' in meta['attribution']), (i != 0, i != 0))
+                    self.assertEqual(('heights_source' in meta, 'Google' in meta['attribution']), (False, False))
+                    self.assertEqual(len(meta['buildings']['features']), 0 if i == 2 else 3)
 
 
 class File(unittest.TestCase):

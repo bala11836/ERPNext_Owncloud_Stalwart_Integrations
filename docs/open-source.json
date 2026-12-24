@@ -1923,8 +1923,8 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "adopted",
-      "note": "roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
+      "status": "evaluating",
+      "note": "proposed on 24 December 2026, waits for the owner; roads, water and green areas of the box, in the file's metadata; never mixed with another source inside one layer (a collective database); the credit \"\u00a9 OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)\" is in every file that has them",
       "not_watched": "open data read at each run"
     },
     {
@@ -1934,12 +1934,22 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "adopted",
+      "status": "evaluating",
       "also": [
         "https://build.protomaps.com"
       ],
-      "note": "the OpenStreetMap data comes out of its newest daily file (basemap version 4, zoom 15), only the parts of the box, read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications. No account. Its makers discourage linking apps to the daily files; we read a few parts per site and run, as their own `pmtiles extract` does; with many sites, keep a copy of India's part",
+      "note": "proposed on 24 December 2026, waits for the owner; the OpenStreetMap data comes out of an extract of its daily file (basemap version 4, zoom 15), made once with `pmtiles extract` for all sites, as its makers ask instead of linking to the daily files (https://docs.protomaps.com/basemaps/downloads); without an extract the tool reads the box's parts of the newest one, for a one-off. No account. Read by our own few lines from the PMTiles v3 and Vector Tile 2.1 specifications",
       "not_watched": "open data read at each run; the tool uses only files of basemap version 4 and says so when there is none"
+    },
+    {
+      "name": "go-pmtiles (the pmtiles program)",
+      "repo": "https://github.com/protomaps/go-pmtiles",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "custom-hr (P298: tools/site_map, the per-site map file)"
+      ],
+      "status": "evaluating",
+      "note": "proposed on 24 December 2026, waits for the owner; run by hand to cut the roads file for all sites out of Protomaps' daily file; tried with 1.31.2 (its SHA-256 as GitHub publishes it); not part of the map-maker"
     },
     {
       "name": "Google Open Buildings 2.5D Temporal Dataset",
@@ -1948,11 +1958,11 @@
       "used_in": [
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
-      "status": "adopted",
+      "status": "evaluating",
       "also": [
         "https://arxiv.org/abs/2310.11622"
       ],
-      "note": "building heights (year 2023, capped at 100 m), measured inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
+      "note": "proposed on 24 December 2026, waits for the owner; building heights (model estimates for 2023, at most 100 m; its 1.5 m error was checked in North America, Europe and Japan only), read inside Microsoft's outlines; public bucket open-buildings-temporal-data, no account; the credit with the licence's link is in every file that has them. Sirko et al., High-Resolution Building and Road Detection from Sentinel-2, arXiv:2310.11622",
       "not_watched": "open data read at each run; the newest year in the bucket is used"
     },
     {

@@ -69,7 +69,7 @@
 | A drawn zone is at most 200,000 m² (20 hectares), an admin setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner, MD (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
 | When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner, MD (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
 | Site maps from free open data only (Sentinel-2, Copernicus DEM, Microsoft building outlines), no Google, no AI sharpening; private per site; uploaded with a token that opens nothing else | MD, owner | 19 Dec 2026 | Free, offline, our own; Google's terms forbid tracing; sharpening invents detail |
-| Roads, water and green areas from OpenStreetMap and building heights from Google's open dataset (CC BY 4.0; not Google Maps) are added; a height is measured or missing, never guessed; a source that fails leaves its part out | agent, proposed; owner and MD to agree | 24 Dec 2026 | A 10 m picture is a blur when drawing; "no Google" above was about Google Maps, whose terms forbid tracing |
+| Roads, water and green areas from OpenStreetMap and building heights from Google's open dataset (CC BY 4.0; not Google Maps) are added; the heights are Google's model estimates for 2023, missing where they cannot be matched to an outline; when a source fails the server keeps its map | agent, proposed; owner and MD to agree | 24 Dec 2026 | A 10 m picture is a blur when drawing; "no Google" above was about Google Maps, whose terms forbid tracing |
 
 ## Code
 - Rules: `custom_hr/site_boundary.py`. Calls: `custom_hr/site_boundary_service.py` (`issue_token`, `cancel_token`,

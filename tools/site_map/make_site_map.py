@@ -14,7 +14,7 @@ The phone app shows this file under the fence drawing screen (MapLibre), offline
    GDAL: the bucket publishes no checksum per file);
 4. adds the building outlines (and heights where known) of Microsoft's Global ML Building Footprints for the box to
    the file's metadata, for 3D blocks in the app (its index lists each part's size, no checksum), with heights
-   measured by Google (Open Buildings 2.5D Temporal) where they come without;
+   estimated by Google (Open Buildings 2.5D Temporal) where they come without;
 5. adds the box's roads, water and green areas from OpenStreetMap (Protomaps' daily vector file, only the parts needed);
 6. writes one PMTiles v3 file with the credits, and sends it to the server with an upload token that can do nothing
    else (`custom_hr.site_map.upload`).
@@ -66,12 +66,12 @@ CREDIT_DEM = ('produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and �
               'organisations in charge of the Copernicus programme by law or by delegation do not incur any '
               'liability for any use of the Copernicus WorldDEM-30')
 CREDIT_STREETS = 'Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)'
-CREDIT_HEIGHTS = ('Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset {year} '
+CREDIT_HEIGHTS = ('Building heights: estimates adapted from Google Open Buildings 2.5D Temporal Dataset {year} '
                   '(CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)')
 CREDIT_BUILDINGS = 'Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)'
 BUILDINGS_SOURCE = 'Microsoft Global ML Building Footprints, ' + BUILDINGS_INDEX
-STREETS_SOURCE = "OpenStreetMap, cut out of Protomaps' daily file {name} (https://build.protomaps.com)"
-HEIGHTS_SOURCE = ('Google Open Buildings 2.5D Temporal Dataset {year}, the median inside each outline, where the outlines '
+STREETS_SOURCE = "OpenStreetMap of {date}, cut out of Protomaps' daily file (https://build.protomaps.com)"
+HEIGHTS_SOURCE = ('Model estimates: Google Open Buildings 2.5D Temporal Dataset {year}, the median inside each outline, where the outlines '
                   'come without a height')
 TERRAIN_SOURCE = 'Copernicus DEM GLO-30 (AWS open data, copernicus-dem-30m)'
 MADE_BY = 'tools/site_map/make_site_map.py'
@@ -426,14 +426,14 @@ def unpacked(data, what):
 
 
 def read_varint(data, at):
-    value = shift = 0
-    while True:
+    value = 0
+    for shift in range(0, 70, 7):  # ten bytes hold 64 bits, the most both formats have
         byte = data[at]
         at += 1
         value |= (byte & 0x7F) << shift
-        shift += 7
         if not byte & 0x80:
             return value, at
+    raise ValueError('a number longer than 10 bytes')
 
 
 def varints(data, at=0):
@@ -458,18 +458,25 @@ def read_directory(raw):
     return out
 
 
-def basemap_reader(url, total):
-    """A function (z, x, y) -> the unpacked vector tile, or None where the file has none; only the parts it needs are
-    read."""
-    head = ranged(url, 0, 16384, total, 'the start of the OpenStreetMap file')  # holds the header and the root directory
-    root_at, root_len, _, _, leaf_at, _, data_at = struct.unpack_from('<7Q', head, 8)
-    if head[:8] != b'PMTiles\x03' or tuple(head[97:100]) != (2, 2, 1):  # gzip directories, gzip tiles, vector tiles
+def basemap_reader(read, total, bbox, zoom):
+    """(a function (z, x, y) -> the unpacked vector tile, or None where the file has none; the date of its OpenStreetMap
+    data). `read(at, length, what)` gives a part of the file. A file that does not reach the zoom or cover the box is
+    refused: a tile it leaves out would pass for "no roads here"."""
+    head = read(0, min(16384, total), 'the start of the OpenStreetMap file')  # holds the header and the root directory
+    if len(head) < 127 or head[:8] != b'PMTiles\x03' or tuple(head[97:100]) != (2, 2, 1):  # gzip, gzip, vector tiles
         raise Refused('the OpenStreetMap file is not in the form this tool knows')
+    root_at, root_len, meta_at, meta_len, leaf_at, _, data_at = struct.unpack_from('<7Q', head, 8)
+    west, south, east, north = (v / 1e7 for v in struct.unpack_from('<4i', head, 102))
+    if head[101] < zoom or not (west <= bbox[0] and south <= bbox[1] and bbox[2] <= east and bbox[3] <= north):
+        raise Refused(f'the OpenStreetMap file does not cover the whole box up to zoom {zoom}')
+    what = 'the details of the OpenStreetMap file'
+    details = json.loads(unpacked(read(meta_at, meta_len, what), what))
+    date = re.match(r'\d{4}-\d\d-\d\d', str(details.get('planetiler:osm:osmosisreplicationtime')))
 
     @functools.lru_cache(maxsize=None)
     def entries(at, length):
         what = 'a directory of the OpenStreetMap file'
-        return read_directory(unpacked(ranged(url, at, length, total, what), what))
+        return read_directory(unpacked(read(at, length, what), what))
 
     def tile(z, x, y):
         tile_id, found = zxy_to_tileid(z, x, y), entries(root_at, root_len)
@@ -477,11 +484,11 @@ def basemap_reader(url, total):
             first, run, length, offset = found[max(bisect.bisect_right(found, tile_id, key=lambda e: e[0]) - 1, 0)]
             if run:
                 what = 'a tile of the OpenStreetMap file'
-                return unpacked(ranged(url, data_at + offset, length, total, what), what) \
+                return unpacked(read(data_at + offset, length, what), what) \
                     if first <= tile_id < first + run else None
             found = entries(leaf_at + offset, length)
         raise Refused('a directory of the OpenStreetMap file cannot be read')
-    return tile
+    return tile, date[0] if date else 'an unknown date'
 
 
 def protobuf(data):
@@ -644,14 +651,30 @@ def streets_of(tiles, bbox):
     return {name: {'type': 'FeatureCollection', 'features': features} for name, features in out.items()}
 
 
-def fetch_streets(bbox):
-    """The box's roads, water and green areas, and which daily file they are from (`streets_source`)."""
+def fetch_streets(bbox, extract=None):
+    """The box's roads, water and green areas, and the date of the data (`streets_source`): out of `extract`, a local file
+    made once with `pmtiles extract` (the normal way), or out of Protomaps' newest daily file (a one-off)."""
+    zoom = next(z for z in range(BASEMAP_ZOOM, -1, -1) if len(tiles_for(bbox, z, z)) <= BASEMAP_TILES)
+    if extract:
+        with open(extract, 'rb') as file:
+            def read(at, length, what):
+                if not 0 < length <= MAX_PIECE:
+                    raise Refused(f'{what} is larger than it may be')
+                file.seek(at)
+                data = file.read(length)
+                if len(data) != length:
+                    raise Refused(f'{what} is cut off')
+                return data
+            return _streets(read, os.path.getsize(extract), bbox, zoom)
     with FETCHER.open(urllib.request.Request(BASEMAP_BUILDS, headers=AGENT), timeout=60) as answer:
         name, total = newest_build(json.loads(whole(answer, MAX_PIECE, 'the list of OpenStreetMap files')))
-    zoom = next(z for z in range(BASEMAP_ZOOM, -1, -1) if len(tiles_for(bbox, z, z)) <= BASEMAP_TILES)
-    read = basemap_reader(BASEMAP + name, total)
-    tiles = {key: data for key in tiles_for(bbox, zoom, zoom) if (data := read(*key))}
-    return {**streets_of(tiles, bbox), 'streets_source': STREETS_SOURCE.format(name=name)}
+    return _streets(lambda at, length, what: ranged(BASEMAP + name, at, length, total, what), total, bbox, zoom)
+
+
+def _streets(read, total, bbox, zoom):
+    tile, date = basemap_reader(read, total, bbox, zoom)
+    tiles = {key: data for key in tiles_for(bbox, zoom, zoom) if (data := tile(*key))}
+    return {**streets_of(tiles, bbox), 'streets_source': STREETS_SOURCE.format(date=date)}
 
 
 # ---------- building heights: Google Open Buildings 2.5D Temporal ----------
@@ -659,11 +682,14 @@ def fetch_streets(bbox):
 HEIGHTS_BUCKET = 'open-buildings-temporal-data'
 HEIGHTS_LIST = f'https://storage.googleapis.com/storage/v1/b/{HEIGHTS_BUCKET}/o'
 HEIGHTS_FILES = f'https://storage.googleapis.com/{HEIGHTS_BUCKET}/'
-MAX_OUTLINE = 16_000_000  # points of 1 m around one outline, or read at once; a larger "building" is not measured
+MAX_OUTLINE = 16_000_000  # points of 1 m around one outline, or read at once; a larger "building" gets no height
 SEEN = 0.3  # Google's confidence, per point, that it is a building; Google says it ranks points and is no probability
 LOWEST, HIGHEST = 2.0, 100.0  # metres; less is not a building's height, and Google gives no more than 100
-SHIFT_STEPS = 10  # of 2 m, each way: how far the outlines may lie from Google's picture
-SHIFT_OUTLINES = 30  # fewer outlines say nothing about it
+SHIFT_STEPS = 20  # of 2 m, each way: how far the outlines are tried on Google's picture
+SHIFT_MOST = 9  # steps: how far they may really lie from it; a better place further away means the near one is chance
+SHIFT_OUTLINES = 30  # fewer outlines say nothing about it: no heights
+SHIFT_CLEAR = 0.1  # the best place must beat every place 6 m or more away by this part of its lead over the usual place
+                   # (24 December 2026: parts of a real city 0.09 to 0.36; 20 x 20 equal houses 0.08: refused)
 
 
 def roof_height(heights, confidence):
@@ -753,7 +779,7 @@ STREETS = ('roads', 'water', 'green')
 
 def metadata(scene, buildings, elevation=None, terrain=True, streets=None, heights=None):
     """`streets`: the roads, water and green areas with their `streets_source` (fetch_streets); `heights`: the year of the
-    heights measured by Google, when one is in the file. What is empty is left out, with its credit."""
+    heights estimated by Google, when one is in the file. What is empty is left out, with its credit."""
     kept = {name: streets[name] for name in STREETS if ((streets or {}).get(name) or {}).get('features')}
     if kept:
         kept['streets_source'] = streets['streets_source']
@@ -981,39 +1007,51 @@ def relief_reader(urls, lat, seen):
     return shade
 
 
+def clear_shift(scores):
+    """The step (x, y) with the highest score of {(x, y): score}, or None when it is not clearly the one: too far
+    away, or some step 6 m or more away is nearly as good (rows of equal houses fit one house further too)."""
+    best = max(scores, key=scores.get)
+    others = max((v for (x, y), v in scores.items() if math.hypot(x - best[0], y - best[1]) >= 3), default=0)
+    usual = statistics.median(scores.values())
+    if max(abs(best[0]), abs(best[1])) > SHIFT_MOST or scores[best] - others <= SHIFT_CLEAR * (scores[best] - usual):
+        return None
+    return best
+
+
 def _picture_shift(source, shapes):
     """(east, north) in metres from the outlines to Google's picture of the same buildings: the step at which its
     confidence under all outlines together is highest. The two are drawn from different satellites and lie some 5 to
-    10 m apart; unmoved, an outline would take the height of the street beside it. (0, 0) when nothing clear is found."""
+    10 m apart; unmoved, an outline would take the height of the street or the house beside it. None: not known."""
     import numpy as np
     from rasterio import Affine
     from rasterio.features import rasterize
     from rasterio.windows import Window
     if len(shapes) < SHIFT_OUTLINES:
-        return 0, 0
+        return None
     points = [p for shape in shapes for p in shape['coordinates'][0]]
     dot, most = source.res[0], int(MAX_OUTLINE ** 0.5)
     every = round(2 / dot)  # the steps are of 2 m: so are the points compared
-    col = max(int((min(p[0] for p in points) - source.bounds.left) / dot), 0)
-    row = max(int((source.bounds.top - max(p[1] for p in points)) / dot), 0)
-    width = min(int((max(p[0] for p in points) - source.bounds.left) / dot) - col, source.width - col, most) // every
-    height = min(int((source.bounds.top - min(p[1] for p in points)) / dot) - row, source.height - row, most) // every
-    if width < 1 or height < 1:
-        return 0, 0
-    seen = source.read(3, window=Window(col, row, width * every, height * every), out_shape=(height, width))
-    seen = np.pad(seen.clip(0, 1), SHIFT_STEPS)
+    margin = 2 * (SHIFT_STEPS + 1)  # metres of the real picture around the outlines, so every step sees the picture
+    col = max(int((min(p[0] for p in points) - margin - source.bounds.left) / dot), 0)
+    row = max(int((source.bounds.top - max(p[1] for p in points) - margin) / dot), 0)
+    width = min(math.ceil((max(p[0] for p in points) + margin - source.bounds.left) / dot) - col, source.width - col, most)
+    height = min(math.ceil((source.bounds.top - min(p[1] for p in points) + margin) / dot) - row, source.height - row, most)
+    width, height = width // every, height // every
+    if min(width, height) <= 2 * SHIFT_STEPS:
+        return None
+    seen = source.read(3, window=Window(col, row, width * every, height * every), out_shape=(height, width)).clip(0, 1)
     under = rasterize([(shape, 1) for shape in shapes], (height, width), transform=Affine(
         every * dot, 0, source.bounds.left + col * dot, 0, -every * dot, source.bounds.top - row * dot))
-    rows, cols = np.nonzero(under)
+    # Only the points that stay on the picture at every step: one that leaves it would count as "no building there".
+    rows, cols = (at + SHIFT_STEPS for at in np.nonzero(under[SHIFT_STEPS:-SHIFT_STEPS, SHIFT_STEPS:-SHIFT_STEPS]))
     if not len(rows):
-        return 0, 0
+        return None
     steps = range(-SHIFT_STEPS, SHIFT_STEPS + 1)
-    _, east, south = max((float(seen[rows + SHIFT_STEPS + y, cols + SHIFT_STEPS + x].mean()), x, y)
-                         for x in steps for y in steps)
-    return (0, 0) if SHIFT_STEPS in (abs(east), abs(south)) else (2 * east, -2 * south)
+    best = clear_shift({(x, y): float(seen[rows + y, cols + x].mean()) for x in steps for y in steps})
+    return best and (2 * best[0], -2 * best[1])
 
 
-def measured_heights(features, bbox):
+def estimated_heights(features, bbox):
     """(the year, {position in `features`: metres}) out of Google's height files, only the parts under the outlines
     read, at 1 m (HTTP range requests through GDAL: the bucket's checksum is of a whole file, hundreds of MB)."""
     import rasterio
@@ -1034,8 +1072,12 @@ def measured_heights(features, bbox):
                 (left, bottom, right, top), dot = source.bounds, source.res[0]
                 here = [i for i, (x0, y0, x1, y1) in enumerate(boxes) if i not in found
                         and left <= (x0 + x1) / 2 < right and bottom < (y0 + y1) / 2 <= top]
-                east, north = _picture_shift(source, [shapes[i] for i in here])
-                print(f'  heights of {year}: the outlines moved {east} m east and {north} m north to measure them')
+                shift = _picture_shift(source, [shapes[i] for i in here])
+                if shift is None:
+                    print(f'  no heights for {len(here)} outlines: where they lie in Google\'s picture is not clear')
+                    continue
+                east, north = shift
+                print(f'  heights of {year}: the outlines moved {east} m east and {north} m north to read them')
                 jobs = []
                 for i in here:
                     x0, y0, x1, y1 = boxes[i]
@@ -1128,14 +1170,16 @@ def upload(server, site, data, token, allow_http=False):
 
 # ---------- the run ----------
 
-def optional(what, fetch, missing):
-    """What `fetch` gives, or None when its source does not answer or cannot be read: the map is made without it, said in
-    words, and `what` is added to `missing`."""
+def part(what, fetch, missing, allowed):
+    """What `fetch` gives. When its source does not answer or cannot be read: refused, so the server keeps the fuller map
+    it may have; with `allowed` (--allow-missing) None, said in words, and `what` is added to `missing`."""
     try:
         return fetch()
-    except Exception as error:  # noqa: BLE001  nothing about an extra part stops the map
-        reason = str(error).split('; the server keeps')[0]  # that ending is for the parts that do stop it
-        print(f'the map goes without {what}: {reason or type(error).__name__}')
+    except Exception as error:  # noqa: BLE001  whatever is wrong with a source: refused in words, or left out
+        reason = str(error).split('; the server keeps')[0] or type(error).__name__
+        if not allowed:
+            raise Refused(f'no {what}: {reason}; the server keeps its current map (--allow-missing makes one without)')
+        print(f'the map goes without {what}: {reason}')
         missing.append(what)
         return None
 
@@ -1145,7 +1189,7 @@ def add_heights(buildings, bbox):
     bare = [f for f in buildings['features'] if 'height_m' not in f['properties']]
     if not bare:
         return None
-    year, found = measured_heights(bare, bbox)
+    year, found = estimated_heights(bare, bbox)
     for i, metres in found.items():
         bare[i]['properties']['height_m'] = metres
     return year if found else None
@@ -1169,14 +1213,15 @@ def make(args, today=None):
         picture = checked_download(scene['assets']['visual'], Path(folder) / 'visual.tif')
         tiles = render(keys, picture_reader(str(picture), lat),
                        relief_reader(dem_urls(bbox), lat, heights) if args.hillshade else None, args.hillshade)
-    buildings = fetch_buildings(bbox, args.buildings_index) if not args.no_buildings else \
-        {'type': 'FeatureCollection', 'features': []}
-    missing = []
-    streets = optional('roads, water and green areas', lambda: fetch_streets(bbox), missing)
+    missing, allowed = [], args.allow_missing
+    buildings = None if args.no_buildings else \
+        part('building outlines', lambda: fetch_buildings(bbox, args.buildings_index), missing, allowed)
+    buildings = buildings or {'type': 'FeatureCollection', 'features': []}
+    streets = part('roads, water and green areas', lambda: fetch_streets(bbox, args.basemap), missing, allowed)
     with _gdal_env():
-        measured = optional('measured building heights', lambda: add_heights(buildings, bbox), missing)
+        heights_year = part('building heights', lambda: add_heights(buildings, bbox), missing, allowed)
     elevation = (round(min(heights), 1), round(max(heights), 1)) if heights else None
-    meta = fitted_metadata(scene, buildings, elevation, bool(args.hillshade), streets, measured)
+    meta = fitted_metadata(scene, buildings, elevation, bool(args.hillshade), streets, heights_year)
     data = write_pmtiles(tiles, meta, bbox, args.min_zoom, args.max_zoom)
     if args.out:
         Path(args.out).write_bytes(data)
@@ -1220,6 +1265,10 @@ def parser():
     p.add_argument('--hillshade', type=float, default=0.25, help='relief strength 0 to 1 (0 = off)')
     p.add_argument('--no-buildings', action='store_true')
     p.add_argument('--buildings-index', default=BUILDINGS_INDEX)
+    p.add_argument('--basemap', help="a local file with OpenStreetMap's roads, made with `pmtiles extract` (README.md); "
+                   "without it the needed parts of Protomaps' newest daily file are read: for a one-off only")
+    p.add_argument('--allow-missing', action='store_true', help='when the source of the buildings, roads or heights fails, '
+                   'make the map without them instead of keeping the current one')
     p.add_argument('--state-dir', help='keeps which scene the server has, per site')
     p.add_argument('--out', help='also write the file here')
     p.add_argument('--server', help="the ERP's own address on the server or private network, e.g. "

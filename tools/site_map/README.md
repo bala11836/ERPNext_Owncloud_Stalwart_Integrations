@@ -12,17 +12,19 @@ What is in the file (one PMTiles v3 file, a few MB for a box of 2 km x 2 km, zoo
   the file's metadata (`buildings`, GeoJSON) for grey 3D blocks in the app. They end with the pictures they were made
   from (2018 to 2023 for most of India): a new site is not in them, and a few places have none at all;
 - **building heights** (`height_m`) where Microsoft has none: from **Google Open Buildings 2.5D Temporal**, the newest
-  year (2023). See "Heights" below. An outline without a trustworthy height gets none; the file never carries a guess;
-- **roads, water and green areas** from **OpenStreetMap**, cut out of Protomaps' daily vector file, so the app can draw a
+  year (2023). These are **estimates** by Google's model from satellite pictures, not survey heights; see "Heights". An
+  outline the tool cannot match to them gets no height;
+- **roads, water and green areas** from **OpenStreetMap**, cut out of a file made by Protomaps, so the app can draw a
   sharp map: `roads` (lines, `class` major, minor or path; roads in tunnels and railways left out), `water` and `green`
   (polygons), cut to the box. A road that crosses the edge of a source tile (about 1 km) comes as two lines that meet.
 
 A run takes three to four minutes, most of it the Sentinel-2 download.
 
-Roads, water, green areas and measured heights are extras: when their source does not answer or cannot be read, the map
-is made without that part, the tool says so, and with `--state-dir` it does not count the scene as done, so the next
-run makes the map again. To add them to a map the server already has before a newer scene comes, run once without
-`--state-dir`.
+When the source of the building outlines, the roads or the heights does not answer or cannot be read, the tool stops and
+says which: the server keeps the map it has, which may have them. This holds for Microsoft's outlines too. With
+`--allow-missing` it makes the map without that part (for a first map, or when the source is gone for good), and with
+`--state-dir` it does not count the scene as done, so the next run makes the map again. To add roads and heights to a map the
+server already has before a newer scene comes, run once without `--state-dir`.
 
 ## Heights
 
@@ -30,13 +32,16 @@ Each outline gets the **median** of Google's heights (points of 1 m) inside it, 
 building (confidence 0.3 or more); less than half of the outline seen, or under 2 m: no height. The median, because the
 edge of an outline takes in the street or a taller neighbour, which moves a mean or a highest value.
 
-Google's picture and Microsoft's outlines lie some 5 to 10 m apart, so before measuring, the tool finds the one move (up
-to 18 m each way, in steps of 2 m) that puts all outlines best on Google's buildings, and prints it. Only the measuring
-uses it: the outlines in the file stay where Microsoft has them. With fewer than 30 outlines it does not move them.
+Google's picture and Microsoft's outlines lie some 5 to 10 m apart. So the tool first finds the one move (up to 18 m each
+way, in steps of 2 m) that puts all outlines best on Google's buildings, and prints it. Only the reading of heights uses it:
+the outlines in the file stay where Microsoft has them. **No outline gets a height** when there are fewer than 30, when the
+best place is more than 18 m away, or when another place 6 m or more away fits nearly as well: in many rows of equal houses
+each house also fits on its neighbour, and would get its height. The tool says so.
 
-What to expect: Google states a mean error of 1.5 m (measured in North America, Europe and Japan, not in India), a real
-sharpness of about 4 m, and a cap of 100 m: a taller tower shows as about 100 m at most. Where Microsoft drew a tower and
-its low neighbours as one outline, the whole outline gets the height most of it has, so the tower looks too low.
+What to expect: the heights are Google's model estimates for 2023, not measured on site. Google states a mean error of
+1.5 m, but checked it only in North America, Europe and Japan; for India the error is not known. The real sharpness is about
+4 m, and heights end at 100 m: a taller tower shows as about 100 m at most. Where Microsoft drew a tower and its low
+neighbours as one outline, the whole outline gets the height most of it has, so the tower looks too low.
 
 When no scene is newer and clear enough (the monsoon), the tool stops and the server keeps the map it has.
 
@@ -62,8 +67,8 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
   sources publish no checksum, so they are fetched over HTTPS only. A relief cell that cannot be read is left out.
 - A building part is read up to its listed size (the index rounds it to one decimal) and unpacked line by line, to at
   most 20 times that. More, a part over 512 MB, one without a listed size, or a part or index (64 MB at most) that arrives
-  cut off or cannot be read: no map is made, the server keeps its map.
-- The OpenStreetMap file (140 GB, all the world) is never downloaded: the tool asks for the parts it needs (at most 64
+  cut off or cannot be read: no map is made, the server keeps its map (unless `--allow-missing`).
+- Without `--basemap`, the OpenStreetMap file (140 GB, all the world) is not downloaded: the tool asks for the parts it needs (at most 64
   tiles and their directories), each at most 4 MB (32 MB unpacked) and refused unless the server answers exactly the part
   asked for, of a file of the size its list gives. Its published checksum is of the whole file, so a part cannot be
   checked against it.
@@ -91,17 +96,31 @@ the gateway's redirect, which would carry the token to the sign-in page).
 
 ## Use
 
+First make the roads file, once for all sites (OpenStreetMap, from Protomaps' newest daily file, named on
+https://maps.protomaps.com/builds ; `pmtiles` is one program, https://github.com/protomaps/go-pmtiles/releases ), and again
+when the roads have changed, for example every three months:
+
+```
+pmtiles extract https://build.protomaps.com/<yyyymmdd>.pmtiles /opt/site-map/roads.pmtiles --bbox=<W,S,E,N around all sites>
+```
+
+A city of 30 km x 33 km was 19 MB and took 17 seconds (24 December 2026). Each run then reads it with `--basemap`, without the
+network. Do not leave `--basemap` out in a scheduled job: the tool would read Protomaps' daily file each time, and Protomaps
+asks to copy it instead. That way is for a one-off. An extract that does not cover a site's whole box, or was made with a
+lower `--maxzoom`, is refused.
+
 ```
 /opt/site-map/.venv/bin/python tools/site_map/make_site_map.py --site <Field Site name> --center 17.4000,78.4000 \
+    --basemap /opt/site-map/roads.pmtiles \
     --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state
 ```
 
 `--bbox W,S,E,N` instead of `--center` (and `--size-km`, default 2); `--max-cloud 20` (percent); `--days 120`;
 `--min-zoom 10 --max-zoom 16` (16 at most); `--out file.pmtiles` to keep a copy; `--no-upload` to only write it;
-`--no-buildings`. Every five days, by cron (one line per site):
+`--no-buildings`; `--allow-missing` (above). Every five days, by cron (one line per site):
 
 ```
-17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state
+17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --basemap /opt/site-map/roads.pmtiles --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state
 ```
 
 ## Credits (written into every file's `attribution`, shown by the app)
@@ -113,11 +132,11 @@ the gateway's redirect, which would carry the token to the sign-in page).
 - "Building footprints: Microsoft Global ML Building Footprints (CDLA Permissive 2.0)".
 - "Roads, water and green areas: © OpenStreetMap contributors (ODbL, https://www.openstreetmap.org/copyright)", as
   https://osmfoundation.org/wiki/Licence/Attribution_Guidelines asks: the name, the licence and the link.
-- "Building heights: adapted from Google Open Buildings 2.5D Temporal Dataset <year> (CC BY 4.0,
+- "Building heights: estimates adapted from Google Open Buildings 2.5D Temporal Dataset <year> (CC BY 4.0,
   https://creativecommons.org/licenses/by/4.0/)": the maker, the licence and that we changed it (CC BY 4.0, section
   3(a)); the licence is on https://sites.research.google/gr/open-buildings/temporal/ .
 
-Only what is really in the file is credited; all together are about 710 characters (the server takes 2,000).
+Only what is really in the file is credited; all together are about 720 characters (the server takes 2,000).
 
-Tests: `python tests/test_site_map_maker.py` (offline, standard library and Pillow; one test of the height measuring
+Tests: `python tests/test_site_map_maker.py` (offline, standard library and Pillow; one test of the heights
 runs only where rasterio is installed).

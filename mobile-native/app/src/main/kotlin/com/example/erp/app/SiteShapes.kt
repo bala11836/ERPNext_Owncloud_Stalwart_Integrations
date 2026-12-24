@@ -15,7 +15,7 @@ import java.util.zip.GZIPInputStream
  * `tools/site_map/make_site_map.py`: PMTiles v3, gzip JSON): the building outlines, and the roads, water and green areas when
  * the map-maker gives them (`buildings`, `roads`, `water`, `green`). Each is GeoJSON written again by us from the places that
  * were read, null when there are none. A building has a `height` in metres: the known one (`height_m`), else
- * [LOW_BLOCK_M]. A road has a `class`: major, path, else minor.
+ * [LOW_BLOCK_M], and a `shade` (0, 1 or 2). A road has a `class`: major, path, else minor.
  */
 class SiteShapes private constructor(val buildings: String?, val roads: String?, val water: String?, val green: String?) {
     companion object {
@@ -107,12 +107,15 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
             val wanted = if (kind == "roads") "LineString" else "Polygon"
             val drawn = places.takeIf { type == wanted }?.let { if (kind == "roads") line(it, 2) else polygon(it) } ?: return null
             val properties = when (kind) {
-                "buildings" -> """"height":${height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: LOW_BLOCK_M}"""
+                "buildings" -> """"height":${height?.takeIf { it > 0 && it <= MAX_HEIGHT_M } ?: LOW_BLOCK_M},"shade":${shade(drawn)}"""
                 "roads" -> """"class":"${road?.takeIf { it == "major" || it == "path" } ?: "minor"}""""
                 else -> ""
             }
             return """{"type":"Feature","properties":{$properties},"geometry":{"type":"$wanted","coordinates":$drawn}}"""
         }
+
+        /** 0, 1 or 2, from the outline itself, so the same at every opening; mixed, as outlines side by side read almost the same. */
+        private fun shade(outline: String) = (outline.hashCode() * -0x61C8864F ushr 16) % 3
 
         private fun JsonReader.text(): String? = if (peek() == JsonToken.STRING) nextString() else null.also { skipValue() }
 

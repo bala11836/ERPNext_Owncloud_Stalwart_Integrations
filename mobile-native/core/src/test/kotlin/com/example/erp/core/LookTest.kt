@@ -151,32 +151,33 @@ class PaletteTest {
             val map = MapLook.of(look)
             for ((where, under) in listOf(
                 "the ground" to map.ground,
-                "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0),
-                "a lit roof" to mixed(map.block, map.blockAlpha, map.ground, 1.5),
                 "a road" to map.road,
                 "water" to map.water,
                 "a green area" to map.green,
-            )) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
+            ) + map.shades.flatMap { listOf("block $it" to mixed(it, map.blockAlpha, map.ground, 1.0), "the lit roof of $it" to mixed(it, map.blockAlpha, map.ground, 1.5)) }) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
                 assertTrue("${look.name}: $what on $where", Contrast.ratio(ink, under) >= 3.0)
             }
             // A block's wall in the tilted view: the engine shades it down to 0.42 of the colour. There the line's casing carries
             // it: at every shade either the line itself stands off the wall, or its casing does (and the line off its casing).
             val casing = if (look == Palettes.DARK) look.ground else 0xFFFFFF
-            for (shade in 42..100 step 2) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad)) {
-                val wall = mixed(map.block, map.blockAlpha, map.ground, shade / 100.0)
+            for (block in map.shades) for (shade in 42..100 step 2) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad)) {
+                val wall = mixed(block, map.blockAlpha, map.ground, shade / 100.0)
                 assertTrue(
                     "${look.name}: $what on a wall at $shade%",
                     Contrast.ratio(ink, wall) >= 3.0 || (Contrast.ratio(casing, wall) >= 3.0 && Contrast.ratio(ink, casing) >= 3.0),
                 )
             }
+            // Two buildings wall to wall: three close shades, each step seen in the mix on the ground.
+            val steps = map.shades.map { mixed(it, map.blockAlpha, map.ground, 1.0) }
+            for ((one, next) in steps.zipWithNext()) assertTrue("${look.name}: the shades differ", Contrast.ratio(one, next) in 1.1..1.6)
             // The phone's place: a dot and its ring, each on the same casing as the fence's line.
             assertTrue("${look.name}: the phone's place on its casing", Contrast.ratio(map.here, casing) >= 3.0)
             // The site's saved point: a pin in a round card, and dots on the casing.
             assertTrue("${look.name}: the saved point's dots on their casing", Contrast.ratio(look.text, casing) >= 3.0)
             assertTrue("${look.name}: the pin on its card", Contrast.ratio(look.text, look.surface) >= 7.0)
             for ((where, under) in listOf(
-                "the ground" to map.ground, "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0), "a road" to map.road, "water" to map.water, "a green area" to map.green,
-            )) assertTrue("${look.name}: the phone's place on $where", maxOf(Contrast.ratio(map.here, under), Contrast.ratio(casing, under)) >= 3.0)
+                "the ground" to map.ground, "a road" to map.road, "water" to map.water, "a green area" to map.green,
+            ) + map.shades.map { "block $it" to mixed(it, map.blockAlpha, map.ground, 1.0) }) assertTrue("${look.name}: the phone's place on $where", maxOf(Contrast.ratio(map.here, under), Contrast.ratio(casing, under)) >= 3.0)
             for ((what, edge, inside) in listOf(
                 Triple("a road's edge", map.roadEdge, map.road), Triple("the water's edge", map.waterEdge, map.water), Triple("a green area's edge", map.greenEdge, map.green),
             )) for ((where, under) in listOf("the ground" to map.ground, "its inside" to inside)) assertTrue("${look.name}: $what on $where", Contrast.ratio(edge, under) >= 3.0)
@@ -204,7 +205,7 @@ class PaletteTest {
             // The cross: the text's colour on a casing of the card's. On whatever lies under it, one of the two stands off.
             assertTrue("${look.name}: the cross on its casing", Contrast.ratio(look.text, look.surface) >= 3.0)
             val map = MapLook.of(look)
-            for ((where, under) in listOf("the ground" to map.ground, "a block" to map.block, "a road" to map.road, "water" to map.water, "a green area" to map.green)) {
+            for ((where, under) in listOf("the ground" to map.ground, "a road" to map.road, "water" to map.water, "a green area" to map.green) + map.shades.map { "block $it" to it }) {
                 assertTrue("${look.name}: the cross on $where", maxOf(Contrast.ratio(look.text, under), Contrast.ratio(look.surface, under)) >= 3.0)
             }
             // The photo can be any grey.

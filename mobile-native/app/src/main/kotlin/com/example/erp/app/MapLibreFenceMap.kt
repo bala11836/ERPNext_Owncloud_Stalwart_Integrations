@@ -116,6 +116,12 @@ internal object MapLibreFenceMap : FenceMap {
         return growing(by(1.5, 0.8), by(34.0, 17.0), to = 18, how = JSONArray().put("exponential").put(2))
     }
 
+    /** One of the three [shades], by the number each building got from its own outline ([SiteShapes]): the same at every opening. */
+    private fun shaded(shades: List<Long>): JSONArray {
+        fun being(n: Int) = JSONArray().put("==").put(JSONArray().put("get").put("shade")).put(n)
+        return JSONArray().put("case").put(being(0)).put(hex(shades[0])).put(being(2)).put(hex(shades[2])).put(hex(shades[1]))
+    }
+
     private fun isRoad(kind: String, yes: Boolean = true) = JSONArray().put(if (yes) "==" else "!=").put(JSONArray().put("get").put("class")).put(kind)
 
     /**
@@ -144,7 +150,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put(
                 layer(
                     "blocks", "fill-extrusion", "blocks",
-                    JSONObject().put("fill-extrusion-color", hex(map.block)).put("fill-extrusion-opacity", map.blockAlpha)
+                    JSONObject().put("fill-extrusion-color", shaded(map.shades)).put("fill-extrusion-opacity", map.blockAlpha)
                         .put("fill-extrusion-height", JSONArray().put("get").put("height")),
                 ),
             )
@@ -205,8 +211,11 @@ internal object MapLibreFenceMap : FenceMap {
             .put("saved", JSONObject().put("type", "geojson").put("data", empty()))
             .put("here", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
-        return JSONObject().put("version", 8).put("sources", sources).put("layers", layers).toString()
+        return JSONObject().put("version", 8).put("light", light()).put("sources", sources).put("layers", layers).toString()
     }
+
+    /** One light from the south-west, high up, fixed to the ground: walls that face different ways differ, at every look at the map. */
+    private fun light() = JSONObject().put("anchor", "map").put("color", "#ffffff").put("intensity", 0.5).put("position", JSONArray().put(1.15).put(210).put(30))
 
     private fun show(style: Style, layers: Map<String, Boolean>) {
         for ((id, on) in layers) style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE))

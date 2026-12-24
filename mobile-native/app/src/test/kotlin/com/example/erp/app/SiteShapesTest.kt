@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +43,16 @@ class SiteShapesTest {
     private fun blocks(file: ByteArray) = JSONObject(SiteShapes.read(file)!!.buildings!!).features()
     private fun JSONObject.features() = getJSONArray("features").let { all -> (0 until all.length()).map(all::getJSONObject) }
     private fun JSONObject.height() = getJSONObject("properties").getDouble("height")
+
+    /** One of three shades from the outline itself: the same at every opening, and each used about as often. */
+    @Test
+    fun eachBuildingKeepsItsShade() {
+        val row = (0 until 60).map { i -> outline("[[[${i / 1000.0},20.0],[${(i + 1) / 1000.0},20.0],[${(i + 1) / 1000.0},20.1],[${i / 1000.0},20.0]]]") }.toTypedArray()
+        fun shades() = blocks(file(details(*row))).map { it.getJSONObject("properties").getInt("shade") }
+        assertEquals(shades(), shades())
+        assertEquals(setOf(0, 1, 2), shades().toSet())
+        assertTrue("most neighbours differ: ${shades()}", shades().zipWithNext().count { (one, next) -> one != next } > 30)
+    }
 
     @Test
     fun theBuildingsAreReadWithTheirHeights() {

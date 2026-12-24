@@ -3243,6 +3243,9 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 
 - The file's metadata (gzip JSON) carries `attribution` (the full credit), `scene_id`, `scene_date`, `cloud_cover`,
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
+  and when the map-maker could add them (each may be missing): `roads` (a FeatureCollection of LineStrings, property
+  `class`: `major`, `minor` or `path`), `water` and `green` (FeatureCollections of Polygons), `streets_source`,
+  `heights_source` (whose model estimates the heights are),
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
   keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 25, 1 to 256) is the largest file `upload` keeps.

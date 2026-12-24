@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
+import com.example.erp.core.DriveView
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
 import com.example.erp.core.Reply
@@ -199,13 +200,33 @@ class ErrorReportTest {
     /** A Cockpit card with money may be pay; a count is not. */
     @Test
     fun aMoneyFigureIsNoPageForAPicture() {
-        var money by mutableStateOf(false)
-        compose.setContent { Figure(NumberCard("c", "Card", "INR", money, "Sum", Cockpit.GET_RESULT, emptyMap(), "User", emptyList<Any?>()), Part.Shown(java.math.BigDecimal("5")), null) {} }
-        compose.waitForIdle()
-        assertEquals(0, PhoneReports.payShown.get())
-        money = true
+        val counts = NumberCard("c", "Card", "INR", true, Cockpit.COUNT, Cockpit.GET_RESULT, emptyMap(), "User", emptyList<Any?>())
+        var card by mutableStateOf(counts)
+        compose.setContent { Figure(card, Part.Shown(java.math.BigDecimal("5")), null) {} }
+        for ((shown, marks) in listOf(
+            counts to 0, // a count is no money, whatever currency its card has
+            counts.copy(function = "Sum") to 1,
+            counts.copy(function = "Sum", currency = "", money = false) to 1, // a sum of pay may have no currency
+            counts.copy(function = "", currency = "", money = false) to 1, // not known: the safe side
+        )) {
+            card = shown
+            compose.waitForIdle()
+            assertEquals("${shown.function} ${shown.currency}", marks, PhoneReports.payShown.get())
+        }
+    }
+
+    /** The review of #562: an opened file may be a payslip (Files, a mail's attachment, an approval's). */
+    @Test
+    fun anOpenedFileIsNoPageForAPicture() {
+        val file = File(RuntimeEnvironment.getApplication().cacheDir, "opened.txt").apply { writeText("Net pay") }
+        var open by mutableStateOf(true)
+        compose.setContent { if (open) InsideView(file, DriveView.TEXT, 100) }
         compose.waitForIdle()
         assertEquals(1, PhoneReports.payShown.get())
+        open = false
+        compose.waitForIdle()
+        assertEquals(0, PhoneReports.payShown.get())
+        file.delete()
     }
 
     /** The errors drawn as a plain red line say so themselves ("The team could not be loaded."). */

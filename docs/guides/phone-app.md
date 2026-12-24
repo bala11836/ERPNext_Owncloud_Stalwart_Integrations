@@ -254,8 +254,9 @@ For the first 3 months the release app sends the app team a report of its own st
   report apart (kind `error`), and it neither pushes another one out nor makes one wait, there or on the phone. The picture is drawn
   from the app's own views, as for a request: faces and mail ARE in it, only the key fields are blacked out. It goes
   without a picture where pay, bank details or a document's amounts show or may show (payslips, pay, approvals, whole
-  documents, card lists, money on Cockpit or in Inbox, opened files; the mark `NoErrorPicture`), where the page is not
-  known, and when the page with the error was left before the drawing. A request has its picture there too. When the two
+  documents, card lists, sums on Cockpit, amounts in Inbox, opened files; the mark `NoErrorPicture`), where the page is not
+  known, and when the page with the error was left before the drawing. An open mail, a chat room, a task's notes and the
+  rows "For my information" are in the picture (open, for the owner). A request has its picture there too. When the two
   limits cannot be kept on the phone, nothing is sent.
   The sentence is only in the picture; the phone keeps a keyed hash of it for that hour. A red state (a rejected leave,
   alerts blocked) sends none.

@@ -76,12 +76,17 @@ discussion that led to a decision is not repeated here.
   sentence or its page has left the screen by then, the report goes without a picture (`screen_note` `not_open`).
 - **No picture where pay may show** (the owner's review of #562, 24 December 2026; the notice does not name pay): on the
   payslips, on "Pay and bank details", on every approval and whole document, in a card's own list, in Inbox while a row
-  shows an amount, on Cockpit while a card shows money, and on any opened file. The log and the rest still go
+  shows an amount, on Cockpit while a card shows any figure but a count (a sum of pay can have no currency), and on any
+  opened file. The log and the rest still go
   (`screen_note` `private_screen`); the same when the app does not know which page is shown. Each such page carries the
   mark `NoErrorPicture`; a new page with pay or a person's amounts needs it too. A requested report keeps its picture.
 - **What the picture shows elsewhere:** it is drawn from the app's own views, as for a requested report (P331), so other
   pages that forbid screenshots (faces, mail) ARE in it; only the key fields are blacked out. The drawing map and the
   in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
+- **Open, for the owner: words people write themselves.** A picture is still taken on an open mail, in a chat room, on a
+  task with its notes, and in Inbox on the rows "For my information"; each can name a person's pay. They are not marked,
+  because errors of Chat and Mail are what this test needs to see. It concerns test versions only, with made-up data and
+  testers who agreed to the notice.
 - **No limit, no report:** when the file with the two limits cannot be read or written, nothing is sent.
 - **Not changed:** the notice and every sentence of the app.
 - **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`, `send`), `Parts.kt` (`reportError`,

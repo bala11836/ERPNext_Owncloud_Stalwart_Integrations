@@ -894,6 +894,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(screen.index('door is Door.Update ->'), screen.index('-> null'))
         self.assertLess(screen.index('key == KeyState.PRESENT -> Welcome.Unlock'), screen.index('-> Welcome.MakeKey'))
         self.assertIn('Session.left()', main.split('override fun onStop()')[1].split('}')[0])
+        self.assertTrue(main.split('override fun onResume()')[1].split('super.onResume()\n')[1].lstrip().startswith('Session.front()'))
         # The numbers are settings: 5 misses, 3 minutes away and 12 hours (one site shift) without a connection by
         # default, the owner's numbers of 27 November 2026. A setting
         # is used only within hard limits that are logic (3 to 10 misses, at most 30 minutes, at most 24 hours), so
@@ -2428,7 +2429,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
         # P334: Android's battery pop-up only pauses the app, so the return is seen here; asked only of a signed-in person.
-        self.assertIn('super.onResume()\n        battery.back()\n', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+        self.assertIn('Session.front() // first: what follows asks whether the app is open\n        battery.back()\n', main.split('override fun onResume()')[1].split('\n    }\n')[0])
         self.assertIn('battery = if (now is Door.In) battery.step(alerts) else null,', main)
         self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
 

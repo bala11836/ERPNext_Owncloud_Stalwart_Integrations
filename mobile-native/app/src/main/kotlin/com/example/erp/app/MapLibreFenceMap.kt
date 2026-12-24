@@ -56,7 +56,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * code in the designer's M2 styling (spec 13, section 1): the line cased in white (night: the dark page), a light fill,
  * the extra-room band with a dashed edge, a dashed red line while the shape has a problem, 32 dp corner discs (36 dp
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
- * is picked (the page then offers "Delete corner N"). 52 dp zoom, tilt and "Where am I" buttons: no pinch with gloves.
+ * is picked (the page then offers "Delete corner N"). Corners change on the flat view only: there a building is its plain
+ * outline on the ground, tilted it is a block, and a touch on its roof would land metres behind it. 52 dp zoom, tilt and "Where am I" buttons: no pinch with gloves.
  * Left out: corner numbers and place names on the map (an offline map carries no font; the page counts the corners).
  */
 internal object MapLibreFenceMap : FenceMap {
@@ -74,8 +75,19 @@ internal object MapLibreFenceMap : FenceMap {
     private fun layer(id: String, type: String, source: String, paint: JSONObject, filter: JSONArray? = null) =
         JSONObject().put("id", id).put("type", type).put("source", source).put("paint", paint).also { if (filter != null) it.put("filter", filter) }
 
-    /** The layers of the drawn view, shown instead of the picture ("site"). */
-    private val drawn = listOf("ground", "green", "green-edge", "water", "water-edge", "road-edge", "road", "path", "block-edge", "blocks")
+    /** The layers of the drawn view, shown instead of the picture ("site"); the buildings themselves in [layersOn]. */
+    private val drawn = setOf("ground", "green", "green-edge", "water", "water-edge", "road-edge", "road", "path", "block-edge")
+
+    /** The layers to switch, and whether each is on: the picture; or the drawn view, its buildings plain or as blocks. */
+    internal fun layersOn(photo: Boolean, flat: Boolean): Map<String, Boolean> =
+        drawn.associateWith { !photo } + mapOf("site" to photo, "outlines" to (!photo && flat), "blocks" to (!photo && !flat))
+
+    /** Under this tilt (degrees) the map counts as flat: a touch is then within a hand's width of where it shows. */
+    private const val FLAT = 1.0
+    internal fun isFlat(tilt: Double) = tilt < FLAT
+
+    /** A touch that would change a corner: on the flat view it does ([change]); on a tilted one the map turns flat instead. */
+    internal fun onFlat(tilt: Double, flatten: () -> Unit, change: () -> Unit) = if (isFlat(tilt)) change() else flatten()
 
     /** A line's width that grows with the zoom: [far] at zoom 13 to [near] (a number, or one by the road's class) at [to]. */
     private fun growing(far: Any, near: Any, to: Int = 16, how: JSONArray = JSONArray().put("linear")) =
@@ -111,6 +123,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put(layer("road", "line", "roads", JSONObject().put("line-color", hex(map.road)).put("line-width", roadWidth(0.0)), isRoad("path", false)))
             .put(layer("path", "line", "roads", JSONObject().put("line-color", hex(map.roadEdge)).put("line-width", 2.0).put("line-dasharray", dashes(3.0, 2.0)), isRoad("path")))
             .put(layer("block-edge", "line", "blocks", JSONObject().put("line-color", hex(map.blockEdge)).put("line-width", growing(0.5, if (outdoor) 4.0 else 3.0))))
+            .put(layer("outlines", "fill", "blocks", JSONObject().put("fill-color", hex(map.block)).put("fill-opacity", map.blockAlpha)))
             .put(
                 layer(
                     "blocks", "fill-extrusion", "blocks",
@@ -163,10 +176,8 @@ internal object MapLibreFenceMap : FenceMap {
         return JSONObject().put("version", 8).put("sources", sources).put("layers", layers).toString()
     }
 
-    /** The picture, or the drawn view: each layer of the other one is off. */
-    private fun show(style: Style, photo: Boolean) {
-        style.getLayer("site")?.setProperties(PropertyFactory.visibility(if (photo) Property.VISIBLE else Property.NONE))
-        for (id in drawn) style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (photo) Property.NONE else Property.VISIBLE))
+    private fun show(style: Style, layers: Map<String, Boolean>) {
+        for ((id, on) in layers) style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE))
     }
 
     private fun empty() = JSONObject().put("type", "FeatureCollection").put("features", JSONArray())
@@ -208,6 +219,7 @@ internal object MapLibreFenceMap : FenceMap {
         }
         var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var style by remember { mutableStateOf<Style?>(null) }
+        var flat by remember { mutableStateOf(true) }
         val tap by rememberUpdatedState(onTap)
         val move by rememberUpdatedState(onMove)
         val pick by rememberUpdatedState(onPick)
@@ -235,10 +247,14 @@ internal object MapLibreFenceMap : FenceMap {
                 m.uiSettings.isLogoEnabled = false
                 m.uiSettings.isAttributionEnabled = false // the page shows the picture's credit itself, always
                 m.uiSettings.isRotateGesturesEnabled = false
-                m.addOnMapClickListener { at -> tap(at.latitude, at.longitude); true }
+                m.addOnCameraMoveListener { flat = isFlat(m.cameraPosition.tilt) }
+                m.addOnMapClickListener { at ->
+                    onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { tap(at.latitude, at.longitude) }
+                    true
+                }
                 map = m
             }
-            // A corner's touch box (48 dp across): dragged, the corner moves; tapped, it is picked. Elsewhere the map
+            // On the flat view, a corner's touch box (48 dp across): dragged, the corner moves; tapped, it is picked. Elsewhere the map
             // pans and a tap adds a corner.
             val handle = 24 * view.resources.displayMetrics.density
             var held = -1
@@ -250,7 +266,7 @@ internal object MapLibreFenceMap : FenceMap {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         val here = PointF(e.x, e.y)
-                        held = if (shown.closed) -1 else shown.corners.indices.minByOrNull { dist(at(it), here) }?.takeIf { dist(at(it), here) <= handle } ?: -1
+                        held = if (shown.closed || !isFlat(m.cameraPosition.tilt)) -1 else shown.corners.indices.minByOrNull { dist(at(it), here) }?.takeIf { dist(at(it), here) <= handle } ?: -1
                         down = here
                         dragged = false
                         held >= 0
@@ -265,7 +281,10 @@ internal object MapLibreFenceMap : FenceMap {
                         val i = held
                         held = -1
                         v.performClick()
-                        if (dragged) m.projection.fromScreenLocation(PointF(e.x, e.y)).let { move(i, it.latitude, it.longitude) } else pick(i)
+                        // Tilted while the finger was down: nothing moves.
+                        if (isFlat(m.cameraPosition.tilt)) {
+                            if (dragged) m.projection.fromScreenLocation(PointF(e.x, e.y)).let { move(i, it.latitude, it.longitude) } else pick(i)
+                        }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> (held >= 0).also { held = -1 }
@@ -291,7 +310,7 @@ internal object MapLibreFenceMap : FenceMap {
                 if (shape != null) style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(shape)
             }
         }
-        LaunchedEffect(style, photo) { style?.let { show(it, photo) } }
+        LaunchedEffect(style, photo, flat) { style?.let { show(it, layersOn(photo, flat)) } }
         LaunchedEffect(style, drawing, margin, wrong, picked) {
             val s = style ?: return@LaunchedEffect
             s.getSourceAs<GeoJsonSource>("fence")?.setGeoJson(fence(drawing, wrong, picked))

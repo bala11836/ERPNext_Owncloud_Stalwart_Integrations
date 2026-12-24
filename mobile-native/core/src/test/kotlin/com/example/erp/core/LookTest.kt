@@ -159,6 +159,16 @@ class PaletteTest {
             )) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
                 assertTrue("${look.name}: $what on $where", Contrast.ratio(ink, under) >= 3.0)
             }
+            // A block's wall in the tilted view: the engine shades it down to 0.42 of the colour. There the line's casing carries
+            // it: at every shade either the line itself stands off the wall, or its casing does (and the line off its casing).
+            val casing = if (look == Palettes.DARK) look.ground else 0xFFFFFF
+            for (shade in 42..100 step 2) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad)) {
+                val wall = mixed(map.block, map.blockAlpha, map.ground, shade / 100.0)
+                assertTrue(
+                    "${look.name}: $what on a wall at $shade%",
+                    Contrast.ratio(ink, wall) >= 3.0 || (Contrast.ratio(casing, wall) >= 3.0 && Contrast.ratio(ink, casing) >= 3.0),
+                )
+            }
             for ((what, edge, inside) in listOf(
                 Triple("a road's edge", map.roadEdge, map.road), Triple("the water's edge", map.waterEdge, map.water), Triple("a green area's edge", map.greenEdge, map.green),
             )) for ((where, under) in listOf("the ground" to map.ground, "its inside" to inside)) assertTrue("${look.name}: $what on $where", Contrast.ratio(edge, under) >= 3.0)

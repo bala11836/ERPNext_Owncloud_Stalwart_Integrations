@@ -28,16 +28,22 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
         private const val HEADER = 127
         private const val MAX_HEIGHT_M = 1000.0
         private const val MAX_NESTING = 4
+
+        /** The most numbers and lists read for one shape, and for all of a file's: a few MB of tiny lists would fill the memory. */
+        private const val MAX_SHAPE = 100_000
+        private const val MAX_ALL = 2_000_000
         private val KINDS = setOf("buildings", "roads", "water", "green")
 
         /**
          * The shapes of the map [file]; null when it has none, or its details are missing, damaged or too large: the page
          * then shows the picture only. A single shape that is not a real outline is left out. Call it off the main thread.
          */
-        fun read(file: ByteArray): SiteShapes? = try {
-            details(file)?.let { shapes(JsonReader(it.reader())) }
+        fun read(file: ByteArray): SiteShapes? = read(file, MAX_SHAPE, MAX_ALL)
+
+        internal fun read(file: ByteArray, perShape: Int, inAll: Int): SiteShapes? = try {
+            details(file)?.let { shapes(JsonReader(it.reader()), Count(perShape, inAll)) }
         } catch (e: IOException) {
-            null // cut off, not gzip, not JSON, or more than MAX_DETAILS
+            null // cut off, not gzip, not JSON, or more than is taken
         } catch (e: IllegalStateException) {
             null // JSON of another shape
         } catch (e: NumberFormatException) {
@@ -58,9 +64,9 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
             }
         }
 
-        private fun shapes(json: JsonReader): SiteShapes? {
+        private fun shapes(json: JsonReader, count: Count): SiteShapes? {
             val found = mutableMapOf<String, String?>()
-            json.fields { name -> if (name in KINDS) found[name] = json.collection(name) else json.skipValue() }
+            json.fields { name -> if (name in KINDS) found[name] = json.collection(name, count) else json.skipValue() }
             if (json.peek() != JsonToken.END_DOCUMENT || found.values.all { it == null }) return null
             return SiteShapes(found["buildings"], found["roads"], found["water"], found["green"])
         }
@@ -73,27 +79,28 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
             endObject()
         }
 
-        private fun JsonReader.collection(kind: String): String? {
+        private fun JsonReader.collection(kind: String, count: Count): String? {
             val out = StringBuilder()
             fields { name ->
                 if (name == "features" && peek() == JsonToken.BEGIN_ARRAY) {
                     beginArray()
-                    while (hasNext()) feature(kind)?.let { out.append(if (out.isEmpty()) "" else ",").append(it) }
+                    while (hasNext()) feature(kind, count)?.let { out.append(if (out.isEmpty()) "" else ",").append(it) }
                     endArray()
                 } else skipValue()
             }
             return if (out.isEmpty()) null else """{"type":"FeatureCollection","features":[$out]}"""
         }
 
-        private fun JsonReader.feature(kind: String): String? {
+        private fun JsonReader.feature(kind: String, count: Count): String? {
+            count.newShape()
             var type: String? = null
             var places: Any? = null
             var height: Double? = null
             var road: String? = null
             fields { part ->
                 when (part) {
-                    "geometry" -> fields { name -> if (name == "type") type = text() else if (name == "coordinates") places = numbers() else skipValue() }
-                    "properties" -> fields { name -> if (name == "height_m") height = numbers() as? Double else if (name == "class") road = text() else skipValue() }
+                    "geometry" -> fields { name -> if (name == "type") type = text() else if (name == "coordinates") places = numbers(count) else skipValue() }
+                    "properties" -> fields { name -> if (name == "height_m") height = numbers(count) as? Double else if (name == "class") road = text() else skipValue() }
                     else -> skipValue()
                 }
             }
@@ -110,16 +117,19 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
         private fun JsonReader.text(): String? = if (peek() == JsonToken.STRING) nextString() else null.also { skipValue() }
 
         /** A number, or lists of them as deep as an outline goes; anything else is null. */
-        private fun JsonReader.numbers(depth: Int = 0): Any? = when {
-            peek() == JsonToken.NUMBER -> nextDouble()
-            peek() == JsonToken.BEGIN_ARRAY && depth < MAX_NESTING -> {
-                beginArray()
-                val all = mutableListOf<Any?>()
-                while (hasNext()) all += numbers(depth + 1)
-                endArray()
-                all
+        private fun JsonReader.numbers(count: Count, depth: Int = 0): Any? {
+            count.one()
+            return when {
+                peek() == JsonToken.NUMBER -> nextDouble()
+                peek() == JsonToken.BEGIN_ARRAY && depth < MAX_NESTING -> {
+                    beginArray()
+                    val all = mutableListOf<Any?>()
+                    while (hasNext()) all += numbers(count, depth + 1)
+                    endArray()
+                    all
+                }
+                else -> null.also { skipValue() }
             }
-            else -> null.also { skipValue() }
         }
 
         private fun polygon(rings: Any): String? =
@@ -131,6 +141,20 @@ class SiteShapes private constructor(val buildings: String?, val roads: String?,
         private fun place(at: Any?): String? {
             val (lon, lat) = (at as? List<*>)?.takeIf { it.size >= 2 } ?: return null
             return if (lon is Double && lat is Double && lon in -180.0..180.0 && lat in -85.0..85.0) "[$lon,$lat]" else null
+        }
+    }
+
+    /** Every number and list read, for one shape and in all; past either limit the reading ends in an error. */
+    private class Count(private val perShape: Int, private val inAll: Int) {
+        private var shape = 0
+        private var all = 0
+
+        fun newShape() {
+            shape = 0
+        }
+
+        fun one() {
+            if (++shape > perShape || ++all > inAll) throw IOException("more than $perShape in a shape or $inAll in all")
         }
     }
 

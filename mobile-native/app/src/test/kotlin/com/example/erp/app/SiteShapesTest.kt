@@ -106,6 +106,17 @@ class SiteShapesTest {
         }
     }
 
+    /** Tiny lists take far more memory than their text; one square is 14 (4 places of 3, and 2 lists around them), its height one more. */
+    @Test
+    fun moreNumbersThanAnOutlineNeedsAreNotKept() {
+        val two = file(details(outline(SQUARE), outline(SQUARE)))
+        assertNotNull(SiteShapes.read(two, perShape = 14, inAll = 28))
+        assertNull("one shape too large", SiteShapes.read(two, perShape = 13, inAll = 28))
+        assertNull("too many in all", SiteShapes.read(two, perShape = 14, inAll = 27))
+        assertNull("empty lists count", SiteShapes.read(file(details(outline("[${"[],".repeat(50)}[]]"), outline(SQUARE))), perShape = 50, inAll = 1000))
+        assertNull("the real limit for one shape", SiteShapes.read(file(details(outline("[${"[],".repeat(100_000)}[]]"), outline(SQUARE)))))
+    }
+
     @Test
     fun moreThanTheServerAllowsIsNotUnpacked() {
         val room = SiteShapes.MAX_DETAILS - ONE.length

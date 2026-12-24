@@ -143,10 +143,11 @@ class ServerSiteMaps(
         val sealed = mapFile(site).takeIf { it.exists() }?.readBytes() ?: return SiteMapGot.NoAnswer
         val bytes = withKey { Seal.open(it, "$DIR/${id(site)}.map", sealed) ?: ByteArray(0) } ?: return SiteMapGot.Failed(LOCKED)
         if (bytes.isEmpty()) return SiteMapGot.NoAnswer.also { remove(site) }
+        val shapes = SiteShapes.read(bytes)
         val file = File(open, UUID.randomUUID().toString() + ".pmtiles")
         unlessWiped(began) { open.mkdirs() } ?: return SiteMapGot.NoAnswer
         if (!place(began, file to bytes)) return SiteMapGot.NoAnswer
-        return SiteMapGot.Ready(file, map, fromCopy, SiteShapes.read(bytes))
+        return SiteMapGot.Ready(file, map, fromCopy, shapes)
     }
 
     private fun keptInfo(site: String): DrawnFence.SiteMap? {

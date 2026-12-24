@@ -1007,10 +1007,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
   gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
   engine (MapLibre Native, OpenGL ES build) lives only while the page is open. The building outlines in the file's
-  details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn as 3D blocks on a plain ground, sharp at every zoom, and the page
-  opens on them, looking straight down; "Show the photo" and "Show the map" switch. A height the file does not give is drawn 6 m and
+  details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn on a plain ground, sharp at every zoom, and the page
+  opens on them, looking straight down (plain outlines, so no roof leans over the ground). Tilted, they are 3D blocks; a touch on the tilted
+  map changes no corner, it turns the map flat first. "Show the photo" and "Show the map" switch. A height the file does not give is drawn 6 m and
   said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
-  buildings, without names; each may be missing. A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  buildings, without names; each may be missing (the map-maker writes them only with its own, separate change). A file without buildings, or whose details cannot be read, opens on the photo. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit, in
   one short line naming each source, is always on a solid panel over the map, the whole of it under "Map data"; the photo's date is there while the

@@ -131,7 +131,7 @@ internal fun AskRequestPage(server: ServerHrPeople, writes: ServerAdminLists, si
         HrReason(reason) { reason = it }
         MainButton("Ask with your fingerprint", {
             val args = HrRequests.makeArgs(person.name, form, reason, today)
-            val days = form.to?.let { com.example.erp.core.MyHr.span(from, it) } ?: "from ${Format.date(from)}"
+            val days = form.to?.let { com.example.erp.core.MyHr.span(from, it, HrRequests.halfDayOf(form).takeIf { form.halfDay }) } ?: "from ${Format.date(from)}"
             submit(change(HrRequests.MAKE, kind.words, args, "${kind.ask} for $who: ${form.choice}, $days."), HrRequests.problem(form, reason, today))
         })
     }

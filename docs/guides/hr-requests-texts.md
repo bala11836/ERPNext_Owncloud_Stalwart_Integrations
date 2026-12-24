@@ -63,7 +63,7 @@ person is not HR's own or an owner's record.
 | Who decides, a shift | Another HR person approves or rejects it. You cannot decide your own request. | none |
 | The reason | the reason field and its problem line are #383's (5 to 1,000 characters) | none |
 | Sign | none | Ask with your fingerprint |
-| What the fingerprint is asked for | {Ask for a day off for holiday work, Ask for on-duty or work-from-home days or Give a shift} for {person}: {choice}, {days}. Reason: {reason} | the phone's fingerprint sheet |
+| What the fingerprint is asked for | {Ask for a day off for holiday work, Ask for on-duty or work-from-home days or Give a shift} for {person}: {choice}, {days}. Reason: {reason}. With a half day, after the days: ", half day {date}", or ", half day" when it is one day. | the phone's fingerprint sheet |
 | The days in that sentence | one day: its date; several: "{first} to {last}"; a shift without an end: "from {first}" | none |
 
 Problems the phone finds before it sends (shown under the form; nothing is sent):

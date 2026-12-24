@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Format
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import java.time.LocalDate
@@ -198,6 +199,11 @@ class HrScreensTest {
         compose.pickDays(today, today.plusDays(2), today.plusDays(3))
         shown("Choose which day is the half day. It must be one of the leave days.")
         absent("Send with your fingerprint")
+        // What the fingerprint is asked for names the half day by its date (owner, 24 December 2026).
+        compose.pickDays(today, today, today.plusDays(1))
+        tap("Send with your fingerprint")
+        shown("Sent.")
+        assertTrue(signed.single(), signed.single().endsWith(", half day ${Format.date(today)}"))
     }
 
     @Test

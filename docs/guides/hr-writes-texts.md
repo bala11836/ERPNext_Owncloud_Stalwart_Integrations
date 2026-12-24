@@ -43,7 +43,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | Note under the form | Their leave approver decides it, as any leave request. | none |
 | HR's reason | Your reason (5 to 1,000 characters) | text field |
 | Sending | none | Ask with your fingerprint |
-| Confirmation line in the queue | Ask for {kind} for {person}, {dates}. Reason: {reason} | none |
+| Confirmation line in the queue | Ask for {kind} for {person}, {dates}. Reason: {reason}. With a half day, after the dates: ", half day {date}", or ", half day" for leave of one day. | none |
 | Checked on the phone first | Choose the kind of leave. · Choose the first and the last day. · The last day is before the first day. · Choose which day is the half day. It must be one of the leave days. · The leave's reason is too long: at most {n} characters. | none |
 | Done | Leave request made. It waits for their leave approver. | none |
 

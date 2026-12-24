@@ -189,7 +189,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
         val asked = MyHr.count(form, type, facts.holidays.orEmpty().map { it.date }.toSet())
         val sent = form
         trouble = null
-        signed("Ask for ${MyHr.days(asked)} of ${Inbox.short(type.name)}: ${MyHr.span(sent.from!!, sent.to!!)}") {
+        signed("Ask for ${MyHr.days(asked)} of ${Inbox.short(type.name)}: ${MyHr.span(sent.from!!, sent.to!!, MyHr.halfDayOf(sent).takeIf { sent.halfDay })}") {
             run {
                 sending = true
                 gap.mark()

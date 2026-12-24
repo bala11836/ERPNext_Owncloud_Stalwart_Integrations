@@ -16,7 +16,7 @@ import com.example.erp.core.MyHr
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** P314: a day of the open calendar, by its words ("Tue 22 Dec"); only a day that can be picked can be tapped. */
+/** P314: a day of the open calendar, by its words ("Tue 22-Dec"); only a day that can be picked can be tapped. */
 internal fun dayCell(day: LocalDate, today: LocalDate): SemanticsMatcher = hasContentDescription(DayWords.day(day, today))
 
 /** P314: the calendar sheet's own Done, a button (Tasks has a "Done" tab too). */

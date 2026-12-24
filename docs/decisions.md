@@ -15511,6 +15511,10 @@ check themselves in keep their existing workflows.
   a 320 dp wide phone. Ours keeps each day at least 48 dp each way; below 336 dp of width a week stands in two rows.
 - **Half day:** picking new dates never moves the half day by itself; if it falls outside, the existing sentence asks
   for it.
+- **The words of a day** (owner, 24 December 2026, #225, 8034123876): "Thu 25-Dec", the same way as every other date in
+  the app (P363). What the fingerprint is asked for names the half day's date, for one's own leave and for HR's requests
+  for others: "..., half day 23-Dec-26"; leave of one day: "02-Dec-26, half day". A day also says aloud that it is
+  chosen, its holiday or request, and why it cannot be picked.
 - **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
   `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
   `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.

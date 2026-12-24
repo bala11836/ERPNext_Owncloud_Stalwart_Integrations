@@ -54,7 +54,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -192,7 +194,7 @@ private fun CalendarSheet(
                                 .background(Look.Surface, RoundedCornerShape(Look.Corner)).padding(vertical = 8.dp),
                         ) {
                             MonthBar(shown) { shown = it }
-                            MonthGrid(shown, today, start, end, allowed, notes) { day ->
+                            MonthGrid(shown, today, start, end, allowed, blockedWhy, notes) { day ->
                                 val a = start
                                 if (!range) start = day
                                 else if (a == null || end != null || day.isBefore(a)) { start = day; end = null } else end = day
@@ -299,7 +301,7 @@ private val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Loca
  * wraps; a 14 dp strip under it holds its mark (lock, holiday, asked) or "Today". Every colour pair is in LookTest.
  */
 @Composable
-private fun MonthGrid(month: YearMonth, today: LocalDate, start: LocalDate?, end: LocalDate?, allowed: (LocalDate) -> Boolean, notes: List<DayNote>, onTap: (LocalDate) -> Unit) {
+private fun MonthGrid(month: YearMonth, today: LocalDate, start: LocalDate?, end: LocalDate?, allowed: (LocalDate) -> Boolean, blockedWhy: String?, notes: List<DayNote>, onTap: (LocalDate) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val seven = maxWidth / 7 >= 48.dp
         val tablet = maxWidth / 7 >= 64.dp
@@ -335,7 +337,7 @@ private fun MonthGrid(month: YearMonth, today: LocalDate, start: LocalDate?, end
                         for (col in part) {
                             val n = week * 7 + col - lead + 1
                             if (n !in 1..month.lengthOfMonth()) Box(Modifier.width(cell).height(48.dp))
-                            else DayCell(month.atDay(n), today, start, end, allowed, notes, cell, if (seven) 54.dp else 56.dp, number, weekday.takeUnless { seven }, todayInCell, onTap)
+                            else DayCell(month.atDay(n), today, start, end, allowed, blockedWhy, notes, cell, if (seven) 54.dp else 56.dp, number, weekday.takeUnless { seven }, todayInCell, onTap)
                         }
                     }
                 }
@@ -346,7 +348,7 @@ private fun MonthGrid(month: YearMonth, today: LocalDate, start: LocalDate?, end
 
 @Composable
 private fun DayCell(
-    day: LocalDate, today: LocalDate, start: LocalDate?, end: LocalDate?, allowed: (LocalDate) -> Boolean, notes: List<DayNote>, cell: Dp, tall: Dp,
+    day: LocalDate, today: LocalDate, start: LocalDate?, end: LocalDate?, allowed: (LocalDate) -> Boolean, blockedWhy: String?, notes: List<DayNote>, cell: Dp, tall: Dp,
     number: TextStyle, weekday: TextStyle?, todayInCell: Boolean, onTap: (LocalDate) -> Unit,
 ) {
     val ok = allowed(day)
@@ -365,10 +367,18 @@ private fun DayCell(
     val rail = if (lineWidth > 1.dp) Look.Ink else accent
     val line = Look.Line
     val (ringWidth, ringColor) = todayRing()
-    val mark = notes.firstOrNull { !day.isBefore(it.from) && !day.isAfter(it.to) }?.kind
+    val note = notes.firstOrNull { !day.isBefore(it.from) && !day.isAfter(it.to) }
+    val mark = note?.kind
+    // Read aloud with the date: why the day cannot be picked, and its holiday or request.
+    val aloud = listOfNotNull(if (ok) null else "Cannot be picked.", blockedWhy.takeUnless { ok }, note?.words).joinToString(" ")
     Box(
         Modifier.width(cell).heightIn(min = tall)
-            .semantics(mergeDescendants = true) { contentDescription = DayWords.day(day, today); if (ok) role = Role.Button }
+            .semantics(mergeDescendants = true) {
+                contentDescription = DayWords.day(day, today)
+                selected = chosen || inside
+                if (aloud.isNotEmpty()) stateDescription = aloud
+                if (ok) role = Role.Button
+            }
             .then(if (ok) Modifier.clickable { onTap(day) } else Modifier)
             .padding(horizontal = if (chosen || inside) 0.dp else 2.dp, vertical = 3.dp)
             .then(

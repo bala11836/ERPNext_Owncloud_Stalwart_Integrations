@@ -14,8 +14,7 @@ import java.util.Locale
  */
 object DayWords {
     // P363: the month names are the app's own fixed list ([Format.pattern]), never language data.
-    private val THIS_YEAR: DateTimeFormatter = Format.pattern("EEE d MMM")
-    private val OTHER_YEAR: DateTimeFormatter = Format.pattern("EEE d MMM yyyy")
+    private val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
     private val SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)
     private val MONTH: DateTimeFormatter = Format.pattern("MMM")
     private val MONTH_YEAR: DateTimeFormatter = Format.pattern("MMM yyyy")
@@ -48,8 +47,9 @@ object DayWords {
     const val HALF_DAY_INSIDE = "The half day must be one of the leave days."
     const val EARLIER_STARTS_AGAIN = "Tapping an earlier day starts again from that day."
 
-    /** DT1: "Thu 25 Dec"; another year than today's adds it ("Mon 3 Jan 2028"). */
-    fun day(day: LocalDate, today: LocalDate): String = (if (day.year == today.year) THIS_YEAR else OTHER_YEAR).format(day)
+    /** DT1: "Thu 25-Dec", the app's one way to write a date (P363; owner, 24 December 2026); another year than today's adds it ("Mon 03-Jan-28"). */
+    fun day(day: LocalDate, today: LocalDate): String =
+        "${WEEKDAY.format(day)} ${if (day.year == today.year) Format.dayShort(day) else Format.date(day)}"
 
     /** DT1 to DT3: the line under a one-day choice. */
     fun dayLine(day: LocalDate, today: LocalDate): String = day(day, today) + when (day) {
@@ -58,10 +58,10 @@ object DayWords {
         else -> ""
     }
 
-    /** DT4: "Ends Thu 25 Dec, 18:00". */
+    /** DT4: "Ends Thu 25-Dec, 18:00". */
     fun ends(moment: LocalDateTime, today: LocalDate): String = "Ends ${day(moment.toLocalDate(), today)}, ${Format.time(moment)}"
 
-    /** DT7: "Mon 22 Dec to Wed 24 Dec"; one day: that day. */
+    /** DT7: "Mon 22-Dec to Wed 24-Dec"; one day: that day. */
     fun range(from: LocalDate, to: LocalDate, today: LocalDate): String =
         if (from == to) day(from, today) else "${day(from, today)} to ${day(to, today)}"
 
@@ -95,10 +95,10 @@ object DayWords {
         ).joinToString(" ")
     }
 
-    /** MK1: "Holiday: Thu 25 Dec, Christmas." */
+    /** MK1: "Holiday: Thu 25-Dec, Christmas." */
     fun holiday(holiday: Holiday, today: LocalDate): String = "Holiday: ${day(holiday.date, today)}, ${holiday.name}."
 
-    /** MK2: "You already asked for Tue 23 Dec (waiting)." */
+    /** MK2: "You already asked for Tue 23-Dec (waiting)." */
     fun asked(request: LeaveRequest, today: LocalDate): String =
         "You already asked for ${range(request.from, request.to, today)} (${request.state.word.lowercase()})."
 

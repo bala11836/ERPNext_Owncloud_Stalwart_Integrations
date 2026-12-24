@@ -10,10 +10,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -48,7 +51,7 @@ class DatePickTest {
     private var to = today
 
     private var palette by mutableStateOf(Palettes.LIGHT)
-    private val notes = listOf(DayNote(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 25), "Holiday: Fri 25 Dec, Christmas.", NoteKind.HOLIDAY))
+    private val notes = listOf(DayNote(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 25), "Holiday: Fri 25-Dec, Christmas.", NoteKind.HOLIDAY))
 
     private fun show(size: TextSize = TextSize.PHONE, first: LocalDate = today) = compose.setContent {
         ErpTheme(palette, size) {
@@ -64,7 +67,7 @@ class DatePickTest {
 
     /** Every day is at least 48 dp tall, inside the screen, and its number is not cut off. */
     private fun checkGrid() {
-        val days = compose.onAllNodes(SemanticsMatcher("a day") { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.matches(Regex("\\w{3} \\d{1,2} \\w{3}.*")) == true }).fetchSemanticsNodes()
+        val days = compose.onAllNodes(SemanticsMatcher("a day") { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.matches(Regex("\\w{3} \\d{1,2}-\\w{3}.*")) == true }).fetchSemanticsNodes()
         assertTrue("the month's days are shown", days.size >= 28)
         for (node in days) {
             val density = node.layoutInfo.density
@@ -123,19 +126,22 @@ class DatePickTest {
     fun aRangeIsPickedWithTwoTapsAndBlockedDaysCannotBeTapped() {
         show()
         compose.openCalendar()
-        compose.onNode(dayCell(today.minusDays(1), today)).assertHasNoClickAction()
+        val aloud = { words: String -> SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, words) }
+        compose.onNode(dayCell(today.minusDays(1), today)).assertHasNoClickAction().assert(aloud("Cannot be picked. ${DayWords.LEAVE_NOT_BEFORE_TODAY}"))
+        compose.onNode(dayCell(LocalDate.of(2026, 12, 25), today)).assertIsNotSelected().assert(aloud("Holiday: Fri 25-Dec, Christmas."))
         compose.onNodeWithText(DayWords.LEAVE_NOT_BEFORE_TODAY, substring = true).assertExists()
-        compose.onNodeWithText("Holiday: Fri 25 Dec, Christmas.").assertExists()
+        compose.onNodeWithText("Holiday: Fri 25-Dec, Christmas.").assertExists()
         compose.onNode(dayCell(LocalDate.of(2026, 12, 22), today)).assertHasClickAction().performScrollTo().performClick()
-        compose.onNodeWithText("First day Tue 22 Dec. Now tap the last day, or Done for one day.", substring = true).assertExists()
+        compose.onNode(dayCell(LocalDate.of(2026, 12, 22), today)).assertIsSelected()
+        compose.onNodeWithText("First day Tue 22-Dec. Now tap the last day, or Done for one day.", substring = true).assertExists()
         compose.showMonth(java.time.YearMonth.of(2027, 1))
         compose.onNode(dayCell(LocalDate.of(2027, 1, 4), today)).performScrollTo().performClick()
-        compose.onNodeWithText("Tue 22 Dec to Mon 4 Jan 2027", substring = true).assertExists()
+        compose.onNodeWithText("Tue 22-Dec to Mon 04-Jan-27", substring = true).assertExists()
         compose.onNode(hasText(DayWords.DONE) and hasClickAction()).performClick()
         compose.waitForIdle()
         assertEquals(LocalDate.of(2026, 12, 22) to LocalDate.of(2027, 1, 4), from to to)
         // The form keeps our two labels, each with its day.
-        for (words in listOf("First day", "Tue 22 Dec", "Last day", "Mon 4 Jan 2027")) compose.onNodeWithText(words).assertExists()
+        for (words in listOf("First day", "Tue 22-Dec", "Last day", "Mon 04-Jan-27")) compose.onNodeWithText(words).assertExists()
         // A chip sets both days at once.
         compose.onNode(hasText(DayWords.TOMORROW) and hasClickAction()).performClick()
         assertEquals(today.plusDays(1) to today.plusDays(1), from to to)

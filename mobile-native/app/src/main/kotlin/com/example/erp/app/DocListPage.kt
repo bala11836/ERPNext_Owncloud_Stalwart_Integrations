@@ -383,7 +383,7 @@ private fun HrJobPage(
                 HrReason(reason) { reason = it }
                 MainButton("Ask with your fingerprint", {
                     val args = HrWrites.leaveArgs(contact.employee, form, reason)
-                    submit(change(HrWrites.LEAVE_APPLY, "Leave for someone", args, "Ask for ${form.type} for $who, ${MyHr.span(from, to)}."), HrWrites.leaveProblem(form, reason))
+                    submit(change(HrWrites.LEAVE_APPLY, "Leave for someone", args, "Ask for ${form.type} for $who, ${MyHr.span(from, to, MyHr.halfDayOf(form).takeIf { form.halfDay })}."), HrWrites.leaveProblem(form, reason))
                 })
             }
         }

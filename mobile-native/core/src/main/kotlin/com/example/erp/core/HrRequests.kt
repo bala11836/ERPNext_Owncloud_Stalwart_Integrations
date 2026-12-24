@@ -122,7 +122,7 @@ object HrRequests {
     const val NOT_FUTURE = "Days in the future cannot be asked for here."
     const val HALF_DAY = "Choose which day is the half day. It must be one of the days."
 
-    private fun halfDayOf(form: HrRequestForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
+    fun halfDayOf(form: HrRequestForm): LocalDate? = if (form.from != null && form.from == form.to) form.from else form.halfDayDate
 
     /** HQ3 to HQ5: the first problem of a request HR asks for, or null. */
     fun problem(form: HrRequestForm, reason: String, today: LocalDate): String? {

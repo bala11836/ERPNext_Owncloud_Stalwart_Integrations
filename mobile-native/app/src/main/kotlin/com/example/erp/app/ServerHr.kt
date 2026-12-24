@@ -506,7 +506,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
     fun send(sent: LeaveForm) {
         if (asking || sending || me == null || page != HrPage.FORM) return
         trouble = null
-        signed("Ask for ${Inbox.short(sent.type.orEmpty())}: ${MyHr.span(sent.from!!, sent.to!!)}") {
+        signed("Ask for ${Inbox.short(sent.type.orEmpty())}: ${MyHr.span(sent.from!!, sent.to!!, MyHr.halfDayOf(sent).takeIf { sent.halfDay })}") {
             sending = true
             val id = draft.requestId
             scope.launch {

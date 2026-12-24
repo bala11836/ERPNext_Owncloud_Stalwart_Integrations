@@ -203,6 +203,7 @@ class OutboxTest {
         assertEquals(Outbox.TASK_CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 50_000, 4), Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED))
         assertEquals("1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(1))
         assertEquals("3 things saved on this phone and not sent were erased.", Outbox.erasedWords(3))
+        assertEquals("What this phone had saved to send later could not be read and was erased. Some of it may not have been sent.", Outbox.erasedWords(Outbox.UNCOUNTED))
     }
 
     @Test

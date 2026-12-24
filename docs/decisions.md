@@ -4,6 +4,61 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Only main's run keeps the downloads of the app build (follow-up of P312, 24 December 2026)
+
+- **Fault:** the `native-app` check of #534 stopped before any test: a Robolectric Android jar was not among the
+  copies kept by GitHub, and the download was answered with HTTP 429 (too many requests), five retries included.
+- **Why:** main had no kept copy of the jars yet, because a copy was saved only at the end of a green run. Besides, a
+  pull request whose run found no exact copy saved its own, 1.6 GB for Gradle's downloads (five of the seven copies
+  kept on 24 December were such ones). No other pull request can read it, while GitHub keeps 10 GB per repository and
+  removes the copies used least recently, so it can push main's copies out.
+- **Now** (`.github/workflows/check.yml`): every run still reads the kept copies, but only a push to main saves them:
+  the jars right after their checksum check, Gradle's downloads after a green `checkAll`. The download of Gradle
+  itself is retried as the jars' is.
+- **Not changed:** every checksum check, the keys, what is built and when.
+- **Cost and limits:** a pull request that changes the build files downloads the difference, and one that changes the
+  list of jars downloads all of them, in each of its runs until it is merged; it does not reuse its own earlier build
+  results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
+  copy of Gradle's downloads is saved only by the last one.
+- **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
+
+- **Decided (owner):** "disable the lock until phone unlock comes through", with no new switch in a build: the
+  company's signed settings set `lock.idle_minutes` to 120, its maximum. The session ends after `web.idle_minutes`
+  (60) without input, and both count the same idle time (`tclock.due`), so the screen never locks by itself; the
+  session ends first, as before. Win+L still locks, and unlocks with the person's passkey.
+- **Why:** on a thin client the passkey usually comes from the phone by scanning a QR code; the owner wants unlocking
+  without that until the company phone app can unlock in one tap (lock.phone_unlock, still off).
+- **Replaces, for now,** the 15-minute idle lock of 21-22 December 2026 (entry "the session lock, unlocked with the
+  person's passkey" below); the code and its default 15 are unchanged. **Undo:** when the phone-app unlock ships, the
+  setting is taken out of the profile in the same signed change that switches `lock.phone_unlock` on.
+- **Limits:** a screen already locked stays locked until the passkey, a restart or the session's end; if
+  `web.idle_minutes` is ever 119 or more, the idle lock comes back.
+- **Where:** `docs/guides/thin-clients.md`, section 25 (the note at its top); the company's signed settings profile
+  (`lock.idle_minutes`). AI-assisted by Claude Code.
+
+### A zone sent with a reason but without a signed decision waits for approval (repair, 23 December 2026)
+
+- **Fault:** when someone who may approve zones drew or walked a zone in the phone app and typed a reason, the server
+  refused the whole call (`signature_needed`), so nothing was saved. The app signs the drawing or the walk itself; it
+  sends no signed decision (`X-Signed-Decision`) with it, and an approval needs one while signed decisions are on.
+- **Repair (server only, for the phone app as installed):** `signature_needed` joins `no_check_in` and `send_only` as
+  "not approvable now": the zone is kept as `Proposed` and is approved with a signed step in the list of zones.
+- **Stays closed:** a zone is never approved without a signed decision. One that was sent and does not hold
+  (`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`) or cannot be checked
+  (`key_check_unavailable`) refuses the whole call, as do `away_today` and `key_suspended`. Leaving the signature out
+  gives nobody more than leaving the reason out did; an empty or malformed header counts as none.
+- **Also for a circle:** the app signs that call, but when the fingerprint is older than a minute it goes out without the
+  signed decision; the circle then waits too, where it was refused before.
+- **Not done:** counting the drawing's own signature as the approval: it does not cover the reason or the decision.
+- **Known limits:** the reason of a zone that waits is not kept with it, and the approver gives it again. A confirming corner walk
+  puts an approved zone back to `Proposed`, as it does without a reason; where the site does not ask for confirming on
+  site, that takes the zone out of use until it is approved (the app as installed starts no such walk).
+- **Where:** `custom_hr/site_zones.py` (`NOT_NOW`, `_may_approve_now`), `custom_hr/API.md` (zones), guide
+  [site boundary](guides/site-boundary.md), tests `tests/test_site_zones.py`. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is
@@ -109,6 +164,54 @@ discussion that led to a decision is not repeated here.
 - **Where:** SOP `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SheetReview.told` (S16),
   README; tests `SheetReviewTest`, `OutboxStoreTest`. AI-assisted by Claude Code.
 
+### Chat alerts on the phone: IDs only, the app's own words, removed after the wipe (P73, phase 4)
+
+- **Decision:**
+  - The phone registers its Google address as its pusher at the chat server (kind `http`, format `event_id_only`) each
+    time chat starts, which is when the person opens Chat after an unlock, and when Google gives a new address while chat
+    runs. A call that fails is made again up to 5 times, with pauses that double from 30 to 60 seconds. A new
+    round begins by itself when the network is back, and also at "Try again" on the Alerts screen and at chat's next
+    start. The gateway's address and the app's ID there are private build values; without them there is no pusher and
+    nothing fails.
+  - A chat push is told apart from the ERP's alerts by its shape: it has no `kind`. It is read strictly (a room ID and an
+    event ID, or `unread` 0) and with a size limit; anything else is dropped. The words are the app's own ("New message",
+    "New messages in 2 chats": the chats this phone counted, never the server's number). One normal alert, never the full
+    page.
+  - It is shown only to a person signed in to the app and to chat on this phone, with the lock's key there and no
+    sign-out due, and not while Chat is on the screen. The same message pushed twice counts once. The tapped room opens
+    once the app is unlocked, and only if chat knows it; it is forgotten when the person leaves Chat or changes.
+  - Every wipe of chat with the app unlocked reads the chat session first and tells the chat server afterwards: the pusher
+    removed, then the chat sign-in ended. Best effort, on a thread of its own: the wipe never waits for it. The erasure of
+    the key is the exception (see the limits).
+  - What passes through Google: the room's and the message's ID, the unread count and the time. No name, no text.
+- **Why:** an alert passes Google and lies on a locked screen, so it may carry nothing about people or work. Wiping the
+  phone must not depend on a signal, so the server is told last. Ending the chat sign-in also ends the phone's pusher when
+  the session's own short life was over already.
+- **Known limits:**
+  - A sign-out without signal, with the app locked, or finished at the next start leaves the pusher at the chat server
+    until that sign-in ends there or another person registers this phone. While nobody is signed in to chat here, what
+    arrives is dropped unseen. Once the next person has signed in to chat, a message for the earlier person can show "New
+    message" (no name, no text) until this phone's registration for the next one arrived.
+  - The same person signing in to chat again while a slow removal from their sign-out is still on its way can lose the new
+    pusher to it (a pusher belongs to person, app ID and address); chat's next start sets it again.
+  - The key erased, after five misses or because a new fingerprint was added to the phone, tells the chat server nothing,
+    with the app open or locked: `PhoneLock.erase` empties the safe before chat is wiped. Proposal for
+    the owner, not made here because that code is locked: `ChatStore.goodbye` before `Safe.wipe` there. Android's own
+    "Clear data", also behind the app's erase button, tells it nothing either.
+  - A sign-in that ended because it was unused too long does not wipe chat: the pusher stays and the chat server is not
+    told. What arrives is dropped.
+  - When only some chats were read on another device, the number may stay too high until Chat is opened, because the push
+    does not say which.
+  - A new address from Google while chat is not running is registered the next time the person opens Chat; until then no
+    chat alert arrives.
+- **Proposal for the owner (the server's side, not made here):** the alert filter (`integrations/chat/alerts_filter.py`)
+  can stop passing `default_payload` on, since this app never sends one.
+- **Alternative (not taken):** the server's `unread` number in the words (it counts all rooms, also those the person
+  saw on this phone); a full page or a ring as for approvals (a message is no decision).
+- **Where:** `mobile-native/core` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
+  `ChatStore`, `AlertCenter`, `Account.wipe`; `mobile-native/README.md`, guide `docs/guides/phone-app.md`. AI-assisted by
+  Claude Code.
+
 ### Phones' join keys from the key service, for the test site — P241 (owner's go for test, 21 December 2026)
 
 - **Owner (21 December 2026, 12:20Z):** "go" for phones on the private network on the **test** site only. Plan in #225
@@ -167,14 +270,14 @@ discussion that led to a decision is not repeated here.
     decides after the save is committed, and everyone with a join key is looked at once a day for a change no event told.
     A leaver who held an HR or admin role and is taken off the record still counts as HR or the admin until the role is
     taken or the user is disabled; so the User ID stays on the Left record (SOP `leaver-offboarding.md`).
-  - **When the send-only token ends changes too (BG-1b; for the owner to agree on #487).** On every site from the first
+  - **When the send-only token ends changes too (BG-1b; agreed: owner, 24 December 2026, #225).** On every site from the first
     update with this change, whatever `private_network` says. A save that leaves an Employee not Active also ends the token
     of the user it takes off the record; before, that token stayed. Not for a user who has another, Active Employee:
     otherwise taking a person who was hired again off their old record would stop their phone's sending. What the
     token can do does not change. Two gaps stay open. (1) The user taken off a record that is still Active, which is set
     to Left in a later save: neither ends the token. (2) `send_token.issue` does not read the Employee record: until
     the admin disables the user, a leaver who can still open the app (still in a site's team, or with an HR or admin role)
-    gets a new token at the next opening. Proposed for both, not built: refuse the token at each use by the private
+    gets a new token at the next opening. Agreed for both as a pull request of its own with P371 (owner, 24 December 2026), not built here: refuse the token at each use by the private
     network's rule (`phone._on_record`: an Active Employee, HR too; without any record only HR or the admin). A leaver with
     an HR or admin role whose User ID was cleared would then still pass, until the role is taken or the user is disabled.
   - **Follow-ups found while reading the texts for the owner (23 December 2026):** two of the app's sentences and
@@ -232,6 +335,61 @@ discussion that led to a decision is not repeated here.
 - **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`SORT_CALLS`, `SORT_QUESTION`, `makeSortQuestion`,
   `makeViewNotice`), `integrations/onlyoffice/README.md`, register OFFICE-1, guide `docs/guides/office-editor.md`,
   tests `tests/test_onlyoffice_private_views.py` (`SortQuestionTests`). AI-assisted by Claude Code.
+
+### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
+  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
+  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
+  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
+- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team, and once a day how fast it worked. Never other apps." Shown only to a person whose speed is
+  recorded; everyone else reads P331's line, without "and once a day how fast it worked".
+- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
+  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
+  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
+- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
+  in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
+  older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
+  file beside them (a keyed hash of the person, a day, a count) is not.
+- **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
+  itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
+- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
+  recording reaches a call. No new permission, library, timer or key.
+- **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
+  sign-out, whose wipe (P323) counts a file that stays as not finished. From the tap on "Sign out" on nothing is
+  recorded, written or sent; the sign-out's one last try is for the reports alone.
+- **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
+  (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
+  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
+  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
+- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
+  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
+- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
+  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
+- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
+  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
+  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
+  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`,
+  `AccountTest`.
+  AI-assisted by Claude Code.
+
+### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
+  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
+  record of a call can be matched with the server's.
+- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
+  can tell which. It works for every phone from the day it is installed, with no new app.
+- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
+  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
+- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
+  (would need the request ID there; may come later).
+- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
+  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
+  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
 
 ### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
 
@@ -382,6 +540,57 @@ discussion that led to a decision is not repeated here.
   `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
   phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
+
+- **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
+  start the change of one setting; it saves nothing. A QR code with a one-time ID takes it to the app on the same
+  person's key phone, which shows it and signs exactly that change with the call it already uses (`admin_setting_set`).
+  The server saves only that, once, in time, and only if the setting still holds the value that was shown.
+- **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
+  10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
+  time; "Not me" records a stop and tells the owner as well as the admins.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
+- **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
+  "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
+- **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
+  pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
+  security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
+- **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
+  with the passkey looks like is read on the test site before it is added.
+- **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
+  start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
+  one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
+- **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
+  admin can still use from a computer until the last part of P364.
+- **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
+  [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
+  tests `tests/test_computer_changes.py`.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
@@ -14757,7 +14966,8 @@ check themselves in keep their existing workflows.
   The mark (`sign-out-due`) stands from the tap, so nothing of the person is sent in the reports' last seconds; the note
   stands from the wipe's first step to its end. `Account.signOutDue` asks both, so whoever asked for the mark also stops
   for an unfinished wipe: every signed call, the unlock, what waits, the send job, the 15-minute check, the face work.
-  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step. A sign-out the app was
+  One `noteWritten` for both. The account's file, which holds the mark, is the wipe's last step; the mark stays in it
+  while an earlier step failed (the entry on the full storage below). A sign-out the app was
   closed in is wiped when the account is made, and says "not finished" when that wipe failed. The phone reports, their
   files and their key count as the other keys do (`PhoneReports.forget`).
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
@@ -14765,8 +14975,8 @@ check themselves in keep their existing workflows.
   blocked for good: nobody can sign in on it. The way out is the erase button after three failed starts (the entry of 22
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is
   stopped before the later try), nothing reruns after a restart, although the sentence says so: what could not be
-  deleted stays until another person signs in. Except when the account's file could not be cleared either: P331's mark in
-  it survives, and the next start runs the wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
+  deleted stays until another person signs in. Except when P331's mark is on the storage: the next start then runs the
+  wipe again and counts. The old safe cannot be read then (its fingerprint key is deleted); the
   plain account file (name, user ID, lock numbers) can stay. If the chip then also refused to delete a sign-in key and
   Android ends the app, that key and its record can stay too, until the app's next start removes the record and tries
   the key once more. A sign-in key that was not deleted keeps its record while the wipe is due, and every rerun deletes
@@ -14810,8 +15020,9 @@ check themselves in keep their existing workflows.
   twice, the page comes 24 hours after the last write of the note's file (either way, should the clock have been changed),
   so nobody waits for ever and nobody is offered it sooner. A sign-out the app was closed in before its wipe has only
   P331's mark and no note: such a start counts too, and the 24 hours then run from the last write of the account's file,
-  which holds the mark. The file of the note is not asked then: a finished wipe leaves it empty, with the day of that
-  earlier sign-out.
+  which holds the mark; a failed wipe writes that file again and gives it back its time, so the day never starts anew
+  (unless Android had lost the file in a refused write: the day then begins with that wipe, later and never sooner).
+  The file of the note is not asked then: a finished wipe leaves it empty, with the day of that earlier sign-out.
 - **A refused note is tried again in the same run:** while the storage takes neither the note nor its removal, only the
   running app knows of the wipe. It now runs again, off the main thread, each time the app comes back to the front, so
   a person who frees some space and returns has the sign-out finished. If Android ended the app meanwhile, nothing
@@ -14824,7 +15035,12 @@ check themselves in keep their existing workflows.
   2026):** while a wipe is due, `AppKey.forget` deletes the keys first and clears their records only when every key is
   gone. Before, a failed deletion still cleared the records, and the rerun could call the wipe done when the chip's list
   came back empty. While a wipe is due the app gives out no record, so the earlier person's key signs nothing. The
-  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before.
+  lock's own erase (5 misses, a new fingerprint) is not run again, so there the records still go first, as before. The
+  same holds for a wipe whose note the storage refused before its steps (his review of the erase button, 22 December
+  2026): once the app is closed, nothing may hold a kept record back or run the wipe again. It is then not yet known
+  whether anything will, so the records also go first, and a rerun finds a key that stayed only in the chip's list, when
+  the note is written after the steps, when an earlier start's note is still there but this start's higher count could
+  not be written, and when the person comes back in the same run. In each the key has no record and signs nothing.
 - **Unchanged:** the server, the contract, what the wipe does except the order for the sign-in keys. The erase tells the
   server nothing, and the server hears of a sign-out only after the wipe: with a wipe that hangs it was never told, even
   with a network. The old sign-in ends there by its own time limits. The phone also stays registered there for the
@@ -14836,8 +15052,8 @@ check themselves in keep their existing workflows.
   delete for Android either could remain too; without its record and its locked data key it opens nothing. The person's
   choices for the app's notification channels stay. An erase refused by Android (a phone whose administration protects
   the app) needs the app removed and installed again. A phone that lost the note itself (the entry of 21 December) never
-  counts, unless the account's file could not be cleared either: P331's mark in it survives, and the next start counts. If the wipe ends the app from outside its own code at every start (a crash in native code, or Android ending
-  the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
+  counts, unless P331's mark is on the storage: the next start then counts. If the wipe ends the app from outside its own
+  code at every start (a crash in native code, or Android ending the app), the page never comes; removing the app is the way out. An error inside it, out of memory too, no longer ends
   the app from the fourth start on. With a wipe that hangs, the first three starts show nothing until Android ends the
   app or the person closes it; restarting the phone may make the key chip answer again. An alert shown before the
   sign-out stays in the phone's list while the wipe hangs (fixed words, no name or amount). The page and its question
@@ -14848,6 +15064,92 @@ check themselves in keep their existing workflows.
   `AppKey.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
   `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### A sign-out that a full storage stops says so (P323, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225, "go", point 7):** "This phone's storage is full. Free some space, then
+  come back to this app to finish signing out."
+- **Why:** when the storage refused the wipe's note, closing the app ends the tries, so "Close and open the app to finish
+  it." was wrong there. Coming back to the app runs the wipe again (the entry above).
+- **When:** only when the note could not be written, before nor after the wipe's steps, and less than 1 MB is free (the
+  limit below which Android itself calls the storage full). In every other case the sentence stays "Sign-out is not
+  finished. Close and open the app to finish it.": the note is on the storage, or it was refused for another reason.
+- **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
+  unfinished left "not finished" on the page after a later try had finished it.
+- **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December),
+  also when the app is opened again; except when the sign-out's mark (P331) is on the storage: the next start then
+  runs the wipe.
+- **With it, from the review of the erase button (22 December 2026):** the order for the sign-in keys when the note was
+  refused (the entry above), and the erase page's failure text comes only while the erase is still offered: a wipe that
+  finishes just as "Erase" is tapped is no refusal.
+- **From the review of the wipe merged with P331 (22 December 2026):** a sign-out's wipe with a failed step clears the
+  account's file but keeps the sign-out's mark in it. The next start then wipes again although the storage never took the
+  wipe's note, and says that the sign-out is done; before, it said nothing. Another person's wipe has no mark and stays
+  silent. No alert or reminder shows or rings from the tap on "Sign out" on, not only from the wipe on
+  (`AlertCenter.receive`, `remindDue`). The wipe and its sentence are one step, so a rerun that finishes in between is
+  never called unfinished. A write that throws counts as refused. If the file cannot be loaded at all, the start stops
+  at the read before it, as before.
+- **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; `AppKey.kt`, `EraseActivity.kt`; tests in
+  `SignOutPageTest`, `AccountTest`, `AppKeyTest`, `EraseRouteTest` and `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
+### The own-face hint: the person's own face on their phone for "Looks like you" — P349 (owner and MD, 19 and 21 December 2026)
+
+- **Why:** a person checking themselves in waits for the server's match to know whether the selfie will pass; a quick
+  hint on the phone saves a retake.
+- **Decided (the MD, 19 and 21 December 2026: "kept privately on the phone and never in backups"; the owner, 21
+  December 2026 on #225: "every phone that shows the hint downloads the face model once ... The server match stays
+  final"; the owner's agent, 21 December 2026: "`own_face` must refuse any call that doesn't come from the app's phone
+  sign-in"):**
+  - `custom_hr.face_api.own_face(version, consent_version)` (GET) answers the caller's own confirmed face only; it
+    takes no employee, so no other person's face can be asked for, and the caller's Employee counts only when its
+    user link counts (#391's stamp, `hr_writes.link_counts`; else no face, no offer, no model files). A waiting registration or a blocked face answers
+    `registered: false`.
+  - It answers only the phone app's own sign-in: our native app's checked token whose device is `phone`, and no
+    send-only token (`phone_app_only` otherwise). Chosen over the registered face phone (`face_download`'s
+    `device_id`) because most people who check themselves in have no registered face phone; the token's device is
+    set at the app's sign-in and is the one the request trace records. A cookie session's device is not taken.
+  - The phone keeps it sealed with its data key in the no-backup folder and wipes it wherever it wipes the face files
+    (sign-out, another person, deactivation, a key erase or new fingerprint, every emptying of the safe; for people with
+    face work also the server's wipe order), on a new
+    version, on `registered: false`, on a "no", when the sign-in ends by itself (refused, or too long unused; the yes
+    stays, so the same person's next sign-in fetches it again), and after `days_without_contact_wipe` of proven time; an
+    untrusted clock only locks it. The days are looked at when the app's process starts and whenever its screen
+    comes to the front (also locked, signed out, without signal or at "update needed"), when a start finds the offline
+    limit passed, at every start answer that lets the person in and at every use. An app that is never started looks at
+    nothing; its copy goes at its next start. At a sign-out the copy, its times, the yes and the role answer are parts of the wipe that
+    say whether they went: one that stays leaves the sign-out unfinished, and the next start runs the wipe again (P323).
+    "Remove my face from this phone" on My attendance takes the yes back: the yes first, then the copy, then the yes
+    once more if the storage refused it. Not finished (a full phone, a folder that cannot be deleted): an empty mark file
+    beside the copy holds it, nothing is fetched or asked while it stands, the row stays with one sentence, and the next
+    time the app starts or comes to the front finishes it. A face wipe with a part that stayed is done again the same way (an account switched off).
+    Known limit: a storage that refuses even an empty file holds the removal in the running app only. The hint never
+    refuses, delays or changes a check-in; nothing it decides is sent: a person without face work keeps the plain
+    camera and the model reads the given photo for the hint only.
+  - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
+    sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
+    model files are also listed for a person offered the hint (public model files only).
+  - `own_face` allows at most 30 calls an hour per person, fixed in code and not a setting (the owner's agent, 22
+    December 2026): a rate limit protecting the face service is a safety limit, not an operating choice.
+  - The phone drops its copy when the server's `model_id` differs from its own model (the owner's agent, 22 December
+    2026: "Numbers from two models must never be compared ... Drop it silently, show no hint until a new copy is made,
+    and treat it like 'Remove my face'"). The app names its model (`OwnFace.MODEL_ID`, equal to
+    `deployment/face-models.json`'s; a test keeps them equal). The usual path when the server changes its model: it
+    first answers `registered: false` (nobody is registered with the new model yet), so the copy goes and the yes stays;
+    once HR registered the person again, the phone notes that the yes met another model and shows no card. There is
+    then no asking, fetching or downloading until the app has a new model, the server a new sentence, or the person
+    signs in anew. Only a phone that still holds its copy when it hears of the other model (it missed the time without
+    a registration), or an updated app that finds a copy of its earlier model, drops the copy and the yes together: the
+    card asks once more. A new server model therefore needs an app version with that model for the hint to come back;
+    the check-in is not affected.
+- **The two sentences of a removal that is not finished (the owner, 23 December 2026: yes, #225 7982893996, C1):**
+  - the phone's storage is full: "Not removed yet. This phone is full. Free some space; the app then removes it by itself."
+  - any other reason: "Not removed yet. The app tries again when it is next opened."
+- **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
+  (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
+  `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP
+  `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.
 
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 
@@ -15019,3 +15321,107 @@ check themselves in keep their existing workflows.
   `test_invitations.mjs`).
 - **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
   `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.
+
+### The app asks for its battery setting once: Android's own pop-up, then a card on some makers' phones (P334, 22 December 2026)
+
+- **Asked (MD, 21 December 2026):** a pop-up with an Allow button inside the app wherever Android has one, because
+  going into Settings is hard for people on site. The same day the owner agreed one card, once, on some makers' phones.
+- **Agreed on 22 December 2026:** the card's final wording, iQOO with Vivo, and the card also after "Allow".
+- **The pop-up:** on every phone, once, on the first open after sign-in, the app says "Allow the app to run in the
+  background, so approval alerts and check-ins arrive." and "OK" leads to Android's own question
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`). Where that does not open, the phone's settings page for the app opens instead.
+  Back, or a tap outside the line, opens Android's question too. After "Don't allow" nothing more opens (the card
+  below still comes on its makers' phones); the settings page is only for a phone without the pop-up. A phone where
+  Android already leaves the app alone is not asked.
+- **The card:** then, once, on Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO only, among Cockpit's cards:
+  "Battery setting for alerts", why, the maker's numbered steps, "Open this app's settings" (the filled main button) and
+  "Not now". Either one ends the card; the steps stay under Alerts and This phone. It comes after
+  "Allow" too: Android's question does not switch on the maker's Autostart, and an app cannot ask for that.
+- **Once per install:** what was asked is kept with the phone's display settings and stays at sign-out. The app never asks
+  again by itself; Alerts and This phone, "Background running", keep their button. If no settings page opens, the card
+  stays and says so.
+- **Never in the way:** one at a time, only on the first page itself, never over the check-in, an approval opened from an
+  alert, the lock or the sign-in.
+- **Replaces:** the choice of 2 December 2026 (b11) not to use Android's battery question. Its reason was Google Play's
+  rule, which allows it for few kinds of app; the app is installed from the company's own page. **Before the app is ever
+  published on Google Play, look at this again: Play may refuse the permission.**
+- **Known limit:** the card is part of Cockpit, so with the cockpit module switched off it is not shown; the pop-up still is.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `core/Alerts.kt` (`batteryStep`), `app/BatteryAsk.kt`,
+  `AlertsScreen.kt`, `AppFrame.kt`, `TodayScreen.kt`, `MainActivity.kt`, the manifest, their tests.
+  AI-assisted by Claude Code.
+
+### Unsent work on the phone: the sign-out names more of what it erases, damaged work is asked about or said (P370, 23 December 2026)
+
+- **Decided (owner, 23 December 2026, "go", on #225, to the proposal of six silent cases found by reading the code):**
+  (1) the question before the sign-out names everything it would erase, also work it cannot read; the sign-out itself
+  does not change; (2) a line shows while kept work cannot be read; (3) after "account disabled" or "no access" the
+  phone is erased also when its work cannot be read, as the present rule says a deactivated person's data goes; (4) only
+  a row that cannot be read is skipped, never the whole list, and a site walk that cannot be read is asked about before
+  it is replaced. Reading the outbox item by item comes later, on its own. Not now: putting unreadable team marks aside
+  instead of deleting them.
+- **The question before the sign-out** now also names: a site walk kept on the phone (signed, or not finished), a leave
+  request still kept as a draft (one the outbox holds already is named once), waiting site entry and exit times, how
+  many number-check messages wait, and each of these that cannot be read; and, in a sentence of its own, how many team
+  marks were refused for good. Past the offline hours it says only how many, never what. Unsent chat messages are still
+  not named (P331's entry).
+- **"Cannot be read" is never said of a locked app:** the safe now tells three things apart: nothing stored or locked,
+  readable, and stored but not opened by the open key (`Safe.read`). Only the last counts as damage; while the app is
+  locked nothing is erased, replaced or called damaged. A damaged outbox is still never written over.
+- **An unreadable outbox at a deactivation** goes when the app is open, the team's waiting marks with the workers' photos
+  first; found while locked, at the next unlock, as before. It cannot be counted, so the person reads that work that
+  could not be read was erased.
+- **The receiver's messages:** a sealed list that cannot be read stays until the person removes it on "Receive number
+  checks", after a question, or until this phone is no longer a receiver or is signed out; new messages are handed over
+  meanwhile and sealed beside it. Before, the next message replaced it, also when the app locked at the wrong moment.
+- **Known limits:** a leave draft that cannot be read is named at the sign-out but still replaced by the next leave
+  request; one site entry or exit time that cannot be read still holds all of them back. Neither was part of the
+  decision.
+- **Texts:** the owner agreed all eleven new sentences on 23 December 2026 ("go as recommended").
+- **Where:** `mobile-native` `Safe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `OutboxLines`, `forget`),
+  `Parts.kt` (`SignOutDialog`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p300_...` in
+  `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
+  AI-assisted by Claude Code.
+
+### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
+  at once when the app comes back to the front: "agreed". No new sentence, and the limit itself does not change.
+- **Before:** the wait of an open Chat or Mail page stands still while the phone sleeps, but the offline limit runs on.
+  When it ended then and the person came back before the app's own lock was due, the page could stay for the rest of its
+  wait, at most a minute.
+- **Now:** at the return the open page asks its gate before it is drawn again and hides when the limit has passed. A limit
+  that ends soon after the return is waited for anew. On opening a page nothing is added.
+- **No extra reading:** Mail does not read mail again at the return, and a reading under way is neither stopped nor
+  sent a second time. Chat does what it does every minute, once more: its look at the limit, and the word to the chat
+  library that the page is in front. When the limit has passed, Mail hides at the return also during a reading. When it
+  has not, the open mail and its place on the page stay.
+- **Which event:** `ON_START`. When the screen goes off, the system normally stops the page before it lets the phone
+  sleep, so a sleep is normally followed by `ON_START`; otherwise the old wait of at most a minute applies. `ON_START` also
+  comes before `ON_RESUME` (from reading Android's code; not measured on a phone).
+- **What can still be seen:** nothing old is expected, because the page is hidden before the first new picture is drawn. A
+  single picture of the old page cannot be ruled out on every phone.
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`OnReturn`, `ServerChatScreen`), `ServerMailScreen.kt`
+  (`ServerMailScreen`); guide `docs/guides/phone-app.md`; the eight tests that call `backInFront` in `ChatLinkTest`
+  and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
+
+- **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
+  repair in the next phone app build?": "yes". The repair as proposed there; two orders are tested on each page.
+- **Before:** the open Chat or Mail page asked its gate, then how long it is until the offline limit, and waited that
+  long, at most a minute. When the limit ended between the two, the answer was already "nothing to wait for", and the
+  page stayed as it was for up to one more minute.
+- **Now:** the page also asks how long before the gate (in Mail before the gate that follows the reading) and waits the
+  shorter of the two answers. A limit that ends before the gate's look is seen by the gate; one that ends after it was
+  already in the first answer. The page is asked again no later than before in any order, and the limit itself does not
+  change.
+- **Not changed:** `Account.copiesHiddenInMs` still answers "nothing to wait for" once the limit has passed, so a page
+  already hidden looks again only once a minute (battery). No new sentence and no setting.
+- **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
+  stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
+  stands still while the phone sleeps, but the offline limit runs on: closed by the entry of 24 December 2026, "Chat and
+  Mail look at the offline limit again when the app comes back to the front".
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
+  guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
+  `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

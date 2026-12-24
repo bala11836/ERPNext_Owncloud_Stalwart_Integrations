@@ -272,6 +272,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m}`, the shape limits the phone checks before signing (the walk's own, but `max_area_m2` is a drawing's: the smaller of `drawn_max_area_m2` and `max_area_m2`) and the check-in margin around the line. An app shows drawing on the map only when it is there; null while a limit cannot be used |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `fence_times` | P288: true when this person's key phone notes site entries and exits: the owner's `fence_times` is yes, the person checks themselves in and accepted agreement version 6 or later; false otherwise |
+| `own_face` | P349: `{consent_text, consent_version}` while the owner's `own_face_hint` is yes and the person has an Employee record whose user link counts (#391): the one-time question on the phone about the "Looks like you" hint (see `own_face`); null otherwise |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
 | `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
@@ -433,6 +434,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `request_keep_days` | whole number | 90 to 365 | `90` |
 | `recheck_tries` | whole number | 1 to 5 | `3` |
 | `recheck_stale_minutes` | whole number | 2 to 30 | `5` |
+| `speed_record` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P336: whether this person's phone records how fast the app works; absent from an older server: no) | `"yes"` |
 
 ### The download page (P143; no call, two public addresses)
 
@@ -2225,6 +2227,38 @@ against `registration` and `adaptive` together. Keep the content only inside the
 last page, keep `version` and send it as `since` next time. A `since` older than the server keeps (180 days) gives
 `full` again.
 
+### `own_face` (GET)
+
+P349 (the owner and the MD, 19 and 21 December 2026): the caller's own confirmed registered face, for the phone's
+"Looks like you" hint at their own check-in. The phone keeps it sealed with its data key in its no-backup folder; the
+hint never refuses, delays or changes a check-in, and the server's own match stays the only decision.
+
+Takes `version` (the version the phone holds, optional) and `consent_version` (bootstrap's `own_face.consent_version`,
+the sentence the person answered yes to). **No employee or user argument:** the person is always the caller (the Employee
+whose `user_id` is the session's user, and only when that link counts: #391's stamp, `hr_writes.link_counts`), so
+another person's face can never be asked for.
+
+Answered only to the phone app's own sign-in: our native app's checked token whose sign-in device is `phone`, and no
+send-only token. A Desk or browser session, a tablet, a QR or Apple sign-in, an API key or another OAuth client is
+refused with 403 and `phone_app_only`, so face templates never reach a computer. Other refusals: `own_face_off` (403,
+the owner's switch is no), `consent_changed` (417, `consent_version` is not the current sentence's), `limit_reached`
+(30 an hour per person). Headers `Cache-Control: no-store, private` and `X-Content-Type-Options: nosniff`.
+
+| Case | Answer |
+|:--|:--|
+| no Employee, no confirmed registration (one waiting for the project manager counts as none), a blocked face, or none for the current model | `{user, registered: false, wipe_after_days, server_now_utc}`: the phone deletes its copy |
+| `version` is the current one | `{user, registered: true, unchanged: true, version, wipe_after_days, server_now_utc}` |
+| otherwise | `{user, employee, registered: true, version, model_id, templates, match_line, wipe_after_days, server_now_utc}` |
+
+`templates`: at most 20, registration first, then the self-update ones, each Base64 of 512 little-endian float32 (as in
+the face download). `version`: 16 hex characters of the SHA-256 of the model, the match line and the templates, so a re-registration, a
+self-update or a changed match line gives a new one. `match_line` is Field Face Settings' (phone and server); `wipe_after_days` is
+`days_without_contact_wipe`. One log line per answer that carries a face (who and the version, never the numbers).
+`model_id`: the model the templates were made with, always the server's current one: after a model change a person is
+`registered: false` until registered again. The phone compares it with its own model: when they differ it keeps nothing,
+silently, and asks no more for a face until the app has another model, the consent sentence changed or the person signed
+in anew. A copy it still holds is deleted with the yes, and the card asks once more.
+
 ### `face_sync` (POST)
 
 Takes `device_id`, `captures` (at most 20), `attempts` (at most 500), `request_id` (the whole sync is carried out
@@ -2374,7 +2408,8 @@ worker's site are told. Answers `name`, `state` (`Unblocked`).
 
 `face_addon_manifest` answers `files[]` (`name`, `kind`: `face`, `voice` or `notice` (a licence file), `version`,
 `size`, `sha256`, `required`) and `face_part`: the face part's files for people whose role needs them (HR, the admin, supervisors
-and engineers of an enabled site; not project managers), the voice
+and engineers of an enabled site; not project managers) and, since P349, for anyone offered the own-face hint
+(`own_face_hint` yes and an Employee record whose link counts: the public model files only, so that phone can read its own selfie), the voice
 files and the notices for anyone signed in. The list comes from the publisher pins (`deployment/face-models.json`,
 written into the folder by `tools/fetch_face_addon.py`): the face part is `auraface_glintr100.onnx`,
 `face_landmarker.task`, `strangers.bin`, (optional) `ict468.bin`, and the
@@ -2475,6 +2510,8 @@ contract fingerprint:
   `report_rate_limited`, `report_store_full`; also `not_signed_in`, `not_allowed`, `not_available`. The reader's
   calls (`phone_app.test_reports`) are not the app's. The data message `test_report` carries nothing but its kind,
   normal priority. Fields: `phone_app/README.md`, "Reports from phones".
+  Speed records (P336) use the same call with `kind` = `speed` and their own fields (`phone_app/README.md`, "Speed
+  records"): once a day, only while `settings.speed_record` is `"yes"`; also `speed_off` (417: delete them).
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 
@@ -3137,9 +3174,13 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   (subject `site-zone`, with the reason); the zone keeps the reason in `decision_remarks`.
 - **A zone proposed by someone who may approve it is approved at once** when the proposal also meets that rule (the
   key phone, a `reason`, the guard passed; `propose_circle` and a zone walk's `close` take `reason`); otherwise it
-  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in` and `send_only` from the guard
-  leave it waiting; any other refusal of the guard (`away_today`, `key_suspended`) refuses the proposal itself and
-  nothing is kept. When approved at once, the admins get an Inbox notice
+  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in`, `send_only` and
+  `signature_needed` (no `X-Signed-Decision` came with it, or an empty or malformed one) from the guard leave it waiting; any other refusal of the
+  guard (`away_today`, `key_suspended`, a signed decision that does not hold: `signature_invalid`,
+  `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`) refuses the proposal itself and
+  nothing is kept. The signature of a drawing or a walk (`signed`, `signature`) is not a signed decision: the phone app
+  sends no `X-Signed-Decision` with `propose_drawn` or `close`, so while signed decisions are on such a zone waits also
+  with a `reason`, and is approved with `decide_zone`. When approved at once, the admins get an Inbox notice
   (`inform`, "A new zone of a site is in use."). Otherwise it waits, and the site's zone approvers (for `admin`: the
   enabled System Users holding System Manager) get an Inbox decision (`decide`, reason `approval`, record
   `Field Site Zone`). Neither carries a name or a number.
@@ -3758,6 +3799,37 @@ the owner alone also changes who reviews and when: `exceptions` `no_location_rev
 `approvals` `away_check_in_approver` (marked `owner_only`; the admin still changes them on the Desk). Answers `code` `done`, `page`, `key`, `value` (as now
 stored). A change to `app` or `face` makes a new settings version, as on the Desk. Refusals also: `page_unknown`,
 `setting_unknown` (not a documented key of that page), `setting_invalid` (the page's own sentence), `not_allowed`.
+On `app` and `face`, `setting_invalid` also (for the owner too) while another security setting of that page holds
+something else than the newest settings version, so it was written around the page: the save would make it official
+unseen. The sentence names it; the owner confirms or restores it on the page in the ERP. When the database undid the
+change at its Activity Log row, this call and the other admin changes (`admin_role_set`, `admin_user_enable`, `save_site`, `create_shifts`)
+answer `in_progress`, never `done`: send it again.
+
+`computer_request` (optional, P364): the ID scanned from the admin's computer. Then only exactly that waiting change is
+saved, once: `page`, `key`, `value`, `reason` and `before` must be what `computer_change` answered. Only from the app
+itself, with the phone key's signature, also while signatures are switched off for other calls. Refusals also:
+`change_gone`, `change_not_yours`, `change_mismatch`, `computer_signed_out`, `signature_needed`, `in_progress`, `not_saved`
+(what the page stored is not what was shown: nothing is changed).
+
+#### Admin work on a computer (P364)
+
+None of these calls saves a setting. The computer's calls answer only the admin's own browser session on a computer
+(`computer_only`, `sign_in_again` after `second_device_max_hours`, `not_allowed`); the phone's calls only the admin in the
+app on the key phone (`phone_only`, `not_allowed`). The same person must be signed in on both.
+
+| Call | For | Takes | Answers |
+|---|---|---|---|
+| `computer_list` (GET) | computer | `list_name`: `settings` (`page` optional) or `people` (`search` optional) | as `admin_settings` (`pages`; `may_change` false for every `owner_only` setting, for the owner too) or `admin_users`. Also `list_unknown`, `page_unknown`. |
+| `computer_change_start` (POST) | computer | `page`, `key`, `value`, `reason` | `change` (the one-time ID), `qr` (SVG), `state` `waiting`, `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`, `reason` (as stored: Frappe may take markup out; show this one). The person's older waiting change is cancelled (`replaced`). Also `reason_needed`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `nothing_to_change`, `text_not_allowed` (hidden characters, or a line break in the reason; the joiners of Indian scripts are allowed in the reason, right after a virama), `signature_needed` (phone-key signatures are switched off: this way is closed), `qr_unavailable`, `in_progress`; `limit_reached` over 60 an hour. |
+| `computer_change_status` (GET) | the computer sign-in that started it | `change` | `state` (`waiting`, `done`, `cancelled`, `expired`), `because` (`saved`, `cancelled`, `replaced`, `not_me` or null), `expires_in_s`, `page`, `key`, `value`, `before`. Also `change_unknown`. |
+| `computer_change_cancel` (POST) | the same | `change` | as `computer_change_status`; one already closed stays as it was. Also `in_progress`. |
+| `computer_change` (GET) | phone | `change` | `change`, `page`, `key`, `label`, `default`, `range`, `before`, `value`, `reason`, `started_at`, `computer_signed_in_at` (both the site's time), `expires_in_s`. Also `change_gone` (used, cancelled, too old or unknown: one answer), `change_not_yours` (no values), `computer_signed_out`, `stale_decision`; `limit_reached` over 120 an hour. |
+| `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
+
+The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
+owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
+A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
+and change.
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 

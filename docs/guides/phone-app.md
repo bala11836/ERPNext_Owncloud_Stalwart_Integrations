@@ -95,6 +95,22 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shift and its margin; never a position or a route. Kept 45 days (`fence_keep_days`), then deleted. "I was at the site
   but missed my check-in" in HR sends an attendance request the approver decides with that day's times. Guide
   [site entry and exit times](fence-times.md); every text in [the texts](fence-times-texts.md).
+- **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
+  owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a
+  yes the phone downloads the face model once (Wi-Fi) and a sealed copy of the person's own confirmed face (never
+  anyone else's), kept in the app's no-backup folder. After the selfie it shows "✓ Looks like you" on a match and
+  nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
+  The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
+  "No, thanks", a tap on "Remove my face from this phone" (My attendance), when the sign-in ends by itself (the yes stays
+  for the same person's next sign-in), and after `days_without_contact_wipe` days without the server: the app looks at
+  each start and whenever it comes to the front, also locked or without signal. A removal the phone could not finish (a full phone) says so beside that
+  button and the next opening finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
+  from two models are never compared): first because nobody is registered with the new model yet, and after the person
+  is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
+  A person without face work keeps the plain check-in camera. The server sends the copy only
+  to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
+  record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
+  protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
@@ -107,6 +123,20 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
+- **Chat alerts** (P73; Chat is still a place of test builds only): the phone registers with the chat server when the
+  person opens Chat, and a message then shows "New message" or "New messages in 2 chats" with the normal sound, never a
+  name, a room or a text, also on the locked screen; nothing is shown while Chat itself is on the screen. A tap opens the
+  app (the fingerprint is asked if it is locked), then the room, if there is only one. The alert goes when Chat is opened
+  or everything was read on another device. Signed out, nothing is shown. Through Google go the room's and the message's
+  ID, the unread count and the time, no words and no names. If Google gives the phone a new address while chat is not
+  running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
+  gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
+  stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
+  says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
+  Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
+  after "Allow" (Android's pop-up does not switch on Autostart). Each once per install, never again by itself; the
+  buttons under Alerts and under This phone, "Background running", stay. Google Play may refuse the permission.
 - **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
   are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
 - **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
@@ -115,7 +145,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
-  off by default, that only the admin switches on.
+  off by default, that only the admin switches on. An open Chat or Mail page is hidden when the offline limit ends, also
+  when it ends just while the page asks for it (owner, 23 December 2026); in Mail, once a reading under way has ended. When the app comes back to the front, both
+  look at the limit again at once (owner, 24 December 2026).
 - **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
 - **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
   page wherever the app is live, 30 November 2026).
@@ -161,6 +193,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
+  P370): the question before the sign-out names what waits (not yet unsent chat messages): the outbox, a kept site
+  walk, a leave request kept as a draft, site entry and exit times, number-check messages and team marks refused for
+  good, also what cannot be read (past the offline hours only how many). While the outbox cannot be read, a line says
+  so on every screen; it is left as it is. A walk or the receiver's messages that cannot be read stay until the person
+  removes them after a question, or until this phone is no longer a receiver (the messages) or is signed out. One team
+  result that cannot be read never takes the others with it. After "account disabled" or "no access" work that cannot
+  be read is erased too, at the next unlock if the app is locked. A locked app is never taken for damaged work.
 - **The admin's start page** (MD, 22 December 2026; P338): "All admin jobs" under More, for the admin only, says what
   waits for this admin and leads to every admin job; it decides nothing and keeps nothing on the phone. "Needs you"
   counts access requests this admin must approve now (owner, 22 December 2026; the others stay on their page), site zones (from the Inbox's waiting list), attendance problems not done yet that this admin
@@ -231,9 +271,34 @@ For the first 3 months the release app sends the app team a report of its own st
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server
   asks (the older crash report, P150, is separate and still goes); the OK then sends what is kept. So a crash before a person's very first OK may go unreported. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team. Never other apps."
+  screen to the app team. Never other apps." For a person whose speed is recorded (P336, below; nobody yet) it says
+  "... to the app team, and once a day how fast it worked. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
   on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
+
+### How fast the app works (P336, step 1)
+
+While the owner's setting `speed_record` is yes for the person (Phone App Settings; the phone learns it at a start), the
+app records its own speed and sends it once a day (the owner and the MD, 22 December 2026).
+
+- **What a record holds:** for each server call its name, request ID, start, the times until its turn came, it was connected, sent,
+  answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
+  each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
+  only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
+- **Whose:** only after the person tapped OK on a notice that names it. Today's reports' notice does not yet, so nobody
+  is recorded (`Account.speedAllowed`); the owner and the MD decide the text and how it is asked. Another person signing
+  in deletes it unsent, and a sign-out or a wipe takes it with the reports. From the tap on "Sign out" on nothing more is
+  recorded or sent.
+- **Kept:** the records sealed with the reports' key, at most 1 MB; older than 7 days they are never sent and are deleted
+  when the app next starts or writes; the oldest go first, and the next batch says how many. A small file beside them is
+  not sealed: a keyed hash of the person, a day and a count.
+- **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
+  reports' own rules (a batch without an answer waits and goes again unchanged).
+- **Never in the way:** a call only hands its record over; a full queue or a fault of the recording loses records, never
+  a call. No timer, no wake-up, no new permission.
+- **In the code:** `Speed.kt`, core `SpeedRecord.kt`; the marks are set in `HttpTransport.kt`, the waits in
+  `OutboxStore.kt` and `SendJob.kt`. A team mark the background job sent has two records: the job's sending and the open
+  app's reading of the answer.
 
 ## 5. In the code
 
@@ -244,7 +309,7 @@ For the first 3 months the release app sends the app team a report of its own st
   (`app_home`, tested by `tests/test_app_home.py`).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
-  `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
+  `face_standing`, `face_addon_manifest`, `face_addon_file`, `own_face` (P349), `leave_apply`, `leave_cancel`, `my_leave`, the team tasks
   and Inbox calls, the notification and push calls. Answers and codes: `custom_hr/API.md`.
 - **Codes the app handles:** `no_access` (403), `account_disabled` (401, a disabled user, in the body and in the header `X-Unformat-Code`; the app wipes the faces it holds only on this code, never on a 401 without it), `sign_in_expired` (401), `refresh_reused` (401, P216: an old renewal token was used again after its newer pair; the sign-in was ended for safety, the person signs in again), `refresh_raced` (401, P216: another renewal of the same token won; ignored when the app's other request holds the new pair), `client_revoked` (401, P216: the app may not sign in now; nothing was ended, the app tries again later), `in_progress` (409), `request_id_used`,
   `limit_reached` (429), `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported`,
@@ -272,4 +337,4 @@ For the first 3 months the release app sends the app team a report of its own st
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334.

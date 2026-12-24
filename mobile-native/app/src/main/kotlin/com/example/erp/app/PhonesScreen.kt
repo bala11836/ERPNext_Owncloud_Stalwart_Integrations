@@ -122,7 +122,8 @@ class ServerAdminLists(
     fun computerChange(id: String): Listed<ComputerChange> {
         val reply = reader.call(ComputerChanges.READ, mapOf("change" to id), UUID.randomUUID().toString())
         ComputerChanges.problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)?.takeIf { com.example.erp.core.Recovery.retries(reply) }) }
-        return ComputerChanges.read(id, (reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
+        val fields = (reply as Reply.Answer).fields
+        return ComputerChanges.read(id, fields, ServerAttendance.nested(fields["default"]))?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
     }
 
     /** b113: the sites and the choices for a site (`setup_options`), read together. */

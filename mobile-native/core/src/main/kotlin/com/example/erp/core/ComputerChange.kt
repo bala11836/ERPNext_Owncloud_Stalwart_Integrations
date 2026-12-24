@@ -15,7 +15,8 @@ import java.time.LocalDateTime
  * | CC1 | the code              | `ERP-CHANGE:1:` and the 22 characters of 128 random bits | another version, a sign-in code, a web address, too   |
  * |     |                       |                                                          | short or long, anything before or after: null         |
  * | CC2 | the server has it     | a contract in [CONTRACTS], or one this app does not know | a known contract without it, or none: no row in More  |
- * | CC3 | the change read       | every field; an empty value is said as its default       | a field missing, no time, another ID: null            |
+ * | CC3 | the change read       | every field; an empty value is said as its default, a    | a field missing, no time, another ID: null            |
+ * |     |                       | default of several items as in the settings list         |                                                       |
  * | CC4 | what is signed        | page, key, value, before, reason, computer_request as    | (`request_id` joins them once signed)                 |
  * |     |                       | read, not trimmed or joined                              |                                                       |
  * | CC5 | a refusal             | the agreed sentence of its code, else the app's for a    | an unknown code: the server's own sentence            |
@@ -29,9 +30,9 @@ import java.time.LocalDateTime
  * | CC9 | when it was started   | both times; the sign-in of another day with its date     |                                                       |
  */
 
-/** The change as the server holds it: [setting] with the value before, [value] the new one, both exactly as sent. */
+/** The change as the server holds it: [setting] with the value before, [value] the new one, both exactly as sent; [expiresInS]: how long its code still works. */
 data class ComputerChange(
-    val id: String, val setting: AdminSetting, val value: String, val reason: String, val startedAt: LocalDateTime, val signedInAt: LocalDateTime,
+    val id: String, val setting: AdminSetting, val value: String, val reason: String, val startedAt: LocalDateTime, val signedInAt: LocalDateTime, val expiresInS: Long,
 ) {
     /** One value as it stands, line by line: two different values never read the same. Empty: what applies then. */
     fun words(text: String): String = text.ifBlank { AdminPhone.valueWords(setting, "") }
@@ -82,18 +83,19 @@ object ComputerChanges {
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 
-    /** CC3: `computer_change`'s answer for [id]; null when it cannot be read whole. */
-    fun read(id: String, fields: Map<String, String?>): ComputerChange? {
+    /** CC3: `computer_change`'s answer for [id]; null when it cannot be read whole. [default]: its `default`, a list as a list. */
+    fun read(id: String, fields: Map<String, String?>, default: Any? = fields["default"]): ComputerChange? {
         fun text(key: String) = fields[key]?.takeIf { it.isNotBlank() }
         if (fields["change"] != id) return null
         return ComputerChange(
             id,
             AdminSetting(
                 page = text("page") ?: return null, key = text("key") ?: return null, label = text("label") ?: return null,
-                value = fields["before"] ?: return null, default = fields["default"].orEmpty(), range = text("range"), ownerOnly = false, mayChange = true, list = false,
+                value = fields["before"] ?: return null, default = AdminPhone.shown(default) as? String ?: return null, range = text("range"), ownerOnly = false, mayChange = true, list = false,
             ),
             value = fields["value"] ?: return null, reason = text("reason") ?: return null,
             startedAt = Attendance.time(fields["started_at"]) ?: return null, signedInAt = Attendance.time(fields["computer_signed_in_at"]) ?: return null,
+            expiresInS = fields["expires_in_s"]?.toLongOrNull() ?: return null,
         )
     }
 

@@ -102,6 +102,8 @@ internal fun ChangePage(
      * words and sends the same request again by itself (same ID, same signature, no new question). null: "Try again".
      */
     askAgain: String? = null,
+    /** With [askAgain]: false once it no longer asks by itself (the time is over); then "Try again" sends the same request. */
+    asksItself: () -> Boolean = { true },
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -115,6 +117,7 @@ internal fun ChangePage(
     var partly by remember { mutableStateOf<AdminChange?>(null) }
     var lines by remember { mutableStateOf<List<BlockLine>>(emptyList()) }
     var sentId by remember { mutableStateOf<String?>(null) }
+    var timeOver by remember { mutableStateOf(false) }
     // Said beside a "Partly done" that still stands: a second try the fingerprint did not sign.
     var notSigned by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
@@ -213,8 +216,9 @@ internal fun ChangePage(
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 if (askAgain == null) MainButton("Try again", { send(again) })
+                else if (timeOver) SmallAction("Try again", { send(again, SIGNED) })
                 else {
-                    AutoRecover(true) { send(again, SIGNED) }
+                    AutoRecover(true) { if (asksItself()) send(again, SIGNED) else timeOver = true }
                     QuietRetry { send(again, SIGNED) }
                 }
             }

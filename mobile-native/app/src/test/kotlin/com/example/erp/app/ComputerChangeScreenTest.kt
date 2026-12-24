@@ -77,15 +77,21 @@ class ComputerChangeScreenTest {
     private val answers = ConcurrentLinkedQueue<Reply>()
     private val asked = CopyOnWriteArrayList<String>()
     private var left = 0
+    private var onScreen by mutableStateOf(true)
+    private val decisions = Decisions()
+    private val headers = CopyOnWriteArrayList<String?>()
     private var sessions = 0
     private var view: android.view.View? = null
 
     private val server = ServerAdminLists(
-        Transport { method, args, _ -> assertEquals(ComputerChanges.READ, method); reads += args; read },
-        Transport { method, args, id -> sent += Sent(method, args, id); answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "value" to args["value"])) },
+        Transport { method, args, _ -> assertEquals(ComputerChanges.READ, method); reads += args; ticking(read) },
+        Transport { method, args, id -> sent += Sent(method, args, id); headers += decisions.header(method, id, SignedDecision.body(args), "me@example.com", 0, null); answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "value" to args["value"])) },
         Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" },
     )
     private var sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> asked += what; done(true, null) }
+
+    /** The code's time runs: every reading has some seconds less. */
+    private fun ticking(reply: Reply) = if (reply is Reply.Answer && "expires_in_s" in reply.fields) reply.copy(fields = reply.fields + ("expires_in_s" to "${281 - reads.size}")) else reply
 
     private fun reset() {
         AdminListIds.clear()
@@ -107,7 +113,7 @@ class ComputerChangeScreenTest {
         compose.setContent {
             view = LocalView.current
             ErpTheme(palette) {
-                ComputerChangeScreen(server, { what, done -> sign(what, done) }, onLeave = { left++ }, onSessions = if (withSessions) ({ sessions++ }) else null) { onRead ->
+                if (onScreen) ComputerChangeScreen(server, { what, done -> sign(what, done) }, onLeave = { left++ }, onSessions = if (withSessions) ({ sessions++ }) else null) { onRead ->
                     Column {
                         Text("Pretend camera")
                         OutlineButton("Read the change", { onRead(CODE) })
@@ -128,6 +134,11 @@ class ComputerChangeScreenTest {
     private fun shown(text: String) {
         waitFor(text)
         compose.onAllNodesWithText(text, substring = true)[0].also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
+    }
+    /** The next automatic try, once the last one is over on the page too. */
+    private fun nextTry() {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Sending. Wait for the answer.").fetchSemanticsNodes().isEmpty() }
+        passNow()
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
     private fun scan() { tap("Read the change"); waitFor(ComputerChanges.QUESTION) }
@@ -263,13 +274,81 @@ class ComputerChangeScreenTest {
         absent("Confirm with fingerprint")
         absent("Not me")
         for (times in 2..3) {
-            passNow()
+            nextTry()
             compose.waitUntil(WAIT_MS) { saves().size == times && !AdminListIds.sending }
         }
         shown("Saved. ")
         assertEquals("one fingerprint", 1, asked.size)
         assertEquals("one request ID", 1, saves().map { it.id }.toSet().size)
         assertEquals("the same fields", 1, saves().map { it.args }.toSet().size)
+    }
+
+    /** Left without an answer and scanned again: a new request with its own fingerprint, never the first one's signature. */
+    @Test
+    fun theSameCodeScannedAgainIsANewRequest() {
+        val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        sign = { what, done ->
+            asked += what
+            decisions.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), what)
+            done(true, null)
+        }
+        answers += Reply.NoConnection("lost", sent = false)
+        answers += Reply.NoConnection("lost", sent = false)
+        open()
+        scan()
+        tap("Confirm with fingerprint")
+        shown("No answer yet.")
+        nextTry()
+        compose.waitUntil(WAIT_MS) { saves().size == 2 && !AdminListIds.sending }
+        assertEquals("the open page: one ID and one signature", 1 to 1, saves().map { it.id }.toSet().size to headers.toSet().size)
+        assertEquals("the first signature is used up", null, decisions.armedFor())
+        onScreen = false
+        compose.waitUntil(WAIT_MS) { AdminListIds.isEmpty() }
+        onScreen = true
+        scan()
+        tap("Confirm with fingerprint")
+        shown("Saved. ")
+        assertEquals("one new fingerprint", 2, asked.size)
+        assertEquals(3, saves().size)
+        assertFalse("a new request ID", saves()[2].id == saves()[0].id)
+        assertTrue("signed anew", headers[2] != null && headers[2] != headers[0])
+    }
+
+    /** The code's time is over and no answer came: it no longer asks by itself; the person still can, with the same request. */
+    @Test
+    fun afterTheCodesTimeItNoLongerAsksByItself() {
+        repeat(2) { answers += Reply.NoConnection("lost", sent = true) }
+        open()
+        scan()
+        tap("Confirm with fingerprint")
+        shown("No answer yet.")
+        nextTry()
+        compose.waitUntil(WAIT_MS) { saves().size == 2 && !AdminListIds.sending }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Sending. Wait for the answer.").fetchSemanticsNodes().isEmpty() }
+        val over = Recover.clock() + 280_000
+        Recover.clock = { over }
+        nextTry()
+        shown("Try again")
+        shown("No answer yet.")
+        nextTry()
+        compose.waitForIdle()
+        assertEquals("nothing more by itself", 2, saves().size)
+        tap("Try again")
+        shown("Saved. ")
+        assertEquals("the same request", 1, saves().map { it.id }.toSet().size)
+        assertEquals("one fingerprint", 1, asked.size)
+    }
+
+    @Test
+    fun aDefaultOfSeveralItemsIsReadable() {
+        read = Reply.Answer(200, fields = shownChange + mapOf("key" to "modules", "label" to "Modules shown in the app", "default" to """["tasks","my_day"]""", "before" to "tasks", "value" to ""))
+        open()
+        scan()
+        shown("Default (tasks, my_day)")
+        absent("[")
+        tap("Confirm with fingerprint")
+        shown("Saved. Modules shown in the app: tasks -> Default (tasks, my_day).")
+        assertEquals("", saves().single().args["value"])
     }
 
     /** It first arrives after its time: the server refuses it, and its own sentence is shown, not an approval's. */
@@ -281,7 +360,7 @@ class ComputerChangeScreenTest {
         scan()
         tap("Confirm with fingerprint")
         shown("No answer yet.")
-        passNow()
+        nextTry()
         shown("This was approved some time ago. Open it again and decide again.")
         shown("Scan a new code")
         assertTrue("its request ID is not used again", AdminListIds.isEmpty())
@@ -309,7 +388,7 @@ class ComputerChangeScreenTest {
         tap("Not me")
         shown("No answer yet. The app asks again by itself.")
         absent("End all other sign-ins")
-        passNow()
+        nextTry()
         shown("Stopped. Nothing was changed.")
         assertEquals(2, sent.size)
         assertEquals("one request ID", 1, sent.map { it.id }.toSet().size)

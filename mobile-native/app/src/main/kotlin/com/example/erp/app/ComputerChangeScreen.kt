@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,7 +33,7 @@ private fun Listed<ComputerChange>.trouble() = NoChange(if (offline) ComputerCha
 /**
  * P364 (rules in core ComputerChanges): the admin's settings change started on a computer. Scan its QR code ([reader]
  * takes no other code), read what it changes, then the fingerprint, or "Not me". Only the row in the admin's area leads
- * here: no link, alert or other app. No screenshot in any build, the camera's page too; nothing is kept on the phone.
+ * here: no link, alert or other app. No screenshot by the phone, the camera's page too; nothing is kept on the phone.
  *
  * @param onSessions the page "Sign out other devices" with its "End all other sign-ins"; null: this person has it not.
  */
@@ -93,6 +94,11 @@ private fun NoMore(words: String, onScan: () -> Unit) {
 private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerChange, onLeave: () -> Unit, onNotMe: () -> Unit, onEnded: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var looking by remember { mutableStateOf(false) }
+    // One request ID for one scan: the open page repeats with it; the same code scanned again starts new, so a new
+    // fingerprint never goes with the old signature.
+    val key = "computer\n${change.id}"
+    DisposableEffect(key) { onDispose { AdminListIds.forget(key) } }
+    val until = remember { Recover.clock() + change.expiresInS * 1000 }
     // Read once more before the fingerprint: without signal, or once the change is gone, nothing is signed at all.
     val lookThenSign: Sign = { what, done ->
         looking = true
@@ -101,7 +107,7 @@ private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerCh
             looking = false
             val trouble = now.trouble()
             when {
-                now.value == change -> sign(what, done)
+                now.value?.copy(expiresInS = change.expiresInS) == change -> sign(what, done)
                 now.value != null -> onEnded(AdminPhone.refusal("stale_decision").orEmpty())
                 trouble.auto -> done(false, trouble.words)
                 else -> onEnded(trouble.words)
@@ -112,7 +118,7 @@ private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerCh
         server, lookThenSign, ComputerChanges.QUESTION, held = false, onBack = onLeave, onFresh = onLeave,
         result = { AdminPhone.settingResult(change.setting, change.value, it, change.value) },
         refusal = { code, said -> ComputerChanges.refusal(code, said) ?: said }, doneLabel = "Back",
-        onRefused = { _, words -> onEnded(words); true }, askAgain = ComputerChanges.NO_ANSWER_YET,
+        onRefused = { _, words -> onEnded(words); true }, askAgain = ComputerChanges.NO_ANSWER_YET, asksItself = { Recover.clock() < until },
     ) { submit ->
         WholeWords(change.setting.label, MaterialTheme.typography.titleLarge, Look.Ink)
         NowAndAfter(change.words(change.setting.value), change.words(change.value))
@@ -121,7 +127,7 @@ private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerCh
         if (looking) Status(StatusKind.WAIT, "Reading the settings.")
         else {
             MainButton(ComputerChanges.CONFIRM, {
-                submit(AdminChange("computer\n${change.id}", AdminPhone.SETTING_SET, "Change a setting", change.args, "Change ${AdminPhone.change(change.setting, change.value)}. Reason: ${change.reason}"), null)
+                submit(AdminChange(key, AdminPhone.SETTING_SET, "Change a setting", change.args, "Change ${AdminPhone.change(change.setting, change.value)}. Reason: ${change.reason}"), null)
             })
             OutlineButton(ComputerChanges.NOT_ME, onNotMe)
         }

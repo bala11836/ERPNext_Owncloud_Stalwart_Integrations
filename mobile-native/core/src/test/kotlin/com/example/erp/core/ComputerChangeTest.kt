@@ -50,13 +50,16 @@ class ComputerChangeTest {
     fun cc3TheChangeRead() {
         assertEquals("Late after (minutes)", change.setting.label)
         assertEquals("15" to "20", change.words(change.setting.value) to change.words(change.value))
-        for (needed in listOf("page", "key", "label", "before", "value", "reason", "started_at", "computer_signed_in_at")) assertNull(needed, ComputerChanges.read(id, answer(needed to null)))
+        for (needed in listOf("page", "key", "label", "before", "value", "reason", "started_at", "computer_signed_in_at", "expires_in_s")) assertNull(needed, ComputerChanges.read(id, answer(needed to null)))
         assertNull("another change's answer", ComputerChanges.read(id, answer("change" to "ZZZ")))
         assertNull(ComputerChanges.read(id, answer("started_at" to "10:42")))
         assertNotNull("no range, no default: nothing is made up", ComputerChanges.read(id, answer("range" to null, "default" to null)))
         val emptied = ComputerChanges.read(id, answer("before" to "", "value" to ""))!!
         assertEquals("Default (10)", emptied.words(emptied.value))
         assertEquals("Not set", ComputerChanges.read(id, answer("value" to "", "default" to ""))!!.words(""))
+        // A default of several items (the server sends a list), said as in the settings list; never as the raw list.
+        assertEquals("Default (tasks, my_day)", ComputerChanges.read(id, answer("value" to "", "default" to """["tasks", "my_day"]"""), listOf("tasks", "my_day"))!!.words(""))
+        assertNull(ComputerChanges.read(id, answer(), mapOf("a" to 1)))
         // Two values that differ only by a line break never read the same.
         assertEquals("a\nb", change.words("a\nb"))
         assertEquals("a, b", change.words("a, b"))

@@ -301,7 +301,7 @@ object AdminPhone {
     fun pageTitle(page: String): String = PAGE_TITLES[page] ?: page.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
     /** A value as text: a list one item per line; null nothing. [BAD] for a map. */
-    private fun shown(value: Any?): Any? = when (value) {
+    internal fun shown(value: Any?): Any? = when (value) {
         null -> ""
         is String -> value
         is Boolean -> if (value) "1" else "0"

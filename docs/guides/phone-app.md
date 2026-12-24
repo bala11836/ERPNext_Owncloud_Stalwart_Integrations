@@ -21,7 +21,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 2. **The release key** ([app signing](../sop/app-signing.md), P228): the owner makes it once and keeps it in their
    password manager; its SHA-256 goes, before the pilot, into production's attestation setting and `assetlinks.json`
    in the same deploy. Release builds come from the private repository's build from `main`; the owner signs them on
-   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only.
+   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only; one of them is the phone
+  test's release build (P387): built like the real app, with TEST in its name and on its icon and the test certificate.
 3. **The minimum version** (`mobile_minimum_app_version`), raised when a release needs it.
 4. **Phones that mark attendance:** [field phones](../sop/field-phones.md).
 5. **The test site:** the test client, made-up accounts per role and the debug key's fingerprint (private

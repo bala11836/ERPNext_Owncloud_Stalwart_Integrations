@@ -1616,11 +1616,19 @@ Decided by Claude under the project rule "decide tooling yourself":
   `MAJOR*10000 + MINOR*100 + PATCH` (1.0.0 = 10000), never reused, never lowered; a way back is a new, higher number
   with the old code. Every build that is not a production release says `-test` after it (`1.0.0-test`): test builds
   always, a release built without `-PerpProduction=true` as well. A file whose version ends in `-test` is never
-  published. `checkReleaseContents` checks that name and number agree.
+  published; nor is one that says `-test.<number>`. `checkReleaseContents` checks that name and number agree.
   A test build may carry its own number (owner, 21 Dec 2026): `-PerpVersionCode=<digits, above 10000>` (the caller
   computes 100000000 + minutes since 1 Jan 2026 UTC) gives a debug build that `versionCode` and the name
   `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
-  test builds only. A release never reads it.
+  test builds only. A production release never reads it.
+- **The phone test's release build** (P387; the owner, 24 Dec 2026): a release built with `-PerpVersionCode` and without
+  `-PerpProduction=true` is the real build (R8, not debuggable, no test material) for the phones of a test. It carries that
+  number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It is
+  signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
+  release key, which only the key holder has, and `checkSignedApk` refuses every file whose version says `-test`.
+- **A test build with its own number** (debug or release) that has a server stops when a sign-in, chat, mail or alert setting
+  is empty (`testBuildProblem`; the message names the settings, never a value): one was handed out without the chat and mail
+  settings, and neither page could open. `checkProductionGuard` tries it with each of them empty.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
@@ -1636,7 +1644,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
   `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>` (RC13): the SDK's
   `apksigner verify --print-certs` accepts it and its only signer certificate has the release key's SHA-256 (given
-  privately, never in the repository and never printed); its version (read with `aapt2`) has no `-test`; it is the
+  privately, never in the repository and never printed); its version (read with `aapt2`) has no `-test` in it; it is the
   frozen unsigned file apart from the signature (every entry by the SHA-256 of its bytes); no test material, the
   notices, 16 KB pages. `checkReleaseContents` tries these on every build: a forged copy that keeps an entry's old CRC
   is caught, apksigner refuses the unsigned file, aapt2 reads its version. If the release key is ever rotated, give the new key's

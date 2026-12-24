@@ -773,7 +773,7 @@ tasks.register("checkReleaseContents") {
         val name = versionName.get()
         val parts = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{1,2})""" + if (productionBuild) "" else Regex.escape(suffix)).matchEntire(name)?.groupValues?.drop(1)?.map(String::toInt)
             ?: error("The release version $name is not MAJOR.MINOR.PATCH" + if (productionBuild) "" else " followed by $suffix")
-        check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2]))) { "versionCode ${versionCode.get()} is not MAJOR*10000 + MINOR*100 + PATCH of $name" }
+        check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2]))) { "versionCode ${versionCode.get()} is not " + (testNumber?.toString() ?: "MAJOR*10000 + MINOR*100 + PATCH of $name") }
         // The merged manifest: what the phone sees, libraries' parts included.
         // The Android XML namespace (a name, not an address; written in two parts so no host appears in the source).
         val android = "http" + "://schemas.android.com/apk/res/android"

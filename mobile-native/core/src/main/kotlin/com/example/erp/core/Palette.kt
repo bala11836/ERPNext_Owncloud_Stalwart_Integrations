@@ -116,6 +116,30 @@ data class MapLook(
     }
 }
 
+/**
+ * The face capture screen's own colours. They follow the camera, not the look: the rear camera gets a dark, calm ground,
+ * the front camera a light one that also lights the face, and in the dark the screen itself is the lamp (white). So the
+ * same pairs show in the day, night and Outdoor looks, and each is held to Outdoor's 10:1 in LookTest.
+ */
+object CameraLook {
+    /** The rear camera's ground, and its panel under the round window. */
+    const val DARK_GROUND = 0x0E1512L
+    const val INK_ON_DARK = 0xFFFFFFL
+    const val MUTED_ON_DARK = 0xDDDDDDL
+
+    /** The front camera's ground; the panel on it, and the lamp, are white. */
+    const val LIGHT_GROUND = 0xF4F7F5L
+    const val LIGHT_PANEL = 0xFFFFFFL
+    const val INK_ON_LIGHT = 0x000000L
+
+    /** Was Android's DarkGray (#444444, 9.7:1 on white): under Outdoor's 10:1. */
+    const val MUTED_ON_LIGHT = 0x3A3A3AL
+
+    /** The guide's hint mark (sun, hand, cross) on the dark ground, and on the light ground and the lamp. */
+    const val HINT_ON_DARK = 0xD97706L
+    const val HINT_ON_LIGHT = 0x4D2200L
+}
+
 object Contrast {
     private fun channel(value: Long): Double {
         val c = value / 255.0

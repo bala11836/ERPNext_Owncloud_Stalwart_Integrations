@@ -1,5 +1,7 @@
 package com.example.erp.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,12 +43,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.erp.core.Attendance
 import com.example.erp.core.Drawing
 import com.example.erp.core.DrawnFence
 import com.example.erp.core.FenceShape
 import com.example.erp.core.Format
+import com.example.erp.core.NoPlace
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.Presence
 import com.example.erp.core.Reply
@@ -53,9 +61,12 @@ import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -72,13 +83,13 @@ interface FenceMap {
     fun ready(context: android.content.Context): Boolean
 
     /**
-     * [site]'s map over [modifier], its [photo] or its buildings drawn, around [start] when it lies on it; [drawing] and its extra-room band [margin] on it,
-     * its line dashed red while [wrong], corner [picked] ringed.
+     * [site]'s map over [modifier], its [photo] or its buildings drawn, opened where [DrawnFence.opensAt] says, the phone's place [here] on it with the ring of its accuracy; [drawing] and its extra-room band [margin] on it,
+     * its line dashed red while [wrong], corner [picked] ringed. "Where am I" is always there: it goes to [here] and calls [onWhere].
      */
     @Composable
     fun Show(
-        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-        onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
+        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+        onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
     )
 }
 
@@ -338,7 +349,6 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val run = remember(site) { DrawRun(server, scope, site) }
     val maps = server.siteMaps
     val mapReady = remember(map) { map != null && maps != null && map.ready(context) }
-    var start by remember { mutableStateOf<FenceShape.Corner?>(null) }
     var got by remember(site) { mutableStateOf<SiteMapGot?>(null) }
     var opening by remember { mutableStateOf(false) }
     val openMap: () -> Unit = {
@@ -365,8 +375,6 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     LaunchedEffect(mapReady) {
         if (!mapReady) return@LaunchedEffect
         run.read()
-        // The map opens where the phone is when that lies on the site's map; else on the site.
-        place.read { read -> (read as? PlaceRead.Fix)?.takeIf { !it.mock }?.let { start = FenceShape.Corner(it.latitude, it.longitude) } }
     }
     LaunchedEffect(run.check) { if (run.check == DrawRun.Check.READY && got == null) openMap() }
     val title = "Draw a new zone: $label"
@@ -379,7 +387,11 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             onBack()
         }
     }
-    if (!mapReady || run.check != DrawRun.Check.READY || ready == null || run.done != null) {
+    val drawingNow = mapReady && run.check == DrawRun.Check.READY && ready != null && run.done == null
+    var asks by remember { mutableIntStateOf(0) }
+    var askedWhere by remember { mutableStateOf(false) }
+    val found = rememberHere(place, drawingNow, asks)
+    if (!drawingNow || ready == null) {
         AdminPage(leave, title, test = TestPage.DRAW_FENCE) { DrawSteps(run, mapReady, got, mayDecide, activity, onWalk, onBack, null) }
         return
     }
@@ -390,7 +402,11 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     var photo by remember(ready) { mutableStateOf(ready.shapes?.buildings == null) }
     val mapView: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
-            map!!.Show(Modifier.fillMaxSize(), ready, photo, start, run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick)
+            map!!.Show(Modifier.fillMaxSize(), ready, photo, DrawnFence.here(found), run.drawing, margin, run.problem != null, run.picked, run::tap, run::move, run::pick) {
+                askedWhere = true
+                // Only a refused location waits for the person; everything else is read again by itself.
+                if ((found as? PlaceRead.Missing)?.why == NoPlace.PERMISSION_REFUSED) asks++
+            }
             // M2: the site (and the photo's date, while the photo is shown) at the top, the credit at the bottom, always
             // on solid panels. One line at the usual text sizes, and never under the map's buttons at the right.
             MapPanel(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp, end = MAP_BUTTONS)) {
@@ -398,6 +414,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                     Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (photo) ready.map.photoDay?.let { Text("Photo from ${Format.date(it)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Look.Ink) }
                 }
+                DrawnFence.hereLine(ready.map, found, askedWhere)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Look.Ink) }
                 if (ready.fromCopy) Text("No signal: the map saved on this phone.", style = MaterialTheme.typography.bodySmall, color = Look.Ink)
             }
             MapPanel(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = MAP_BUTTONS, bottom = 12.dp)) {
@@ -436,6 +453,43 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
         }
     }
 }
+
+/**
+ * The phone's place, read again [HERE_GAP_MS] after each answer while [active] and the app is in front: nothing is asked
+ * once the page closed or the app went to the background (a question already with the phone ends by itself within its 20 s,
+ * its answer unused), and nothing is kept or sent. A refused permission is not asked for again by itself, only when [asks]
+ * goes up (the person's tap) or once it was allowed in the phone's settings.
+ */
+@Composable
+private fun rememberHere(reader: PlaceReader, active: Boolean, asks: Int): PlaceRead? {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var found by remember { mutableStateOf<PlaceRead?>(null) }
+    var refusedAt by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(reader, active, asks, lifecycle) {
+        if (!active) return@LaunchedEffect
+        // STARTED, not RESUMED: the phone's own permission question only pauses the app.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (refusedAt == asks && !allowed) return@repeatOnLifecycle
+            // Back from the background: the place from before is not shown as if it were now.
+            found = null
+            while (true) {
+                val got = suspendCancellableCoroutine { going -> reader.read { if (going.isActive) going.resume(it) } }
+                found = got
+                if ((got as? PlaceRead.Missing)?.why == NoPlace.PERMISSION_REFUSED) {
+                    refusedAt = asks
+                    break
+                }
+                delay(HERE_GAP_MS)
+            }
+        }
+    }
+    return found
+}
+
+/** The wait between two readings of the phone's place while the map is open. */
+internal const val HERE_GAP_MS = 2_000L
 
 /** The strip at the map's right edge that its 52 dp buttons take, with 12 dp on each side: no panel goes there. */
 private val MAP_BUTTONS = 76.dp

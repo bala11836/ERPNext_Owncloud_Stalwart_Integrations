@@ -8,6 +8,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -31,9 +36,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.core.Drawing
 import com.example.erp.core.DrawnFence
 import com.example.erp.core.FenceShape
+import com.example.erp.core.NoPlace
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.PlaceRead
@@ -155,7 +165,23 @@ class DrawFenceScreenTest {
         drawnLock = wipeLock,
     )
 
-    private val place = PlaceReader { done -> done(PlaceRead.Fix(LAT, LON, 5.0, LocalDateTime.of(2026, 12, 19, 10, 0), false)) }
+    private fun fix(latitude: Double = LAT, accuracy: Double = 5.0, mock: Boolean = false) = PlaceRead.Fix(latitude, LON, accuracy, LocalDateTime.of(2026, 12, 19, 10, 0), mock)
+
+    /** What the phone answers now, and how often it was asked. */
+    @Volatile
+    private var phoneSays: PlaceRead = fix()
+
+    @Volatile
+    private var placeReads = 0
+    private val place = PlaceReader { done -> placeReads++; done(phoneSays) }
+
+    /** The app in front, or in the background. */
+    private val app = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+    }
+
+    /** Whether the page is open; its own ways out close it. */
+    private var pageOpen by mutableStateOf(true)
 
     /** The stand-in map: one button per place to tap, one that moves corner 1, one that taps corner 2 (taken away). */
     private class StandIn(private val taps: List<Pair<Double, Double>>) : FenceMap {
@@ -163,11 +189,12 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
             Column(modifier.verticalScroll(rememberScrollState())) {
-                Text("Map around ${start?.latitude}")
+                Text("The phone at ${here?.latitude}")
+                MainButton("Where am I", onWhere)
                 Text(if (photo) "The photo is shown" else "The blocks are shown")
                 taps.forEachIndexed { i, (lat, lon) -> MainButton("Map place ${i + 1}", { onTap(lat, lon) }) }
                 MainButton("Drag corner 1", { onMove(0, LAT - 0.0002, LON) })
@@ -193,7 +220,12 @@ class DrawFenceScreenTest {
     }
 
     private fun show(map: FenceMap?, palette: Palette = Palettes.LIGHT, mayDecide: Boolean = false) = compose.setContent {
-        ErpTheme(palette) { DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = mayDecide, map = map, onWalk = { walked++ }, onBack = {}) }
+        ErpTheme(palette) {
+            LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+            if (pageOpen) CompositionLocalProvider(LocalLifecycleOwner provides app) {
+                DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = mayDecide, map = map, onWalk = { walked++; pageOpen = false }, onBack = { pageOpen = false })
+            } else Text("The page is closed")
+        }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -221,7 +253,7 @@ class DrawFenceScreenTest {
     private fun drawAndClose(places: List<Pair<Double, Double>> = square) {
         show(StandIn(places))
         shown(DRAW_HOW)
-        shown("Map around $LAT")
+        shown("The phone at $LAT")
         for (i in places.indices) tap("Map place ${i + 1}")
         shown("Corners: ${places.size}")
         tap("Close the shape")
@@ -572,8 +604,8 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) = Box(modifier.testTag("map").clickable { onTap(LAT, LON) })
     }
 
@@ -715,6 +747,82 @@ class DrawFenceScreenTest {
         show(StandIn(square))
         tap("Remove the saved map from this phone")
         compose.waitUntil(WAIT_MS) { "remove SITE-A" in mapCalls }
+    }
+
+    private fun gone(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
+
+    /** The page's clock goes on: the time of several readings. */
+    private fun laterOn() = compose.mainClock.advanceTimeBy(4 * HERE_GAP_MS).also { compose.waitForIdle() }
+
+    @Test
+    fun locationOffIsSaidAndThePlaceComesByItself() {
+        phoneSays = PlaceRead.Missing(NoPlace.LOCATION_OFF)
+        show(StandIn(square))
+        shown("The phone at null")
+        shown("No location: the phone's location is switched off. It is read by itself once location is switched on.")
+        shown("Where am I")
+        phoneSays = fix()
+        waitFor("The phone at $LAT")
+        gone("No location")
+        phoneSays = fix(LAT + 0.001)
+        waitFor("The phone at ${LAT + 0.001}")
+    }
+
+    @Test
+    fun aMadeUpPlaceNeverCounts() {
+        phoneSays = fix(mock = true)
+        show(StandIn(square))
+        shown("This place comes from an app that makes up places, so it is not used.")
+        shown("The phone at null")
+    }
+
+    @Test
+    fun aPlaceOutsideTheMapIsSaidWhenAsked() {
+        phoneSays = fix(LAT + 1)
+        show(StandIn(square))
+        waitFor("The phone at ${LAT + 1}")
+        assertEquals(0, compose.onAllNodesWithText(DrawnFence.HERE_OFF_MAP).fetchSemanticsNodes().size)
+        tap("Where am I")
+        shown(DrawnFence.HERE_OFF_MAP)
+        phoneSays = fix()
+        gone(DrawnFence.HERE_OFF_MAP)
+    }
+
+    /** A refusal is the person's to change: asked again by a tap only, never by itself, also not after the background. */
+    @Test
+    fun aRefusedLocationIsAskedAgainOnlyByATap() {
+        phoneSays = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED)
+        show(StandIn(square))
+        shown("No location: the app is not allowed to read it. Allow it for this app in the phone's settings.")
+        laterOn()
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+        laterOn()
+        assertEquals(1, placeReads)
+        phoneSays = fix()
+        tap("Where am I")
+        shown("The phone at $LAT")
+    }
+
+    @Test
+    fun thePlaceIsReadOnlyWhileThePageIsOpenAndInFront() {
+        show(StandIn(square))
+        waitFor("The phone at $LAT")
+        val first = placeReads
+        laterOn()
+        assertTrue("read again by itself", placeReads > first)
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.waitForIdle()
+        val inBackground = placeReads
+        laterOn()
+        assertEquals("nothing in the background", inBackground, placeReads)
+        compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.waitUntil(WAIT_MS) { placeReads > inBackground }
+        compose.runOnIdle { pageOpen = false }
+        compose.waitForIdle()
+        val closed = placeReads
+        laterOn()
+        assertEquals("nothing once the page closed", closed, placeReads)
     }
 
     private fun look(palette: Palette) {

@@ -307,6 +307,43 @@ class DrawnFenceTest {
         ) assertEquals("shown whole", other, DrawnFence.shortCredit(other))
     }
 
+    private val at = java.time.LocalDateTime.of(2026, 12, 24, 10, 0)
+
+    @Test
+    fun f20ThePhonesPlaceOnTheMap() {
+        val map = DrawnFence.siteMap(mapFields)!!
+        val middle = FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
+        fun fix(accuracy: Double, mock: Boolean = false, lat: Double = middle.latitude) = PlaceRead.Fix(lat, middle.longitude, accuracy, at, mock)
+        assertEquals(fix(5.0), DrawnFence.here(fix(5.0)))
+        for (none in listOf(null, PlaceRead.Missing(NoPlace.LOCATION_OFF), fix(5.0, mock = true), fix(100_000.0))) assertNull("$none", DrawnFence.here(none))
+        assertNull(DrawnFence.hereLine(map, null, asked = false))
+        assertEquals("Finding your location…", DrawnFence.hereLine(map, null, asked = true))
+        for (asked in listOf(true, false)) {
+            fun line(place: PlaceRead) = DrawnFence.hereLine(map, place, asked)
+            assertNull(line(fix(5.0)))
+            assertEquals("No location: the phone's location is switched off. It is read by itself once location is switched on.", line(PlaceRead.Missing(NoPlace.LOCATION_OFF)))
+            assertEquals("No location: the app is not allowed to read it. Allow it for this app in the phone's settings.", line(PlaceRead.Missing(NoPlace.PERMISSION_REFUSED)))
+            assertEquals("No location yet. Go outside or near a window, then try again.", line(PlaceRead.Missing(NoPlace.NO_FIX)))
+            assertEquals("No location yet. Go outside or near a window, then try again.", line(fix(100_000.0)))
+            assertEquals("Location not exact enough (about 80 m). Go outside or near a window.", line(fix(80.4)))
+            assertEquals("This place comes from an app that makes up places, so it is not used.", line(fix(5.0, mock = true)))
+        }
+        assertEquals("You are outside this map.", DrawnFence.hereLine(map, fix(5.0, lat = map.north + 1), asked = true))
+        assertNull("said only when asked", DrawnFence.hereLine(map, fix(5.0, lat = map.north + 1), asked = false))
+        // The ring around the dot: every corner at the accuracy's distance.
+        for (c in FenceShape.circle(middle, 80.0)) assertEquals(80.0, Attendance.distanceM(middle.latitude, middle.longitude, c.latitude, c.longitude), 0.1)
+    }
+
+    @Test
+    fun f21WhereTheMapOpens() {
+        val map = DrawnFence.siteMap(mapFields)!!
+        val middle = FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
+        val here = PlaceRead.Fix(map.south, map.west, 5.0, at)
+        assertEquals(FenceShape.Corner(map.south, map.west), DrawnFence.opensAt(map, here))
+        assertEquals("outside the map", middle, DrawnFence.opensAt(map, here.copy(latitude = map.south - 0.001)))
+        assertEquals("no place yet", middle, DrawnFence.opensAt(map, null))
+    }
+
     @Test
     fun f19MarginAndConfirmLine() {
         val limits = DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "margin_m" to 40))!!

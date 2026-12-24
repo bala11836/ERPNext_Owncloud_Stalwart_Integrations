@@ -169,6 +169,11 @@ class PaletteTest {
                     Contrast.ratio(ink, wall) >= 3.0 || (Contrast.ratio(casing, wall) >= 3.0 && Contrast.ratio(ink, casing) >= 3.0),
                 )
             }
+            // The phone's place: a dot and its ring, each on the same casing as the fence's line.
+            assertTrue("${look.name}: the phone's place on its casing", Contrast.ratio(map.here, casing) >= 3.0)
+            for ((where, under) in listOf(
+                "the ground" to map.ground, "a block" to mixed(map.block, map.blockAlpha, map.ground, 1.0), "a road" to map.road, "water" to map.water, "a green area" to map.green,
+            )) assertTrue("${look.name}: the phone's place on $where", maxOf(Contrast.ratio(map.here, under), Contrast.ratio(casing, under)) >= 3.0)
             for ((what, edge, inside) in listOf(
                 Triple("a road's edge", map.roadEdge, map.road), Triple("the water's edge", map.waterEdge, map.water), Triple("a green area's edge", map.greenEdge, map.green),
             )) for ((where, under) in listOf("the ground" to map.ground, "its inside" to inside)) assertTrue("${look.name}: $what on $where", Contrast.ratio(edge, under) >= 3.0)

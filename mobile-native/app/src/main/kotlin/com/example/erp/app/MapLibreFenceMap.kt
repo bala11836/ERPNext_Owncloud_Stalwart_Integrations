@@ -32,9 +32,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.core.Drawing
+import com.example.erp.core.DrawnFence
 import com.example.erp.core.FenceShape
 import com.example.erp.core.MapLook
 import com.example.erp.core.Palette
+import com.example.erp.core.PlaceRead
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -57,7 +59,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * the extra-room band with a dashed edge, a dashed red line while the shape has a problem, 32 dp corner discs (36 dp
  * outdoors) in 48 dp touch boxes, the picked corner ringed. A tap adds a corner; a corner dragged moves; a corner tapped
  * is picked (the page then offers "Delete corner N"). Corners change on the flat view only: there a building is its plain
- * outline on the ground, tilted it is a block, and a touch on its roof would land metres behind it. 52 dp zoom, tilt and "Where am I" buttons: no pinch with gloves.
+ * outline on the ground, tilted it is a block, and a touch on its roof would land metres behind it. 52 dp zoom, tilt and "Where am I" buttons: no pinch
+ * with gloves. The phone's place is a small blue dot in a white disc with a blue rim, and a thin blue ring for how exact it is.
  * Left out: corner numbers and place names on the map (an offline map carries no font; the page counts the corners).
  */
 internal object MapLibreFenceMap : FenceMap {
@@ -141,6 +144,9 @@ internal object MapLibreFenceMap : FenceMap {
                 ),
             )
             .put(layer("area", "fill", "fence", JSONObject().put("fill-color", rgba(if (outdoor) look.soft else look.accent, if (outdoor) 0.26 else if (dark) 0.18 else 0.16)), only("Polygon")))
+            .put(layer("here-area", "fill", "here", JSONObject().put("fill-color", rgba(map.here, 0.12)), only("Polygon")))
+            .put(layer("here-casing", "line", "here", JSONObject().put("line-color", casing).put("line-width", 4.0), only("Polygon")))
+            .put(layer("here-ring", "line", "here", JSONObject().put("line-color", hex(map.here)).put("line-width", 2.0), only("Polygon")))
             .put(layer("casing", "line", "fence", JSONObject().put("line-color", casing).put("line-width", line + if (outdoor) 5.0 else 4.0), notPoint()))
             .put(layer("line", "line", "fence", JSONObject().put("line-color", hex(look.accent)).put("line-width", line), all(notPoint(), flag("wrong", false))))
             .put(
@@ -150,6 +156,13 @@ internal object MapLibreFenceMap : FenceMap {
                     all(notPoint(), flag("wrong", true)),
                 ),
             )
+            .put(
+                layer(
+                    "here-rim", "circle", "here",
+                    JSONObject().put("circle-radius", 12.0).put("circle-color", casing).put("circle-stroke-color", hex(map.here)).put("circle-stroke-width", 2.0), only("Point"),
+                ),
+            )
+            .put(layer("here-dot", "circle", "here", JSONObject().put("circle-radius", 7.0).put("circle-color", hex(map.here)), only("Point")))
             .put(
                 layer(
                     "picked", "circle", "fence",
@@ -172,6 +185,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put("roads", JSONObject().put("type", "geojson").put("data", empty()))
             .put("blocks", JSONObject().put("type", "geojson").put("data", empty()))
             .put("band", JSONObject().put("type", "geojson").put("data", empty()))
+            .put("here", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
         return JSONObject().put("version", 8).put("sources", sources).put("layers", layers).toString()
     }
@@ -203,12 +217,20 @@ internal object MapLibreFenceMap : FenceMap {
     private fun band(margin: List<FenceShape.Corner>): String =
         if (margin.size < 3) empty().toString() else JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(feature("Polygon", JSONArray().put(ring(margin))))).toString()
 
+    /** The phone's place: its dot, and the ring of its accuracy in metres on the ground. */
+    private fun place(here: PlaceRead.Fix?): String {
+        val at = here?.let { FenceShape.Corner(it.latitude, it.longitude) } ?: return empty().toString()
+        val features = JSONArray().put(feature("Point", point(at)))
+        if (here.accuracyM > 0) features.put(feature("Polygon", JSONArray().put(ring(FenceShape.circle(at, here.accuracyM)))))
+        return JSONObject().put("type", "FeatureCollection").put("features", features).toString()
+    }
+
     // The corner touch box calls performClick on a tap; every corner action is also a 48 dp button on the page.
     @SuppressLint("ClickableViewAccessibility")
     @Composable
     override fun Show(
-        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
-        onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit,
+        modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+        onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
     ) {
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -220,6 +242,9 @@ internal object MapLibreFenceMap : FenceMap {
         var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var style by remember { mutableStateOf<Style?>(null) }
         var flat by remember { mutableStateOf(true) }
+        // The person moved the map, drew on it, or it opened on the phone's place: it moves by itself no more.
+        var settled by remember { mutableStateOf(false) }
+        val onIt = DrawnFence.onMap(site.map, here?.let { FenceShape.Corner(it.latitude, it.longitude) })
         val tap by rememberUpdatedState(onTap)
         val move by rememberUpdatedState(onMove)
         val pick by rememberUpdatedState(onPick)
@@ -248,7 +273,9 @@ internal object MapLibreFenceMap : FenceMap {
                 m.uiSettings.isAttributionEnabled = false // the page shows the picture's credit itself, always
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.addOnCameraMoveListener { flat = isFlat(m.cameraPosition.tilt) }
+                m.addOnCameraMoveStartedListener { why -> if (why == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) settled = true }
                 m.addOnMapClickListener { at ->
+                    settled = true
                     onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { tap(at.latitude, at.longitude) }
                     true
                 }
@@ -297,8 +324,8 @@ internal object MapLibreFenceMap : FenceMap {
             val box = LatLngBounds.from(site.map.north, site.map.east, site.map.south, site.map.west)
             m.setLatLngBoundsForCameraTarget(box)
             if (style == null) {
-                val inside = start?.takeIf { box.contains(LatLng(it.latitude, it.longitude)) }
-                m.cameraPosition = CameraPosition.Builder().target(inside?.let { LatLng(it.latitude, it.longitude) } ?: box.center).zoom(16.0).tilt(0.0).build()
+                val at = DrawnFence.opensAt(site.map, here)
+                m.cameraPosition = CameraPosition.Builder().target(LatLng(at.latitude, at.longitude)).zoom(16.0).tilt(0.0).build()
             }
             style = null
             m.setStyle(Style.Builder().fromJson(styleJson(site.file, look))) { style = it }
@@ -311,6 +338,14 @@ internal object MapLibreFenceMap : FenceMap {
             }
         }
         LaunchedEffect(style, photo, flat) { style?.let { show(it, layersOn(photo, flat)) } }
+        LaunchedEffect(map, onIt) {
+            // The first place found, when the map opened before it was known.
+            val m = map
+            if (m == null || !onIt || here == null || settled) return@LaunchedEffect
+            settled = true
+            if (shown.corners.isEmpty()) m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))
+        }
+        LaunchedEffect(style, here) { style?.getSourceAs<GeoJsonSource>("here")?.setGeoJson(place(here)) }
         LaunchedEffect(style, drawing, margin, wrong, picked) {
             val s = style ?: return@LaunchedEffect
             s.getSourceAs<GeoJsonSource>("fence")?.setGeoJson(fence(drawing, wrong, picked))
@@ -320,10 +355,13 @@ internal object MapLibreFenceMap : FenceMap {
             AndroidView({ view }, Modifier.matchParentSize())
             // M2: 52 dp glove buttons on solid panels, 12 dp from the right edge, 10 dp apart.
             Column(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MapButton(R.drawable.ic_zoom_in, "Zoom in") { map?.animateCamera(CameraUpdateFactory.zoomIn()) }
-                MapButton(R.drawable.ic_zoom_out, "Zoom out") { map?.animateCamera(CameraUpdateFactory.zoomOut()) }
+                MapButton(R.drawable.ic_zoom_in, "Zoom in") { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) }
+                MapButton(R.drawable.ic_zoom_out, "Zoom out") { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) }
                 MapButton(R.drawable.ic_tilt_3d, "Tilt or flat") { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } }
-                start?.let { here -> MapButton(R.drawable.ic_my_location, "Where am I") { map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude))) } }
+                MapButton(R.drawable.ic_my_location, "Where am I") {
+                    onWhere()
+                    if (onIt && here != null) map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))
+                }
             }
         }
     }

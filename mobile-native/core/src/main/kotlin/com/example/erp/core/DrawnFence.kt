@@ -53,6 +53,9 @@ import kotlin.math.cos
  * |     |                                                            | one short line, the whole text under "Map data"            |
  * | F19 | the margin and the after-drawing line                      | `drawn_zones` `margin_m` said in metres; after saving:     |
  * |     |                                                            | [CONFIRM_ON_SITE]                                          |
+ * | F20 | the phone's place on the map                             | a dot only for a real fix, exact to 1 km or better; else   |
+ * |     |                                                            | one line that says what to do ([hereLine])                 |
+ * | F21 | where the map opens                                        | the phone's place when it lies on the map, else the middle |
  * | F16 | a walked boundary's points                                 | the same checks as F4-F7 ([FenceShape.problem]); the walk  |
  * |     |                                                            | screen does not use them before signing yet (cleanup)      |
  */
@@ -156,6 +159,13 @@ object FenceShape {
                 Corner(c.latitude + dy / d * add, c.longitude + dx / d * add / k)
             }
         }
+    }
+
+    /** A circle of [metres] around [at], as [n] corners. */
+    fun circle(at: Corner, metres: Double, n: Int = 64): List<Corner> = (0 until n).map { i ->
+        val turn = 2 * Math.PI * i / n
+        val reach = Math.toDegrees(metres / EARTH_M)
+        Corner(at.latitude + reach * cos(turn), at.longitude + reach * kotlin.math.sin(turn) / cos(Math.toRadians(at.latitude)))
     }
 
     /** The corners as the server keeps them: a corner repeated in place, and a last corner on the first, left out. */
@@ -350,6 +360,43 @@ object DrawnFence {
             Regex("Building heights: adapted from Google Open Buildings 2\\.5D Temporal Dataset \\d{4} \\(CC BY 4\\.0, [^\\s;()]+\\)"),
         ),
     )
+
+    /** F20: past this the phone does not know its place well enough for a dot (a fix without an accuracy reads as 100 km). */
+    private const val HERE_ROUGH_M = 1_000.0
+
+    /** F20: past this the line asks to go outside. For this hint only: the ring shows how exact the place is, the server judges it. */
+    private const val HERE_WEAK_M = 50.0
+
+    const val HERE_NOT_ALLOWED = "Allow it for this app in the phone's settings."
+    const val HERE_GO_OUTSIDE = "Go outside or near a window."
+    const val HERE_OFF_MAP = "You are outside this map."
+
+    /** F20: the fix the map shows as the phone's place: never a made-up one, never one without a useful accuracy. */
+    fun here(place: PlaceRead?): PlaceRead.Fix? = (place as? PlaceRead.Fix)?.takeIf { !it.mock && it.accuracyM <= HERE_ROUGH_M }
+
+    fun onMap(map: SiteMap, at: FenceShape.Corner?): Boolean = at != null && at.latitude in map.south..map.north && at.longitude in map.west..map.east
+
+    /** F21: where the map opens: the phone's place when it lies on the map, else the middle of the map. */
+    fun opensAt(map: SiteMap, here: PlaceRead.Fix?): FenceShape.Corner =
+        listOf(here?.let { FenceShape.Corner(it.latitude, it.longitude) }).firstOrNull { onMap(map, it) }
+            ?: FenceShape.Corner((map.south + map.north) / 2, (map.west + map.east) / 2)
+
+    /** F20: the one line about the phone's place, or null when the dot says it all; [asked]: "Where am I" was tapped. */
+    fun hereLine(map: SiteMap, place: PlaceRead?, asked: Boolean): String? = when (place) {
+        null -> Recovery.FINDING.takeIf { asked }
+        is PlaceRead.Missing -> when (place.why) {
+            NoPlace.LOCATION_OFF -> place.why.line + " " + Recovery.placeWaiting(PlaceNext.SOON, place)
+            NoPlace.PERMISSION_REFUSED -> place.why.line + " " + HERE_NOT_ALLOWED
+            else -> place.why.line
+        }
+        is PlaceRead.Fix -> when {
+            place.mock -> BoundaryWalk.MADE_UP
+            here(place) == null -> NoPlace.NO_FIX.line
+            place.accuracyM > HERE_WEAK_M -> "Location not exact enough (about ${Math.round(place.accuracyM)} m). " + HERE_GO_OUTSIDE
+            asked && !onMap(map, FenceShape.Corner(place.latitude, place.longitude)) -> HERE_OFF_MAP
+            else -> null
+        }
+    }
 
     /** F19: the check-in margin around a drawn fence, in words; null when the server does not say. */
     fun marginWords(limits: FenceShape.Limits): String? =

@@ -159,7 +159,10 @@ def lists(name, page=None, search=None):
                 item['may_change'] = not item['owner_only']
         return {'pages': found}
     if name == 'people':
-        return admin_phone.read_users(user, search)
+        found = admin_phone.read_users(user, search)
+        for each in found['items']:
+            del each['user']  # the sign-in name (a mail address): no computer page shows it or needs it
+        return found
     return {'face_phones': admin_tools.read_face_phones, 'blocked_tablets': admin_tools.read_blocked_tablets}[name]()
 
 

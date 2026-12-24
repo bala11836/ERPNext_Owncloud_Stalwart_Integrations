@@ -305,6 +305,12 @@ class TheWholeWay(Computer):
 class TheComputerChangesNothing(Computer):
     """The main promise: what a stolen or left-open computer session can do."""
 
+    def test_the_people_come_without_their_sign_in_names(self):
+        found = self.request(api.computer_list, 'people')
+        self.assertTrue(found['items'])
+        for each in found['items']:
+            self.assertEqual(set(each), {'full_name', 'enabled', 'roles', 'admin', 'own'})
+
     def test_every_computer_call_leaves_every_setting_as_it_was(self):
         before = dict(self.values)
         people = {name: [r.role for r in doc.roles] for name, doc in self.users.items()}

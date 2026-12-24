@@ -226,8 +226,8 @@ LOCK = {'key': 'lock', 'label': 'Offline limit', 'value': None, 'default': 12, '
 LISTED = {'pages': [{'page': 'exceptions', 'items': [LATE, LOCK]},
                     {'page': 'app', 'items': [dict(LATE, key='roles', label='Roles', value='A\nB', default=['A'])]}]}
 PEOPLE = {'count': 2, 'limit': 500, 'assignable': [], 'items': [
-    {'user': 'one@example.com', 'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
-    {'user': 'two@example.com', 'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
+    {'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
+    {'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
 STARTED = {'change': 'ID-1', 'qr': '<svg onload="x()"></svg>', 'state': 'waiting', 'because': None, 'expires_in_s': 300,
            'page': 'exceptions', 'key': 'late_after', 'value': '20', 'before': '15', 'reason': 'more time <i>please</i>'}
 

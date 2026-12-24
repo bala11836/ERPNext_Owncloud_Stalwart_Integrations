@@ -210,8 +210,8 @@ JOBS = {'groups': [{'id': 'alerts', 'title': 'Alerts', 'subtitle': '', 'jobs': [
     {'id': 'odd', 'title': 'Odd', 'note': 'n', 'where': 'page', 'url': '//elsewhere.example', 'badge': None},
     {'id': 'screen', 'title': 'Screen help', 'note': 'n', 'where': 'not_ready', 'url': '/screen-help', 'badge': None}]}]}
 PERSONS = {'count': 2, 'limit': 500, 'assignable': [], 'items': [
-    {'user': 'one@example.com', 'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
-    {'user': 'two@example.com', 'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
+    {'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
+    {'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
 REFUSED = {'code': 'not_allowed', 'says': 'Only the admin can do this.'}
 FAILED = {'code': 'failed', 'says': 'The company system could not answer just now. Try again later.'}
 

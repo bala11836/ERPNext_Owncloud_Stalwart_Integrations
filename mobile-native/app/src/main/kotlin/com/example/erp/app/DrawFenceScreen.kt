@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -451,6 +452,8 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val leave = { if (!run.busy) onBack() }
     val window = LocalWindowInfo.current.containerSize
     val wide = window.width > window.height || with(LocalDensity.current) { window.width.toDp() } >= 840.dp
+    // Large text on a small phone: no room for the site's name over the map. It stands with the words, lying down in the title.
+    val nameBelow = bigText() && with(LocalDensity.current) { window.height.toDp() } < if (wide) 360.dp else 800.dp
     val ready = got as? SiteMapGot.Ready
     val remove: () -> Unit = {
         if (maps != null && !opening) scope.launch {
@@ -513,7 +516,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                         listOfNotNull(("Clear" to run::clear).takeIf { middle.drawn && run.drawing.corners.isNotEmpty() }, "Walk the edge instead" to onWalk, "Remove the saved map from this phone" to remove),
                     )
                 }
-                if (big && !closed) Box(Modifier.padding(end = nameStrip - 12.dp)) { siteName() }
+                if (big && !closed && !nameBelow) Box(Modifier.padding(end = nameStrip - 12.dp)) { siteName() }
             }
             var sources by remember { mutableStateOf(false) }
             // One button: the credit always, and with a tap on it everything about the map's data.
@@ -532,8 +535,10 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     }
     val signing = @Composable { DrawSteps(run, true, got, mayDecide, approveSigned, activity, onWalk, onBack, here) }
     if (wide) {
+        // Large words need half of a phone lying down.
+        val left = if (bigText() && with(LocalDensity.current) { window.width.toDp() } < 840.dp) 0.5f else 0.4f
         Row(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(0.4f).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TopBar(onBack = back)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -541,7 +546,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                 }
                 if (!closed) DrawButtons(run, middle)
             }
-            mapView(Modifier.weight(0.6f).fillMaxHeight())
+            mapView(Modifier.weight(1 - left).fillMaxHeight())
         }
     } else {
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
@@ -557,9 +562,10 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                                 if (bigText()) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink) // no room for it over the shape
                                 signing()
                             }
-                        } else Column(Modifier.padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        } else Column(Modifier.heightIn(max = page - minOf(LEAST_MAP, page / 2)).padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val empty = run.drawing.corners.isEmpty()
-                            Column(Modifier.heightIn(max = page * if (empty) 0.25f else 0.4f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(Modifier.weight(1f, fill = false).heightIn(max = page * if (empty) 0.25f else 0.4f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                                 DrawWords(run, notes, guide = empty)
                             }
                             DrawButtons(run, middle)
@@ -655,9 +661,12 @@ private fun MapMenu(actions: List<Pair<String, () -> Unit>>) {
     }
 }
 
-/** Text this large needs its own rows: three buttons, or the site's name beside the map's buttons, no longer fit in one. */
+/** Text this large needs its own row for the site's name: beside the map's buttons it no longer fits. */
 @Composable
 private fun bigText() = LocalDensity.current.fontScale >= 1.15f
+
+/** The map keeps this height while corners are drawn: its top row, the cross and its own buttons need it. The words under it scroll. */
+private val LEAST_MAP = 200.dp
 
 private val PANEL = RoundedCornerShape(16.dp)
 
@@ -704,25 +713,42 @@ private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean) {
     for (line in words) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }
 
-/** Undo, Add corner, Done, once the map was drawn; with a corner picked, what can be done with it. In one row; with large text in two. */
+/**
+ * Undo, Add corner, Done, once the map was drawn; with a corner picked, what can be done with it. Each word stays whole on one line:
+ * all in one row where they fit (measured, as [Segmented]), else the widest over the two others, else one under the other.
+ */
 @Composable
 private fun DrawButtons(run: DrawRun, middle: MapMiddle) {
     val i = run.picked
-    // Each with its share of the one row; the widest one ([wide]) stands over the others with large text.
-    val buttons: List<Pair<Float, @Composable (Modifier) -> Unit>> = if (i == null) listOf(
-        1f to { m -> OutlineButton("Undo", run::undo, m, enabled = middle.drawn && run.drawing.canUndo) },
-        1.45f to { m -> MainButton("Add corner", { middle.at(run::tap) }, m, enabled = middle.drawn) },
-        1f to { m -> MainButton("Done", run::close, m, enabled = middle.drawn && run.drawing.corners.size >= 3 && run.problem == null) },
+    val inside = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    val buttons: List<Pair<String, @Composable (String, Modifier) -> Unit>> = if (i == null) listOf(
+        "Undo" to { word, m -> OutlineButton(word, run::undo, m, enabled = middle.drawn && run.drawing.canUndo, inside = inside) },
+        "Add corner" to { word, m -> MainButton(word, { middle.at(run::tap) }, m, enabled = middle.drawn, inside = inside) },
+        "Done" to { word, m -> MainButton(word, run::close, m, enabled = middle.drawn && run.drawing.corners.size >= 3 && run.problem == null, inside = inside) },
     ) else listOf(
-        1.4f to { m -> OutlineButton("Delete corner ${i + 1}", { run.remove(i) }, m, danger = true, enabled = middle.drawn) },
-        1f to { m -> OutlineButton("Move", { middle.at { latitude, longitude -> run.move(i, latitude, longitude) } }, m, enabled = middle.drawn) },
-        1.1f to { m -> OutlineButton("Cancel", run::unpick, m) },
+        "Delete corner ${i + 1}" to { word, m -> OutlineButton(word, { run.remove(i) }, m, danger = true, enabled = middle.drawn, inside = inside) },
+        "Move" to { word, m -> OutlineButton(word, { middle.at { latitude, longitude -> run.move(i, latitude, longitude) } }, m, enabled = middle.drawn, inside = inside) },
+        "Cancel" to { word, m -> OutlineButton(word, run::unpick, m, inside = inside) },
     )
-    if (bigText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val wide = buttons.maxBy { it.first }
-        wide.second(Modifier)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((_, button) in buttons - wide) button(Modifier.weight(1f)) }
-    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((share, button) in buttons) button(Modifier.weight(share)) }
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints {
+        val edges = with(LocalDensity.current) { 24.dp.roundToPx() } + 2 // and a pixel each side for rounding
+        val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+        val needs = buttons.map { (word, _) -> measurer.measure(word, style, maxLines = 1).size.width + edges }
+        val widest = needs.indexOf(needs.max())
+        val rows = when {
+            needs.sum() + 2 * gap <= constraints.maxWidth -> listOf(listOf(0, 1, 2))
+            needs.sum() - needs[widest] + gap <= constraints.maxWidth -> listOf(listOf(widest), listOf(0, 1, 2) - widest)
+            else -> listOf(listOf(0), listOf(1), listOf(2))
+        }
+        // Three rows of large words on the lowest page scroll, never cut.
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (one in row) buttons[one].let { (word, button) -> button(word, Modifier.weight(needs[one].toFloat())) }
+            }
+        }
+    }
 }
 
 /** The page without its map (waiting, not offered, saved), and the closed shape's name, reason and signature. [note]: the line about the phone's place. */

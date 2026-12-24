@@ -1073,6 +1073,11 @@ class MobileNativeTests(unittest.TestCase):
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },', main)
         self.assertIn('drawnLock = account,', main)
+        # P298: a second finger lets a held corner go, and the map gets the first finger too (needs a running map to be seen).
+        fence_map = (KOTLIN / 'MapLibreFenceMap.kt').read_text(encoding='utf-8')
+        second = fence_map.split('MotionEvent.ACTION_POINTER_DOWN -> {')[1].split('MotionEvent.ACTION_CANCEL')[0]
+        self.assertIn('if (touch.second()) handOver(v, e)', second)
+        self.assertIn('view.onTouchEvent(first)', fence_map.split('internal fun handOver(')[1].split('\n    }\n')[0])
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))

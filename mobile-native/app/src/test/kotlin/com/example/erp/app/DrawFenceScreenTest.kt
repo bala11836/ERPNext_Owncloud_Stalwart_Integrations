@@ -9,6 +9,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -57,6 +59,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
@@ -931,16 +934,17 @@ class DrawFenceScreenTest {
     private fun buttons(vararg words: String) = words.forEach { compose.onNodeWithText(it).assertIsDisplayed() }.also { nothingCutOff() }
 
     /** Every text on the page has the room it needs (the site's own name may be shortened on one line at the usual sizes). */
-    private fun nothingCutOff() {
+    private fun nothingCutOff(besides: String? = null, where: String = "") {
         for (node in compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()) {
             val laid = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action!!(laid)
             val it = laid.single()
             val words = it.layoutInput.text.text
-            assertTrue("cut off: $words", it.getLineBottom(it.lineCount - 1) <= it.size.height + 1 && !it.isLineEllipsized(it.lineCount - 1))
+            if (words == besides) continue
+            assertTrue("$where cut off: $words", it.getLineBottom(it.lineCount - 1) <= it.size.height + 1 && !it.isLineEllipsized(it.lineCount - 1))
             for (line in 0 until it.lineCount - 1) {
                 val end = it.getLineEnd(line)
-                assertFalse("broken inside a word: $words", words[end - 1].isLetterOrDigit() && words[end].isLetterOrDigit())
+                assertFalse("$where broken inside a word: $words", words[end - 1].isLetterOrDigit() && words[end].isLetterOrDigit())
             }
         }
     }
@@ -1173,6 +1177,78 @@ class DrawFenceScreenTest {
     @Test
     @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
     fun aPickedCornerHasItsOwnRowsAtDoubleFontSize() = aPickedCorner()
+
+    /** A map with its real buttons, turned, that is worked by the test. */
+    private class Hands : FenceMap {
+        lateinit var tap: (Double, Double) -> Unit
+        lateinit var pick: (Int) -> Unit
+
+        override fun ready(context: Context) = true
+
+        @Composable
+        override fun Show(
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
+        ) {
+            SideEffect { middle.drawn = true; tap = onTap; pick = onPick }
+            BoxWithConstraints(modifier.testTag("map")) { if (!drawing.closed) MapButtons(maxHeight, true, true, { 37f }, {}, {}, {}, onWhere, {}) }
+        }
+    }
+
+    /**
+     * Found by the readability audit, 24 Dec 2026: on small phones the buttons' words broke ("Und / o") and the row with Back and
+     * the menu was squeezed to a strip. Every state of the page, upright and lying down, up to double text size, in the plain look and
+     * in Outdoor (its letters are larger). The credit's own panel is not judged here: on the lowest maps it has room for part of a line.
+     */
+    @Test
+    @Config(qualifiers = "w900dp-h900dp")
+    fun everyWordIsWholeAndEveryButtonFullOnSmallPhones() {
+        gotMaps += withBuildings()
+        var phone by mutableStateOf(Triple(IntSize(320, 480), 1f, Palettes.LIGHT))
+        val map = Hands()
+        val dense = compose.density.density
+        compose.setContent {
+            val (size, scale, look) = phone
+            ErpTheme(look) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info, LocalDensity provides Density(dense, scale)) {
+                    key(phone) { Box(Modifier.size(size.width.dp, size.height.dp)) { DrawFencePage(server, "SITE-A", "Site A", place, mayDecide = true, map = map, onWalk = {}, onBack = {}) } }
+                }
+            }
+        }
+        val sizes = listOf(IntSize(320, 480), IntSize(320, 640), IntSize(360, 640), IntSize(360, 740), IntSize(568, 320), IntSize(640, 360), IntSize(740, 360), IntSize(853, 384))
+        for (size in sizes) for (scale in listOf(1f, 1.3f, 2f)) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
+            compose.runOnIdle { phone = Triple(size, scale, look) }
+            val where = "$size at $scale${if (look == Palettes.OUTDOOR) ", Outdoor" else ""}:"
+            fun whole(vararg words: String) {
+                compose.waitForIdle()
+                for (word in words) assertTrue("$where $word in sight", compose.onNodeWithText(word).fetchSemanticsNode().let { it.boundsInRoot.height >= it.size.height - 1 && it.size.height >= 48 * dense - 1 })
+                for (button in listOf("Menu", "Zoom in", "Zoom out", "Where am I", TO_NORTH) + if (size.width < size.height) listOf("Back") else emptyList()) {
+                    val box = compose.onNodeWithContentDescription(button).fetchSemanticsNode().boundsInRoot
+                    assertTrue("$where $button is ${box.width} x ${box.height}", minOf(box.width, box.height) >= 52 * dense - 1)
+                }
+                assertTrue("$where the site's name", compose.onAllNodesWithText("Site A", substring = true).fetchSemanticsNodes().isNotEmpty())
+                tapTargets(where)
+                nothingCutOff(besides = DrawnFence.shortCredit(siteMap.credit), where = where)
+            }
+            waitFor("Corners: 0")
+            whole("Undo", "Add corner", "Done")
+            compose.runOnIdle { for ((latitude, longitude) in square) map.tap(latitude, longitude) }
+            waitFor("Corners: 4")
+            whole("Undo", "Add corner", "Done")
+            compose.runOnIdle { map.pick(1) }
+            waitFor(drawMove(2))
+            whole("Delete corner 2", "Move", "Cancel")
+            word("Cancel")
+            word("Done")
+            waitFor("The shape is closed.")
+            nothingCutOff(besides = DrawnFence.shortCredit(siteMap.credit), where = "$where closed,")
+        }
+    }
 
     /** After Done the sheet: the name, the empty reason, the note, the signature; Back or "Change the shape" leads to the same corners. */
     private fun theSheet() {

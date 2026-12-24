@@ -38,7 +38,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | Kinds of leave | Kind of leave (heading); Reading. while read | one choice per kind |
 | Dates (P314) | First day · Last day, each with its weekday and date under it | Today · Tomorrow · Pick a day |
 | Half day | Half day: "One of the days is half a day." | switch |
-| Which half day (P314) | Which day? | one choice per leave day, up to 14 days; longer leave: Pick a day |
+| Which half day (P314) | Which day? | one choice per leave day, up to 14 days; longer leave: Pick a day, with "The half day must be one of the leave days." under the calendar |
 | The leave's own reason | The leave's reason (optional) | text field |
 | Note under the form | Their leave approver decides it, as any leave request. | none |
 | HR's reason | Your reason (5 to 1,000 characters) | text field |

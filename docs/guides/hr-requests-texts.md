@@ -58,7 +58,7 @@ person is not HR's own or an owner's record.
 | Dates (P314) | First day · Last day, each with its weekday and date under it. Under the calendar, not for a shift: Days in the future cannot be asked for here. | Today · Yesterday (a shift: Today · Tomorrow) · Pick a day |
 | Shift: a last day is optional | Has a last day: "Off: the shift runs on until it is changed." | switch |
 | Half day (not a shift) | Half day: "One of the days is half a day." | switch |
-| Which day is the half day (when the days differ) (P314) | Which day? | one choice per day, up to 14 days; more days: Pick a day |
+| Which day is the half day (when the days differ) (P314) | Which day? | one choice per day, up to 14 days; more days: Pick a day, with "Choose which day is the half day. It must be one of the days." under the calendar |
 | Who decides, a day off for holiday work or an attendance request (a) | Their approver on record approves or rejects it (another HR person if they have none). You cannot decide your own request. | none |
 | Who decides, a shift | Another HR person approves or rejects it. You cannot decide your own request. | none |
 | The reason | the reason field and its problem line are #383's (5 to 1,000 characters) | none |

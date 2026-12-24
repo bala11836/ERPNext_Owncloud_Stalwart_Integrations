@@ -480,6 +480,8 @@ class ChatScreensTest {
         showScreen(mutableListOf(), mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made.")), calls)
         tapFirst("Make a task")
         tap("Site supervisor, K. Example")
+        // The date it starts with: 7 days ahead (P310, tasks_soon_days).
+        shown(com.example.erp.core.DayWords.dayLine(now.toLocalDate().plusDays(7), now.toLocalDate()))
         tap(com.example.erp.core.DayWords.TOMORROW)
         tap("Make the task with your fingerprint")
         shown("may already have been made")

@@ -5,12 +5,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -47,10 +50,10 @@ class DatePickTest {
     private var palette by mutableStateOf(Palettes.LIGHT)
     private val notes = listOf(DayNote(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 25), "Holiday: Fri 25 Dec, Christmas.", NoteKind.HOLIDAY))
 
-    private fun show(size: TextSize = TextSize.PHONE) = compose.setContent {
+    private fun show(size: TextSize = TextSize.PHONE, first: LocalDate = today) = compose.setContent {
         ErpTheme(palette, size) {
-            var a by androidx.compose.runtime.remember { mutableStateOf(today) }
-            var b by androidx.compose.runtime.remember { mutableStateOf(today) }
+            var a by androidx.compose.runtime.remember { mutableStateOf(first) }
+            var b by androidx.compose.runtime.remember { mutableStateOf(first) }
             Column {
                 DaysPick(a, b, today, DayWords.dueChips(today).take(2), { !it.isBefore(today) }, DayWords.LEAVE_NOT_BEFORE_TODAY, notes, { x, y ->
                     a = x; b = y; from = x; to = y
@@ -136,6 +139,19 @@ class DatePickTest {
         // A chip sets both days at once.
         compose.onNode(hasText(DayWords.TOMORROW) and hasClickAction()).performClick()
         assertEquals(today.plusDays(1) to today.plusDays(1), from to to)
+    }
+
+    /** A form left open over midnight: the day it holds can no longer be picked, so Done does not hand it back either. */
+    @Test
+    fun aDayThatIsBlockedByNowIsNotHandedBack() {
+        show(first = today.minusDays(1))
+        compose.openCalendar()
+        val done = compose.onNode(hasText(DayWords.DONE) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        done.assertIsNotEnabled()
+        compose.onNode(dayCell(today, today)).performScrollTo().performClick()
+        done.assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(today to today, from to to)
     }
 
     @Test

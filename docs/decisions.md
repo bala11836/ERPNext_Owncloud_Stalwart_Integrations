@@ -15478,8 +15478,10 @@ check themselves in keep their existing workflows.
 - **What:** a few one-tap choices ("Today", "Tomorrow", ...), then "Pick a day": a month calendar in a full-height sheet.
   For several days the first and the last are tapped. Used for leave (one's own and by HR for someone), the half day,
   the days of HR's requests for other people, the day HR marks, the period of leave days given, the end of a delegation
-  and a task's due date (new, moved, from chat). My HR's months are a row of months to tap. A day the server would
-  refuse cannot be tapped: a lock, a strike-through and a sentence say why. The server's own checks are unchanged.
+  and a task's due date (new, moved, from chat). My HR's months are a row of months to tap. A day the
+  page knows cannot be asked for cannot be tapped: a lock, a strike-through and a sentence say why. The server's own
+  checks are unchanged; days before today in one's own leave stay open, because the server does not tell the app whether
+  HR allows them, and are refused there when it does not.
 - **Our own grid, no library:** Material 3's date picker cut off the Sunday column and its header at double text size on
   a 320 dp wide phone. Ours keeps each day at least 48 dp each way; below 336 dp of width a week stands in two rows.
 - **Half day:** picking new dates never moves the half day by itself; if it falls outside, the existing sentence asks

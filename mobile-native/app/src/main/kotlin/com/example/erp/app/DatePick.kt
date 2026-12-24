@@ -218,7 +218,7 @@ private fun CalendarSheet(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         val first = start
-                        MainButton(DayWords.DONE, { if (first != null) onDone(first, end ?: first) }, enabled = first != null)
+                        MainButton(DayWords.DONE, { if (first != null) onDone(first, end ?: first) }, enabled = first != null && allowed(first) && allowed(end ?: first))
                     }
                 }
             }

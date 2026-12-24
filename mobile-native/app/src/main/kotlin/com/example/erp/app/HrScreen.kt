@@ -363,7 +363,7 @@ internal fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
     val from = form.from ?: today
     val to = form.to ?: today
     val holidays = facts.holidays.orEmpty()
-    // P314: the days the server refuses are blocked in advance; holidays and own requests are named under the calendar.
+    // P314: days before today are blocked only while `pastAllowed` is off (the server does not say so yet: then it refuses such a day itself); holidays and own requests are named under the calendar.
     val notes = holidays.map { DayNote(it.date, it.date, DayWords.holiday(it, today), NoteKind.HOLIDAY) } +
         facts.requests.orEmpty().filter { it.employee == facts.me && (it.state == LeaveState.OPEN || it.state == LeaveState.APPROVED) }.map { DayNote(it.from, it.to, DayWords.asked(it, today), NoteKind.ASKED) }
     DaysPick(

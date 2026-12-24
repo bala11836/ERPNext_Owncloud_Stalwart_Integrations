@@ -59,9 +59,9 @@ discussion that led to a decision is not repeated here.
 - **On the phone too it holds no other report up:** when more than 5 wait, one taken by itself goes first. It is sent after
   the others, has its own pause after a failed sending, and another report does not wait for its upload.
 - **The server first, then the app.** A server without this change refuses the kind `error` for good (417,
-  `report_invalid`), and the phone then deletes that report; crash and requested reports still arrive. An app without the
-  change goes on sending `request` to the new server. It needs no migration of its own, and the contract's fingerprint
-  stays the same.
+  `report_invalid`), and the phone then deletes that report; crash and requested reports still arrive, perhaps an
+  hour later (that server counts the refused ones too). An app without the change goes on
+  sending `request` to the new server. It needs no migration of its own, and the contract's fingerprint stays the same.
 - **Test versions only:** the version name has "-test" in it; a production release never does it.
 - **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
   time and a keyed hash of the sentence; they go with the reports at every wipe.

@@ -537,7 +537,7 @@ object PhoneReports {
      * Each kept report, oldest first, under [me]'s own sign-in: gone once the server took it (2xx) or refused it for
      * good (400, 413, 417); on anything else (429, 401, 403, 5xx, no answer) it is kept and the rest wait for the next
      * start. A report of another person, or one that does not open, is deleted, never sent. [last]: a sign-out's attempt,
-     * which no pause holds back. One sending at a time in each [turn]. P336: the speed batch ([files]) goes by the same
+     * which no pause holds back. One sending at a time in each [turn]. P336: the speed batch goes by the same
      * rules with its own [pause] and [turn], so neither its refusal nor its time on the way holds a report back. P388: so do
      * the reports by an error sentence, after the others, and not while those pause.
      */

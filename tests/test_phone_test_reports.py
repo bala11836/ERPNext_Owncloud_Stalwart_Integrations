@@ -318,6 +318,14 @@ class Limits(Base):
             taken = self.send()['name']
         self.assertEqual(sorted(os.listdir(STORE)), sorted([crash, new, taken]), 'the oldest of its own kind went')
 
+    def test_a_report_gone_meanwhile_counts_nothing(self):
+        kept, gone = (self.send(kind='error')['name'] for _ in range(2))
+        records = test_reports.all_records()
+        test_reports.remove(gone)
+        with mock.patch.object(test_reports, 'all_records', lambda *_a: records):
+            test_reports.make_room(1)
+        self.assertEqual(os.listdir(STORE), [])
+
 
 class Repeats(Base):
     # plan test 4

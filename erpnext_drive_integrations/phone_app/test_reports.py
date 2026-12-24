@@ -380,13 +380,22 @@ def keep_newest(user, keep):
         remove(name)
 
 
+def _bytes_of(name):
+    """One stored report's bytes; 0 for one another request has removed meanwhile."""
+    try:
+        with os.scandir(report_path(name)) as entries:
+            return sum(entry.stat().st_size for entry in entries)
+    except FileNotFoundError:
+        return 0
+
+
 def make_room(needed):
     """P388: `needed` bytes for a report of another kind, from the stored ones of the kind `error`, the oldest first, so
     these never make it wait; none goes when all of them together are too little."""
     if needed <= 0:
         return
-    sizes = [(r['name'], sum(e.stat().st_size for e in os.scandir(report_path(r['name']))))
-             for r in sorted(all_records(), key=rules.newest_first_key) if r.get('kind') == rules.ERROR]
+    sizes = [(r['name'], _bytes_of(r['name'])) for r in sorted(all_records(), key=rules.newest_first_key)
+             if r.get('kind') == rules.ERROR]
     if needed > sum(size for _, size in sizes):
         return
     for name, size in sizes:

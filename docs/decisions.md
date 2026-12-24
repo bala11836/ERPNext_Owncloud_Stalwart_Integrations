@@ -163,9 +163,9 @@ discussion that led to a decision is not repeated here.
   server carried out is done as asked, a refused one counts as not changed. "Approval sent." and "cannot tell whether every
   entry was approved" stay for a step that only approves. With a rejection in it, all done reads "Done: 11 approved,
   1 rejected." (the agreed words of the page's own answer), and an answer that cannot be read "... cannot tell whether
-  every entry was decided as you chose. ..." (**new words, waiting for the owner**). On the page itself the line about
+  every entry was decided as you chose. ..." (agreed: owner, 24 December 2026, "1-9, go as recommended"). On the page itself the line about
   workers without an answer says "it was rejected" or "they were rejected" for rejections, and "they were decided as you
-  chose" for both kinds together (**new words, waiting for the owner**); for approvals only it is unchanged.
+  chose" for both kinds together (agreed: owner, 24 December 2026, "1-9, go as recommended"); for approvals only it is unchanged.
 - **How long a kept step may arrive (unchanged, written down):** the call names no single document, so the server carries
   a late one out only within `decision_signature_seconds` of the fingerprint (120 by default; later `decision_too_old`),
   not within the hours of a decision on one entry. The person then decides again; a step carried out before still gets its
@@ -15411,6 +15411,28 @@ check themselves in keep their existing workflows.
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
 
+### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
+  at once when the app comes back to the front: "agreed". No new sentence, and the limit itself does not change.
+- **Before:** the wait of an open Chat or Mail page stands still while the phone sleeps, but the offline limit runs on.
+  When it ended then and the person came back before the app's own lock was due, the page could stay for the rest of its
+  wait, at most a minute.
+- **Now:** at the return the open page asks its gate before it is drawn again and hides when the limit has passed. A limit
+  that ends soon after the return is waited for anew. On opening a page nothing is added.
+- **No extra reading:** Mail does not read mail again at the return, and a reading under way is neither stopped nor
+  sent a second time. Chat does what it does every minute, once more: its look at the limit, and the word to the chat
+  library that the page is in front. When the limit has passed, Mail hides at the return also during a reading. When it
+  has not, the open mail and its place on the page stay.
+- **Which event:** `ON_START`. When the screen goes off, the system normally stops the page before it lets the phone
+  sleep, so a sleep is normally followed by `ON_START`; otherwise the old wait of at most a minute applies. `ON_START` also
+  comes before `ON_RESUME` (from reading Android's code; not measured on a phone).
+- **What can still be seen:** nothing old is expected, because the page is hidden before the first new picture is drawn. A
+  single picture of the old page cannot be ruled out on every phone.
+- **Where:** `mobile-native` `ServerChatScreen.kt` (`OnReturn`, `ServerChatScreen`), `ServerMailScreen.kt`
+  (`ServerMailScreen`); guide `docs/guides/phone-app.md`; the eight tests that call `backInFront` in `ChatLinkTest`
+  and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
 ### Chat and Mail hide at once when the offline limit ends while the page asks for it (23 December 2026)
 
 - **Decided:** the owner, 23 December 2026, on #225, asked "Do you want your colleague to make this offline-limit
@@ -15426,8 +15448,8 @@ check themselves in keep their existing workflows.
   already hidden looks again only once a minute (battery). No new sentence and no setting.
 - **Known limits, as before, not part of the decision:** when the offline limit ends while Mail is reading, the list
   stays until that reading has ended or run out of its time; the gate is asked right after it. And the page's wait
-  stands still while the phone sleeps, but the offline limit runs on: when it ends then and the person comes back before
-  the app's own lock is due, the page can stay for the rest of its wait, at most a minute (from reading the code).
+  stands still while the phone sleeps, but the offline limit runs on: closed by the entry of 24 December 2026, "Chat and
+  Mail look at the offline limit again when the app comes back to the front".
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.

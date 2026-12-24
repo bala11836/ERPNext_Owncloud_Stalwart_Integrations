@@ -1076,9 +1076,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Add a receiver phone" (`number_check_receiver_add`: the person's sign-in address, the SIM's number), "Switch off"
   and "Switch on again" (`number_check_receiver_remove`, `_add` with the row's own person), each with a reason of 5 to
   1,000 characters, signed with the fingerprint and sent once per request ID (since b113 a signed decision, `act` and
-  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer). The receiver's own part (S6 option A,
+  `X-Signed-Decision`, as the server guards them as approvals; kept and sent again by itself after a lost answer).
+  **While this version cannot hear number checks** (`ReceiversScreen` `hears` is false) the page says "This version of the
+  app cannot receive number checks.", shows a receiver that is on as "Switched on" (never "In use" or silent) and offers
+  only "Switch off". The receiver's own part (S6 option A,
   b88; `core` `NumberReceiver`, `app` `ReceiverScreen.kt`): "Receive number checks" under More, only while `bootstrap`
-  `granted` holds `number_receiver` and someone is signed in. On opening, the phone makes its own receiver key
+  `granted` holds `number_receiver` and someone is signed in. **In this version the page only says "This version of the
+  app cannot receive number checks.": the app hears no SMS** (Play Protect blocks an install from a web
+  page when the SMS permission is declared), so it makes no key there and never checks in (`ReceiverScreen` `hears` is
+  false; a check-in would tell the server that the phone works). What follows is
+  kept unused; a way without the permission is being looked at.
+  On opening, the phone makes its own receiver key
   (`number-receiver`: EC P-256 in StrongBox or the trusted environment, no fingerprint, so a locked phone can sign;
   apart from every other key) over the server's challenge, registers it with its attestation chain
   (`number_check_receiver_key_challenge`, `_register`), and checks in signed (`number_check_receiver_beat`:
@@ -1086,16 +1094,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in `NumberReceiverTest`), on the server's time, again every `every_s` while the page is open. A key the server does
   not know is made and registered again once by itself, a challenge that ran out is asked again once; a wrong clock, a
   phone that failed the check and no connection are said in plain words. The key goes at sign-out, a different person
-  and the lock's erase. The SMS side (`app` `ReceiverInbox.kt`, plan of 6 Dec sections 2-3): `RECEIVE_SMS` only (never
-  reading older messages, never sending, never the default SMS app), asked only on this page by a tap on "Allow
-  messages", with Android 13's restricted-settings steps while it is missing. The listener `SmsIn` is off in the
-  manifest, reachable only by the phone's telephony (`BROADCAST_SMS`, the action checked in code), switched on only by a
-  start answer that lists `number_receiver` and off by every other one, every wipe and sign-out. Each SMS is looked at
-  once in memory: only one that begins with the word, a space and a code (RV-S2) is kept, sealed in its own file of the
+  and the lock's erase. The SMS side (`app` `ReceiverInbox.kt`): nothing calls `heard` now. An SMS is looked at once in
+  memory: only one that begins with the word, a space and a code (RV-S2) is kept, sealed in its own file of the
   safe while the app is open (in memory while locked), at most 20, none older than 24 hours; every other message is
   dropped on the spot. Each is handed over (`number_check_receive`) signed by the receiver key under its own request ID,
   the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
-  check-in, while the app is open. The page says only how many wait. A sealed list that cannot be read is never replaced by the
+  check-in, while the app is open; messages an earlier version kept go at the next start answer. Every start answer
+  without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. A sealed list that cannot be read is never replaced by the
   next message: the page asks before it is removed, and new ones are sealed beside it until then (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
@@ -1676,7 +1681,9 @@ build already; the MASVS review is plan step 4).
 ### Permissions in the release
 
 The merged release manifest asks for exactly these (the app's own ID is written APP); `checkReleaseContents` fails
-when one is added or removed without its line here.
+when one is added or removed without its line here. No SMS or MMS permission, notification listener or accessibility
+service, also not from a library: Google Play Protect then blocks the install from the download page. The task
+`checkDebugInstallsFromTheWeb` / `checkReleaseInstallsFromTheWeb` stops the build before an APK or a bundle with one is written.
 
 | Permission | Why |
 |:--|:--|
@@ -1696,7 +1703,6 @@ when one is added or removed without its line here.
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
-| `android.permission.RECEIVE_SMS` | Only on a phone the admin made a number-check receiver, asked on its screen by a tap: the company's number-check messages are handed over; every other message stays on the phone |
 | `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
 | `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
 | `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |

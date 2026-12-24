@@ -516,8 +516,7 @@ class DrawFenceScreenTest {
         shown("Copernicus Sentinel 2026")
         shown("Photo from")
         tap("Map data")
-        shown("Contains modified Copernicus Sentinel data 2026")
-        shown("Copernicus Sentinel 2026")
+        shown("Contains modified Copernicus Sentinel data 2026") // the whole credit, in the short line's place
         shown(MAP_SOURCES)
         shown(DrawnFence.ROUGH)
         tap("Map place 1")

@@ -447,7 +447,8 @@ private fun Shown(
     above()
     next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
-    // b132 (the designer's E4): the amount in its own block (20 dp corners, 16 dp inside), at 28 sp, in main's words "Amount: X".
+    // b132 (the designer's E4): the amount in its own block (20 dp corners, 16 dp inside), at 28 sp, in main's words "Amount: X";
+    // P320: smaller where that does not fit on one line, down to 18 sp, then on two lines; the number is never broken.
     val amount = OtherApprovals.amount(item)
     if (OtherApprovals.amountHidden(item) || OtherApprovals.currencyMissing(item) || amount != null) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = Look.Soft, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
@@ -455,7 +456,7 @@ private fun Shown(
                 when {
                     OtherApprovals.amountHidden(item) -> Status(StatusKind.INFO, "Amount hidden from you")
                     OtherApprovals.currencyMissing(item) -> Status(StatusKind.INFO, "Currency not sent")
-                    else -> Text("Amount: $amount", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp), color = Look.Ink)
+                    else -> Text("Amount: $amount", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp), color = Look.Ink, autoSize = WholeWords(28, 18))
                 }
             }
         }

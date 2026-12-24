@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -49,6 +53,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -697,13 +703,14 @@ fun ServerInboxScreen(
                         val tapped = { openRow(row, { note = null }, tools) { open = row; openFrom = listAsOf } }
                         val at = snoozed.getValue(row.mark).at.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
                         InboxRow(row, pending, other, now(), tools, onClick = tapped) {
-                            // The reminder's pill and "Decide now" side by side; one above the other from a font size of 1.5.
+                            // The reminder's pill and "Decide now" side by side where both fit whole (P320), otherwise one
+                            // above the other; always so from a font size of 1.5.
                             if (LocalDensity.current.fontScale >= 1.5f) {
                                 Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell_ring)
                                 CapsuleButton("Decide now", tapped, Modifier.fillMaxWidth())
                             } else {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), Modifier.weight(1f, fill = false), icon = R.drawable.ic_bell_ring)
+                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                                    Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell_ring)
                                     CapsuleButton("Decide now", tapped)
                                 }
                             }
@@ -853,9 +860,21 @@ internal fun PlainRows(rows: List<@Composable () -> Unit>) {
 }
 
 /**
+ * P320: the size of a text with an amount, from [most] down to [least] sp: the largest at which it stands on one line;
+ * where none does, the largest at which its lines part only between words, so a number is never broken.
+ */
+internal data class WholeWords(val most: Int, val least: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        fun largest(fits: (TextLayoutResult) -> Boolean) = (most downTo least).firstOrNull { fits(performLayout(constraints, text, it.sp)) }
+        return (largest { it.lineCount == 1 } ?: largest { laid -> (0 until laid.lineCount - 1).all { text[laid.getLineEnd(it) - 1].isWhitespace() } } ?: least).sp
+    }
+}
+
+/**
  * b132: the designer's plain row (E1): 72 dp or more, 14 dp above and below, 16 dp at the sides, 6 dp between its lines.
  * Line 1: the kind's icon (18 dp) and word in the accent, and at the right the amount or count ([right], a warning
- * mark before words that are not an amount); from a font size of 1.5 the right part goes under the kind. Line 2: the
+ * mark before words that are not an amount); where the two do not fit whole beside each other (P320), and always from a
+ * font size of 1.5, the right part goes under the kind. Line 2: the
  * heading (17 sp bold; two lines, every line from a font size of 2). Line 3: [line] (15 sp, the muted ink, never
  * fainter). Line 4: the [pills], each an icon and words. Then [below]. With [onClick] the whole row is one tap target
  * with a chevron (20 dp).
@@ -875,7 +894,7 @@ internal fun PlainRow(
         }
         val amount: (@Composable () -> Unit)? = right?.let { (words, kind) ->
             {
-                if (kind == null) Text(words, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                if (kind == null) MaterialTheme.typography.titleMedium.let { Text(words, style = it, color = Look.Ink, autoSize = WholeWords(it.fontSize.value.toInt(), 15)) }
                 else Status(kind, words, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -883,8 +902,8 @@ internal fun PlainRow(
             meta()
             amount?.invoke()
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                meta()
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(end = 8.dp)) { meta() }
                 amount()
             }
         }

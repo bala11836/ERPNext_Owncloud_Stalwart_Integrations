@@ -75,7 +75,7 @@ class EveryTarget(unittest.TestCase):
         """The two checks of the scripts themselves, tried with addresses only a wrong server answer could hold."""
         checks = [re.search(r'/\^.*?/(?=\.test\(\w+\.url)', JS[name]).group(0) for name in ('home', 'support')]
         away = ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', 'https://example.com', '//example.com',
-                '/\\example.com', '\\\\example.com', '', 'admin-alerts']
+                '/\\example.com', '\\\\example.com', '/\t/example.com', '/\n\\example.com', '', 'admin-alerts']
         out = subprocess.run(['node', '-e', 'const [c, a] = JSON.parse(process.argv[1]);console.log(JSON.stringify(c.map((r) => '
                               'a.filter((u) => new Function("return " + r)().test(u)))))', json.dumps([checks, away])],
                              capture_output=True, text=True, check=True, timeout=30).stdout

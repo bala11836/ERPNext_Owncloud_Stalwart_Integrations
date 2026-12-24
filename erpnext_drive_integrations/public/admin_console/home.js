@@ -17,7 +17,7 @@
   let last = {};                         // the counts shown before, to let a smaller one settle in
 
   /** An address of this site or a view of this page; anything else is not made a link. */
-  const own = (job) => (job && LINKED.includes(job.where) && /^(#\/|\/(?![/\\]))/.test(job.url || '') ? job.url : null);
+  const own = (job) => (job && LINKED.includes(job.where) && /^(#\/|\/(?![/\\])[^\s\\]*$)/.test(job.url || '') ? job.url : null);
 
   /** How long ago by the server's own two times: '25 min', '19 h', '3 d'; '' when one is missing. */
   function age(then, at) {
@@ -170,7 +170,10 @@
       found.hidden = !words.length;
       normal.hidden = Boolean(words.length);
       if (!words.length) { found.replaceChildren(); return; }
-      if (!groups) { AC.state(found, 'reading'); return; }
+      if (!groups) {
+        if (mapError) AC.problem(found, mapError, readMap); else AC.state(found, 'reading');
+        return;
+      }
       const has = (...texts) => { const all = texts.join(' ').toLowerCase(); return words.every((word) => all.includes(word)); };
       const hits = [];
       for (const group of groups) {

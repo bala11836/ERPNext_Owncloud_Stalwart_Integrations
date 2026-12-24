@@ -936,7 +936,9 @@
         "tests/test_admin_console_page.py",
         "tests/test_admin_console_settings.py",
         "tests/test_admin_console_history.py",
-        "tests/test_admin_console_views.py"
+        "tests/test_admin_console_views.py",
+        "tests/test_admin_console_links.py",
+        "tests/test_admin_console_rights.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -952,7 +954,9 @@
         "tests/test_admin_console_page.py",
         "tests/test_admin_console_settings.py",
         "tests/test_admin_console_history.py",
-        "tests/test_admin_console_views.py"
+        "tests/test_admin_console_views.py",
+        "tests/test_admin_console_links.py",
+        "tests/test_admin_console_rights.py"
       ],
       "upstream": []
     },

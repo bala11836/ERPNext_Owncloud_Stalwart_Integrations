@@ -154,7 +154,6 @@ def needs_you():
 def _pages():
     """The pages of ours this person may open: those the Desk's menu offers them (each module's own check), the alert
     inbox (its own check is `api.allowed`), and the admin's pages for a System Manager."""
-    from erpnext_drive_integrations.custom_hr import admin_phone
     from erpnext_drive_integrations.private_network import desk as network
     from erpnext_drive_integrations.thinclient_sessions import desk as sessions
     found = {'/admin-alerts'}
@@ -163,9 +162,7 @@ def _pages():
             found |= {entry['url'] for entry in module.entries()}
         except Exception as error:  # noqa: BLE001 - its links are left out, the map stays
             _log('job map', error)
-    user = frappe.session.user
-    if user not in admin_phone.PROTECTED_USERS and set(admin_phone.MAY) & set(frappe.get_roles(user)):
-        # They ask `computer_changes.require_admin_computer` themselves, which also looks at the sign-in.
+    if api.may_read_values():
         found |= {'/admin-computer', '/admin-console#/people', '/admin-console#/settings', '/admin-console#/history'}
     return found
 

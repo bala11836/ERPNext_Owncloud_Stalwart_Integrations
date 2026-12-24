@@ -221,7 +221,9 @@
   function start() {
     if (!main()) return; // the refusal page
     looks();
-    document.getElementById('ac-nav').replaceChildren(...[...views].filter(([, view]) => view.nav !== false).map(([name, view]) =>
+    const nav = document.getElementById('ac-nav');
+    const closed = (nav.getAttribute('data-closed') || '').split(' '); // this person is refused there; the calls check it
+    nav.replaceChildren(...[...views].filter(([name, view]) => view.nav !== false && !closed.includes(name)).map(([name, view]) =>
       el('a', {href: '#/' + (name === 'home' ? '' : name), 'data-view': name, textContent: view.nav || view.title})));
     for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(kind, use, {passive: true, capture: true});
     document.addEventListener('visibilitychange', tick);

@@ -44,7 +44,7 @@
 <header class="ac-head"><h1 id="ac-title" tabindex="-1">{{ title|e }}</h1>
 {% if refusal %}</header>
 <main class="ac-main-box"><div class="ac-card ac-state"><p class="ac-line ac-bad"><svg class="ac-icon" aria-hidden="true"><use href="#ac-i-lock"/></svg><span>{{ refusal|e }}</span></p></div></main>
-{% else %}<nav id="ac-nav" aria-label="Admin"></nav>
+{% else %}<nav id="ac-nav" data-closed="{{ closed_views|e }}" aria-label="Admin"></nav>
 <label class="ac-look">Look <select id="ac-look" autocomplete="off"><option value="">Follow the computer</option><option value="light">Light</option><option value="dark">Dark</option><option value="outdoor">Outdoor</option></select></label></header>
 <div id="ac-note" role="status"></div>
 <main id="ac-main" class="ac-main-box"></main>

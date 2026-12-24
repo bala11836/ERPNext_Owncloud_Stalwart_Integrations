@@ -28,7 +28,7 @@ HIDDEN = 'Hidden, because nobody used this page for 5 minutes.'
 
 
 class ThePage(unittest.TestCase):
-    def context(self, user, allowed):
+    def context(self, user, allowed, values=True):
         self.headers, self.flags = {}, types.SimpleNamespace(redirect_location=None)
         frappe = types.ModuleType('frappe')
         frappe._ = lambda text: text
@@ -37,7 +37,7 @@ class ThePage(unittest.TestCase):
         frappe.local = types.SimpleNamespace(response_headers=self.headers, flags=self.flags)
         frappe.sessions = types.SimpleNamespace(get_csrf_token=lambda: 'csrf-1')
         board = types.ModuleType('erpnext_drive_integrations.admin_board.api')
-        board.allowed, board.refusal = lambda: allowed, lambda: NOT_ADMIN
+        board.allowed, board.refusal, board.may_read_values = lambda: allowed, lambda: NOT_ADMIN, lambda: values
         package = types.ModuleType('erpnext_drive_integrations.admin_board')
         package.api = board
         space = {'__name__': 'admin_console'}
@@ -68,6 +68,11 @@ class ThePage(unittest.TestCase):
         self.assertEqual(rules, {'default-src': "'none'", 'script-src': "'self'", 'style-src': "'self'", 'img-src': "'self' data:",
                                  'connect-src': "'self'", 'frame-ancestors': "'self'", 'base-uri': "'none'",
                                  'form-action': "'self'"})
+
+    def test_who_is_never_let_into_the_values_is_not_offered_them(self):
+        self.assertEqual(self.context('admin@example.com', True).closed_views, '')
+        self.assertEqual(self.context('watcher@example.com', True, values=False).closed_views, 'settings people history')
+        self.assertIn('data-closed="{{ closed_views|e }}"', HTML)
 
     def test_what_the_two_pages_hold(self):
         refused, admin = [re.sub(r'\{% if refusal %\}(.*?)\{% else %\}(.*?)\{% endif %\}', lambda m: m.group(n), re.sub(
@@ -182,7 +187,7 @@ class TheLooks(unittest.TestCase):
 HARNESS = r"""
 const vm = require('vm'), fs = require('fs');
 const [core, home, given] = process.argv.slice(1);
-const {answers, steps, hash} = JSON.parse(given);
+const {answers, steps, hash, closed} = JSON.parse(given);
 class Text { constructor(text) { this.text = String(text); } get textContent() { return this.text; } }
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.dataset = {}; this.hidden = false; this.value = ''; this.className = ''; this.up = null; this.heard = {};
@@ -206,6 +211,7 @@ class Node {
 let now = 1e12, ticker = null, later = [];
 const heard = {}, calls = [];
 const fixed = Object.fromEntries(['main', 'note', 'nav', 'look', 'title'].map((n) => ['ac-' + n, new Node(n)]));
+fixed['ac-nav'].setAttribute('data-closed', closed || '');
 const main = fixed['ac-main'], root = new Node('html'), location = {hash};
 const window = {scrollTo() {}}; window.top = window;
 const document = {createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t), getElementById: (id) => fixed[id] || null,
@@ -274,8 +280,8 @@ MAP = {'groups': [
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class TheScripts(unittest.TestCase):
-    def run_page(self, steps=(), needs=(NEEDS,), jobs=(MAP,), hash=''):
-        given = {'answers': {'needs_you': list(needs), 'job_map': list(jobs)}, 'steps': list(steps), 'hash': hash}
+    def run_page(self, steps=(), needs=(NEEDS,), jobs=(MAP,), hash='', closed=''):
+        given = {'answers': {'needs_you': list(needs), 'job_map': list(jobs)}, 'steps': list(steps), 'hash': hash, 'closed': closed}
         done = subprocess.run(['node', '-e', HARNESS, str(OWN / 'core.js'), str(OWN / 'home.js'), json.dumps(given)],
                               capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[:1500])
@@ -311,6 +317,15 @@ class TheScripts(unittest.TestCase):
         seen = self.run_page(needs=[dict(none, queues=[queue('b', 'Two', None)])])[0]['list']
         self.assertNotIn('Nothing waits for you.', seen)
         self.assertIn('Your roles do not show you any waiting list here.', seen)
+
+    def test_a_view_closed_for_this_person_is_not_in_the_bar(self):
+        self.run_page(closed='settings home history')
+        self.assertEqual(self.out['nav'], [])
+
+    def test_searching_when_the_jobs_could_not_be_read_says_so(self):
+        seen = self.run_page([('type', 'phone')], jobs=[{'status': 500}])[1]
+        self.assertNotIn('Reading', seen['list'])
+        self.assertIn('Try again', seen['list'])
 
     def test_read_again_after_a_failure(self):
         fixed = dict(NEEDS, failed=[], queues=[queue('odd', 'Settings that need a look', 2, AT)])

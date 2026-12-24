@@ -11,7 +11,7 @@
     each.where === 'key_phone' ? pill('phones', 'On your key phone') : null,
     each.where === 'not_ready' ? pill('clock', 'Not ready yet', 'ac-warn') : null];
     // Only a page of this site, and only one the server gave: never an address of another place.
-    const link = ['page', 'desk'].includes(each.where) && /^\/(?![/\\])/.test(each.url || '');
+    const link = ['page', 'desk'].includes(each.where) && /^\/(?![/\\])[^\s\\]*$/.test(each.url || '');
     return el('li', {}, link ? el('a', {className: 'ac-row', href: each.url}, parts, AC.icon('chevron')) : el('div', {className: 'ac-row'}, parts));
   }
 

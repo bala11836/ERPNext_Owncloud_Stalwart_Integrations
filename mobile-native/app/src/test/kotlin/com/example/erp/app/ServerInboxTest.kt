@@ -99,6 +99,11 @@ class ServerInboxTest {
 
     /** b137 (G5): `request_status`' answers in turn; none queued: the request never arrived. */
     private val statuses = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+
+    /** Set: `request_status` answers only when the test opens this (held longer than any wait of the test). */
+    @Volatile
+    private var statusHold: java.util.concurrent.CountDownLatch? = null
+
     @Volatile
     private var listReply: Reply? = null
 
@@ -186,7 +191,7 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
-            com.example.erp.core.Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
+            com.example.erp.core.Requests.STATUS -> run { statusHold?.await(60, java.util.concurrent.TimeUnit.SECONDS); statuses.poll() } ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
@@ -310,10 +315,21 @@ class ServerInboxTest {
         tap("I have looked at everything above")
         tap("Approve with your fingerprint")
         waitSent(1)
-        waitFor("Back to the list")
         sheetRows = then
-        tap("Back to the list")
+        backToTheList()
         waitFor("Ready to approve")
+    }
+
+    /**
+     * Back from a decision's answer, once that page is at rest. After a lost answer the page asks by itself whether the
+     * decision arrived; the result adds a sentence and "Try again" above "Back to the list" and pushes it down. When it
+     * came between the scroll and the tap, the tap missed its button and the sheet never came back. Tapped once only: a
+     * second tap could land on "Try again", which sends.
+     */
+    private fun backToTheList() {
+        waitFor("Back to the list")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.Recovery.ASKING).fetchSemanticsNodes().isEmpty() }
+        tap("Back to the list")
     }
 
     /** Another reading of the sheet, now with [rows]: Worker Five's own page opened and left. */
@@ -381,6 +397,28 @@ class ServerInboxTest {
         absent("Worker Four")
     }
 
+    /** A lost answer's page still asks whether the decision arrived: Back leads to the list all the same, never only after that answer. */
+    @Test
+    fun aLostAnswersPageLetsThePersonBackWhileItStillAsks() {
+        val hold = java.util.concurrent.CountDownLatch(1)
+        statusHold = hold
+        try {
+            answers += Reply.NoConnection("timeout", sent = true)
+            show()
+            tapAlert(approve)
+            waitFor("Worker Two")
+            look()
+            tap("Reject with your fingerprint")
+            waitSent(1)
+            waitFor(com.example.erp.core.Recovery.ASKING)
+            tap("Back to the list")
+            waitFor("Waiting for me")
+            assertEquals("sent once", 1, sent.size)
+        } finally {
+            hold.countDown()
+        }
+    }
+
     /** S20, SD15: 0 hours: a lost answer comes as the phone's own `phone_not_kept`: perhaps done, so the worker is not named. */
     @Test
     fun s20_aDecisionThatMayNotBeKeptIsNotCalledSomeoneElses() {
@@ -414,8 +452,7 @@ class ServerInboxTest {
         tap("I have looked at everything above")
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor("Back to the list")
-        tap("Back to the list")
+        backToTheList()
         waitFor("Look at these first")
         toEnd()
         // Still listed: decided alone again or rejected again; the step has nothing to approve.

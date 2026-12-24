@@ -24,6 +24,8 @@ PEOPLE = 'erpnext_drive_integrations.custom_hr.api.computer_list'
 OWNER_ONLY = 'Only the owner can change this security setting.'
 CHANGE = 'Change it with your key phone'
 SAME = 'This is the value now. Change it first.'
+UNCOUNTED = 'How many people this touches is not counted here.'
+WHEN_UNKNOWN = 'This page does not know when a new value starts to count.'
 
 
 class TheSeams(unittest.TestCase):
@@ -284,8 +286,28 @@ class TheViews(unittest.TestCase):
         self.assertIn((HISTORY, {'scope': 'setting', 'ref': 'exceptions.late'}), self.calls)
         bare, = self.one('late', settings=[dict(FOUND, items=[dict(LATE, why=None, example=None)])], impact=[
             dict(TOUCHED, who={'count': None}, applies=None)])
-        for words in ('Example', 'What happens', 'Who'):
+        for words in ('Example', 'Who:', 'Where:'):
             self.assertNotIn(words, bare['text'])
+
+    def test_a_missing_number_never_reads_as_nobody(self):
+        """The card always stands there. What is not known is said, for a plain and for an owner-only setting."""
+        nothing = dict(TOUCHED, who={'count': None, 'words': None, 'except_roles': None}, applies=None)
+        card = 'What happens if you change this|'
+        for key in ('late', 'lock'):
+            seen, = self.one(key, impact=[nothing])
+            self.assertIn(card + UNCOUNTED + '|' + WHEN_UNKNOWN + '|', seen['text'].replace('||', '|'), key)
+        sites = dict(nothing, where={'count': 3, 'words': 'Every active site'}, applies='now')
+        seen, = self.one('late', impact=[sites])
+        self.assertIn(card + 'Where: Every active site (3)|' + UNCOUNTED + '|Works from now.', seen['text'].replace('||', '|'))
+        self.assertNotIn(WHEN_UNKNOWN, seen['text'])
+        seen, = self.one('late', impact=[dict(sites, where={'count': None, 'words': 'Could not be read'})])
+        self.assertIn('Where: Could not be read', seen['text'])
+        self.assertNotIn('(0)', seen['text'])
+        seen, = self.one('late')
+        self.assertIn('Who: People (312)', seen['text'])
+        self.assertNotIn(UNCOUNTED, seen['text'])
+        seen, = self.one('late', impact=[dict(TOUCHED, who=dict(TOUCHED['who'], count=0))])
+        self.assertIn('Who: People (0)', seen['text'], 'a count of 0 the server gave is a number')
 
     def test_an_owner_only_setting_has_no_editor_and_no_button(self):
         seen, = self.one('lock')
@@ -417,6 +439,8 @@ class TheViews(unittest.TestCase):
         self.assertEqual((seen['links'], seen['buttons']), (['/admin-alerts'], []))
         self.assertRegex(seen['text'], r'Screen help\|n\|+Not ready yet')
         self.assertNotIn('This page', seen['text'])
+        none, = self.run_view('support', map=[{'groups': []}])
+        self.assertIn('[empty] Your roles do not open any support page. Ask an admin if you need one.', none['text'])
 
 
 if __name__ == '__main__':

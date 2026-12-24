@@ -4,7 +4,7 @@ starts to count, and an example. Values, defaults, ranges, sentences and owner-o
 key here no longer exists.
 
 `applies` is only what the code that uses the setting shows; a key in no list below has none (None), and the page then
-shows nothing.
+says that it does not know when a new value starts to count.
 """
 
 NOW, NEXT_CHECKIN, NEXT_SYNC, STRICTER = 'now', 'next_checkin', 'next_sync', 'stricter_of_both'

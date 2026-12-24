@@ -9,6 +9,8 @@
   const SAY = {
     reading: 'Reading the settings.',
     look: 'Reading what a change would touch.',
+    uncounted: 'How many people this touches is not counted here.',
+    whenUnknown: 'This page does not know when a new value starts to count.',
     pick: 'Pick an item on the left to check its details and decide.',
     nothing: 'No setting found.',
     unknown: 'This setting was not found. Pick one from the list.',
@@ -185,14 +187,15 @@
     new_ones: () => 'Counts for new ones. Those already waiting keep the old time.',
     stricter_of_both: () => 'For a check-in made before the change, the stricter of the old and the new value counts.',
   };
-  /** Where, who, when and the warning, each only when the server knows it. */
+  /** Where, who, when and the warning. A missing number of people and a missing time are said, so nothing reads as "touches nobody". */
   function facts(item, found) {
     const say = (part) => (typeof part.count !== 'number' ? part.words || '' : part.words ? part.words + ' (' + AC.number(part.count) + ')' : AC.number(part.count));
     const line = (icon, title, text) => (text ? AC.line(icon, title + ': ' + text) : null);
     const who = found.who || {}, when = WHEN[found.applies || item.applies];
     return [line('sites', 'Where', say(found.where || {})), line('people', 'Who', say(who)),
       line('role', 'Not for roles with their own list', lines(asText(who.except_roles)).join(', ')),
-      when ? AC.line('clock', when(item)) : null,
+      typeof who.count === 'number' ? null : AC.line('people', SAY.uncounted),
+      AC.line('clock', when ? when(item) : SAY.whenUnknown),
       found.warning ? AC.line('warning', found.warning, 'ac-warn') : null].filter(Boolean);
   }
   const box = (title, content, name) => el('div', {className: 'av-box ' + (name || '')}, el('p', {className: 'ac-soft', textContent: title}), content);
@@ -201,7 +204,6 @@
   function detail(pane, item) {
     const now = inForce(item), normal = plain(item, item.default), show = (text) => shown(item, text || normal) || 'Not set';
     const impact = el('div', {className: 'av-facts'}), message = el('div', {role: 'status'}), past = el('div', {});
-    const impactCard = el('section', {className: 'ac-card'}, el('h3', {textContent: 'What happens if you change this'}), impact);
     const after = big(show(now));
     let value = now, refused = '', turn = 0, timer = 0;
 
@@ -211,16 +213,13 @@
       try {
         const found = await AC.call(CALLS + 'impact', {page: item.page, key: item.key, value: asked});
         if (mine !== turn || !impact.isConnected) return;
-        const all = facts(item, found);
-        impact.replaceChildren(...all);
-        impactCard.hidden = !all.length;
+        impact.replaceChildren(...facts(item, found));
         if (asked === now) return; // nothing is changed yet, so nothing can be wrong with it
         refused = found.valid === false ? found.message || SAY.wrong : '';
         if (refused) message.replaceChildren(AC.line('warning', refused, 'ac-bad'));
         else if (found.after !== null && found.after !== undefined) after.textContent = show(plain(item, found.after));
       } catch (error) {
         if (mine !== turn || !impact.isConnected) return;
-        impactCard.hidden = false;
         AC.problem(impact, error, look);
       }
     }
@@ -245,7 +244,7 @@
       el('a', {className: 'ac-button ac-back', href: '#/settings'}, AC.icon('back'), 'Back to settings'), title, pills(item),
       item.why || item.example ? el('section', {className: 'ac-card'}, item.why ? el('p', {className: 'av-why av-strong', textContent: item.why}) : null,
         item.example ? el('p', {className: 'av-example', textContent: 'Example: ' + item.example}) : null) : null,
-      impactCard,
+      el('section', {className: 'ac-card'}, el('h3', {textContent: 'What happens if you change this'}), impact),
       item.owner_only
         ? el('section', {className: 'ac-card'}, box('Now', big(words(item, item.value))), limits, AC.line('lock', SAY.ownerOnly),
           el('p', {textContent: SAY.ownerRead}))

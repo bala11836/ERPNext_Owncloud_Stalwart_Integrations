@@ -113,7 +113,7 @@ class OneSignInTest {
 
         override fun roundHop(jar: CookieManager, address: String, json: Map<String, Any?>?, form: String?, go: () -> Boolean): Page? {
             hops += Hop(address, json, form, jar, jar.cookieStore.cookies.size)
-            held?.await(10, TimeUnit.SECONDS)
+            held?.await(60, TimeUnit.SECONDS) // longer than [until]: only the end itself brings `back`
             val page = page(URI(address), json)
             synchronized(jar) { if (go()) keepCookies(jar, URI(address), mapOf("Set-Cookie" to listOf("late=1; Secure; Path=/"))) }
             return page

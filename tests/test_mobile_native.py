@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -2220,6 +2221,28 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
+    def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
+        # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
+        # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.
+        spec = importlib.util.spec_from_file_location('make_check_in_sounds', NATIVE / 'tools/make_check_in_sounds.py')
+        sounds = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sounds)
+        said = sounds.sentences()
+        self.assertEqual(len(said), 15)
+        voice = (KOTLIN / 'CheckInVoice.kt').read_text(encoding='utf-8')
+        self.assertEqual(sorted(re.findall(r'^    "([^"]+)" to R\.raw\.(\w+),$', voice, re.M)),
+                         sorted((s, sounds.file_name(s).removesuffix('.ogg')) for s in said))
+        files = {p.name: p.read_bytes() for p in (APP / 'res/raw').glob('check_in_*')}
+        self.assertEqual(sorted(files), sorted(sounds.file_name(s) for s in said))
+        for sentence in said:
+            tag = f'TITLE={sentence}'.encode()
+            self.assertIn(len(tag).to_bytes(4, 'little') + tag, files[sounds.file_name(sentence)], sentence)
+        self.assertLess(sum(map(len, files.values())), 1_000_000)
+        # Made in the voice, at the speed, that a phone with the face files speaks with.
+        kokoro = (APP / 'kotlin/com/example/erp/face/Kokoro.kt').read_text(encoding='utf-8')
+        self.assertIn(f'const val SPEED = {sounds.SPEED}f', kokoro)
+        self.assertIn('HEART("Heart", "af_heart")', kokoro)
 
     def test_the_phones_face_model_is_the_servers(self):
         # P349: another `model_id` drops the hint without a word, so the two names move only together.

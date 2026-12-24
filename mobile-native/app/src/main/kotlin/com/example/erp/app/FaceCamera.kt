@@ -60,6 +60,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.core.Attendance
 import com.example.erp.core.Cue
@@ -100,7 +101,8 @@ import kotlin.math.hypot
  * only while one face looks straight on (`PairShot.straight`, read again on the photo itself); then the cue is said, a
  * fresh `CueJudge` judges the turn, and the second photo is taken by itself once for each pass, with every check of
  * [cue] above (SF1, SF2). [onPair] gets both, unmirrored as the camera took them; [onDone] gets null on Back only.
- * [calm] (P318): the own check-in: calm hints, and the face trial's round scan ([RoundScan]) in place of the plain picture.
+ * [calm] (P318): the own check-in: calm hints, the face trial's round scan ([RoundScan]) in place of the plain picture,
+ * and the steps and hints spoken ([CheckInVoice]).
  * [step] (b136, O45-O48; in place of [cue]): the online check-in's step is asked only once one steady, good face has
  * been in view for half a second (`core` `StepWatch`), then judged as [cue] is; a step that runs out before the photo
  * is handed on is asked again by itself ("One moment..."). [onStepped] gets the photo with the step it was taken after
@@ -175,6 +177,8 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
     var scan by remember { mutableStateOf(EMPTY_RING) }
     var faceCame by remember { mutableStateOf(false) }
     val dot = remember { OneEuro() }
+    val voice = remember { if (calm) CheckInVoice(context) else null }
+    LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
     val judges = remember(given) { AtomicReference(if (pair) null else given?.let { CueJudge(it) }) }
     /**
@@ -306,6 +310,8 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                         else -> "Hold still."
                     }
                     line = failure?.let { it + "\n" + words } ?: words
+                    // Nothing is said over the photo being taken.
+                    if (!taking) voice?.shown(words, SystemClock.elapsedRealtime())
                     if (now.lit && !lit) lit = true
                     // Taken by itself (core PairShot.auto, RK25): with a step once per pass; without one when the frame
                     // turns good, and not within the pause after a failed photo.

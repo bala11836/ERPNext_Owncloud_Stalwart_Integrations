@@ -2601,7 +2601,7 @@ class MobileNativeTests(unittest.TestCase):
         pages = re.findall(r'"([^"]+)"', build.split('val pages = listOf(')[1].split(')')[0])
         self.assertEqual(pages, [re.search(rf'const val {name} = "([^"]+)"', (KOTLIN / page).read_text(encoding='utf-8')).group(1)
                                  for name, page in (('SIGN_IN_TO_CHAT', 'ServerChatScreen.kt'), ('SIGN_IN_TO_MAIL', 'ServerMailScreen.kt'))])
-        self.assertIn('check(returns.containsAll(returnLinks))', build)
+        self.assertIn('check(links.containsAll(want))', build)
         self.assertIn('if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res")', build)
         self.assertTrue((NATIVE / 'app/src/testRelease/res/drawable/ic_launcher_foreground.xml').is_file())
         for name in ('erpTestServer', 'erpAppId', 'erpChatServer', 'erpChatIssuer', 'erpChatClientId', 'erpMailClientId', 'erpMailSession'):

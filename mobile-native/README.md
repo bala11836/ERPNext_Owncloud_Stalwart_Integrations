@@ -1649,7 +1649,8 @@ Decided by Claude under the project rule "decide tooling yourself":
   ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
   Chat's engine (matrix-rust-sdk's uniffi bindings) and JNA ship no rules either (P324): both are kept whole, and the
-  check covers JNA's native library too. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
+  check covers JNA's native library too. The check covers the map's library as well (org.maplibre). Chat's native library names
+  none of its Java classes (JNA binds them from the Java side), so every class of its AAR (`org.matrix`, `uniffi`) must be in the file. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
   of the APK (`ignoreAssetsPatterns`).
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with

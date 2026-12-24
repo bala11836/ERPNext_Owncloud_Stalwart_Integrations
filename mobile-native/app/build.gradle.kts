@@ -718,11 +718,13 @@ fun checkApk(apk: File, notices: File) {
         check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
         // The engines' native code finds Java classes by name (JNI), which R8 cannot see: every such class it names is
         // still in the dex files (a missing one is a crash on the phone; proguard-rules.pro keeps them).
+        val families = listOf("ai/onnxruntime", "com/google/mediapipe", "org/tensorflow/lite", "com/sun/jna", "org/maplibre")
         val named = arm64.values.flatMap { bytes ->
             // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
-            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite|com/sun/jna)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
+            Regex("(${families.joinToString("|")})" + """(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
         }.toSortedSet()
-        check(named.isNotEmpty()) { "No Java class names found in the native libraries: the scan itself is broken" }
+        val silent = families.filter { family -> named.none { it.startsWith("$family/") } }
+        check(silent.isEmpty()) { "The native libraries name no Java class of these: the scan itself is broken: $silent" }
         val dropped = named.filter { "L$it;" !in dex }
         check(dropped.isEmpty()) { "Native libraries name Java classes that R8 left out (keep them in proguard-rules.pro): $dropped" }
     }
@@ -745,7 +747,12 @@ tasks.register("checkReleaseContents") {
     val productionBuild = production
     val suffix = testSuffix
     val testNumber = testVersionCode.takeIf { testRelease }
-    val returnLinks = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders["appLinkHost"]}${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
+    val chatLibrary = configurations.named("releaseRuntimeClasspath").map { classpath ->
+        classpath.incoming.artifactView {
+            attributes { attribute(org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar") }
+            componentFilter { (it as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.group == "org.matrix.rustcomponents" }
+        }.files
+    }
     val pnShipped = pnInBuild
     val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
@@ -781,6 +788,19 @@ tasks.register("checkReleaseContents") {
         val dex = ZipFile(apk).use { zip -> zip.entries().asSequence().filter { it.name.endsWith(".dex") }.joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) } }
         val pages = listOf("Sign in to chat", "Sign in to mail").filter { "${it.length.toChar()}$it\u0000" in dex }
         check(pages.size == if (testNumber != null) 2 else 0) { "Only the phone test's release has Chat and Mail, and always both (P387, CHAT_AND_MAIL); in this one: $pages" }
+        // Chat's engine names none of its Java classes in its native library (JNA binds them from the Java side), so its own list
+        // is asked: every class of the library (org.matrix, uniffi) is still in the file (proguard-rules.pro keeps them whole).
+        val chatClasses = chatLibrary.get().flatMap { aar ->
+            ZipFile(aar).use { zip ->
+                java.util.zip.ZipInputStream(zip.getInputStream(zip.getEntry("classes.jar"))).use { jar ->
+                    generateSequence { jar.nextEntry }.map { it.name }.filter { it.endsWith(".class") }.map { it.removeSuffix(".class") }.toList()
+                }
+            }
+        }
+        check(listOf("org/matrix/", "uniffi/").all { family -> chatClasses.any { it.startsWith(family) } }) { "Chat's library holds no class of org.matrix or uniffi: the check itself is broken" }
+        val inDex = Regex("""L[\w/$-]+;""").findAll(dex).map { it.value }.toHashSet()
+        val lost = chatClasses.filter { "L$it;" !in inDex && "L$it;" !in dex }
+        check(lost.isEmpty()) { "R8 left out ${lost.size} classes of chat's library (keep them in proguard-rules.pro), the first: ${lost.take(5)}" }
         // checkSignedApk's comparison, tried on copies of this APK: a jar signature's files are let through, a changed
         // or an added entry is caught.
         fun copy(extra: String, change: Boolean): File = File(temporaryDir, "copy.apk").also { out ->
@@ -824,16 +844,6 @@ tasks.register("checkReleaseContents") {
         val android = "http" + "://schemas.android.com/apk/res/android"
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
-        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each, on
-        // the build's own link host.
-        val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
-            .flatMap { f ->
-                val data = f.getElementsByTagName("data").let { d -> (0 until d.length).map { d.item(it) as org.w3c.dom.Element } }
-                fun all(name: String) = data.map { it.getAttributeNS(android, name) }.filter { it.isNotEmpty() }
-                all("host").flatMap { host -> all("path").map { host + it } }
-            }.toSet()
-        // The host is private: only the paths are named.
-        check(returns.containsAll(returnLinks)) { "No verified link in the release for these sign-in returns: ${(returnLinks - returns).map { "/" + it.substringAfter("/") }}" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone
@@ -854,6 +864,23 @@ tasks.register("checkReleaseContents") {
         val reasons = Regex("""^\| `([\w.]+)` \| [^|]*\w[^|]* \|$""", RegexOption.MULTILINE)
             .findAll(readme.readText().substringAfter("### Permissions in the release").substringBefore("\n#")).map { it.groupValues[1] }.toSortedSet()
         check(asked == reasons) { "Permissions without their reason in README.md: ${asked - reasons}; reasons for permissions the release does not ask: ${reasons - asked}" }
+    }
+}
+
+// P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each in the
+// merged manifest, on the build's own link host. All of this check is here: with one sign-in for all (P392) chat's and mail's go.
+tasks.named("checkReleaseContents") {
+    val want = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders["appLinkHost"]}${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
+    val manifest = releaseManifest
+    doLast {
+        fun org.w3c.dom.NodeList.all() = (0 until length).map { item(it) as org.w3c.dom.Element }
+        val filters = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile).getElementsByTagName("intent-filter").all()
+        val links = filters.filter { it.getAttribute("android:autoVerify") == "true" }.flatMap { filter ->
+            fun given(name: String) = filter.getElementsByTagName("data").all().map { it.getAttribute(name) }.filter { it.isNotEmpty() }
+            given("android:host").flatMap { host -> given("android:path").map { host + it } }
+        }
+        // The host is private: only the paths are named.
+        check(links.containsAll(want)) { "No verified link in the release for these sign-in returns: ${(want - links.toSet()).map { "/" + it.substringAfter("/") }}" }
     }
 }
 

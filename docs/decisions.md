@@ -17,15 +17,21 @@ discussion that led to a decision is not repeated here.
   5, 15 and 60 seconds, then every 5 minutes): each pass asks, and the page looks again. With the answer both open at once.
 - **Without an answer** nothing on the screen changes: before the limit everything stays as it is, after it Chat, Mail and
   the kept copies stay hidden and the other pages stay open, as before.
-- **No storm of questions:** before the limit at least 5 minutes lie between two questions, and between the last answer
-  and a question, however often the signal comes and goes. After the limit a question never follows a failed one sooner
-  than those waits of the recovery.
+- **No storm of questions:** before the limit at least 5 minutes lie between two questions the open app asks by itself, and
+  between the last answer and such a question, however often the signal comes and goes. A question of an unlock is not
+  counted there. After the limit one never follows a failed one sooner than those waits of the recovery. While the
+  network is known to be lost nothing is asked, and nothing counts as failed.
+- **An unlock's own question is never lost** to one that is still on its way: it goes as soon as that one has ended.
+- **No use of the app:** these questions do not renew `key_unused_days` on the phone; only an opening does, as before.
+- **While a form is open** a good answer leaves it as it is, unless the person's roles changed. A refusal, or "update the app", closes it at once: what was
+  typed and not kept yet is lost. Until now that came only at an unlock, or when a page read the settings again.
 - **Not changed:** the limit, its range, the server and all sentences. An answer that refuses the person works as at every
   unlock, only sooner; so does every other effect of a start answer. An unlock past the limit without an answer still
   closes the app to its "without a connection for too long" page.
 - **Where:** `mobile-native` `StartAgain.kt` (core, path table SA1 to SA5), `MainActivity.kt` (`askStart`), `Account.kt`
-  (`start`, `answeredAt`), `AutoRecover.kt` (`returnedAt`), `ServerChatScreen.kt`, `ServerMailScreen.kt`; guide
-  `docs/guides/phone-app.md`; tests `StartAgainTest`, `theOpen...` and `aRefusal...` in `AccountTest`, `...LooksAgainAtAPass`
+  (`start`, `answeredAt`), `AutoRecover.kt` (`returnedAt`, `OneAtATime`), `ServerChatScreen.kt`, `ServerMailScreen.kt`; guide
+  `docs/guides/phone-app.md`; tests `StartAgainTest`, `aStartThatMustGo...` in `AutoRecoverTest`,
+  `startAnswersWhileAFormIsOpen` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...` in `AccountTest`, `...LooksAgainAtAPass`
   in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
 
 ### One repository, with the phone app, the thin client and the Windows client as modules (owner, 24 December 2026, P375)

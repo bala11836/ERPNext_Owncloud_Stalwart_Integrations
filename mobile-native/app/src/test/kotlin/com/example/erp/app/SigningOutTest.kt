@@ -2,11 +2,14 @@ package com.example.erp.app
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.Door
 import com.example.erp.core.KeyScope
 import com.example.erp.core.SignInConfig
@@ -153,6 +156,51 @@ class SigningOutTest {
         signedIn()
         screen()
         assertEquals("the next start: no notice", 0 to true, shown())
+    }
+
+    /**
+     * The start answers the open app asks for by itself, while a form is open: a good one leaves the form and what is typed
+     * alone; a refusal and "update the app" close it at once, and what was typed and not kept yet is gone.
+     */
+    @Test
+    fun startAnswersWhileAFormIsOpen() {
+        PlayedKeyStore.install()
+        PlayedKeyStore.keys["app-lock"] = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES")
+        fun door(door: Door) {
+            Account::class.java.getDeclaredMethod("show", Door::class.java).apply { isAccessible = true }.invoke(account, door)
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+        }
+        fun signedIn() = Door.In(SignedIn("a@example.com", "Person A", true, emptyList(), emptyList()), facts = com.example.erp.core.Facts(manager = true))
+        fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        val field = hasSetTextAction() and hasText("User ID of the person")
+        fun form() {
+            compose.onNodeWithText("More").performClick()
+            compose.onNodeWithText(Tool.SESSIONS.title).performScrollTo().performClick()
+            compose.waitUntil(5_000) { compose.onAllNodes(field).fetchSemanticsNodes().size == 1 }
+        }
+        door(signedIn())
+        screen()
+        Session.open(ByteArray(32) { 7 })
+        compose.waitForIdle()
+        form()
+        compose.onNode(field).performScrollTo().performTextInput("typed-and-not-kept")
+        door(signedIn())
+        assertTrue("a good answer: still there", shown("typed-and-not-kept"))
+        for ((closes, says) in listOf(
+            Door.Stuck(com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence, retry = false) to com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence,
+            Door.Update("0.1.0", "0.2.0") to "0.2.0",
+        )) {
+            door(closes)
+            assertFalse("$closes: the form is closed", shown("typed-and-not-kept"))
+            assertTrue("$closes: its page is in front", shown(says))
+            door(signedIn())
+            assertFalse("$closes: what was typed is gone", shown("typed-and-not-kept"))
+            form()
+            assertFalse(shown("typed-and-not-kept"))
+            compose.onNode(field).performScrollTo().performTextInput("typed-and-not-kept")
+            assertTrue(shown("typed-and-not-kept"))
+        }
     }
 
     /** The review of 4a238991e: a sign-up link's fingerprint question, asked for in those seconds. */

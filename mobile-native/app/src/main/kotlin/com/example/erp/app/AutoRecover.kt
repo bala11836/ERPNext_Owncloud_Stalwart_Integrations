@@ -123,11 +123,35 @@ internal object Recover {
     }
 }
 
-/** b42: one run at a time on [work]'s thread; a call while one runs does nothing (false). */
+/**
+ * b42: one run at a time on [work]'s thread; a call while one runs does nothing (false). [must]: it is not lost then, it
+ * runs once as soon as the running one has ended (the last such call, once).
+ */
 internal class OneAtATime(private val work: (() -> Unit) -> Unit) {
-    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var busy = false
+    private var next: (() -> Unit)? = null
 
-    operator fun invoke(block: () -> Unit): Boolean = busy.compareAndSet(false, true).also { if (it) work { try { block() } finally { busy.set(false) } } }
+    operator fun invoke(must: Boolean = false, block: () -> Unit): Boolean {
+        synchronized(this) {
+            if (busy) {
+                if (must) next = block
+                return false
+            }
+            busy = true
+        }
+        work {
+            var run: (() -> Unit)? = block
+            try {
+                while (run != null) {
+                    run()
+                    run = synchronized(this) { next.also { next = null; busy = it != null } }
+                }
+            } finally {
+                if (run != null) synchronized(this) { busy = false } // it threw
+            }
+        }
+        return true
+    }
 }
 
 /**

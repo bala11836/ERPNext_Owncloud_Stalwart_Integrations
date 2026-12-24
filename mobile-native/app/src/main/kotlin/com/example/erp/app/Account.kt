@@ -845,12 +845,13 @@ class Account(
     private fun lastAnswer(): UseMark? = if (!prefs.contains(ANSWER_SINCE_BOOT)) null
     else UseMark(
         if (prefs.contains(ANSWER_SERVER)) prefs.getLong(ANSWER_SERVER, 0L) else null,
-        0L, prefs.getLong(ANSWER_SINCE_BOOT, 0L), prefs.getInt(ANSWER_BOOT, -1),
+        prefs.getLong(ANSWER_WALL, 0L), prefs.getLong(ANSWER_SINCE_BOOT, 0L), prefs.getInt(ANSWER_BOOT, -1),
     )
 
     /** B46: past the offline hours since the last start answer, by [LockRules.offlineDue]. */
     private fun offlineDue(now: UseMark): Boolean =
-        LockRules.offlineDue(lastAnswer(), now, lastUse()?.wallMs, autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+        // The clock is not believed before the last answer either: one the open app asked for by itself is not a use.
+        LockRules.offlineDue(lastAnswer(), now, maxOf(lastUse()?.wallMs ?: 0, lastAnswer()?.wallMs ?: 0), autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
 
     /** B46's hours in use on this phone, in milliseconds. */
     val offlineMs: Long get() = LockRules.offlineMs(prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
@@ -929,6 +930,7 @@ class Account(
      * every opening of the app (S19 to S27). Without an answer the last one, kept in the safe, stays in use. Then a
      * crash report kept from an earlier run goes, for the signed-in person only (P150, core CrashReport C10).
      * [byItself]: the open app asks, nobody waits for it (core `StartAgain`): without an answer nothing on the screen changes.
+     * It is no use of the app (S34): a phone or tablet left open does not renew its `key_unused_days` by itself.
      */
     fun start(byItself: Boolean = false) {
         // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
@@ -948,7 +950,7 @@ class Account(
         when (if (result.outcome == Outcome.NOT_ALLOWED && !noAccess) Outcome.SERVER_FAILED else result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
-                if (!use(startText(result.fields), firstHand = true, mine = mine)) return
+                if (!use(startText(result.fields), firstHand = true, mine = mine, byItself = byItself)) return
                 tellAlerts()
                 // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
                 user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
@@ -999,7 +1001,7 @@ class Account(
                     com.example.erp.face.OwnFaceKeep.check(app) // P349: its days are longer than these hours, so it is looked at here too
                     return
                 }
-                if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
+                if (!byItself && lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
                 if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION, quick = quick))
             }
         }
@@ -1119,7 +1121,7 @@ class Account(
      * dropped or ended the sign-in (too long unused): nothing more follows from it.
      */
     @Synchronized
-    private fun use(text: String, firstHand: Boolean, mine: Int? = null): Boolean {
+    private fun use(text: String, firstHand: Boolean, mine: Int? = null, byItself: Boolean = false): Boolean {
         if (firstHand && (generation != mine || tokens() == null)) return false
         val answer = startMap(text)
         val who = SignIn.who(answer)
@@ -1162,6 +1164,7 @@ class Account(
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
             now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
+            putLong(ANSWER_WALL, now.wallMs)
             putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
             putInt(ANSWER_BOOT, now.boot)
             (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
@@ -1177,9 +1180,10 @@ class Account(
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
                     putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)
                 }
-                // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
-                // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
-                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays)) return false
+                // S34: every start answer an opening asked for is a use (never one the open app asked for by itself), judged
+                // with the server's own time (`server_now_utc`): after a restart of the phone the decision is made here
+                // (second review of b5014ac8, SF2, SF3).
+                if (firstHand && !byItself && !stillUsed(now, start.settings.settings.keyUnusedDays)) return false
                 SettingsInUse.now = start.settings.settings
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).
@@ -1733,10 +1737,11 @@ class Account(
         internal const val LAST_USED_BOOT = "last-used-boot"
         /** B46: the last start answer the server gave. */
         internal const val ANSWER_SERVER = "last-answer-server"
+        internal const val ANSWER_WALL = "last-answer-phone-clock"
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
         internal const val SITE_ZONE = "last-answer-time-zone"
-        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT, SITE_ZONE)
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_WALL, ANSWER_SINCE_BOOT, ANSWER_BOOT, SITE_ZONE)
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

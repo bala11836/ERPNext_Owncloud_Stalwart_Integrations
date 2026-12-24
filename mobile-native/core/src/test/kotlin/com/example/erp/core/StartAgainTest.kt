@@ -66,6 +66,20 @@ class StartAgainTest {
     }
 
     @Test
+    fun sa4AnAnswersTimeInTheFutureKeepsTheWaits() {
+        val now = 20 * hour
+        for (answered in listOf(now, now + 1, now + 48 * hour)) {
+            val rule = StartAgain()
+            fun wait(at: Long, pass: Boolean) = rule.waitMs(at, answered + (at - now), 12 * hour, hidden = true, returned = null, pass = pass)
+            assertEquals(0, wait(now, pass = true))
+            rule.asked(now, hidden = true)
+            assertEquals("a pass too early", true, wait(now + 3_499, pass = true) > 0)
+            assertEquals(0, wait(now + 3_500, pass = true))
+            assertEquals("without a pass: the rest, not half of the hours", StartAgain.REST_MS, wait(now, pass = false))
+        }
+    }
+
+    @Test
     fun sa5AnAnswerStartsTheCountAgain() {
         repeat(4) { ask(12 * hour + 1 + it) }
         val now = 13 * hour

@@ -355,6 +355,8 @@ class MainActivity : FragmentActivity() {
     private fun askStart(pass: Boolean) {
         mainHandler.removeCallbacks(askLater)
         if (!Session.isOpen || account.door !is Door.In || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        // The network is known to be lost (Recovery R7): nothing is asked, so nothing counts as a failed try either. Its return is a pass.
+        if (Recover.online == false) return
         val now = SystemClock.elapsedRealtime()
         val hidden = account.copiesHidden()
         val wait = startAgainRule.waitMs(now, account.answeredAt(), account.offlineMs, hidden, Recover.returnedAt, pass)
@@ -362,7 +364,6 @@ class MainActivity : FragmentActivity() {
             mainHandler.postDelayed(askLater, wait + Spread.SHARED.first())
             return
         }
-        startAgainRule.asked(now, hidden)
         val goes = starting {
             account.start(byItself = true)
             runOnUiThread {
@@ -374,7 +375,12 @@ class MainActivity : FragmentActivity() {
                 askStart(pass = false)
             }
         }
-        if (!goes) mainHandler.postDelayed(askLater, StartAgain.REST_MS) // another start is on its way
+        if (goes) startAgainRule.asked(now, hidden) else mainHandler.postDelayed(askLater, StartAgain.REST_MS) // else another start is on its way
+    }
+
+    /** The person's own question (an unlock, settings read again): never lost to one on its way, it goes as soon as that ended. */
+    private fun startNow() {
+        starting(must = true) { account.start() }
     }
 
     /** P298 (M1): signed fences drawn on the map go by themselves at every pass, whichever screen is open. */
@@ -724,7 +730,7 @@ class MainActivity : FragmentActivity() {
                 followPrivateNetwork() // b94: the node's sealed state can be read again
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 // Review S1: with a sign-in to finish, what waits goes after its start answer (onAccount), not before it.
-                if (account.opened()) starting { account.start() } else sendWaiting()
+                if (account.opened()) startNow() else sendWaiting()
             }
             readLock((result as? LockResult.Trouble)?.sentence)
         }
@@ -1078,7 +1084,7 @@ class MainActivity : FragmentActivity() {
                     onTextSize = { textSize = it; settings.edit { putString(TEXT_SIZE_KEY, it.name) } },
                     onSettings = { SettingsInUse.now = it },
                     // Q8 (`approve_off`): the start answer read again, as when the app comes to the front.
-                    onSettingsStale = { starting { account.start() } },
+                    onSettingsStale = ::startNow,
                     onSignOut = if (now is Door.In) ::signOut else null,
                 )
             }

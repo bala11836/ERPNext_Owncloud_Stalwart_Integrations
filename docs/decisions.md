@@ -15643,3 +15643,36 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
   `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
   `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.
+
+### The app asks for alerts by itself, and Cockpit says while approvals cannot ring (P382, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598); the MD, 24 December 2026 (#225, 8033235366). Every
+  sentence and situation is the table 8031806256 on #225; the proposal is 8030833986.
+- **Why:** on Android 13 and newer an app shows nothing until the person allows its alerts, and ours asked only when
+  somebody tapped the button on its own Alerts page. In a test on 17 December an approval's alert reached the phone and
+  nothing was shown.
+- **The page:** on the first open after sign-in, where the phone does not allow the app's alerts, "Alerts on this phone"
+  says what they are for. "Allow alerts" opens the phone's own question; "Not now" or Back does not use it up. By itself
+  it comes once per install, also for a phone already signed in when the update arrives; closed without an answer, it
+  comes again. Android 12 and older has no such question, so no page.
+- **Cockpit's line:** while approvals cannot ring on this phone (alerts off, the kind "Approvals: ringing" off or set to
+  silent), one line with the button that repairs it. The button may open the phone's question one more time; after that it
+  opens the phone's settings, on Cockpit and under Alerts. The line goes by itself once repaired.
+- **Everybody sees the line** (the owner's choice A): everyone has Inbox, and the server does not name a line manager who
+  only approves leave.
+- **Order:** alerts first, then the battery question of P334, never both at once. The line and P334's battery card share
+  one place; the line wins and the card comes after the repair.
+- **The phone's own test** ("Test my alerts") has its own place in the list and its own "Stop": it never replaces or
+  silences a real approval's alert. While a real approval rings, a test does not ring: only its entry shows.
+- **Not on Cockpit, on purpose:** the battery setting (P334 asks for it), the full page over a locked screen (approvals
+  still ring, as a banner) and a missing alert address from Google; Alerts says all three. The phone on silent or on Do
+  not disturb is the person's own choice.
+- **Known limits:** with the cockpit module switched off there is no line. If alerts were switched off by hand in the
+  phone's settings, the phone may show nothing when "Allow alerts" is tapped; the button then becomes the setting. A person
+  who already refused twice under an earlier version may meet two taps that show nothing (our page's and Cockpit's button);
+  then the button opens the phone's setting.
+- **Unchanged:** the server, what an alert says, the sign-in, the lock, the limits without signal and what a sign-out
+  erases. What was asked is kept with the phone's display settings and says nothing about a person.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `app/AlertAsk.kt`, `AlertCenter.kt`, `AlertsScreen.kt`,
+  `AppFrame.kt`, `MainActivity.kt`, `RingActivity.kt`; tests `AlertAskTest` and those named `p382_...`.
+  AI-assisted by Claude Code.

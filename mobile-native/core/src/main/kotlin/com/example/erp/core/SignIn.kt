@@ -79,7 +79,8 @@ import java.util.Base64
  * |     |                                                            | the phone; after a restart the phone's clock is a first check only: | |
  * |     |                                                            | too long by it shows nothing kept (Busy) until the start answer     | |
  * |     |                                                            | decides by the server's own time (offline, B46 shows nothing first);| |
- * |     |                                                            | every start answer counts as a use; any ending of a sign-in clears  | |
+ * |     |                                                            | every start answer is checked, only one an opening asked for counts | |
+ * |     |                                                            | as a use (not the open app's own); any ending of a sign-in clears | |
  * |     |                                                            | it, so signing in again: in                                         | |
  * | B46 | no start answer for `offline_lock_hours` (1 to 24)         | nothing kept is shown: Busy, then "Try again" (the sign-in stays).  | AccountTest b46 |
  * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |

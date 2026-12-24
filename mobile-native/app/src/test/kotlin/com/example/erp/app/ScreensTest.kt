@@ -1292,11 +1292,19 @@ class ScreensTest {
         // Never the higher official, and nobody who is on leave too.
         absent("Management, R. Example")
         absent("Project manager, V. Example")
-        tap("1 day later") // cannot go past the leave
+        // P314: the stand-in's leave runs from today to today + 4 at 18:00; a day after it cannot be picked, an earlier one can.
+        val now = java.time.LocalDateTime.now()
+        val today = now.toLocalDate()
+        val last = today.plusDays(4)
+        tap(com.example.erp.core.DayWords.UNTIL_LEAVE_ENDS)
+        compose.openCalendar()
+        compose.assertBlocked(last.plusDays(1), last, today)
+        compose.closeCalendar()
+        compose.pickDays(today, today.plusDays(2))
         tap("Project manager, P. Example")
         tap("Delegate with your fingerprint")
-        assertEquals(1, signed.size)
-        assertEquals(true, signed.single().startsWith("Delegate all approvals until ") && signed.single().endsWith(", 18:00 to Project manager, P. Example"))
+        // The picked day keeps the leave's end time, and the touch signs exactly it.
+        assertEquals(listOf("Delegate all approvals until ${com.example.erp.core.Format.dateTime(today.plusDays(2).atTime(18, 0), now)} to Project manager, P. Example"), signed)
         shown("Delegated. Your approvals go to Project manager, P. Example until")
         tap("Back to the list")
         shown("End it under More, Delegation.")

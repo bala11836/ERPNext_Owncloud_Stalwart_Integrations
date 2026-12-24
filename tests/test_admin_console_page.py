@@ -116,7 +116,7 @@ class TheFiles(unittest.TestCase):
         used = set(re.findall(r"\b(?:icon|line|pill)\('(\w+)'", CORE + HOME)) | set(re.findall(r'#ac-i-(\w+)"', HTML))
         used |= {name for name in re.findall(r"^\s+\w+: \['(\w+)', '", HOME, re.M)}
         used |= set(re.findall(r"\w+: \['(\w+)', '(?:ac-\w+)?'\]", CORE))
-        used |= {'people', 'sites', 'approvals', 'phones', 'faces', 'settings', 'alerts', 'history'}  # the groups' own
+        used |= {'problem', 'people', 'sites', 'approvals', 'phones', 'faces', 'settings', 'alerts', 'history'}  # the groups' own
         self.assertLessEqual(used, set(drawn))
 
 
@@ -241,6 +241,9 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
     const pane = (name) => { const n = main.querySelector('.' + name); return n ? n.textContent : null; };
     seen.push({all: main.textContent, list: pane('ac-list'), detail: pane('ac-detail'), note: fixed['ac-note'].textContent, title: fixed['ac-title'].textContent,
       rows: main.querySelectorAll('.ac-row').filter((n) => { for (let at = n; at; at = at.up) if (at.hidden) return false; return true; }).map((n) => [n.tag, n.href || null, n.textContent]),
+      listed: main.querySelector('.ac-list') ? main.querySelector('.ac-list').querySelectorAll('.ac-row').filter((n) => { for (let at = n; at; at = at.up) if (at.hidden) return false; return true; }).map((n) => n.textContent) : [],
+      pictures: main.querySelectorAll('.ac-row').map((n) => [n.textContent, [...n.all()].filter((x) => x.tag === 'use').map((x) => x.attrs.href)[0]]),
+      links: [...main.all()].filter((n) => n.tag === 'a').map((n) => [n.textContent, n.href]),
       buttons: [...main.all()].filter((n) => n.tag === 'button').map((n) => n.textContent), calls: calls.length});
   }
   console.log(JSON.stringify({seen, calls, nav: fixed['ac-nav'].children.map((n) => [n.href, n.textContent])}));
@@ -321,10 +324,26 @@ class TheScripts(unittest.TestCase):
         self.assertEqual(waits['New phones waiting3'], '#/home/people/phones')
         self.assertEqual(waits['Problems for the admin1,200'], '/admin-alerts')
 
+    def test_the_groups_are_on_the_right_until_one_is_open(self):
+        seen = self.run_page([('go', '#/home/people'), ('go', '#/')])
+        for start in (seen[0], seen[2]):
+            self.assertIn('All admin jobsPeople and rolesWho <b>may</b>2 jobsAlerts and supportProblems4 jobs', start['detail'])
+            self.assertNotIn(['Back', '#/'], start['links'])
+        self.assertIn(['Back', '#/'], seen[1]['links'])
+        self.assertNotIn('4 jobs', seen[1]['detail'])
+        lost = self.run_page(jobs=['offline'])[0]
+        self.assertIn('No connection.', lost['detail'], 'the right side says why there are no groups')
+
+    def test_a_tick_is_never_the_picture_of_something_waiting(self):
+        jobs = {'groups': [{'id': 'approvals', 'title': 'Approvals', 'subtitle': '', 'jobs': [job('exceptions', 'Attendance', 'key_phone')]}]}
+        needs = dict(NEEDS, failed=[], queues=[queue('exceptions', 'Attendance problems', 2, AT)])
+        pictures = dict(self.run_page(needs=[needs], jobs=[jobs])[0]['pictures'])
+        self.assertEqual(next(p for words, p in pictures.items() if words.startswith('Attendance problems')), '#ac-i-problem')
+
     def test_search_over_groups_and_jobs(self):
         seen = self.run_page([('type', 'SCREEN'), ('type', 'alerts problems'), ('type', 'zzz'), ('type', '')])
-        self.assertEqual([row[2] for row in seen[1]['rows']], ['Screen helpAlerts and supportWaiting for the owner'])
-        self.assertEqual(seen[2]['rows'][0][1], '#/home/alerts')
+        self.assertEqual(seen[1]['listed'], ['Screen helpAlerts and supportWaiting for the owner'])
+        self.assertEqual(seen[2]['listed'][0], 'Alerts and supportProblems')
         self.assertIn('Nothing found. Try another word.', seen[3]['list'])
         self.assertIn('Needs you', seen[4]['list'])
 

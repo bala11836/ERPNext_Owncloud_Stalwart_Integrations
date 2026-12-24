@@ -184,7 +184,7 @@
       const from = location.hash;
       go('#/' + way[0]);
       setTimeout(() => {
-        const row = now && [...now.box.querySelectorAll('a.ac-row')].find((each) => each.getAttribute('href') === from);
+        const row = now && [...now.box.querySelectorAll('a.ac-row')].find((each) => each.offsetParent && each.getAttribute('href') === from);
         if (row) row.focus();
       }, 0);
     }

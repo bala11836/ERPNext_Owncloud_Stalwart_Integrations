@@ -38,7 +38,7 @@ h1:focus,h2:focus{outline:none}
 #ac-nav a[aria-current]{background:var(--soft);color:var(--text);font-weight:700;box-shadow:inset 0 -3px var(--accent)}
 .ac-look{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:.9375rem;max-width:100%}
 .ac-look{flex-wrap:wrap}.ac-look select{min-width:0;padding:10px 8px;font-size:.9375rem}
-@media (max-width:839.98px){.ac-look{margin-left:auto}#ac-nav{order:1;flex-basis:100%}#ac-nav{gap:2px}#ac-nav a{padding:0 6px}.ac-search kbd,.ac-keys{display:none}}
+@media (max-width:839.98px){.ac-look{margin-left:auto}#ac-nav{order:1;flex-basis:100%;gap:2px}#ac-nav a{padding:0 6px}.ac-search kbd,.ac-keys{display:none}}
 
 /* the page */
 .ac-main-box,#ac-note{max-width:1392px;margin:0 auto;padding:0 16px}
@@ -47,14 +47,14 @@ h1:focus,h2:focus{outline:none}
 .ac-split{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
 .ac-split[data-open]>.ac-list,.ac-split:not([data-open])>.ac-detail{display:none}
 .ac-list,.ac-detail{min-width:0}
-.ac-back{margin-bottom:12px}
+.ac-back,.ac-up{margin-bottom:12px}
 @media (min-width:840px){
   .ac-main-box{padding:20px 20px 48px}#ac-note{padding:0 20px}.ac-head{padding-left:max(20px,calc((100% - 1352px)/2));padding-right:max(20px,calc((100% - 1352px)/2))}
   .ac-split{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start}
   .ac-split[data-open]>.ac-list,.ac-split:not([data-open])>.ac-detail{display:block}
   /* The detail stays in sight beside a long list; the room around it keeps the focus ring whole. */
   .ac-detail{position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:4px;margin:-4px}
-  .ac-back{display:none!important}
+  .ac-back,.ac-narrow{display:none!important}
 }
 
 /* cards and rows */
@@ -78,7 +78,6 @@ a.ac-row:hover,button.ac-row:hover{background:var(--track)}
 .ac-row[aria-current=true] strong,.ac-row[data-marked] strong{font-weight:800}
 .ac-row>.ac-icon{color:var(--muted)}
 .ac-tile{flex:none;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:12px;background:var(--soft);color:var(--accent)}
-.ac-tile.ac-big{width:64px;height:64px;border-radius:20px}.ac-big .ac-icon{width:36px;height:36px}
 .ac-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 10px;border-radius:14px;background:var(--track);color:var(--text);font-size:.9375rem;font-weight:600}
 .ac-pill .ac-icon{width:18px;height:18px}
 .ac-pill.ac-ok{background:var(--ok-soft)}.ac-pill.ac-warn{background:var(--warn-soft)}.ac-pill.ac-bad{background:var(--bad-soft)}
@@ -105,13 +104,21 @@ kbd{display:inline-block;min-width:28px;padding:1px 8px;border:var(--edge) solid
 
 /* the first view */
 .ac-calm{padding:8px 0 12px}
-.ac-none{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:6px 0}
+.ac-none{padding:6px 0}.ac-none>*{display:block}
+@media (min-width:840px){.ac-none{display:flex;justify-content:space-between;gap:0 12px}.ac-none>:last-child{flex:none}}
 .ac-row+.ac-none{margin-top:4px;padding-top:12px;border-top:var(--edge) solid var(--line)}
 .ac-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-top:8px}
 .ac-title{display:flex;align-items:center;gap:12px;padding-bottom:12px}
 .ac-title h2{font-size:1.375rem}
-.ac-start{display:grid;justify-items:center;gap:16px;padding:64px 24px;text-align:center}
-.ac-start p{max-width:34ch}
+.ac-heading{padding:10px 0 14px}
+.ac-groups{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(15rem,34%)),1fr))}
+.ac-row.ac-group{align-content:flex-start;align-items:flex-start;flex-direction:column;flex-wrap:nowrap;gap:6px;margin:0;padding:16px;border:var(--edge) solid var(--line);border-radius:20px;background:var(--surface)}
+.ac-groups .ac-row.ac-group:has(>.ac-tile){padding-left:72px}
+.ac-row.ac-group>.ac-tile{left:16px;top:16px}
+.ac-row.ac-group>.ac-row-text{flex:1 0 auto;width:100%}
+.ac-row.ac-group:hover{background:var(--track)}
+.ac-row.ac-group:focus-visible{border-radius:20px;outline-offset:2px}
+.ac-keys{margin-top:20px}.ac-keys kbd:not(:first-child){margin-left:12px}
 
 /* Motion only shows what changed: something settles in once. None in Outdoor, none when the computer asks for less. */
 @media (prefers-reduced-motion:no-preference){

@@ -42,7 +42,7 @@
     const detail = el('div', {className: 'ac-detail'});
     const split = el('div', {className: 'ac-split'}, list, detail);
     normal.append(el('section', {className: 'ac-card'}, el('h2', {textContent: 'Needs you'}), needsBox),
-      el('section', {className: 'ac-card'}, el('h2', {textContent: 'All admin jobs'}), mapBox));
+      el('section', {className: 'ac-card ac-narrow'}, el('h2', {textContent: 'All admin jobs'}), mapBox)); // wide: on the right
     box.append(split);
 
     const groupOf = (id) => (groups || []).find((group) => group.id === id);
@@ -83,10 +83,12 @@
         ...(all ? [] : nothing.map((queue) => el('p', {className: 'ac-none ac-soft'}, el('span', {textContent: queue.title}), el('span', {textContent: 'None waiting'})))),
         el('div', {className: 'ac-foot'}, el('span', {className: 'ac-soft', textContent: needs.read_at ? 'As of ' + AC.date(needs.read_at) : ''}),
           button('Read it again', readNeeds)));
+      mark();
       last = Object.fromEntries(needs.queues.filter(read).map((queue) => [queue.id, queue.count]));
     }
-    function iconOf(queue) { // the icon of the group its job is in
+    function iconOf(queue) { // the icon of the group its job is in; that of Approvals has a tick, which says done here
       const at = place(queue.job);
+      if (at && at.group.id === 'approvals') return 'problem';
       return at ? at.group.id : 'alerts';
     }
     function waits(queue) {
@@ -113,11 +115,21 @@
         drawDetail();
         return;
       }
-      mapBox.replaceChildren(...groups.map((group) => el('a', {className: 'ac-row', href: '#/home/' + encodeURIComponent(group.id)},
-        el('span', {className: 'ac-tile'}, icon(group.id)), text(group.title, group.subtitle), icon('chevron'))));
+      mapBox.replaceChildren(...groups.map((group) => groupRow(group)));
       if (needs) drawNeeds(); // its rows can now lead somewhere
       drawDetail();
       if (search.value) filter();
+    }
+    const groupRow = (group, card) => el('a', {className: card ? 'ac-row ac-group' : 'ac-row', href: '#/home/' + encodeURIComponent(group.id)},
+      el('span', {className: 'ac-tile'}, icon(group.id)), text(group.title, group.subtitle),
+      card ? el('span', {className: 'ac-soft', textContent: group.jobs.length === 1 ? '1 job' : AC.number(group.jobs.length) + ' jobs'}) : icon('chevron'));
+    /** The row of "Needs you" whose job is open beside it. */
+    function mark() {
+      const here = '#/home/' + chosen.map(encodeURIComponent).join('/');
+      for (const row of needsBox.querySelectorAll('a.ac-row')) {
+        if (row.getAttribute('href') === here) row.setAttribute('aria-current', 'true');
+        else row.removeAttribute('aria-current');
+      }
     }
     function jobRow(job, marked, more) {
       const url = own(job), [name, words, tone] = WHERE[job.where] || WHERE.not_ready;
@@ -128,11 +140,10 @@
     function drawDetail() {
       const group = groupOf(chosen[0]);
       split.toggleAttribute('data-open', Boolean(chosen.length));
-      for (const row of mapBox.querySelectorAll('a.ac-row')) {
-        if (group && row.getAttribute('href') === '#/home/' + encodeURIComponent(group.id)) row.setAttribute('aria-current', 'true');
-        else row.removeAttribute('aria-current');
-      }
-      const back = el('a', {className: 'ac-button ac-back', href: '#/'}, icon('back'), el('span', {textContent: 'Admin'}));
+      mark();
+      const back = el('a', {className: 'ac-button ac-up', href: '#/'}, icon('back'), el('span', {textContent: 'Back'}));
+      const wait = el('div', {});
+      const waiting = () => (mapError ? AC.problem(wait, mapError, readMap) : AC.state(wait, 'reading'));
       if (group) {
         detail.replaceChildren(back, el('section', {className: 'ac-card'},
           el('div', {className: 'ac-title'}, el('span', {className: 'ac-tile'}, icon(group.id)),
@@ -141,12 +152,12 @@
       } else if (chosen.length && groups) {
         detail.replaceChildren(back, el('div', {className: 'ac-card ac-state'}, line('warning', 'This job is not in the list.', 'ac-warn')));
       } else if (chosen.length) {
-        const wait = el('div', {});
         detail.replaceChildren(back, wait);
-        if (mapError) AC.problem(wait, mapError, readMap); else AC.state(wait, 'reading');
+        waiting();
       } else {
-        detail.replaceChildren(el('div', {className: 'ac-card ac-start'}, el('span', {className: 'ac-tile ac-big'}, icon('shield')),
-          el('p', {textContent: 'Pick an item on the left to check its details and decide.'}),
+        if (groups) wait.replaceChildren(el('div', {className: 'ac-groups'}, ...groups.map((each) => groupRow(each, true))));
+        else waiting();
+        detail.replaceChildren(el('section', {}, el('h2', {className: 'ac-heading', textContent: 'All admin jobs'}), wait,
           el('p', {className: 'ac-keys ac-soft', 'aria-hidden': 'true'}, el('kbd', {textContent: '/'}), ' Search ', el('kbd', {textContent: 'Enter'}), ' Open ', el('kbd', {textContent: 'Esc'}), ' Back')));
       }
     }
@@ -162,7 +173,7 @@
       const hits = [];
       for (const group of groups) {
         if (has(group.title, group.subtitle)) {
-          hits.push(el('a', {className: 'ac-row', href: '#/home/' + encodeURIComponent(group.id)}, el('span', {className: 'ac-tile'}, icon(group.id)), text(group.title, group.subtitle), icon('chevron')));
+          hits.push(groupRow(group));
         }
         for (const job of group.jobs) if (has(job.title, job.note, group.title)) hits.push(jobRow(job, false, group.title));
       }

@@ -73,11 +73,18 @@ val production = providers.gradleProperty("erpProduction").getOrElse("") == "tru
 // A test build's own number (agreed with the owner, 21 Dec 2026): -PerpVersionCode=<digits> gives a debug build that
 // versionCode and the name "1.0.0-test.<code>", so each test build installs over the one before. The caller computes it
 // (100000000 + minutes since 1 Jan 2026 UTC, rule of 17 Dec); the build only checks it. Not set: the fixed 10000 and
-// "1.0.0-test". A release never reads it (only the debug lines below use it; checkReleaseContents checks the formula).
+// "1.0.0-test". P387 (the owner, 24 Dec 2026): a release that is not a production release takes it too, for the phone
+// test: the real build (R8, not debuggable) with its own number, name and icon ([testRelease]). A production release never
+// reads it; checkReleaseContents checks name and number of both.
 val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->
     require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000) { "erpVersionCode must be digits only, greater than 10000 and at most 2100000000" }
     value.toInt()
 }
+val testSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"
+
+/** P387: the release file for the phone test: a release with a test build's number, never a production release. */
+val testRelease = !production && testVersionCode != null
+require(!production || testVersionCode == null) { "erpVersionCode is for test builds only: never together with erpProduction" }
 
 /** A host as an address reader sees it: any letter case, a port, a path or a final dot ignored; null when it has none. */
 fun hostOf(address: String): String? = try {
@@ -132,6 +139,22 @@ fun qrRouteProblem(value: (String) -> String): String? {
 }
 
 qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
+
+/**
+ * Why a test build with its own number must not be made, or null (P387; the owner, 24 Dec 2026). Such a build goes to
+ * people's phones, so with a server set it also has chat, mail and alerts: one was handed out without them, and Chat and
+ * Mail could not open. A build without a number (the checks) or without a server needs none. Names settings, never values.
+ */
+fun testBuildProblem(numbered: Boolean, value: (String) -> String): String? {
+    if (!numbered || value("erpServer").isEmpty()) return null
+    val empty = listOf(
+        "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl", "erpChatAlertsApp",
+        "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
+    ).filter { value(it).isEmpty() }
+    return if (empty.isEmpty()) null else "A test build with its own number (erpVersionCode) goes to people's phones and needs these private settings, empty now: $empty"
+}
+
+testBuildProblem(testVersionCode != null) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
 
 /**
  * Why this build must not be made, or null (P331; the owner, 22 Dec 2026): a build with a server ([server]) sends phone
@@ -198,6 +221,17 @@ tasks.register("checkProductionGuard") {
         for ((name, case) in qrCases) {
             val got = qrRouteProblem { case.first[it].orEmpty().trim() }
             check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
+        }
+        // P387: a numbered test build with a server and an empty chat, mail or alert value is refused, naming the setting only.
+        val phoneTest = listOf(
+            "erpServer", "erpAppId", "erpClientId", "erpSignInHost", "erpChatServer", "erpChatIssuer", "erpChatClientId", "erpChatAlertsUrl",
+            "erpChatAlertsApp", "erpMailClientId", "erpMailSession", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender",
+        ).associateWith { "set" }
+        check(testBuildProblem(true) { phoneTest[it].orEmpty() } == null) { "Test build guard: complete values are enough" }
+        check(testBuildProblem(true) { "" } == null && testBuildProblem(false) { if (it == "erpServer") "set" else "" } == null) { "Test build guard: without a server or a number none is needed" }
+        for (left in phoneTest.keys - "erpServer") {
+            val got = testBuildProblem(true) { if (it == left) "" else phoneTest[it].orEmpty() }
+            check(got != null && got.endsWith("empty now: [$left]")) { "Test build guard: an empty $left must be refused by name" }
         }
         // The reports' contact: needed by every build with a server, by no other; its value is never repeated.
         val server = web("erp.example.com")
@@ -336,6 +370,9 @@ android {
         val mailSession = providers.gradleProperty("erpMailSession").getOrElse("")
         require(mailSession.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?").matches(mailSession)) { "erpMailSession must be https, a host and at most a plain path" }
         buildConfigField("String", "MAIL_SESSION", "\"$mailSession\"")
+        // P387: whether this build shows the real Chat and Mail: a test build and the phone test's release ([testRelease]),
+        // never a production release, nor a release without a number.
+        buildConfigField("boolean", "CHAT_AND_MAIL", "false")
         // Alerts: the four values Google's messaging needs to know this app. Set privately like the server address
         // (erpAlertsApp, erpAlertsKey, erpAlertsProject, erpAlertsSender), never in this repository; there is no
         // settings file in the project and no build plug-in for it. Empty: the build receives no alerts.
@@ -347,7 +384,8 @@ android {
     }
     buildTypes {
         debug {
-            versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"
+            versionNameSuffix = testSuffix
+            buildConfigField("boolean", "CHAT_AND_MAIL", "true")
             val name = defaultConfig.versionName + versionNameSuffix
             require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name)) { "The test version name must be letters, digits, dots, plus and minus, at most 40" }
         }
@@ -359,9 +397,17 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (!production) versionNameSuffix = "-test"
+            if (!production) versionNameSuffix = testSuffix
+            // P387: nobody takes the phone test's app for the real one: "TEST" in its name and on its icon.
+            if (testRelease) {
+                val testName = providers.gradleProperty("erpAppName").getOrElse("").trim().ifEmpty { "ERP" } + " TEST"
+                resValue("string", "app_name", testName)
+                buildConfigField("String", "APP_NAME", "\"$testName\"")
+                buildConfigField("boolean", "CHAT_AND_MAIL", "true")
+            }
         }
     }
+    if (testRelease) sourceSets["release"].res.srcDir("src/testRelease/res") // the icon with TEST under the key
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
     // The real binding only with the library (PnBinding.kt in src/pn); without it the empty one (src/nopn).
     sourceSets["main"].kotlin.srcDir(if (pnInBuild) "src/pn/kotlin" else "src/nopn/kotlin")
@@ -549,6 +595,8 @@ gradle.taskGraph.whenReady {
     }
     // P331: an app that is really made (test builds too), not the unit tests alone.
     if (allTasks.any { it.project == project && Regex("(assemble|bundle|package)(Debug|Release)").matches(it.name) }) {
+        // P387: a numbered app goes to people's phones: without a server it reaches nothing (all private settings forgotten).
+        if (testVersionCode != null && providers.gradleProperty("erpServer").getOrElse("").isEmpty()) throw GradleException("A test build with its own number needs erpServer, empty now")
         reportsContactProblem(providers.gradleProperty("erpServer").getOrElse(""), providers.gradleProperty("erpReportsContact").getOrElse(""))?.let { throw GradleException(it) }
     }
 }
@@ -561,9 +609,9 @@ val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
 val releaseManifest = objects.fileProperty()
 val releaseVersionName = objects.property(String::class.java)
 val releaseVersionCode = objects.property(Int::class.java)
-// The test build's number (erpVersionCode), on debug only.
+// The test build's number (erpVersionCode), on debug and on the phone test's release; never on a production release.
 androidComponents {
-    onVariants(selector().withBuildType("debug")) { variant -> testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }
+    onVariants { variant -> if (variant.buildType == "debug" || testRelease) testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }
 }
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
@@ -692,6 +740,9 @@ tasks.register("checkReleaseContents") {
     val versionName = releaseVersionName
     val versionCode = releaseVersionCode
     val productionBuild = production
+    val suffix = testSuffix
+    val testNumber = testVersionCode.takeIf { testRelease }
+    val returnPaths = listOf("appLinkPath", "chatLinkPath", "mailLinkPath").map { "${android.defaultConfig.manifestPlaceholders[it]}" }.toSet()
     val pnShipped = pnInBuild
     val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
@@ -720,6 +771,12 @@ tasks.register("checkReleaseContents") {
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk)) { "The release APK is signed: the release build must have no signing setting" }
         checkApk(apk, notices)
+        // P387: the phone test needs Chat and Mail, and a production release shows neither. Without CHAT_AND_MAIL nothing
+        // hands them to the frame, and R8 leaves their pages out: their sign-in buttons' words (a whole string of 15
+        // characters in the dex file: its length, the words, a zero byte) are in the finished file exactly when it shows them.
+        val dex = ZipFile(apk).use { zip -> zip.entries().asSequence().filter { it.name.endsWith(".dex") }.joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) } }
+        val pages = listOf("Sign in to chat", "Sign in to mail").filter { "${it.length.toChar()}$it\u0000" in dex }
+        check(pages.size == if (testNumber != null) 2 else 0) { "Only the phone test's release has Chat and Mail, and always both (P387, CHAT_AND_MAIL); in this one: $pages" }
         // checkSignedApk's comparison, tried on copies of this APK: a jar signature's files are let through, a changed
         // or an added entry is caught.
         fun copy(extra: String, change: Boolean): File = File(temporaryDir, "copy.apk").also { out ->
@@ -746,20 +803,27 @@ tasks.register("checkReleaseContents") {
         check(!sameContents(forged, apk)) { "checkSignedApk's comparison misses a changed entry whose CRC was kept" }
         // checkSignedApk's tools, tried on this unsigned APK: apksigner refuses it, aapt2 reads its version.
         check(runTool(tool(tools, "apksigner"), "verify", "--min-sdk-version", "$minSdk", apk.path).first != 0) { "apksigner accepts an unsigned APK: checkSignedApk cannot rely on it" }
-        check(badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
+        val badging = runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second
+        val label = Regex("""^application-label:'(.*)'""", RegexOption.MULTILINE).find(badging)?.groupValues?.get(1)
+        check(label != null && label.endsWith(" TEST") == (testNumber != null)) { "Only the phone test's release has TEST after its name (P387); this one is called ${label ?: "nothing"}" }
+        check(badgingVersion(badging) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
         val sample = "Signer #1 certificate SHA-256 digest: " + "ab".repeat(32) + "\nSigner (minSdkVersion=33) certificate SHA-256 digest: " + "CD".repeat(32) + "\n"
         check(signerDigests(sample) == setOf("ab".repeat(32), "cd".repeat(32))) { "checkSignedApk misreads apksigner's signer lines" }
         // Release plan section 1: MAJOR.MINOR.PATCH (each part two digits at most) and versionCode by the formula; "-test"
-        // after it unless built with -PerpProduction=true.
+        // after it unless built with -PerpProduction=true. P387: the phone test's file: "-test.<number>", and that number.
         val name = versionName.get()
-        val parts = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{1,2})""" + if (productionBuild) "" else "-test").matchEntire(name)?.groupValues?.drop(1)?.map(String::toInt)
-            ?: error("The release version $name is not MAJOR.MINOR.PATCH" + if (productionBuild) "" else " followed by -test")
-        check(versionCode.get() == parts[0] * 10000 + parts[1] * 100 + parts[2]) { "versionCode ${versionCode.get()} is not MAJOR*10000 + MINOR*100 + PATCH of $name" }
+        val parts = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{1,2})""" + if (productionBuild) "" else Regex.escape(suffix)).matchEntire(name)?.groupValues?.drop(1)?.map(String::toInt)
+            ?: error("The release version $name is not MAJOR.MINOR.PATCH" + if (productionBuild) "" else " followed by $suffix")
+        check(versionCode.get() == (testNumber ?: (parts[0] * 10000 + parts[1] * 100 + parts[2]))) { "versionCode ${versionCode.get()} is not " + (testNumber?.toString() ?: "MAJOR*10000 + MINOR*100 + PATCH of $name") }
         // The merged manifest: what the phone sees, libraries' parts included.
         // The Android XML namespace (a name, not an address; written in two parts so no host appears in the source).
         val android = "http" + "://schemas.android.com/apk/res/android"
         val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
+        // P387: the browser hands every sign-in's return (the ERP's, chat's, mail's) back to the app: a verified link each.
+        val returns = elements("intent-filter").filter { it.getAttributeNS(android, "autoVerify") == "true" }
+            .flatMap { f -> f.getElementsByTagName("data").let { d -> (0 until d.length).map { (d.item(it) as org.w3c.dom.Element).getAttributeNS(android, "path") } } }.toSet()
+        check(returns.containsAll(returnPaths)) { "No verified link in the release for these sign-in returns: ${returnPaths - returns}" }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone
@@ -811,7 +875,7 @@ tasks.register("checkSignedApk") {
         check(code == 0) { "apksigner does not accept the signed APK (exit code $code)" }
         check(signerDigests(out) == setOf(want)) { "The signed APK is not signed with the release key alone (signer certificate SHA-256 differs from -PsigningCertSha256)" }
         val version = badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second)
-        check(version != null && !version.endsWith("-test")) { "Only a production release is signed: this file's version is ${version ?: "unreadable"}" }
+        check(version != null && "-test" !in version) { "Only a production release is signed: this file's version is ${version ?: "unreadable"}" }
         check(!hasSigningBlock(unsigned) && !hasJarSignature(unsigned)) { "The file named as unsigned is signed" }
         check(sameContents(apk, unsigned)) { "The signed APK is not the unsigned one: their entries differ (names or contents)" }
         checkApk(apk, notices)

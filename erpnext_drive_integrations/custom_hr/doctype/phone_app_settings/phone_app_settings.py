@@ -18,8 +18,7 @@ class PhoneAppSettings(Document):
         # The security settings are compared with the newest settings version, not with what the database holds: a
         # value written around the page cannot become official through someone else's save.
         version = app_settings.version_values('app')
-        held = [k for k, v in version.items()
-                if app_settings.effective(app_settings.BY_KEY[k], previous.get(k)) != v]
+        held = app_settings.written_around('app', previous.get)
         previous.update(version)
         # P217 (S10): the switch as it applied before this save, so on_update raises or closes its standing notice
         # at once when it changes (the hourly check keeps it standing).

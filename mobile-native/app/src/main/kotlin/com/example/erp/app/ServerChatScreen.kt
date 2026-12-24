@@ -57,10 +57,14 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
     val changed = link.changes()?.collectAsState()?.value
     LaunchedEffect(here.version, tick, changed) {
         while (true) {
+            // Asked before the start and after it: a limit that ends in between answers "nothing to wait for" the second time,
+            // and chat then stayed for the whole minute (the owner, 23 Dec 2026). On this thread, as the start's own look at
+            // the limit, so the start never waits for a free IO thread.
+            val before = here.hiddenIn()
             here.start()
             link.front(true) // after the start: the client is there now
             // In a minute, or when the offline limit ends if that comes first.
-            delay(minOf(RECHECK_MS, withContext(Dispatchers.IO) { here.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
+            delay(minOf(RECHECK_MS, before, withContext(Dispatchers.IO) { here.hiddenIn() }).coerceAtLeast(MIN_WAKE_MS))
         }
     }
     DisposableEffect(link) { onDispose { link.front(false) } }

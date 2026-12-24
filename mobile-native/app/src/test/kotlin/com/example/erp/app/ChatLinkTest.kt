@@ -813,20 +813,62 @@ class ChatLinkTest {
     fun theOfflineLimitHidesChatAtItsMoment() {
         val chat = link()
         assertTrue(signIn(chat))
-        var offline = false
-        // The account says the limit ends in 5 seconds; once it has, there is nothing more to wait for.
-        showChat(chat, offline = { offline }, hiddenIn = { if (offline) Long.MAX_VALUE else 5_000 })
+        // As the account: the limit ends 5 seconds after it is first asked for once chat is seen, by the clock the page waits
+        // on; once it has, there is nothing more to wait for. The question also comes back from an IO thread, so it counts
+        // from its own moment.
+        val seen = java.util.concurrent.atomic.AtomicBoolean()
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        showChat(chat, offline = { compose.mainClock.currentTime >= ends.get() }, hiddenIn = {
+            val now = compose.mainClock.currentTime
+            if (seen.get()) ends.compareAndSet(Long.MAX_VALUE, now + 5_000)
+            if (!seen.get() || now >= ends.get()) Long.MAX_VALUE else ends.get() - now
+        })
         compose.waitUntil(5_000) { shows("Site A") }
-        offline = true
-        var moved = 0L
-        compose.waitUntil(5_000) {
-            compose.mainClock.advanceTimeBy(1_000)
-            moved += 1_000
+        seen.set(true)
+        made.single().changes.value++ // the page asks again
+        hiddenSoonAfter(ends)
+    }
+
+    /** Chat goes soon after [ends] on the page's clock, not at its next look a minute later, and never before. The 30 seconds are room for a slow computer. */
+    private fun hiddenSoonAfter(ends: java.util.concurrent.atomic.AtomicLong) {
+        compose.waitUntil(30_000) {
+            compose.mainClock.advanceTimeBy(50)
             shows(ChatGate.OFFLINE_TOO_LONG.sentence!!)
         }
-        assertTrue("hidden after $moved ms", moved <= 10_000)
+        val late = compose.mainClock.currentTime - ends.get()
+        assertTrue("hidden $late ms after the limit", late in 0..30_000)
         assertFalse(shows("Site A"))
     }
+
+    /**
+     * The limit ends just while the page asks how long until then, so the answer is already "nothing to wait for" (the
+     * owner, 23 Dec 2026): before the gate's look, which then says so, or right after it ([afterTheGate]).
+     */
+    private fun theLimitEndsWhileItIsAskedFor(afterTheGate: Boolean) {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val seen = java.util.concurrent.atomic.AtomicBoolean()
+        val gated = java.util.concurrent.atomic.AtomicBoolean()
+        val ends = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        showChat(chat, offline = { gated.set(seen.get()); compose.mainClock.currentTime >= ends.get() }, hiddenIn = {
+            val now = compose.mainClock.currentTime
+            when {
+                !seen.get() || now >= ends.get() -> Long.MAX_VALUE
+                afterTheGate && !gated.get() -> 200 // nearly there
+                else -> { ends.set(now); Long.MAX_VALUE }
+            }
+        })
+        compose.waitUntil(5_000) { shows("Site A") }
+        seen.set(true)
+        made.single().changes.value++ // the page asks again
+        hiddenSoonAfter(ends)
+    }
+
+    @Test
+    fun chatIsHiddenAtOnceWhenTheLimitEndsWhileItIsAskedFor() = theLimitEndsWhileItIsAskedFor(afterTheGate = false)
+
+    @Test
+    fun chatIsHiddenAtOnceWhenTheLimitEndsRightAfterTheGate() = theLimitEndsWhileItIsAskedFor(afterTheGate = true)
 
     /** The owner, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
     @Test

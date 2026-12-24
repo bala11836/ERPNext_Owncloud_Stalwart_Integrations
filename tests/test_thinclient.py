@@ -299,9 +299,17 @@ class RenderedFiles(unittest.TestCase):
         (folder / 'modules.dep').write_text(
             'kernel/drivers/gpu/drm/i915/i915.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz '
             'kernel/drivers/media/cec/core/cec.ko.xz\nkernel/drivers/media/cec/core/cec.ko.xz:\n'
-            'kernel/sound/core/snd.ko.xz:\nkernel/drivers/hid/hid-prodikeys.ko.xz: kernel/sound/core/snd.ko.xz\n',
+            'kernel/sound/core/snd.ko.xz:\nkernel/sound/soc/snd-soc-core.ko.xz: kernel/sound/core/snd.ko.xz\n'
+            'kernel/drivers/media/usb/em28xx/em28xx.ko.xz:\n'
+            # an orphan: it needs a module in a dropped folder (since 22 December 2026 the default keeps all of sound,
+            # sound/soc too, and drops the USB TV tuners)
+            'kernel/sound/usb/snd-tuner-orphan.ko.xz: kernel/drivers/media/usb/em28xx/em28xx.ko.xz '
+            'kernel/sound/core/snd.ko.xz\n',
             encoding='utf-8')
-        orphan = folder / 'kernel' / 'drivers' / 'hid' / 'hid-prodikeys.ko.xz'
+        orphan = folder / 'kernel' / 'sound' / 'usb' / 'snd-tuner-orphan.ko.xz'
+        kept = folder / 'kernel' / 'sound' / 'soc' / 'snd-soc-core.ko.xz'
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(b'')
         orphan.parent.mkdir(parents=True)
         orphan.write_bytes(b'')
         run = lambda *drops: subprocess.run([sys.executable, str(folder / 'check.py'), str(folder), *drops],
@@ -312,6 +320,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertTrue(orphan.exists(), 'nothing is removed when the check refuses')
         self.assertEqual(run(*tc.DEFAULTS['drop_module_dirs']).returncode, 0)
         self.assertFalse(orphan.exists(), 'a module that needs a dropped one goes with it')
+        self.assertTrue(kept.exists(), 'the laptop microphones\' sound/soc stays (owner, 22 December 2026)')
 
     def test_scripts_pin_the_build_container(self):
         for name in ('build_in_container.sh',):

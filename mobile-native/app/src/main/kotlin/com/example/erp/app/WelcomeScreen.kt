@@ -242,6 +242,47 @@ private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
+/** P323: the erase page's words, in one place (the owner's table of 22 Dec 2026). */
+object EraseWords {
+    const val LEAD = "This phone could not be cleared after sign-out. Nobody can sign in on it until that is done. " +
+        "You can erase everything this app keeps on this phone. Work that was not sent yet is lost. Other apps and photos stay."
+    const val BUTTON = "Erase this app's data"
+    const val QUESTION = "Erase everything this app keeps on this phone? This cannot be undone."
+    const val YES = "Erase"
+    const val NO = "Not now"
+    const val REFUSED = "This phone could not erase the app's data. Remove the app and install it again."
+}
+
+/**
+ * P323: in place of every other screen once the wipe after a sign-out failed at three starts ([Account.eraseOffered]).
+ * It is given nothing of the earlier person. The question is not kept over a restart, so it always takes two taps.
+ * [onErase] answers false when the phone refused: the button is then gone while this screen lives.
+ */
+@Composable
+fun EraseScreen(onErase: () -> Boolean) {
+    var confirm by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Notice(StatusKind.BAD, if (refused) EraseWords.REFUSED else EraseWords.LEAD)
+        },
+        buttons = { if (!refused) OutlineButton(EraseWords.BUTTON, { confirm = true }, danger = true) },
+    )
+    if (confirm) AppAlertDialog(
+        onDismissRequest = { confirm = false },
+        text = {
+            // The question is a window of its own: no tap through another app's window here either (as [EraseActivity]).
+            val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect { window?.decorView?.filterTouchesWhenObscured = true }
+            Text(EraseWords.QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
+        confirmButton = { SmallAction(EraseWords.YES, { confirm = false; refused = !onErase() }, danger = true) },
+        dismissButton = { SmallAction(EraseWords.NO, { confirm = false }) },
+    )
+}
+
 @Composable
 private fun Working(checking: Boolean, gateLine: String?) {
     Page(
@@ -257,6 +298,47 @@ private fun Working(checking: Boolean, gateLine: String?) {
         buttons = {},
     )
 }
+
+/**
+ * P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap,
+ * and Back does nothing (on Android 9 to 11 it would end the screen).
+ */
+@Composable
+internal fun SigningOut() {
+    BackHandler {}
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Title("Signing you out…", centre = true)
+        },
+        buttons = {},
+    )
+}
+
+/**
+ * P331: said once to each person signed in on this phone, before the app's screens, wherever reports are switched on (the
+ * owner, 22 Dec 2026). The words are the owner's, exactly; [test]: a test build. [contact]: the build's private
+ * `erpReportsContact`.
+ */
+@Composable
+internal fun ReportsNotice(test: Boolean, contact: String, onOk: () -> Unit) = Page(
+    content = {
+        TopBar()
+        Title(if (test) "This is a test app" else "This app sends reports to the app team")
+        for (line in REPORTS_NOTICE + "Questions? Ask $contact.") Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    },
+    buttons = { MainButton("OK", onOk) },
+)
+
+internal val REPORTS_NOTICE = listOf(
+    "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+    "Once a day it also sends how fast the app worked: which parts of the app you used, when, how long they took, how much data they used and if they failed. Your phone's model and the kind and strength of its network go with it. It is kept under your account. No names of other people, no places and no amounts of money are in it.", // P336, 23 Dec 2026: docs/decisions.md
+    "Passwords, invitation links and codes are blacked out.",
+    "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
+    "The app never sends pictures of other apps.",
+    "The app team deletes the reports after 14 days.",
+)
 
 @Composable
 private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {
@@ -462,7 +544,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
             if (record.state == SignupState.PENDING_IDENTITY && code != null) {
                 Small("Show this code to your project manager", centre = true)
                 Text(
-                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
+                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
                     style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
                 )
             }

@@ -231,7 +231,8 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
   engine creates one detector per photo size (`custom_hr/face_auraface.py`, found in the first engine test).
 - **Upgrade:** **re-check**. A new recogniser, detector or line-up changes `model-id`, and every enrolled worker
   must enrol again (the service reports them as "needs re-enrolment"; the test crowd is ignored until it is made
-  again with `tools/make_face_test_crowd.py`). An OpenCV upgrade (through an upstream app) re-runs the live engine
+  again with `tools/make_face_test_crowd.py`); the app's `OwnFace.MODEL_ID` and its pinned files change with it (P349).
+  An OpenCV upgrade (through an upstream app) re-runs the live engine
   test (`tests/test_custom_hr_face_engine.py`) in the new image. Training data of AuraFace and MiniFASNet is not
   published (P95, legal opinion).
 - **Test:** `tests/test_custom_hr_face_engine.py` (pins, fetch refusal, image wiring; live part in the image).
@@ -1083,6 +1084,24 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_mail_erp_links.py` (Frappe's `make` and `attach_print` stood in for).
 - **Workaround to retire:** no.
 
+### FRAPPE-40 The site's locale writes System Settings' formats while they are untouched (owner, 22 December 2026)
+
+- **What and why:** one setting, `locale` (Desk Web Settings, default India), sets the ERP's date format, number format
+  and first day of the week, and fills country, currency and time zone when they are empty
+  ([office editor guide](guides/office-editor.md), section "Locale"). The pinned Frappe offers no dd-MMM-yy date
+  format; India gets dd-mm-yyyy, the nearest one it offers.
+- **How:** `portal/site_locale.py` saves the System Settings document (its own save also writes the site defaults
+  Frappe reads), once at install (`after_install`), once through the patch `portal.patches.locale_defaults`, and when
+  an admin changes the setting. A value counts as untouched when it is empty, Frappe's own fallback
+  (`yyyy-mm-dd`, `#,###.##`, `Sunday`, from `frappe/locale.py`) or the previous locale's value.
+- **Relies on (re-check at every upgrade):** System Settings' options for `date_format`, `number_format` and
+  `first_day_of_the_week` (the test lists them as offered by v16.63.1), Frappe's fallbacks in `frappe/locale.py`, and
+  `money_in_words` writing lakhs and crores when the number format is `#,##,###.##`. A Language record's own formats
+  (Frappe v16 reads them before System Settings) are not set by us; if an admin sets them, they win.
+- **Upgrade:** **re-check** the options and fallbacks; a new dd-MMM-yy option would let the Desk use it.
+- **Tests:** `tests/test_site_locale.py`.
+- **Workaround to retire:** no.
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -1158,9 +1177,43 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `custom_hr/attendance_exception.py` (`record_day`, P243): HR's worked day of a rejection's exception, a
   new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
   switch `exception_record_day_on_phone`.
-- **Upgrade:** **re-check** a leave approval on test, and (switch on, test site only) a Present and a Half Day
+- **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
+  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for On Leave or a Half Day with a leave
+  type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
+- **The other half of a submitted Half Day (P325, v16.60.2):** `override_whitelisted_methods` puts
+  `guards.mark_employee_attendance` in place of the Employee Attendance Tool's `mark_employee_attendance`; it asks our
+  two rules, then calls HRMS's own with everything it was sent. An approved Attendance Request is caught at `Attendance`
+  `before_change` (the other half, or `status` when the request turns the Half Day into a full day), which Frappe
+  (v16.63.1) runs in `Document.db_set` before the value is stored. Both names a
+  request can use for it are replaced (HRMS's own test module imports it). Relies on the tool's
+  path and argument names (`mark_half_day`, `half_day_employee_list`, `half_day_status`, `date`), on the request
+  writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
+  a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).
+- **Cancelling a day by hand (P325, v16.60.2):** `Attendance` `before_cancel` asks our two rules, except for the cancels
+  HRMS makes itself. Relies on a leave approved over a holiday cancelling with `ignore_permissions`; on
+  `AttendanceRequest.on_cancel` running after the request is stored as cancelled and before Frappe (v16.63.1,
+  `document.py`) takes it out of `frappe.flags.currently_saving` (a discard stores docstatus 2 too, with `db_set`); and on
+  `linked_with.cancel_all_linked_docs` cancelling a submitted root last in the same transaction and skipping any other
+  root. **Loud** if one of these changes: that cancel is then refused.
+  Our Cancel All wrapper is loaded with the notifications feature only: while that is off, Cancel All treats the days of
+  a request or leave as cancelled by hand, so it is stricter (an own mark or a paid day refuses it).
+- **The links of a day (P325):** `Attendance` `before_validate` refuses `attendance_request` and `leave_application` set by
+  hand. Relies on HRMS inserting its own days with `ignore_permissions`, on `check_leave_record` setting the leave in the
+  controller's `validate`, after `before_validate`, and on the Desk's Amend and `frappe.copy_doc` copying both `no_copy` fields.
+  A draft or an amended copy moved to another worker or date loses both for good: put back to the right date, the request link
+  does not return, so a later cancel of that request leaves the day in place and HR cancels it by hand.
+  **Loud**: "Not permitted" where HRMS or an amendment sets one another way.
+- **A cancel as it is stored (P325):** `before_cancel` of Leave Application, Attendance Request and Compensatory Leave
+  Request refuses other values than the stored ones for whose and which days. Needed because Frappe (v16.63.1,
+  `document.py` `_save`) stores what the caller sent before `on_cancel`, and HRMS finds the days by it (`attendance_request.py`
+  `on_cancel`, `leave_application.py` `cancel_attendance`). **Loud** if HRMS changes such a field itself before the cancel.
+  Re-check: approve a request, cancel it and a leave in the Desk
+  (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
+- **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.
+  **Silent** if HRMS renames the tool's function or its arguments, or writes `half_day_status` another way: search HRMS
+  for `half_day_status` and try both ways as an HR person who marked the worker that day (refused) and as another one (saved).
 - **Tests:** `tests/test_custom_hr.py`, `tests/test_custom_hr_exception.py`, `custom_hr/integration_tests.py`
   (live site).
 
@@ -2384,7 +2437,8 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261220-erp.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261222-erp.js` in `web-with-picker.json`, from 22 December 2026: the locale region and the recent
+  list without times); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2482,7 +2536,7 @@ re-checked on the test site from main before that release, and again for the fin
   /remote.php/dav/spaces/`, `oc:search-files`, KQL `mtime:"last 7 days"` widened to `"last year"`, folders left
   out), with the token Web keeps under `oc_oAuth.user:*`, asking as a script; "No recent files yet." or "Recent files
   could not be loaded." otherwise. A click calls `window.open('/f/<file id>')`, which P277's wrapper hands to the
-  Desk. The script's file name is `workspace-20261220-erp.js`. **Upgrade: re-check** on the test site the list under
+  Desk. The list shows names only (owner, 22 December 2026). The script's file name is `workspace-20261222-erp.js`. **Upgrade: re-check** on the test site the list under
   the pane's entries (a space, Shares, Preferences), a click inside the Desk on a PC and on a thin client, and the
   folded pane. **Silent** if `#web-nav-sidebar`, `.oc-sidebar-nav`, the token key or the KQL `mtime` values change
   (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
@@ -2744,6 +2798,26 @@ on the pinned image 26 November 2026).
   swallows the Alt release that follows (else ONLYOFFICE's key tips come up). **Re-apply** with the page;
   **re-check** that the keys still move between file tabs and no key tips appear; **silent** if the frame's name
   (`frameEditor`) or the editor path (`spreadsheeteditor`) change.
+- **A private view from the first filter or sort** (owner, 22 December 2026): the page wraps eight of the editor's
+  filter and sort calls on its API object (`asc_applyAutoFilter`, `asc_applyAutoFilterByType`,
+  `asc_reapplyAutoFilter`, `asc_sortColFilter`, `asc_clearFilter`, `asc_clearFilterColumn`, `asc_sortCells`,
+  `asc_setSortProps`, names from sdkjs `cell/api.js` at v10.0.0.169; web-apps does not use their return values).
+  A call outside the person's own view is held until the view exists, then applied there. **Re-check** at every
+  upgrade that these are still the calls the filter menu, the filter window, the sort buttons and Custom sort make;
+  **silent** if one goes or a new one is added: that action then works in the current view, as before P61.
+- **Sorting is shared; a question before the first sort** (owner, 22 December 2026; decision "Sorting is shared
+  (ONLYOFFICE limit)"): ONLYOFFICE's sort rewrites the cells in every view (sdkjs v10.0.0.169 `WorksheetView.sortRange`
+  -> `Workbook._doSort`, no view check), so no view keeps a sort private. Three of the wrapped calls are sorts
+  (`SORT_CALLS`: `asc_sortColFilter`, `asc_sortCells`, `asc_setSortProps`); the first one after the file is opened
+  shows our own dialog (`makeSortQuestion`) in the editor frame before anything else; Sort runs the call with its
+  arguments, Cancel drops it. While it is open the page takes every key at the frame's window (capture), because the
+  editor takes the focus back after its filter menu closes. **Re-check** at every upgrade whether sorting still changes
+  every view (if upstream makes it per view, the question is retired), that these are still the sort calls, and that
+  keys typed while asking do not reach the sheet (Esc cancels with the focus on the sheet); **silent** if a sort call goes or is added: that kind of sort then runs without asking.
+- **The "Sheet View mode" tip is off** (owner, 22 December 2026): before the first view is entered the page sets the
+  editor's `Common.Utils.InternalSettings` key `sse-hide-sheet-view-tip` to true, as the tip's own ✕ does for one
+  visit (key read in web-apps v10.0.0.169, `controller/Statusbar.js`). Not a documented setting: **re-check** the key
+  at every upgrade; **silent** if it goes (the tip shows again when a person enters their view).
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the
@@ -2829,8 +2903,9 @@ on the pinned image 26 November 2026).
 
 - **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
   makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
-  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
-  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) created one on every sheet
+  visited until 22 December 2026, so with it opening such a file was enough; since then it creates one at the
+  person's first filter or sort. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
 - **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
   `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
   becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.
@@ -2843,8 +2918,17 @@ on the pinned image 26 November 2026).
   so a date filter by hour, minute or second lost its time in a view's copy. Both are now written and read as full
   numbers. It changes the record, so server and browsers must run the same script (they do; a restart gives
   browsers a new cache address; an open tab should be reloaded).
+- **The start log** says `date-filter correction patched` on a file it corrects and `date-filter correction already`
+  on one corrected before (a restart without a recreate). Until 22 December 2026 it said `date-filter correction NOT
+  applied: this editor build is different` after every such restart, though the correction was in place: "already"
+  was tested by the corrected shape appearing exactly once, and that shape is ordinary code elsewhere in the file (16
+  times in a corrected 10.0.0 build 169 file, 15 in the original). Now only the date filter element's own class counts
+  (found by its reader, `this.start=…;this.end=…`): checked on the test editor's running file (already) and on the
+  image's original file (patched, then already), 22 December 2026. Test:
+  `test_an_already_corrected_file_says_so_among_ordinary_code_of_the_same_shape`.
 - **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
-  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
+  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. Also read the start
+  log after a restart of the new image: `patched` or `already`, never `NOT applied`. When it reports
   fixed on the version we run, bring the owner the result to retire the practice.
 - **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
 - **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
@@ -2907,6 +2991,60 @@ on the pinned image 26 November 2026).
   config and icons); the editor behaviour is checked on the test site.
 - **Upstream:** the feature requests on ONLYOFFICE's forum (visible cells only; paste into filtered rows); the plugin
   is offered to ONLYOFFICE's plugin marketplace.
+
+### OFFICE-10 The editor's region comes from the site's locale, India by default (owner, 22 December 2026)
+
+- **What and why:** ONLYOFFICE takes the format of new and "General" cells (dates, digit grouping, currency) from
+  `editorConfig.region`. Our start page passed only the WOPI `rs` value, which oCIS never sends (its collaboration
+  service sends the person's language as `ui`, for example `en-US`), so the editor fell back to the language's region,
+  the United States: dates m/d/yyyy and groups of three digits. The owner wants Indian formats by default.
+- **How:** in `editor-wopi.ejs`, `region` is the site's locale region when Drive passes it, else `rs`, else `en-IN`
+  (`CLOUD_REGION_DEFAULT`). The region travels Desk page (`ph-locale-data`, with the look message) -> Drive
+  (`workspace.js` keeps it in the browser as `cloud-desk-region` and adds it to its answer to "mode?") -> the start
+  page. `lang` is unchanged (the person's language from oCIS). The editor's server settings
+  (`local-production-linux.json`) cannot set it: the start page's extra settings (`docs_api_config`) come only from the
+  WOPI host's form, which oCIS does not fill.
+- **Relies on (re-check at every upgrade):** `editorConfig.region` (documented) and that en-IN groups digits in lakhs
+  and crores and shows the rupee in the editor (**not checked** on 10.0.0 build 169 before the test site). A file's
+  own cell formats stay as saved: a column saved as m/d/yyyy keeps it.
+- **Upgrade:** **re-apply** with the start page (OFFICE-1).
+- **Tests:** `tests/test_site_locale.py` (wiring); the editor's behaviour is checked on the test site.
+- **Workaround to retire:** no.
+
+### OFFICE-11 India: a typed date shows as dd-mmm-yy (22-Dec-26) (owner, 22 December 2026; re-apply)
+
+- **What and why:** the owner, 22 December 2026: "i want dd-mmm-yy to be default date format in spreadsheet", then
+  "go, add 22-Dec-26 to this release". In 10.0.0 build 169 the en-IN region (OFFICE-10) gives a date typed as numbers
+  its short date, dd-mm-yyyy (22-12-2026), and en-IN's own list of date formats has no dd-mmm-yy. Our choice, not a
+  fault of ONLYOFFICE's.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` (with OFFICE-8), in the built `sdkjs/cell/sdk-all.js`, for en-IN
+  only:
+  - the reader of typed text (`cell/model/NumFormat.js`, the parser's date part) gives a date typed as numbers
+    (22-12-26, 22/12/2026, 2026-12-22) the format `dd-mmm-yy` when the region is en-IN, instead of the region's short
+    date (`getShortDateFormat`). Only that one statement changes. The day and month order is still read from en-IN's
+    short date (day first), so 05-01-27 is 5 January. A date typed with a month name (22-Dec-26) keeps ONLYOFFICE's
+    own `d-mmm-yy`, which shows the same for days 10 to 31 (5-Dec-26 for the 5th);
+  - `[$-14009]dd\-mmm\-yy;@` is put first in en-IN's own list of date formats (Format cells, Date, English
+    (India)). In the editor that list follows the region's short date and long date, as ONLYOFFICE builds it.
+  - The short date itself is **not** changed: it is also the edit text in the formula bar (22-12-2026, four-digit
+    year), built-in format 14 in files and the format of TODAY() and DATE(). Changing it would show two-digit years
+    while editing, so retyping a 2045 date would make it 1945, and files would carry it as Excel's "system short
+    date". A TODAY() cell therefore still shows 22-12-2026 unless formatted.
+  - Applied only when each original statement appears exactly once; otherwise that change is left out, the start log
+    says `india-typed-date correction NOT applied ... (register OFFICE-11)` (or `india-date-list`) and the editor
+    starts unpatched. Each change stands alone.
+  - `sdk-all-min.js` holds no region data or date reader (only the table of region numbers and names): not changed.
+    The browser gets the compressed copy `sdk-all.js.gz` (the web server's `gzip_static`), which the editor's start
+    does not write again after the image's first start. The script now writes it again whenever it no longer matches
+    `sdk-all.js`; before, a correction applied at a later start reached the server but not browsers.
+- **Upgrade:** **re-apply**: the script finds the statements by their shape; on a new build check the start log for
+  `NOT applied` and, if so, find the new shape and change the patterns and `tests/test_onlyoffice_sdk_correction.py`.
+- **Tests:** `tests/test_onlyoffice_sdk_correction.py` (the statements as shaped in build 169, India only, applied once,
+  a changed build left alone, the compressed copy). On the test site, 22 December 2026: in the editor with region
+  en-IN, 22-12-26, 22/12/2026, 22-Dec-26 and 2026-12-22 each became a date (ISNUMBER TRUE, TEXT(...,"yyyy-mm-dd")
+  2026-12-22) shown as 22-Dec-26; with region en-GB the same entries showed 22/12/2026 (unchanged).
+- **Upstream:** none (a choice, not a fault).
+- **Workaround to retire:** no.
 
 ## Stalwart mail
 
@@ -4081,6 +4219,23 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   before (`result=by-name`), so it still starts.
 - **Tests:** `tests/test_thinclient_own_device.py`; the virtual PCs in the pull request.
 
+### THINCLIENT-19 The stick's start screen in the start-up image relies on initramfs-tools' script folders and busybox's read
+
+- **What and why (owner, 21 December 2026, "ok"; screens agreed 22 December 2026, Table 5):** "Starting the thin
+  client… Press Space for the start menu" shows from the start-up image's first step. It relies on: initramfs-tools
+  copying `/etc/initramfs-tools/scripts/init-top/` and `init-bottom/` into the start-up image and running the
+  executable ones (`PREREQ`/`prereqs`); busybox (`BUSYBOX=y`) giving the start-up image's `sh` a `read` with `-s`,
+  `-n 1` and `-t 1`, and `stty`; initramfs-tools moving `/run` into the running system (the mark
+  `/run/thinclient-start-key.space`); and the kernel's keyboard drivers being in the start-up image (`MODULES=netboot`
+  carries initramfs-tools' "base" set: i8042, atkbd, the USB host and HID drivers). `0031-thinclient-verify` writes the
+  image check's line to `/dev/kmsg` and to a `console=ttyS*` named on the start line instead of `/dev/console`.
+- **How:** `integrations/thinclient/rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key`,
+  `init-bottom/thinclient-start-key`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `customize.sh`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes initramfs-tools, busybox or the kernel: a
+  stick start on a virtual PC shows the line before the image check, and a Space sent during the check opens the start
+  menu. **Silent** if it breaks: the running system's screen still shows the line for `boot_menu.stick_seconds`.
+- **Tests:** `tests/test_thinclient_start_key.py` (`FromTheFirstSecond`, with busybox where it is installed).
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
@@ -4174,6 +4329,29 @@ read from the trial server that day).
   a change in Tailscale's state file stops the thin clients' messages (the typed code still works).
 - **Tests:** `tests/test_thinclient_approval.py` (a fake Headscale with these shapes), the thin client's
   `tests/test_thinclient_waiting.py`.
+
+### THINCLIENT-18 The hardware clock next to Windows relies on systemd's /etc/adjtime and timesyncd's 11-minute rule
+
+- **What and why (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
+  22 December 2026):** Windows keeps the PC's hardware clock in local time; a thin client next to it read it as UTC
+  (report times about 5.5 hours ahead). Where Windows is present, `thinclient-clock rtc` writes `/etc/adjtime` with
+  `LOCAL` before systemd-timesyncd starts and sets the clock itself. We rely on systemd-timesyncd (Debian 13, systemd
+  257) reading `/etc/adjtime` at its start (`clock_is_localtime`, `src/timesync/timesyncd.c`) and then keeping the
+  kernel's `STA_UNSYNC` set ("In case the RTC runs in local time, never touch the RTC", `manager_adjust_clock` in
+  `src/timesync/timesyncd-manager.c`, checked at tag v257 on 22 December 2026), so the kernel's 11-minute copy of the
+  system time into the hardware clock never runs and Windows' clock is not changed. We also rely on the kernel's
+  `/sys/class/rtc/rtc0/since_epoch` reading the hardware clock's fields as UTC, and on util-linux's `blkid -p`
+  giving `PART_ENTRY_TYPE` and `TYPE` without udev's database. No file of systemd is changed; the image has no
+  `/etc/adjtime` of its own.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
+  `thinclient-clock-rtc.service` (before `systemd-timesyncd.service`), `thinclient-clock-net.service`, `customize.sh`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes systemd: timesyncd still logs "All system
+  time to RTC updates are disabled" with `LOCAL`, and still sets `STA_UNSYNC` for it. **Silent** if it stops: the
+  kernel would write UTC into the hardware clock every 11 minutes and Windows would start with its clock off by the
+  zone's offset until it corrects itself.
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_clock.py`; on a real PC next to Windows, see the guide `docs/guides/thin-clients.md`,
+  section 22.
 
 ## FusionPBX and FreeSWITCH (office phone system)
 

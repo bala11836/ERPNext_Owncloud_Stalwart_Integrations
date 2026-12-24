@@ -73,6 +73,9 @@ object Crashes {
         }
     }
 
+    /** The screen on show now, by its code name (null: none, such as the sign-in or the lock). Read by phone reports (P331). */
+    val screenNow: String? get() = screen
+
     /** For a test of [handler]: the next crash is written again. */
     internal fun armAgain() = caught.set(false)
 
@@ -82,10 +85,12 @@ object Crashes {
      * clock set back).
      */
     @Synchronized
-    fun forget(context: Context, now: Long = System.currentTimeMillis()) {
-        file(context).delete()
+    fun forget(context: Context, now: Long = System.currentTimeMillis()): Boolean {
+        val report = file(context)
+        val gone = report.delete() || !report.exists() // P323: false when a kept report could not be deleted
         val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null
         seen(context, maxOf(now, newest ?: now))
+        return gone
     }
 
     /** The phone's record of how the app's runs ended (Android 11 and later), or null. */

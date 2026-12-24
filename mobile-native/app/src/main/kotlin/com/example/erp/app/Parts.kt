@@ -1,6 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.TextButton
@@ -23,8 +25,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -144,18 +148,28 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
- * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2), each by what
+ * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2; P370: also what
+ * waits outside it, [otherUnsent], and that something cannot be read), each by what
  * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
  */
 @Composable
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
-    val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val outbox = OutboxStore.of(context)
+    // P298 (M1): a fence drawn on the map and not sent yet is erased by signing out too.
+    val unsent = listOfNotNull(
+        unsentWords(outbox.waiting, list, otherUnsent(context, outbox.waiting), outbox.unreadable, com.example.erp.face.TeamMarks.finalCount(context)),
+        com.example.erp.core.DrawnFence.SIGN_OUT_WAITING.takeIf { DrawnWaiting.count > 0 },
+    ).joinToString(" ").takeIf { it.isNotEmpty() }
     AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
         text = {
             val question = if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY
-            Text(if (unsent == null) question else "$unsent\n\n$question", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            // It scrolls: a long list at a large text size never pushes the question out of reach.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (part in listOfNotNull(unsent, question)) Text(part, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            }
         },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
         confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
@@ -439,7 +453,7 @@ fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
  * the mark, so it is never told by colour alone. Read out as a tab.
  */
 @Composable
-fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
     Surface(
         selected = selected, onClick = onClick, modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RoundedCornerShape(50),
         color = if (selected) Look.Accent else Look.Surface, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else Look.Ink,
@@ -447,6 +461,7 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            else if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }))
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -514,23 +529,39 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
 /**
  * A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text.
  * [count]: how many wait there, in words (AD0: "3 waiting", never a bare number), before the chevron; from a font size
- * of 1.5 under the line, so the title is never squeezed.
+ * of 1.5 under the line, so the title is never squeezed. [pill]: its state, under the line. [selected]: open beside the
+ * list on a large screen: the soft ground and a bar at the left. [onClick] null: a row that leads nowhere, no chevron.
  */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, count: String? = null, onClick: () -> Unit) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, onClick: (() -> Unit)?) {
     val countBelow = LocalDensity.current.fontScale >= 1.5f
+    val bar = Look.Accent
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (selected) Modifier.background(Look.Soft).drawBehind { drawRect(bar, size = size.copy(width = 3.dp.toPx())) }.semantics { this.selected = true } else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon)
+        IconTile(icon, ground = if (selected) Look.Surface else Look.Soft)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (pill != null) Pill(pill.first, pill.second, Modifier.padding(top = 4.dp))
             if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
         if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
-        Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
+        if (onClick != null) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
+    }
+}
+
+/** A short fact with its own small icon ("Owner only" with the padlock, "Changed" with the tick), in full ink: never a pale grey. */
+@Composable
+fun IconTag(icon: Int, text: String, modifier: Modifier = Modifier, ink: Color = Look.Muted, ground: Color = Look.Track) {
+    Surface(modifier, shape = RoundedCornerShape(Look.Chip), color = ground, contentColor = ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }))
+            Text(text, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 

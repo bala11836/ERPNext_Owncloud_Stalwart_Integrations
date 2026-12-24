@@ -119,5 +119,28 @@ would let them approve their own.
   (step 8).
 - **A person approved their own document:** a deciding transition has a mark. Untick it (step 3), tell the owner,
   and have another approver review the document. Record it as an incident.
+- **An approver sees "Someone else is deciding this right now. Try again in a minute."** (payments, and any kind set to
+  0 hours): their decision was not taken and is not kept. After a minute they look at the document again and decide
+  again, on the same page or from the list (P319).
+- **An approver sees "Someone else is deciding this right now ... Keep this page open":** they leave the page open; the
+  app sends the same decision again by itself. If they close it, nothing was decided: they open it and decide again
+  (P319).
+- **An approver sees "Approval saved on the phone":** nothing to do. The app sends it by itself while it is open; if
+  another approver decided first, it says "Not accepted: <document> was already decided by someone else" (P319).
+- **An approver's phone says "1 decision ran out of time":** they open the app where there is signal (without
+  signal it cannot check yet). It checks and says "Approval sent." or "This approval could not be sent in time. Please
+  approve again."; only after the second do they open the document and decide again. For a whole attendance sheet it may
+  say "Sent. 2 workers were not changed. ..." instead: see the next line (P319, P315).
+- **An approver sees "Sent. 1 worker was not changed. Read the sheet again."** (or "2 workers were not changed"): the
+  kept sheet went through, but the company system left some entries out (for example one with a warning). They open the
+  sheet again and look at what is left (P319, P315). The same for "Attendance sheet sent, but the app cannot tell
+  whether every entry was approved" (with a rejection in it: "was decided as you chose"): what the sheet still lists is
+  not decided. All done with a rejection in it, it says "Done: 11 approved, 1 rejected." (P315).
+- **An approver's phone says "1 decision is waiting to send":** the decision is kept on the phone. Open the app with
+  signal; it sends by itself. Past its kind's window it says "Please approve again" (P311, P319).
+- **An approver without signal decided a whole attendance sheet:** the phone keeps it, but the company system takes it only
+  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours. Later the phone says "This
+  approval could not be sent in time. Open it again and decide again.": nothing was decided; with signal they open the
+  sheet and decide again (P315). A decision on one worker's own page keeps its hours.
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role
   decides. Delegation (P110) is the planned way to name a stand-in.

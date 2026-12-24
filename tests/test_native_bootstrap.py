@@ -42,6 +42,7 @@ def fake_frappe():
     frappe.DoesNotExistError = frappe.TimestampMismatchError = Refused
     frappe.whitelist = lambda **kw: (lambda fn: fn)
     frappe.parse_json = json.loads
+    frappe.cache = types.SimpleNamespace(get_value=lambda key: None)
 
     def throw(message, exc=None):
         raise (exc or Refused)(message)
@@ -187,7 +188,8 @@ class Approvals(Fixture):
 
     def test_an_entry_outside_every_zone_carries_its_marks(self):
         self.given([site('A')], team=['A'])
-        stored = Row(name='FAE-1', site='A', state='Submitted', captured_by='sup@x', outside_zones=1, outside_fence=1)
+        stored = Row(name='FAE-1', site='A', state='Submitted', captured_by='sup@x', outside_zones=1, outside_fence=1,
+                     photo='/private/files/field-FAE-1-2.jpg')
         asked = []
 
         class Cond:
@@ -235,6 +237,11 @@ class Approvals(Fixture):
         service.with_names = lambda rows, *a, **k: rows
         row = api.approvals('A')[0]
         self.assertEqual((row['outside_zones'], row['outside_fence']), (1, 1))
+        # P315 (owner): a photo flag per row; the file's path never leaves the server.
+        self.assertEqual(row['has_photo'], True)
+        self.assertNotIn('photo', row)
+        stored['photo'] = None
+        self.assertEqual(api.approvals('A')[0]['has_photo'], False)
 
 
 class NoAccess(Fixture):

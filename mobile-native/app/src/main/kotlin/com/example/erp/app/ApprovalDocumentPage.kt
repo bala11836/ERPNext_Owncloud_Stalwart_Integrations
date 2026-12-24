@@ -55,20 +55,20 @@ internal fun ServerApprovals.fetch(file: DocFile, root: File): DriveGot<File> {
     val fetch = fetcher ?: return DriveGot.No(ApprovalDocument.NO_ADDRESS, again = false)
     val folder = DriveOpen.folder(root)
     val part = File(folder, DriveFiles.cleanName(file.name))
-    val result = when (val got = fetch.fetch(ApprovalDocument.FETCH, ApprovalDocument.fetchArgs(file), part, file.size!!, {}) { _, _ -> }) {
-        // The folder swept meanwhile (a lock): the bytes are gone, never a crash.
-        Fetched.Whole -> if (Jmap.looksLike(file.view, head(part))) DriveGot.Yes(part) else DriveGot.No(ApprovalDocument.NOT_WHAT_IT_SAYS, again = false)
-        Fetched.Damaged, Fetched.RangeRefused -> DriveGot.No(DriveFiles.DAMAGED)
-        is Fetched.Lost -> DriveGot.No(if (got.reason == "cut short") DriveFiles.DAMAGED else DriveFiles.LOST)
-        is Fetched.Refused -> when (got.status) {
-            401 -> DriveGot.No(DriveFiles.SIGNED_OUT, again = false)
-            403, 404 -> DriveGot.No(ApprovalDocument.FILE_NOT_ALLOWED, again = false)
-            else -> DriveGot.No(DriveFiles.DRIVE_BUSY)
+    return DriveOpen.keptOnlyOpen(folder) {
+        when (val got = fetch.fetch(ApprovalDocument.FETCH, ApprovalDocument.fetchArgs(file), part, file.size!!, {}) { _, _ -> }) {
+            // The folder swept meanwhile (a lock): the bytes are gone, never a crash.
+            Fetched.Whole -> if (Jmap.looksLike(file.view, head(part))) DriveGot.Yes(part) else DriveGot.No(ApprovalDocument.NOT_WHAT_IT_SAYS, again = false)
+            Fetched.Damaged, Fetched.RangeRefused -> DriveGot.No(DriveFiles.DAMAGED)
+            is Fetched.Lost -> DriveGot.No(if (got.reason == "cut short") DriveFiles.DAMAGED else DriveFiles.LOST)
+            is Fetched.Refused -> when (got.status) {
+                401 -> DriveGot.No(DriveFiles.SIGNED_OUT, again = false)
+                403, 404 -> DriveGot.No(ApprovalDocument.FILE_NOT_ALLOWED, again = false)
+                else -> DriveGot.No(DriveFiles.DRIVE_BUSY)
+            }
+            is Fetched.Unsafe -> DriveGot.No(got.sentence)
         }
-        is Fetched.Unsafe -> DriveGot.No(got.sentence)
     }
-    if (result !is DriveGot.Yes) folder.deleteRecursively()
-    return result
 }
 
 /**
@@ -103,7 +103,7 @@ internal fun DocumentPage(
     val back = { if (!sending) onBack() }
     val held = heldDecision(setOf(ApprovalDocument.AMEND), name)
     // Once the outbox finished it, the page is read again and nothing said before stays (as ExceptionsScreen).
-    WhenHeldEnds(held) { said = null; again++ }
+    WhenHeldEnds(held, sending, kept = said?.second?.kept == true) { said = null; again++ }
     var askingFile by remember { mutableStateOf<DocFile?>(null) }
     BackHandler(onBack = back)
     LaunchedEffect(again) {

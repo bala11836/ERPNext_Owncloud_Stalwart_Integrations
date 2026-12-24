@@ -2,6 +2,7 @@ package com.example.erp.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +101,23 @@ class AlertsTest {
             assertTrue(maker.name, maker.steps.isNotEmpty())
             assertFalse(maker.name, maker.steps.joinToString().contains("will work") || maker.steps.joinToString().contains("guarantee"))
         }
+    }
+
+    /** P334: Android's question once on every phone; the card once, on three makers' phones, whatever was answered there. */
+    @Test
+    fun theBatteryQuestionComesFirstAndTheCardOnlyOnMakersWithTheirOwnSwitch() {
+        val carded = setOf(Maker.XIAOMI, Maker.OPPO, Maker.VIVO)
+        for (maker in Maker.entries) {
+            assertEquals("$maker, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = false))
+            assertEquals("$maker, card answered, never asked", BatteryStep.ASK, batteryStep(maker, batteryFree = false, asked = false, cardDone = true))
+            val card = BatteryStep.CARD.takeIf { maker in carded }
+            // "Allow" (free) and "Don't allow" lead to the same card; already free, Android's question is not needed.
+            assertEquals("$maker, allowed", card, batteryStep(maker, batteryFree = true, asked = true, cardDone = false))
+            assertEquals("$maker, refused", card, batteryStep(maker, batteryFree = false, asked = true, cardDone = false))
+            assertEquals("$maker, free before", card, batteryStep(maker, batteryFree = true, asked = false, cardDone = false))
+            for (free in listOf(true, false)) assertEquals("$maker, both done", null, batteryStep(maker, free, asked = true, cardDone = true))
+        }
+        assertEquals("Allow the app to run in the background, so approval alerts and check-ins arrive.", BATTERY_ASK)
     }
 
     @Test
@@ -224,12 +242,49 @@ class AlertsTest {
         // The sender's "unread" is the person's total over all rooms; "missed_calls" may ride along and is not read.
         assertEquals(AlertAction.Show(Slot.MESSAGE, "New message", Strength.QUIET, item = "!abc"), Alerts.handle(mapOf("room_id" to "!abc", "event_id" to "$2", "unread" to "5", "prio" to "normal", "missed_calls" to "1"), AlertState()).second)
         // Without a "prio", or with one the app does not know, a message is never silenced.
-        for (odd in listOf(mapOf("room_id" to "!abc"), mapOf("room_id" to "!abc", "prio" to "low"), mapOf("room_id" to "!abc", "prio" to ""))) {
+        val message = mapOf("room_id" to "!abc", "event_id" to "$3")
+        for (odd in listOf(message, message + ("prio" to "low"), message + ("prio" to ""))) {
             assertEquals(odd.toString(), Strength.ALERT, (Alerts.handle(odd, AlertState()).second as AlertAction.Show).strength)
         }
         // Whatever else that sender puts in is never shown.
-        val loaded = mapOf("room_id" to "!abc", "sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
+        val loaded = message + mapOf("sender_display_name" to "A. Example", "content_body" to "Pay 1,50,000.00", "room_name" to "Site A")
         assertEquals("New message", (Alerts.handle(loaded, AlertState()).second as AlertAction.Show).words)
+    }
+
+    /** P73, chat phase 4: the chat sender's push only in exactly its own shape; it never rings, and "nothing unread" clears. */
+    @Test
+    fun p73_onlyTheChatSendersExactShapeIsAChatPush() {
+        val message = mapOf("room_id" to "!abc:chat.example.com", "event_id" to "$" + "e".repeat(43), "unread" to "2", "prio" to "high")
+        assertEquals("message", Alerts.chatPush(message))
+        assertEquals("message", Alerts.chatPush(message - "unread" - "prio"))
+        assertEquals("read-chat", Alerts.chatPush(mapOf("unread" to "0", "prio" to "high")))
+        assertEquals("read meanwhile", "read-chat", Alerts.chatPush(message + ("unread" to "0")))
+        val held = Alerts.handle(message, AlertState()).first
+        for (bad in listOf(
+            emptyMap(), message - "event_id", message - "room_id", message + ("event_id" to ""),
+            message + ("room_id" to "abc"), message + ("room_id" to "!a b"), message + ("room_id" to "!a\nb"), message + ("room_id" to "!" + "a".repeat(200)),
+            message + ("event_id" to "abc"), message + ("event_id" to "$" + "a".repeat(255)),
+            mapOf("room_id" to "!abc", "unread" to "0"), mapOf("unread" to "3"), mapOf("unread" to "00"), mapOf("unread" to ""), mapOf("missed_calls" to "1"),
+            message + ("content" to "x".repeat(4096)), message + (1..20).associate { "f$it" to "x" },
+        )) {
+            assertEquals(bad.toString().take(120), null, Alerts.chatPush(bad))
+            assertEquals(bad.toString().take(120), held to AlertAction.Ignore, Alerts.handle(bad, held))
+        }
+        // A `room` beside the checked IDs is nobody's: the tap gets the room ID, and "nothing unread" still clears all.
+        val beside = "room" to "x".repeat(150)
+        assertEquals("!abc:chat.example.com", (Alerts.handle(message + beside, AlertState()).second as AlertAction.Show).item)
+        assertEquals(Alerts.handle(message, AlertState()), Alerts.handle(message + beside, AlertState()))
+        assertEquals(AlertState() to AlertAction.Remove(Slot.MESSAGE), Alerts.handle(mapOf("unread" to "0", beside), held))
+        // The same message pushed twice has one repeat key, whatever its counts say by then; a "nothing unread" has none.
+        val key = Alerts.repeatKey(message)
+        assertTrue(key != null && message.getValue("event_id") !in key && message.getValue("room_id") !in key)
+        assertEquals(key, Alerts.repeatKey(message + ("unread" to "3")))
+        assertNotEquals(key, Alerts.repeatKey(message + ("event_id" to "\$other")))
+        assertEquals(null, Alerts.repeatKey(mapOf("unread" to "0")))
+        assertEquals(null, Alerts.repeatKey(message + ("room_id" to "abc")))
+        // A signal that names its kind is the ERP's, whatever else it carries.
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "approval")))
+        assertEquals(null, Alerts.chatPush(message + ("kind" to "")))
     }
 
     @Test
@@ -489,7 +544,7 @@ class AlertsTest {
     fun b129_ringsAgainSaysTheTime_andTheDayWhenItIsNotToday() {
         val now = java.time.LocalDateTime.of(2026, 12, 17, 13, 40)
         assertEquals("Rings again at 15:40", Snoozes.ringsAgain(now.plusHours(2), now))
-        assertEquals("Rings again on 18 Dec 00:40", Snoozes.ringsAgain(now.plusHours(11), now))
+        assertEquals("Rings again on 18-Dec 00:40", Snoozes.ringsAgain(now.plusHours(11), now))
     }
 
     /** Review of 628e1cdd (3): spent (overdue) reminders do not take up the twenty places: they never push a live thing onto the list's reminder. */
@@ -525,5 +580,132 @@ class AlertsTest {
         assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-22T21:00"), zone))
         assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-22T23:30"), zone))
         assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-23T02:10"), zone))
+    }
+
+    /** A4: one push sent twice (a server retry after a lost answer) is known by its id, else by kind, mark and seq. */
+    @Test
+    fun a4_aRepeatIsKnownByItsIdOrByKindMarkAndSeq() {
+        assertEquals("id:approval:ev-1", Alerts.repeatKey(approval(1) + ("alert_id" to "ev-1")))
+        assertEquals("the same id on another kind is another alert", "id:remove:ev-1", Alerts.repeatKey(signal("remove", "mark" to mark(1), "alert_id" to "ev-1")))
+        assertEquals("no kind: never a repeat", null, Alerts.repeatKey(mapOf("alert_id" to "ev-1")))
+        assertEquals("approval:${mark(1)}:42", Alerts.repeatKey(approval(1) + ("seq" to "42")))
+        // Never a repeat: no seq, no mark, a damaged id, a damaged seq (an alert too many, never one lost).
+        assertEquals(null, Alerts.repeatKey(approval(1)))
+        assertEquals(null, Alerts.repeatKey(signal("reminder", "count" to "2", "seq" to "1")))
+        assertEquals(null, Alerts.repeatKey(approval(1) + ("alert_id" to "a\nb")))
+        assertEquals(null, Alerts.repeatKey(approval(1) + ("seq" to "x")))
+        val seen = Alerts.firstArrival(emptyList(), "id:ev-1")!!
+        assertEquals(null, Alerts.firstArrival(seen, "id:ev-1"))
+        assertEquals(listOf("id:ev-1", "id:ev-2"), Alerts.firstArrival(seen, "id:ev-2"))
+        val full = (1..Alerts.SEEN_ALERTS).map { "id:$it" }
+        assertEquals("the oldest goes", Alerts.SEEN_ALERTS, Alerts.firstArrival(full, "id:new")!!.size)
+        assertFalse("id:1" in Alerts.firstArrival(full, "id:new")!!)
+    }
+
+    /** A1: the backup alert only for something new that no shown alert stands for; counts only. */
+    @Test
+    fun a1_onlySomethingNewWithoutAnAlertIsMissed() {
+        val two = setOf(mark(1), mark(2))
+        assertEquals("2 waiting for you", Alerts.missed(two, AlertState(), emptySet()))
+        assertEquals("unchanged since the last reading", null, Alerts.missed(two, AlertState(), two))
+        assertEquals("each has its alert", null, Alerts.missed(two, AlertState(deciding = setOf(mark(1)), rejected = setOf(mark(2))), emptySet()))
+        assertEquals("one went, nothing new", null, Alerts.missed(setOf(mark(1)), AlertState(), two))
+        assertEquals("one went and one came", "2 waiting for you", Alerts.missed(setOf(mark(1), mark(3)), AlertState(), two))
+        assertEquals(null, Alerts.missed(emptySet(), AlertState(), emptySet()))
+    }
+
+    /** P321: a "Several approvals" alert (P183) names no documents, so a document whose own alert was lost still rings, once. */
+    @Test
+    fun p321_aLostApprovalBesideASeveralAlertStillRings() {
+        val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
+        val (shown, rang) = Alerts.handle(several, AlertState(deciding = setOf(mark(1))))
+        assertEquals(Strength.RING, (rang as AlertAction.Show).strength)
+        assertEquals("each has its own alert: no ring", null, Alerts.missed(setOf(mark(1)), shown, emptySet()))
+        val both = setOf(mark(1), mark(2))
+        assertEquals("the second one's alert was lost", "2 waiting for you", Alerts.missed(both, shown, emptySet()))
+        assertEquals("never twice", null, Alerts.missed(both, shown, both))
+    }
+
+    /** P321: a late Google alert for something the check or Inbox already counted makes no second sound. */
+    @Test
+    fun p321_aCountedMarkIsShownQuietly() {
+        val ring = AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING, item = mark(1))
+        val quiet = ring.copy(strength = Strength.QUIET)
+        val listed = mapOf(mark(1) to 1000L)
+        val none = AlertState()
+        fun data(kind: String, n: Int, vararg more: Pair<String, String>) = mapOf("v" to "2", "kind" to kind, "mark" to mark(n)) + more
+        assertEquals(quiet, Alerts.counted(ring, data("approval", 1, "seq" to "1000"), none, listed))
+        assertEquals("not counted yet: rings", ring, Alerts.counted(ring, data("approval", 2, "seq" to "1"), none, listed))
+        assertEquals("no mark: rings", ring, Alerts.counted(ring, mapOf("v" to "2", "kind" to "approval"), none, listed))
+        assertEquals("sent from a computer just now: always rings", ring, Alerts.counted(ring, data("approve_on_phone", 1, "seq" to "1"), none, listed))
+        val returned = AlertAction.Show(Slot.REJECTED, "1 rejected", Strength.ALERT)
+        assertEquals("no second sound for a returned one either", Strength.QUIET, (Alerts.counted(returned, data("returned", 1, "seq" to "1000"), none, listed) as AlertAction.Show).strength)
+        val gone = AlertAction.Remove(Slot.DECIDE)
+        assertEquals(gone, Alerts.counted(gone, data("remove", 1), none, listed))
+        assertEquals("made after the reading, no alert kept: the next step rings", ring, Alerts.counted(ring, data("approval", 1, "seq" to "1001"), none, listed))
+        // The document's next step has the same mark and a higher `seq` than the alert kept for it: a new record.
+        val unknown = mapOf<String, Long?>(mark(1) to null)
+        val kept = AlertState(deciding = setOf(mark(1)), seqs = mapOf(mark(1) to 1000L))
+        assertEquals("the next step rings", ring, Alerts.counted(ring, data("approval", 1, "seq" to "2000"), kept, unknown))
+        assertEquals("the same record again", quiet, Alerts.counted(ring, data("approval", 1, "seq" to "1000"), kept, unknown))
+        assertEquals("an older one, late", quiet, Alerts.counted(ring, data("approval", 1, "seq" to "999"), kept, unknown))
+        assertEquals("the higher of the two counts", quiet, Alerts.counted(ring, data("approval", 1, "seq" to "2000"), kept, mapOf(mark(1) to 3000L)))
+        // Nothing to compare: rather one ring too many than a silent approval.
+        assertEquals("no `seq`", ring, Alerts.counted(ring, data("approval", 1), kept, listed))
+        assertEquals("a list kept by an earlier version", ring, Alerts.counted(ring, data("approval", 1, "seq" to "1"), none, unknown))
+    }
+
+    /** P321: `seq` is the site's own wall clock in microseconds (server `rules.sequence`), never UTC; any doubt is "not known". */
+    @Test
+    fun p321_aReadingsTimeCountsAsTheServersSeq() {
+        val nine = java.time.LocalDateTime.of(2026, 12, 2, 9, 0)
+        val seq = java.time.Duration.between(java.time.LocalDateTime.of(1970, 1, 1, 0, 0), nine).seconds * 1_000_000
+        val utc = java.time.Instant.parse("2026-12-02T03:30:00Z").toEpochMilli()
+        val site = java.time.ZoneId.of("Asia/Kolkata")
+        assertEquals(seq, Alerts.readAt(utc, 0, utc, site))
+        assertEquals("before the call, never after the reading", seq - 2_000_000, Alerts.readAt(utc, 2_000, utc + 60_000, site))
+        assertEquals("no `Date`", null, Alerts.readAt(null, 0, utc, site))
+        assertEquals("no zone", null, Alerts.readAt(utc, 0, utc, null))
+        assertEquals("a `Date` far ahead would silence the next step", null, Alerts.readAt(utc + 3 * 60_000, 0, utc, site))
+        assertEquals("far behind", null, Alerts.readAt(utc - 3 * 60_000, 0, utc, site))
+        assertEquals("the record Inbox shows, cut to the second: any part of that second", seq + 999_999, Alerts.seqOf(nine))
+    }
+
+    /** P321: the first reading that listed a mark stands; a mark a shown alert stands for gets no time from the check. */
+    @Test
+    fun p321_theListKeepsTheFirstReadingsTime() {
+        val held = AlertState(deciding = setOf(mark(3)), rejected = setOf(mark(4)))
+        val seen = mapOf(mark(1) to 5L, mark(2) to null, mark(9) to 1L)
+        val all = setOf(mark(1), mark(2), mark(3), mark(4), mark(5))
+        val kept = Alerts.kept(all, held, seen, 7L)
+        assertEquals(mapOf(mark(1) to 5L, mark(2) to null, mark(3) to null, mark(4) to null, mark(5) to 7L), kept)
+        assertEquals("the reading's time is not known", mapOf<String, Long?>(mark(5) to null), Alerts.kept(setOf(mark(5)), held, seen, null))
+        val gone = Alerts.kept(all - mark(1), held, kept, 8L)
+        assertEquals("gone from the list and back: a new first time", 9L, Alerts.kept(all, held, gone, 9L)[mark(1)])
+    }
+
+    /** P321: a removal takes its mark off the last list read, unless it is damaged or a late one of a shown alert. */
+    @Test
+    fun p321_aRemovalUnlistsItsMark() {
+        val listed = mapOf(mark(1) to 5L, mark(2) to null)
+        val left = mapOf<String, Long?>(mark(2) to null)
+        val remove = mapOf("v" to "2", "kind" to "remove", "mark" to mark(1))
+        assertEquals("only the check counted it", left, Alerts.unlisted(remove, AlertAction.Ignore, AlertState(), listed))
+        val shown = AlertState(deciding = setOf(mark(1)), seqs = mapOf(mark(1) to 5L))
+        assertEquals("applied", left, Alerts.unlisted(remove + ("seq" to "5"), AlertAction.Remove(Slot.DECIDE), shown, listed))
+        assertEquals("a late removal of a shown alert", null, Alerts.unlisted(remove + ("seq" to "4"), AlertAction.Ignore, shown, listed))
+        assertEquals("damaged seq", null, Alerts.unlisted(remove + ("seq" to "x"), AlertAction.Ignore, AlertState(), listed))
+        assertEquals("not listed", null, Alerts.unlisted(remove + ("mark" to mark(3)), AlertAction.Ignore, AlertState(), listed))
+        assertEquals("not a removal", null, Alerts.unlisted(remove + ("kind" to "approval"), AlertAction.Ignore, AlertState(), listed))
+    }
+
+    /** P321: the token's answer carries marks only; anything unreadable is refused whole. */
+    @Test
+    fun p321_theChecksMarksAreReadAlone() {
+        assertEquals(setOf(mark(1), mark(2)), Alerts.listedMarks(listOf(mapOf("mark" to mark(1)), mapOf("mark" to mark(2)))))
+        assertEquals(emptySet<String>(), Alerts.listedMarks(emptyList<Any>()))
+        assertEquals(null, Alerts.listedMarks(listOf(mapOf("mark" to mark(1)), mapOf("mark" to "x"))))
+        assertEquals(null, Alerts.listedMarks(listOf(mapOf("count" to "1"))))
+        assertEquals(null, Alerts.listedMarks(null))
     }
 }

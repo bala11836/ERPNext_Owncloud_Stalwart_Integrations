@@ -239,7 +239,7 @@ class AccessRequestsScreenTest {
         shown("Identity checked, waiting for you")
         shown("Has run out")
         shown("New phone check")
-        shown("Runs out 1 Jan 2030, 18:00")
+        shown("Runs out 01-Jan-30, 18:00")
         if (wide) shown("A request you open is shown here.")
         checkLayout("${palette.name} / the list")
         tap("Worker A")
@@ -774,7 +774,7 @@ class AccessRequestsScreenTest {
         items = listOf(workerD)
         answers += Reply.Answer(200, fields = mapOf("code" to "done", "name" to "PSR-D", "state" to "Undone", "keys_removed" to "1", "signin_sessions_ended" to "true"))
         show()
-        shown("Undo possible until 18:00, 1 Jan 2030")
+        shown("Undo possible until 18:00, 01-Jan-30")
         tap("Worker D")
         shown("Moved to a new phone")
         shown("Worker D moved to a new phone. Their passkey sign-in and face check passed, so it was accepted at once.")
@@ -835,7 +835,7 @@ class AccessRequestsScreenTest {
         items = listOf(workerD + ("undo_until" to "2026-01-01 10:00:00"))
         show()
         tap("Worker D")
-        shown("Undo possible until 10:00, 1 Jan 2026")
+        shown("Undo possible until 10:00, 01-Jan-26")
         shown("Undo new phone")
     }
 

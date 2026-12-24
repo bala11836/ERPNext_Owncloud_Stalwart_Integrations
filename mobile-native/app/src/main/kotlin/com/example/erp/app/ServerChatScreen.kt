@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.erp.core.AppSettings
 import com.example.erp.core.ChatGate
 import java.time.LocalDateTime
@@ -39,6 +41,24 @@ private const val RECHECK_MS = 60_000L
 /** Never sooner than this: the limit's own moment is checked, then the next one. */
 private const val MIN_WAKE_MS = 250L
 
+/**
+ * The app is in front again after it was behind (never on opening the page): [back] runs at once, before the page is drawn
+ * again. The wait of an open page stands still while the phone sleeps, but the offline limit runs on (the owner, 24 Dec
+ * 2026). ON_START, not ON_RESUME: the screen going off stops the page before the phone sleeps, and this is the first event
+ * on the way back.
+ */
+@Composable
+internal fun OnReturn(back: () -> Unit) {
+    var behind by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { behind = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (behind) {
+            behind = false
+            back()
+        }
+    }
+}
+
 /** The chat sign-in button. */
 const val SIGN_IN_TO_CHAT = "Sign in to chat"
 
@@ -57,11 +77,20 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
     val changed = link.changes()?.collectAsState()?.value
     LaunchedEffect(here.version, tick, changed) {
         while (true) {
+            // Asked before the start and after it: a limit that ends in between answers "nothing to wait for" the second time,
+            // and chat then stayed for the whole minute (the owner, 23 Dec 2026). On this thread, as the start's own look at
+            // the limit, so the start never waits for a free IO thread.
+            val before = here.hiddenIn()
             here.start()
             link.front(true) // after the start: the client is there now
             // In a minute, or when the offline limit ends if that comes first.
-            delay(minOf(RECHECK_MS, withContext(Dispatchers.IO) { here.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
+            delay(minOf(RECHECK_MS, before, withContext(Dispatchers.IO) { here.hiddenIn() }).coerceAtLeast(MIN_WAKE_MS))
         }
+    }
+    // The start looks at the limit now; the loop above then does what it does every minute and measures its wait anew.
+    OnReturn {
+        here.start()
+        tick++
     }
     DisposableEffect(link) { onDispose { link.front(false) } }
     Column(Modifier.fillMaxSize()) {
@@ -71,7 +100,10 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
                 link.actions(sign)?.let { actions ->
                     Box(Modifier.weight(1f)) {
                         // ponytail: the library's queue sends when the signal is back, so the screen's own signal line is not used; no task from chat yet.
-                        ChatScreen(link.spaces(), LocalDateTime.now(), online = true, manager = false, people = emptyMap(), actions = actions, asked = asked, onOpened = onOpened, settings = settings)
+                        val spaces = link.spaces()
+                        // P73: a tapped alert's room is looked for once chat has read its rooms (just unlocked, it has none yet);
+                        // a room chat does not know then leaves the list as it is.
+                        ChatScreen(spaces, LocalDateTime.now(), online = true, manager = false, people = emptyMap(), actions = actions, asked = asked?.takeIf { spaces.isNotEmpty() }, onOpened = onOpened, settings = settings)
                     }
                 }
             }

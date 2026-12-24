@@ -793,6 +793,51 @@ class TheCheckIn(Site):
         self.assertEqual((proof['key_signed'], proof['cue_offline'], proof['cue']), (1, 0, cue['cue']))
         self.refused('cue_invalid', presence.check_in_proof, data, photo)  # the same cue again
 
+    def test_a_check_in_the_database_undid_may_be_sent_again_with_its_cue(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        self.sign_in('phone')
+        fake.local.response = {}
+        cue = presence.issue_cue()
+        data, photo = self.payload(cue_id=cue['cue_id'], cue=cue['cue'])
+        presence.check_in_proof(data, photo)
+        fake.db.after_rollback.run()  # the database undid the call
+        self.assertEqual(presence.check_in_proof(data, photo)['cue_id'], cue['cue_id'], "the app's resend")
+        fake.local.response['code'] = 'face_mismatch'  # refused: the cue stays used up
+        fake.db.after_rollback.run()
+        fake.local.response.clear()
+        self.refused('cue_invalid', presence.check_in_proof, data, photo)
+        cue = presence.issue_cue()
+        data, photo = self.payload(cue_id=cue['cue_id'], cue=cue['cue'])
+        fake.local.response.clear()
+        presence.check_in_proof(data, photo)
+        fake.db.after_rollback.run()
+        fake.cache.data['p172:cue:' + cue['cue_id']]['at'] -= 31
+        self.refused('cue_expired', presence.check_in_proof, data, photo)  # its own time limit stays
+
+    def test_a_cue_comes_back_for_the_rest_of_its_time_only(self):
+        self.sign_in('phone')
+        fake.local.response, given = {}, int(time.time())
+        for passed, lives in ((0, 90), (20, 70), (89, 1), (90, None), (200, None)):  # 30 seconds and a minute in all
+            with self.subTest(passed=passed):
+                undone, kept = [], []
+                fake.db.after_rollback = types.SimpleNamespace(add=undone.append)
+                self.addCleanup(fake.db.__dict__.pop, 'after_rollback', None)
+                with mock.patch.object(presence.time, 'time', side_effect=lambda: given):
+                    cue = presence.issue_cue()['cue_id']
+                    self.assertTrue(presence.take_cue(cue))
+                with mock.patch.object(presence.time, 'time', side_effect=lambda: given + passed), mock.patch.object(
+                        fake.cache, 'set_value', side_effect=lambda key, value, expires_in_sec=None:
+                        kept.append(expires_in_sec)):
+                    undone.pop()()
+                self.assertEqual(kept, [lives] if lives else [])
+
     def test_a_cue_that_is_late_or_someone_elses(self):
         self.sign_in('phone', user='hr@x', sid='hr')
         cue = presence.issue_cue()
@@ -880,6 +925,8 @@ class WhereItIsChecked(unittest.TestCase):
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
+        # P364: a settings change started on the admin's computer, confirmed on the key phone
+        'custom_hr/computer_changes.py': {'confirm': 'approve'},
         # Q6 on #383: HR's requests for other people from the key phone
         'custom_hr/hr_requests.py': {'make': 'approve', 'decide': 'approve', 'cancel': 'approve'},
     }

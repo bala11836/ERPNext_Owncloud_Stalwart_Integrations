@@ -5,7 +5,8 @@ printer, keyboard, mouse, wifi/bt dongle. usb.sticks are specifically restricted
   Keyboard, mouse                                                yes
   Printer                                                        yes
   Wi-Fi / Bluetooth dongle, network adapter                      yes
-  USB stick, USB disk, phone as storage, camera, anything else   blocked, in the session and on every desk
+  USB camera (video, 0e)                                         yes on the PC itself, never on a desk (22 Dec 2026)
+  USB stick, USB disk, phone as storage, still camera, other     blocked, in the session and on every desk
 
 Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start menu,
 before anyone signs in, can still use a new stick; (3) USB sound devices (headsets) are allowed; (4) USB digital
@@ -39,8 +40,10 @@ The rule, for one interface (decide):
     ax88179); otherwise blocked (phones' MTP and ADB, card readers, fingerprint readers, anything else);
     vendor-specific interfaces of the devices in usb.allow_ids (signature tokens without a class of their own) too;
   - the classes in usb.allow_classes (default: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data,
-    0b smart card / CCID, e0 wireless controller: Bluetooth, RNDIS): allowed;
-  - anything else (video 0e: cameras, ...): blocked.
+    0b smart card / CCID, 0e video: USB cameras, e0 wireless controller: Bluetooth, RNDIS): allowed;
+  - anything else: blocked.
+A desk is given a device whole only when every interface is in DESK_CLASSES (desk_may_take), so a USB camera (0e)
+stays with the PC itself and never reaches a desk (owner, 22 December 2026).
 
 Written with AI assistance (Claude Code).
 """

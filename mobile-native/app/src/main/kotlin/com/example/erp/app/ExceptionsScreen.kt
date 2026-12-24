@@ -385,9 +385,9 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                 }
               } finally {
                 onWay = false
-                ExceptionIds.sending = false
               }
-            }
+              // Also when the page went before the call began.
+            }.invokeOnCompletion { ExceptionIds.sending = false }
         }
     }
 
@@ -395,13 +395,14 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     val held = heldDecision(setOf(Exceptions.REVIEW, Exceptions.RECORD_DAY), name)
     // P316 (X2): the answer being given, kept by the page so the fixed bar at the foot sends what the question shows.
     val page = (read as? Part.Shown)?.value
-    val draft = remember(name, page?.exception?.revision) { page?.let { Draft(it) } }
+    // A page read again starts a fresh answer: keyed on [version] too, since a quick read may never show the page empty in between.
+    val draft = remember(name, page?.exception?.revision, version) { page?.let { Draft(it) } }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Look.Gap)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
                 // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
-                WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
+                WhenHeldEnds(held, onWay, kept = answer?.second == SignedDecision.KEPT) { answer = null; kept = null; onSaved(); version++ }
                 answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
                 when (val now = read) {
                     null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the problem.")

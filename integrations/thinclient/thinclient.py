@@ -47,8 +47,12 @@ DEFAULTS = {
     # name comes from its private profile only.
     'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
-    'language': 'en-US',
-    'timezone': 'UTC',
+    # The locale (owner, 22 December 2026: "build 'locale' as configurable item with default set to india"): india or
+    # uk (tcsettings.LOCALES); it gives the browsers' language and the time zone. language and timezone, when set, win;
+    # '' = the locale's. Before 22 December 2026 the defaults were en-US and UTC.
+    'locale': 'india',
+    'language': '',
+    'timezone': '',
     'keyboard_layout': 'us',
     'ntp_servers': [],              # empty: Debian's pool
     'display_scale': 1.0,
@@ -84,14 +88,28 @@ DEFAULTS = {
                           'firmware-brcm80211',
                           # The screen: Intel's display and power firmware, and AMD's, without which amdgpu and
                           # radeon cards show nothing (first office PC, 2 December 2026).
-                          'firmware-intel-graphics', 'firmware-amd-graphics'],
+                          'firmware-intel-graphics', 'firmware-amd-graphics',
+                          # Laptop built-in microphones (owner, 22 December 2026: "go as recommended"): most Intel
+                          # laptops from about 2020 and some AMD ones record through the SOF audio DSP (sound/soc),
+                          # which loads its firmware and topology from this package.
+                          'firmware-sof-signed'],
     'extra_packages': [],
     # zstd (7 December 2026): the stick is read as the system runs, and zstd unpacks several times faster than xz on
     # an older PC, for an image about 15 percent larger.
     'compression': 'zstd',
     # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
-    'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
+    # Sound and USB cameras stay (owner, 22 December 2026: "make sure cam, mic, speaker work. we might use matrix voice
+    # calls and video conference in future"): before, all of kernel/sound and kernel/drivers/media/usb were left out,
+    # so no PC and no desk had a speaker, a microphone or a webcam driver. Left out now: the USB TV-tuner drivers;
+    # kept: the PCs' own sound (HDA), USB headsets (sound/usb) and USB webcams (media/usb/uvc, gspca). The
+    # system-on-chip sound drivers (sound/soc: SOF, the laptops' digital microphones, with sound/hda/ext and the
+    # SoundWire bus in drivers/soundwire) stay too since the same day (owner: "go as recommended"), with their firmware
+    # (firmware-sof-signed, above): without them a newer laptop's built-in microphone had no driver.
+    'drop_module_dirs': ['kernel/drivers/media/usb/dvb-usb', 'kernel/drivers/media/usb/dvb-usb-v2',
+                         'kernel/drivers/media/usb/em28xx', 'kernel/drivers/media/usb/cx231xx',
+                         'kernel/drivers/media/usb/pvrusb2', 'kernel/drivers/media/usb/au0828',
+                         'kernel/drivers/media/pci',
                          'kernel/drivers/media/dvb-frontends', 'kernel/drivers/media/tuners',
                          'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
                          'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
@@ -161,6 +179,15 @@ DEFAULTS = {
     'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
     # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
     'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
+    # The clock: how long each start waits for the internet time before it asks our server (5 to 600 s). Defaults in
+    # tcsettings.
+    'clock': copy.deepcopy(tcsettings.DEFAULTS['clock']),
+    # The session lock: Win+L, the lock after lock.idle_minutes without input (1 to 120, default 15), the time an
+    # unlock may take, and the phone-app unlock switch (off). Defaults and ranges in tcsettings.
+    'lock': copy.deepcopy(tcsettings.DEFAULTS['lock']),
+    # The camera and the microphone without a question: the Desk's host and these hosts (each exactly, each one of
+    # ours, at most 10), for example the chat's. [] = the Desk's host only. Checks in tcsettings.
+    'media': copy.deepcopy(tcsettings.DEFAULTS['media']),
     # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
     'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
     # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
@@ -245,7 +272,7 @@ STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_p
     'vmd']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
-                    'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
+                    'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen', 'firmware-sof-signed'}
 SUITES = {'trixie': {'security': 'trixie-security', 'updates': 'trixie-updates'}}
 COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompression-level 19 -b 1M',
                'gzip': '-comp gzip -b 1M'}
@@ -267,7 +294,7 @@ LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
-MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
+MODULE_DIR = re.compile(r'^kernel/(sound(/[a-z0-9_/-]+)?|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 # Network boot was retired on 7 December 2026 (see the decision log): a profile may still carry these old keys, and they are ignored.
 RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 'dnsmasq_tftp', 'interface', 'allowed_macs',
@@ -301,7 +328,8 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock',
+                   'media'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -369,10 +397,12 @@ def check_profile(profile):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
     if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
         errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
-    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
-        errors.append('language must look like en-US')
-    if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
-        errors.append('timezone must be UTC or Area/City')
+    if s['locale'] not in tcsettings.LOCALES:
+        errors.append('locale must be one of ' + ', '.join(sorted(tcsettings.LOCALES)))
+    if not isinstance(s['language'], str) or (s['language'] and not LANGUAGE.match(s['language'])):
+        errors.append('language must look like en-IN, or be "" (the locale\'s)')
+    if not isinstance(s['timezone'], str) or (s['timezone'] and not TIMEZONE.match(s['timezone'])):
+        errors.append('timezone must be UTC or Area/City, or "" (the locale\'s)')
     if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
         errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
     if _count(errors, 'ntp_servers', s['ntp_servers']):
@@ -446,7 +476,7 @@ def check_profile(profile):
     if _count(errors, 'drop_module_dirs', s['drop_module_dirs']):
         for d in s['drop_module_dirs']:
             if not isinstance(d, str) or not MODULE_DIR.match(d) or '..' in d:
-                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound, kernel/drivers/... or kernel/net/...')
+                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound(/...), kernel/drivers/... or kernel/net/...')
             elif any(d == k or d.startswith(k + '/') or k.startswith(d + '/') for k in KEEP_MODULE_DIRS):
                 errors.append(f'drop_module_dirs: {d} holds drivers the thin client needs (network, screen, '
                               'keyboard, USB, Bluetooth)')
@@ -579,7 +609,8 @@ def keyring_with_spare(main, spare):
 def operational(s):
     """The operational part of a profile: what the signed settings file carries (P194)."""
     return {
-        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'language': s['language'],
+        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'locale': s['locale'],
+        'language': s['language'], 'timezone': s['timezone'],
         'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
         'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
         'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
@@ -595,6 +626,9 @@ def operational(s):
         'touchpad': dict(s['touchpad']),
         'power': dict(s['power']),
         'update': dict(s['update']),
+        'clock': dict(s['clock']),
+        'lock': dict(s['lock']),
+        'media': copy.deepcopy(s['media']),
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
@@ -653,12 +687,12 @@ def build_env(s, version):
         'TC_PACKAGES': ','.join(packages(s)),
         'TC_SQUASHFS_OPTIONS': COMPRESSION[s['compression']],
         'TC_DROP_MODULE_DIRS': ' '.join(s['drop_module_dirs']),
-        'TC_TIMEZONE': s['timezone'],
+        'TC_TIMEZONE': tcsettings.timezone(s),
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
         'TC_UPDATE_KEYRING_B64': keyring_with_spare(s['update_keyring_b64'], s['update_spare_keyring_b64']),
         'TC_SETTINGS_KEYRING_B64': keyring_with_spare(s['settings']['keyring_b64'], s['settings']['spare_keyring_b64']),
-        'TC_LANGUAGE': s['language'],
+        'TC_LANGUAGE': tcsettings.language(s),
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
         'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
@@ -716,6 +750,15 @@ def leave_out_defaults(out):
     hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
     logo)."""
     out = dict(out)
+    # The locale (22 December 2026): images built before it refuse a language of "" and do not know locale or
+    # timezone. The file carries the language the locale gives (the same on a newer image), and leaves out the locale
+    # at its default and an empty timezone.
+    if out.get('language') == '':
+        out['language'] = tcsettings.language(out)
+    if out.get('timezone') == '':
+        del out['timezone']
+    if out.get('locale') == tcsettings.DEFAULTS['locale']:
+        del out['locale']
     # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
     # logo still reaches them (sign_settings.py adds it with a logo).
     if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:
@@ -773,6 +816,26 @@ def leave_out_defaults(out):
             out['update'] = update
         else:
             del out['update']
+    # The clock (22 December 2026): the same, so images built before it (and before P222, which refuse names they do
+    # not know) still take the file while it holds its default.
+    if 'clock' in out:
+        clock = {k: v for k, v in out['clock'].items() if v != tcsettings.DEFAULTS['clock'][k]}
+        if clock:
+            out['clock'] = clock
+        else:
+            del out['clock']
+    # The session lock (22 December 2026): the same, so images built before it (and before P222, which refuse names they
+    # do not know) still take the file while it holds its defaults.
+    if 'lock' in out:
+        lock = {k: v for k, v in out['lock'].items() if v != tcsettings.DEFAULTS['lock'][k]}
+        if lock:
+            out['lock'] = lock
+        else:
+            del out['lock']
+    # The camera and microphone hosts (22 December 2026): the same, so images built before it still take the file while
+    # it is empty.
+    if 'media' in out and out['media'] == tcsettings.DEFAULTS['media']:
+        del out['media']
     # The build VM (P279, 16 December 2026): the same, so images built before P279 still take the file while it is off
     # with its defaults.
     if 'builds' in out:

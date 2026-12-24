@@ -319,6 +319,8 @@ data class WaitingItem(
     val state: String? = null,
     /** The `about` code as the server sent it (R12): set while [about] is null means a kind this app does not know. */
     val aboutCode: String? = null,
+    /** The site it is about (`site`, the site's ID), when the server sends one: opened with it, never shown. */
+    val site: String? = null,
 )
 
 /**
@@ -363,7 +365,8 @@ enum class Verdict(val word: String, val server: String, val method: String) {
  * [reason]: N26, the server asks a reason for this rejection: it is typed on the page and the rejection goes again.
  */
 /** [kept] (S10, SD6): a signed decision kept on the phone, sent by itself: its ID stays, and no Try again is offered. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false)
+/** [unknown] (b137): whether it was done is not known yet; the page asks `request_status` by itself, never a button first. [busy] (P319): another approver at that moment; the page sends the same request again by itself. [arrived] (P319): it reached the server; good news, no refusal. */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false, val unknown: Boolean = false, val busy: Boolean = false, val arrived: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -435,7 +438,7 @@ object Approvals {
             WaitingItem(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
-                row.text("path"), state = row.text("state"), aboutCode = row.text("about"),
+                row.text("path"), state = row.text("state"), aboutCode = row.text("about"), site = row.text("site"),
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }
@@ -594,6 +597,16 @@ object Approvals {
         page.remarks?.let { "Remarks: $it" },
     )
 
+    /** Every value the server can store in `face_chosen_by` and `hand_photo_check` today; any other one is a warning. */
+    private val CHOSEN_KNOWN = setOf(null, "", "matched", "picked", "by_hand")
+    private val PHOTO_KNOWN = setOf(null, "", "Matches", "Does not match", "No clear face", "Not checked")
+
+    /** One of the two has a value this app does not know. */
+    const val VALUE_NOT_KNOWN = "Its warnings could not all be read."
+
+    /** The entry changed since the person saw it. */
+    const val CHANGED = "This changed after you opened it. Nothing was decided. Look at it again."
+
     /** L2: what is out of the ordinary about it, in words: each shown with a warning mark. */
     fun cautions(page: EntryPage, sites: List<TeamSite> = emptyList()): List<String> = listOfNotNull(
         page.flagged.takeIf { it }?.let { "Flagged by the engineer: " + (page.flagRemarks ?: "no remark.") },
@@ -604,6 +617,9 @@ object Approvals {
             else -> null
         },
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
+        "The photo shows no clear face.".takeIf { page.photoCheck == "No clear face" },
+        // A value this app does not know is never taken as plain.
+        VALUE_NOT_KNOWN.takeIf { page.chosenBy !in CHOSEN_KNOWN || page.photoCheck !in PHOTO_KNOWN },
         // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
         madeBy(page, sites).takeIf { page.capturedByRemoved },
         // L4 (P159): another team's worker of the marker's department.
@@ -705,8 +721,12 @@ object Approvals {
             done = true,
         )
         code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
-        code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
-        code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
+        // b137 (G5): still being carried out, or another approver at the same moment: checked by itself, never a button first.
+        code == "in_progress" -> Said("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", false, keepId = true, unknown = true)
+        code == SignedDecision.BUSY -> Said(SignedDecision.BUSY_AGAIN, false, keepId = true, unknown = true, busy = true)
+        // A kind set to 0 hours, as a payment: not kept; looked at and decided again.
+        code == SignedDecision.BUSY_NOT_KEPT_CODE -> Said(SignedDecision.BUSY_NOT_KEPT, false, lookAgain = true)
+        code == "changed" -> Said(CHANGED, false, lookAgain = true)
         // A12 (IN-2, the owner 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
         code == "not_approver" -> Said("You are not an approver of this site. Nothing was decided.", false)
         code == "own_record" -> Said("You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.", false)
@@ -714,6 +734,8 @@ object Approvals {
         code == "attendance_exists" -> Said("HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.", false)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "employee_inactive" -> Said("This worker is no longer active. Nothing was decided.", false, reread = true)
+        // P315: one entry of a sheet moved to another site after the list was checked (the whole list: SheetReview.whole).
+        code == "mixed_sites" -> Said(SheetReview.MOVED_SITE, false, reread = true)
         // A11 (N26, 5 Dec): `review` and `hr_confirm` are guarded like every approval (P173, P183).
         code == "phone_only" || code == "sent_to_phone" -> Said(OtherApprovals.PHONE_ONLY, false)
         code == "no_check_in" -> Said(OtherApprovals.CHECK_IN_FIRST, false)
@@ -732,8 +754,17 @@ object Approvals {
         code == "request_id_mismatch" || code == "request_id_needed" || code == "request_id_invalid" -> Said(Requests.sentence(code)!!, false)
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.
-        else -> Said(result.sentence, false, keepId = true)
+        // b137 (G5): a lost answer or a server failure is checked by itself (signed out: the person signs in first).
+        // Its words say so: never "Tap Try again" where no such button shows yet.
+        else -> Said(if (result.sentence == NO_ANSWER) NO_ANSWER_CHECKED else result.sentence, false, keepId = true, unknown = result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
     }
+
+    /** P319: [NO_ANSWER] on the pages that check by themselves (attendance entry, team request, whole sheet). */
+    const val NO_ANSWER_CHECKED = "No answer came back, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once."
+
+    /** b137 (G5): `request_status` says the decision arrived: the list is read again to show where it stands. */
+    const val ARRIVED = "Your decision reached the company system. The list is read again to show where it stands."
+    val HAS_ARRIVED = Said(ARRIVED, false, reread = true, arrived = true)
 }
 
 /**

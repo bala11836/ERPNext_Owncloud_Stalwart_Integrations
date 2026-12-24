@@ -81,9 +81,9 @@ class TeamOfflineTest {
         val alone = HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0)), "EMP-2" to listOf(face(2 to 1.0))), listOf(stranger), limits, "model-1")
         assertFalse("a stranger below the top but within the margin, the next worker far away", alone.match(face(1 to 0.72, 9 to 0.69), live = true).recognised)
         assertFalse("no strangers: the margin cannot be measured", HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0))), emptyList(), limits, "m").match(face(1 to 1.0), true).recognised)
-        // The server's line decides, never a number of the app's own: a lower line takes the same face.
+        // P310: the server's line, never looser than before (core FaceNumbers): a lower line does not take the same face.
         val low = HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0))), listOf(stranger), limits.copy(matchLine = 0.35), "m")
-        assertTrue(low.match(face(1 to 0.4, 3 to 0.92), live = true).recognised)
+        assertFalse(low.match(face(1 to 0.4, 3 to 0.92), live = true).recognised)
         // The best of a worker's templates counts.
         val two = HeldMatch(mapOf("EMP-1" to listOf(face(4 to 1.0), face(1 to 1.0))), listOf(stranger), limits, "m")
         assertTrue(two.match(face(1 to 1.0), live = true).recognised)
@@ -291,7 +291,7 @@ class TeamOfflineTest {
         assertNull(TeamOffline.mark(good + ("captures" to "{}")))
         assertNull(TeamOffline.mark(good + ("request_id" to "short")))
         assertNull(TeamOffline.mark(good + ("hand_mark" to "false")))
-        assertNull(TeamOffline.rows(listOf(mapOf("capture_id" to id1))))
+        assertEquals("P370: only the bad row is left out", emptyList<MarkRow>(), TeamOffline.rows(listOf(mapOf("capture_id" to id1))))
         assertNull(TeamOffline.rows("not a list"))
         assertEquals(emptyList<MarkRow>(), TeamOffline.rows(emptyList<Any>()))
         assertNotEquals(null, TeamOffline.rows(listOf(row(id1, MarkState.WITH_PM)).map {

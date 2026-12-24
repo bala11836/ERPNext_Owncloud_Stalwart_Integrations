@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -119,6 +120,12 @@ class OfflineCopiesScreensTest {
         "args": {"doc": {"name": "Leave applications waiting", "document_type": "Leave Application", "function": "Count", "aggregate_function_based_on": null, "parent_document_type": null},
         "filters": [["Leave Application", "status", "=", "Open", false]]}}"""
 
+    /** P141: a card whose figure is an amount. */
+    private val moneyCard = """{"name": "Paid this month", "label": "Paid this month", "type": "Document Type", "function": "Sum",
+        "currency": "INR", "money": true, "color": "", "show_percentage_stats": false, "call": "${Cockpit.GET_RESULT}",
+        "args": {"doc": {"name": "Paid this month", "document_type": "Payment Entry", "function": "Sum", "aggregate_function_based_on": "base_paid_amount", "parent_document_type": null},
+        "filters": [["Payment Entry", "docstatus", "=", 1, false]]}}"""
+
     /** One pretend server for every covered screen, by the call's last name; without a connection, nothing answers. */
     private val server = Transport { method, args, _ ->
         if (hang) never.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -155,8 +162,8 @@ class OfflineCopiesScreensTest {
             "get_list" -> ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "docstatus": 1, "start_date": "2026-11-01", "end_date": "2026-11-30", "net_pay": 45000.5, "currency": "INR"}]""")
             // R8 (b114): Inbox's list reads team requests beside `waiting` (kept with it, b34).
             "team_requests" -> ok("value" to teamValue)
-            "cockpit_cards" -> ok("cards" to "[$card]", "skipped" to "[]")
-            "get_result" -> ok("value" to "7")
+            "cockpit_cards" -> ok("cards" to "[$card, $moneyCard]", "skipped" to "[]")
+            "get_result" -> ok("value" to if ("\"Sum\"" in args["doc"]!!) "1234567.89" else "7")
             else -> Reply.Answer(404)
         }
     }
@@ -537,10 +544,15 @@ class OfflineCopiesScreensTest {
         val figures = ServerCockpit(reader)
         show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = figures) }
         shown("Leave applications waiting")
+        shown("\u20b912,34,567.89")
         offline()
         shown(AS_OF_LINE)
         shown("Offline")
         shown("Leave applications waiting")
+        // P141 (OC13): the count is shown from its copy; the amount is not kept, and its row says so.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription("7. Leave applications waiting. Opens its list.")).fetchSemanticsNodes().size == 1 }
+        shown("Paid this month. ${com.example.erp.core.Why.NO_CONNECTION.sentence}")
+        absent("\u20b9")
         absent("Nothing is waiting")
         pastTheHours("Leave applications waiting", com.example.erp.core.Why.NO_CONNECTION.sentence)
     }

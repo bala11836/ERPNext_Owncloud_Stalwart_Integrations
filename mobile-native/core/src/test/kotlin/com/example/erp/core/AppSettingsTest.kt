@@ -383,7 +383,7 @@ class AppSettingsTest {
     fun b62TraceVisibleTo() = fiveWays(AppSettings.TRACE_VISIBLE_TO, "all" to "all", listOf(" all " to "all"), listOf("everyone", "All"), 1)
 
     @Test
-    fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
+    fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd", "d MMM yyyy" to "d MMM yyyy"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
 
     @Test
     fun b65SameNetworkRule() = yesNo(AppSettings.SAME_NETWORK_RULE)
@@ -446,6 +446,23 @@ class AppSettingsTest {
     @Test
     fun b78FenceKeepDays() = whole(AppSettings.FENCE_KEEP_DAYS, 30)
 
+    // P310 (proposal 9, phase 1): each value the phone held a copy of is read from the server's one setting; today's
+    // value stays the fallback for a server that does not send it, or sends it wrongly.
+    @Test
+    fun b83TasksSoonDays() {
+        whole(AppSettings.TASKS_SOON_DAYS, 14)
+        assertEquals(Tasks.SOON_DAYS, AppSettings.DEFAULTS.tasksSoonDays.toLong())
+    }
+
+    @Test
+    fun b84FaceCountWindowDays() {
+        whole(AppSettings.FACE_COUNT_WINDOW_DAYS, 14)
+        assertEquals(FacePicks.WATCH_DAYS, AppSettings.DEFAULTS.faceCountWindowDays)
+    }
+
+    @Test
+    fun b85SpeedRecord() = yesNo(AppSettings.SPEED_RECORD)
+
     /** P302: the corner way is on by default; the longest typed distance 50 m. */
     @Test
     fun b79BoundaryCornerPoints() {
@@ -481,7 +498,7 @@ class AppSettingsTest {
             "reregistration_min_hours" to 1, "attempt_window_minutes" to 10, "picks_before_block" to 5, "failed_checks_mark_by_hand" to 5,
             "hand_marks_before_reregistration" to 3, "hand_mark_review_percent" to 10, "days_without_sync_stop" to 2, "days_without_contact_wipe" to 7,
             "attestation_list_max_days" to 3, "adaptive_templates" to 3, "identify_per_hour" to 120, "capture_per_hour" to 120, "enrol_per_hour" to 40,
-            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5, "same_network_rule" to "no", "same_network_check_minutes" to 15,
+            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5, "same_network_rule" to "no", "same_network_check_minutes" to 15, "speed_record" to "yes",
         ))
         assertEquals(emptyList<String>(), parsed.problems)
         assertEquals(5, parsed.settings.locationMaxAgeMinutes)

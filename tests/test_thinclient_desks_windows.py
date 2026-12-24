@@ -211,17 +211,44 @@ class TheCopy(unittest.TestCase):
 
 
 class WindowsInstaller(unittest.TestCase):
-    """The Windows installer's optional 1 GB for the desks (owner, 20 December 2026: "shrink windows by 1 gb"), asked
-    before Windows is shrunk, with placeholder texts that are not agreed yet; the removal deletes TC_DESKS too."""
+    """The Windows installer's optional room for the desks (owner, 20 December 2026: "shrink windows by 1 gb"; 33 GB with
+    the disk memory since 22 December 2026, Table 1), asked before Windows is shrunk, only on a PC that can run desks,
+    with the agreed texts; the removal deletes TC_DESKS too."""
 
     def setUp(self):
         self.install = (WINDOWS / 'install-thinclient.ps1').read_text(encoding='utf-8')
         self.uninstall = (WINDOWS / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')
 
-    def test_placeholders_marked_not_agreed(self):
-        for name in ('$desksAskText', '$desksNoRoomText'):
+    def test_the_agreed_texts(self):
+        for name in ('$desksAskText', '$desksNoRoomText', '$desksDoneText'):
             line = next(l for l in self.install.splitlines() if l.startswith(name + ' ='))
-            self.assertIn('# agreed, 20 December 2026', line)
+            self.assertIn('# agreed, 22 December 2026', line)
+        self.assertIn('$desksAskText = "Desks need $desksGB GB on this disk. Take $desksGB GB from Windows (C:) for them? '
+                      'Type 1 for yes, 2 for no"', self.install)
+        self.assertIn('$desksNoRoomText = "Windows (C:) cannot give $desksGB GB for desks: the thin client runs without '
+                      'desks."', self.install)
+        self.assertIn("$desksDoneText = 'Done. Restart the PC: the desks are set up at its next start.'", self.install)
+        self.assertIn('$desksGB = 1 + $SwapGB', self.install)
+        self.assertIn('[ValidateRange(0, 64)][int]$SwapGB = 32', self.install)
+
+    def test_the_room_matches_what_the_thin_client_makes(self):
+        # tchost.desks_part_mb: the desks' disks and host.swap_gb, when the free space holds both
+        cfg = dict(tcsettings.DEFAULTS['host'])
+        self.assertEqual(cfg['swap_gb'], 32)
+        self.assertEqual(tchost.DESKS_PART_MB, 1024)
+        self.assertIn('$desksMB = 1024 + $SwapGB * 1024 + 2', self.install)
+        room_mb = 1024 + cfg['swap_gb'] * 1024 + 2
+        self.assertEqual(tchost.desks_part_mb(cfg, (room_mb - 2) * 1024 ** 2), 1024 + 32 * 1024)
+
+    def test_only_on_a_pc_that_can_run_desks(self):
+        ask = self.install[self.install.index('function Ask-Desks'):]
+        self.assertLess(ask.index('if (-not (Test-CanRunDesks))'), ask.index('Ask-Choice $desksAskText'))
+        self.assertIn('$deskCores = 4', self.install)
+        self.assertIn('$deskMemoryGB = 8', self.install)
+        self.assertIn('$memorySoldShare = 90', self.install)
+        self.assertEqual(tchost.MEMORY_SOLD_SHARE, 90)
+        self.assertEqual((tcsettings.DEFAULTS['host']['min_cpu_cores'], tcsettings.DEFAULTS['host']['min_memory_gb']),
+                         (4, 8))
 
     def test_asked_before_windows_is_shrunk(self):
         ask = self.install.index('function Ask-Desks')
@@ -231,7 +258,7 @@ class WindowsInstaller(unittest.TestCase):
         self.assertIn("ValidateSet('Ask', 'Yes', 'No')", self.install)
 
     def test_the_space_is_left_free_after_tc_data_for_the_thin_client_to_use(self):
-        self.assertIn('$desksMB = 1026', self.install)
+        self.assertIn('$desksMB = 1024 + $SwapGB * 1024 + 2', self.install)
         self.assertIn('desks_offset', self.install)
         self.assertNotIn('New-Partition -DiskNumber $c.DiskNumber -Offset $desksAt', self.install,
                          'the thin client makes TC_DESKS itself (its ext4); Windows only leaves the space')

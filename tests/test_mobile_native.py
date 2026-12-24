@@ -1485,6 +1485,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('keySigned(PhoneLock.CONFIRM, what, AppKey.Purpose.of(late), document, plainIfNoKey = true)', main)
         # #225: a new zone approved with the same fingerprint: always asked with the words of what is approved.
         self.assertIn('else keySigned(SIGN_APPROVE, what, if (drawn) AppKey.Purpose.DRAWN_ZONE_APPROVE else AppKey.Purpose.BOUNDARY_APPROVE, signed, plainIfNoKey = false)', main)
+        # Both pages, the walk's and the drawing's, are told what the server's `zones` said.
+        self.assertEqual((KOTLIN / 'ZonesScreen.kt').read_text(encoding='utf-8').count('mayDecide = zones.mayDecide, approveSigned = zones.approveSigned'), 2)
         self.assertIn('keys = keyQuestions,', main)
         self.assertEqual(main.count('appKey.sign('), 1)  # only inside keySigned
         self.assertNotIn('appKey.sign(activity, AppKey.Purpose.CHECK_IN', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))

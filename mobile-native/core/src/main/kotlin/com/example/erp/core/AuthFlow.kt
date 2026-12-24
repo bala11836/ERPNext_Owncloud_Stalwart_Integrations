@@ -59,8 +59,8 @@ import java.util.Base64
  * |      |                                                           | sent is enrolled; without the session: a new approval           |
  */
 
-/** One answer of the sign-in service or the ERP to a step of the app's own sign-in: [body] when it was a JSON object. */
-data class Page(val status: Int, val location: String?, val body: Map<String, Any?>?) {
+/** One answer of the sign-in service, the ERP or chat (P392) to a step of the app's own sign-in: [body] when it was a JSON object, [html] when a 200 page. */
+data class Page(val status: Int, val location: String?, val body: Map<String, Any?>?, val html: String? = null) {
     override fun toString(): String = "Page($status)" // a Location can hold a code: never printed
 }
 

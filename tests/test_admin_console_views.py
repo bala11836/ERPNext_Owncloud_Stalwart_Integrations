@@ -227,13 +227,22 @@ class TheViews(unittest.TestCase):
         self.assertIn('Pick an item on the left', seen['text'])
         self.assertEqual(self.calls, [(SETTINGS, {})])
         self.assertNotIn('phones have it', seen['text'])  # not known: not shown
-        self.assertNotIn('One site only', seen['text'])   # no scope from the server: no filter
+
+    def test_what_a_setting_counts_for_is_marked_only_when_the_settings_differ(self):
+        same = dict(FOUND, items=[dict(i, scope='company') for i in FOUND['items']])
+        for found in (FOUND, same):
+            seen = self.one('late', settings=[found])[0]['text']
+            for words in ('One site only', 'All sites', 'By role'):
+                self.assertNotIn(words, seen)
+        roles = dict(FOUND, items=[dict(LATE, scope='company'), dict(LOCK, scope='role')])
+        seen, = self.run_view('settings', settings=[roles])
+        self.assertTrue('All sites' in seen['text'] and 'By role' in seen['text'] and 'One site only' not in seen['text'])
 
     def test_the_rollout_the_problems_and_the_site_filter_only_when_the_server_sends_them(self):
         found = dict(FOUND, rollout={'version': 18, 'with_it': 42, 'total': 58}, problems=[{'message': 'Out of <range>'}],
-                     items=[LATE, dict(LOCK, scope='site')])
+                     items=[dict(LATE, scope='company'), dict(LOCK, scope='site')])
         seen = self.run_view('settings', ('press', 'One site only (1)'), settings=[found])
-        for words in ('Settings version 18 · 42 of 58 phones have it', '16 phones not yet', 'Out of <range>'):
+        for words in ('Settings version 18 · 42 of 58 phones have it', '16 phones not yet', 'Out of <range>', 'All sites'):
             self.assertIn(words, seen[0]['text'])
         self.assertEqual([('Offline limit' in s['text'], 'Late <b>' in s['text']) for s in seen], [(True, True), (True, False)])
 

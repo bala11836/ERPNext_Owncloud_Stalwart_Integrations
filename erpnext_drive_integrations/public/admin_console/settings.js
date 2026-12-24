@@ -82,7 +82,7 @@
     }
     return [...all.values()].filter((group) => group.items.length);
   }
-  const pills = (item) => el('span', {className: 'av-pills'}, SCOPE[item.scope] ? pill(...SCOPE[item.scope]) : null,
+  const pills = (item) => el('span', {className: 'av-pills'}, scopes && SCOPE[item.scope] ? pill(...SCOPE[item.scope]) : null,
     item.owner_only ? pill('lock', 'Owner only') : null, item.changed ? pill('check', 'Changed') : null);
 
   const row = (item) => el('li', {}, el('a', {className: 'ac-row', href: urlOf(item)},
@@ -110,7 +110,7 @@
     const rows = el('div', {}), only = new Set();
     const field = el('input', {type: 'search', maxLength: 100, autocomplete: 'off',
       placeholder: 'Search: lock, photo, check-in', 'aria-label': 'Search the settings', oninput: show});
-    const chips = FILTERS.filter(([id]) => id !== 'site' || data.items.some((item) => item.scope)).map(([id, title, icon, test]) => {
+    const chips = FILTERS.filter(([id]) => id !== 'site' || data.items.some((item) => item.scope === 'site')).map(([id, title, icon, test]) => {
       const chip = el('button', {type: 'button', className: 'av-chip', 'aria-pressed': 'false', onclick: () => {
         if (!only.delete(id)) only.add(id);
         chip.setAttribute('aria-pressed', String(only.has(id)));
@@ -254,6 +254,7 @@
   }
 
   // ---------- the view ----------
+  let scopes = false; // whether the settings differ in what they count for; one and the same for all says nothing
   let data = null, chosen = null, wanted = [], split = null, left = null, right = null, missing = null;
 
   const rowOf = (item) => [...left.querySelectorAll('a.ac-row')].find((link) => link.getAttribute('href') === urlOf(item));
@@ -284,6 +285,7 @@
     wanted = parts;
     read(box, SAY.reading, () => AC.call(CALLS + 'settings'), (found) => {
       data = found;
+      scopes = new Set(found.items.map((item) => item.scope || '')).size > 1;
       left = el('div', {className: 'ac-list'});
       right = el('div', {className: 'ac-detail'});
       split = el('div', {className: 'ac-split'}, left, right);

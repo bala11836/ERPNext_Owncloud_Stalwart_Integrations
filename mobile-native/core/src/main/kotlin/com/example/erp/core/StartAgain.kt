@@ -14,6 +14,9 @@ package com.example.erp.core
  * | SA1 | a validated network is back since the last answer and     | the question goes with Recovery's pass (R1: 2 to 12 s   |
  * |     | the last question                                         | after the return), once                                |
  * | SA2 | half of the offline hours passed since the last answer    | the question goes                                      |
+ * |     | the phone's clock is behind the server's after a restart  | the answer's time and the end of the hours are later   |
+ * |     | (or the phone names no start): the answer seems to come   | by the same: the question still goes half of the hours |
+ * |     | later than now                                            | before they end                                        |
  * | SA3 | the last answer, or the last question the app asked by    | the question waits until then, so a network that comes |
  * |     | itself, is less than 5 minutes old (a question of an      | and goes gives one question of its own in 5 minutes    |
  * |     | unlock is not counted here; its answer is)                |                                                        |

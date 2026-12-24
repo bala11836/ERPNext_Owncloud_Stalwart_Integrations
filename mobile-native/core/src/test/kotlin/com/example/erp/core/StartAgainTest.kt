@@ -32,6 +32,19 @@ class StartAgainTest {
         assertEquals("no answer known", 0, wait(7 * hour, answered = null))
     }
 
+    /** Answered at 0 with the phone's clock 8 hours behind the server's: the answer seems to come at 8, and the hours end at 20. */
+    @Test
+    fun sa2AClockBehindStillAsksHalfOfTheHoursBeforeTheyEnd() {
+        fun wait(now: Long, returned: Long? = null) = again.waitMs(now, 8 * hour, 12 * hour, hidden = now > 20 * hour, returned = returned, pass = false)
+        // The app looks again when it said it would.
+        var now = 0L
+        var looks = 0
+        while (wait(now) > 0) { now += wait(now); looks++ }
+        assertEquals(14 * hour, now)
+        assertEquals("not again and again", 3, looks)
+        assertEquals("a network back after that time asks as ever", 0, wait(9 * hour, returned = 9 * hour - 1))
+    }
+
     @Test
     fun sa3NeverTwiceInFiveMinutes() {
         assertEquals("the last answer a minute ago", 4 * minute, wait(minute, returned = minute - 1, pass = true))

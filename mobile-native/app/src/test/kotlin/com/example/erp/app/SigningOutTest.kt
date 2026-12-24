@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.Door
 import com.example.erp.core.KeyScope
+import com.example.erp.core.Reply
 import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignedIn
 import com.example.erp.core.Tracer
@@ -72,11 +74,13 @@ class SigningOutTest {
         PlayedKeyStore.keys.clear()
         Session.lock()
         screens.forEach { runCatching { it.pause().stop().destroy() } }
+        Session.back() // its "left at" is of this test's clock: the next test starts earlier and would be locked
         java.security.Security.removeProvider("AndroidKeyStore")
         lockFile.edit().clear().commit()
         oneAccount.set(null, before.first)
         oneDesk.set(null, before.second)
         Session.askOnArrival = true
+        Recover.reset()
     }
 
     private fun screen(): ActivityController<MainActivity> = Robolectric.buildActivity(MainActivity::class.java).setup().also {
@@ -158,49 +162,123 @@ class SigningOutTest {
         assertEquals("the next start: no notice", 0 to true, shown())
     }
 
+    /** What the pretend server says to a `bootstrap`; every other call finds no connection. */
+    @Volatile private var says: Reply = Reply.NoConnection("no signal")
+
+    /** How far the account's clocks run ahead of the phone's. */
+    private var ahead = 0L
+
+    private fun answer(vararg more: Pair<String, String>) = Reply.Answer(200, fields = mapOf("user" to "a@example.com", "full_name" to "Person A", "manager" to "true", "has_mailbox" to "true",
+        "chat_name" to "@a:chat.example.com", "sites" to "[]", "check_in_sites" to "[]", "contract" to com.example.erp.core.SignIn.KNOWN_CONTRACTS.first(), "minimum_app_version" to "0.0.0") + more)
+
+    /** Signed in and open through the app's own way, on an [Account] with this test's server and clocks. */
+    private fun signInAndOpen() {
+        PlayedKeyStore.install()
+        PlayedKeyStore.keys["app-lock"] = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES")
+        val config = SignInConfig(base, "client-1", "erp.example.invalid", "/signed-in")
+        account = Account(app, config, "0.1.0", PhoneLock(app), Tracer(), wall = { System.currentTimeMillis() + ahead }, running = { android.os.SystemClock.elapsedRealtime() + ahead }, boot = { 1 }, transport = { server, version ->
+            object : HttpTransport(server, version, server) {
+                override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
+                    Reply.Answer(200, fields = mapOf("access_token" to "access-1", "refresh_token" to "refresh-1", "token_type" to "Bearer", "expires_in" to "360000"))
+
+                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean, go: () -> Boolean): Reply =
+                    if (method == com.example.erp.core.SignIn.BOOTSTRAP) says else Reply.NoConnection("no signal")
+            }
+        })
+        oneAccount.set(null, account)
+        oneDesk.set(null, SignupDesk(app, account, HttpTransport(base, "0.1.0", base), KeyScope.of("example.invalid")!!, base to base, "erp.example.invalid", main = { it() }, worker = { it() }))
+        says = answer()
+        Session.open(ByteArray(32) { 7 })
+        val state = account.begin()!!.substringAfter("&state=").substringBefore("&")
+        account.returned(config.returnAddress + "?code=code-1&state=" + state)
+        assertTrue(account.opened())
+        assertTrue("${account.door}", account.door is Door.In)
+    }
+
+    private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
     /**
-     * The start answers the open app asks for by itself, while a form is open: a good one leaves the form and what is typed
-     * alone; a refusal and "update the app" close it at once, and what was typed and not kept yet is gone.
+     * The start answers the open app asks for by itself ([Account.start]), while a form is open: a good one, and none past the
+     * offline hours, leave the form and what is typed alone; a refusal and "update the app" close it at once, and what was
+     * typed and not kept yet is gone.
      */
     @Test
     fun startAnswersWhileAFormIsOpen() {
-        PlayedKeyStore.install()
-        PlayedKeyStore.keys["app-lock"] = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES")
-        fun door(door: Door) {
-            Account::class.java.getDeclaredMethod("show", Door::class.java).apply { isAccessible = true }.invoke(account, door)
+        fun asked(reply: Reply) {
+            says = reply
+            account.start(byItself = true)
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
         }
-        fun signedIn() = Door.In(SignedIn("a@example.com", "Person A", true, emptyList(), emptyList()), facts = com.example.erp.core.Facts(manager = true))
-        fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         val field = hasSetTextAction() and hasText("User ID of the person")
         fun form() {
             compose.onNodeWithText("More").performClick()
             compose.onNodeWithText(Tool.SESSIONS.title).performScrollTo().performClick()
             compose.waitUntil(5_000) { compose.onAllNodes(field).fetchSemanticsNodes().size == 1 }
         }
-        door(signedIn())
+        signInAndOpen()
         screen()
-        Session.open(ByteArray(32) { 7 })
-        compose.waitForIdle()
         form()
         compose.onNode(field).performScrollTo().performTextInput("typed-and-not-kept")
-        door(signedIn())
-        assertTrue("a good answer: still there", shown("typed-and-not-kept"))
+        asked(answer())
+        assertTrue("a good answer: still there", shows("typed-and-not-kept"))
+        ahead = 13 * 3_600_000L
+        assertTrue(account.copiesHidden())
+        asked(Reply.NoConnection("no signal"))
+        assertTrue("no answer past the offline hours: still there", shows("typed-and-not-kept"))
         for ((closes, says) in listOf(
-            Door.Stuck(com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence, retry = false) to com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence,
-            Door.Update("0.1.0", "0.2.0") to "0.2.0",
+            Reply.Answer(403, "No access.", mapOf("code" to "no_access")) to com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence,
+            answer("minimum_app_version" to "0.2.0") to "0.2.0",
         )) {
-            door(closes)
-            assertFalse("$closes: the form is closed", shown("typed-and-not-kept"))
-            assertTrue("$closes: its page is in front", shown(says))
-            door(signedIn())
-            assertFalse("$closes: what was typed is gone", shown("typed-and-not-kept"))
+            asked(closes)
+            assertFalse("$says: the form is closed", shows("typed-and-not-kept"))
+            assertTrue("$says: its page is in front", shows(says))
+            asked(answer())
+            assertFalse("$says: what was typed is gone", shows("typed-and-not-kept"))
             form()
-            assertFalse(shown("typed-and-not-kept"))
+            assertFalse(shows("typed-and-not-kept"))
             compose.onNode(field).performScrollTo().performTextInput("typed-and-not-kept")
-            assertTrue(shown("typed-and-not-kept"))
+            assertTrue(shows("typed-and-not-kept"))
         }
+    }
+
+    /**
+     * [place] hidden by the offline limit opens with the open app's own answer, not at its next look: no recovery pass runs in
+     * this test and its own minute is far, so only the answer's word to the page can open it.
+     */
+    private fun hiddenPageOpensWithTheAnswer(hidden: String, opens: String, place: () -> Unit) {
+        signInAndOpen()
+        val made = Robolectric.buildActivity(MainActivity::class.java)
+        fun put(name: String, value: Any) = MainActivity::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.set(made.get(), lazyOf(value))
+        put("chatLink", ChatLink(app, com.example.erp.core.ChatSignInConfig("https:" + "//sso.example.com", "chat-app-client", "https:" + "//app.example.com/chat-signed-in"), connect = { error("no chat client here") }, abis = listOf("arm64-v8a")))
+        put("mail", MailLink(app, com.example.erp.core.MailSignInConfig("https:" + "//sso.example.com", "office-mail", "app.example.com", "/mail-signed-in", "https:" + "//mail.example.com/.well-known/jmap"), HttpTransport(base, "0.1.0", base), android.os.SystemClock::elapsedRealtime, { "a@example.com" }))
+        screens += made.setup()
+        compose.waitForIdle()
+        place()
+        compose.waitUntil(5_000) { shows(opens) }
+        ahead = 13 * 3_600_000L
+        compose.mainClock.advanceTimeBy(61_000) // the page's own minute
+        compose.waitUntil(5_000) { shows(hidden) }
+        val before = compose.mainClock.currentTime
+        Recover.reset()
+        Recover.known(true)
+        MainActivity::class.java.getDeclaredMethod("askStart", Boolean::class.java).apply { isAccessible = true }.invoke(made.get(), true)
+        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); shows(opens) }
+        assertFalse(account.copiesHidden())
+        assertTrue("not its own minute", compose.mainClock.currentTime - before < 30_000)
+    }
+
+    /** The owner and the MD, 24 Dec 2026: Chat opens at once with the answer. */
+    @Test
+    fun chatHiddenByTheLimitOpensWithTheOpenAppsOwnAnswer() = hiddenPageOpensWithTheAnswer(com.example.erp.core.ChatGate.OFFLINE_TOO_LONG.sentence!!, SIGN_IN_TO_CHAT) {
+        compose.onAllNodes(hasText("Chat") and hasClickAction())[0].performClick()
+    }
+
+    /** The owner and the MD, 24 Dec 2026: Mail opens at once with the answer. */
+    @Test
+    fun mailHiddenByTheLimitOpensWithTheOpenAppsOwnAnswer() = hiddenPageOpensWithTheAnswer(com.example.erp.core.MailGate.OFFLINE_TOO_LONG.sentence!!, SIGN_IN_TO_MAIL) {
+        compose.onNodeWithText("More").performClick()
+        compose.onAllNodes(hasText(Tool.MAIL.title) and hasClickAction())[0].performScrollTo().performClick()
     }
 
     /** The review of 4a238991e: a sign-up link's fingerprint question, asked for in those seconds. */

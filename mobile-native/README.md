@@ -454,7 +454,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
-  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; with a rejection in it and all done "Done: 1 approved, 1 rejected."; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
@@ -1170,14 +1170,37 @@ tap leads to a finished screen. This folder currently holds the foundation every
   under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
-  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
-  "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
-  (never kept), the entries the person may decide counted ("2 to approve. 1 you cannot decide here; they are left
-  out."), each with the entry page's own warnings (an entry whose warning fields `approvals` does not send says
-  so). MD, 9 Dec (option A): "Approve all" takes only the entries with no warning; every warned entry (also "warnings
-  not known") is listed under "Decide these one by one" and opens the single review page. Then "I have looked at every entry above", then "Approve all N with your fingerprint" (the question says the
-  count and the site); one `review_many` call with each entry's revision and one request ID, only online, never
-  queued (Outbox C15); the answer per entry by its `code` and `rule`. Approve only: a rejection stays per entry.
+  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S23, `SheetScreen.kt`):
+  "Approve a site's attendance" under a live list with an attendance entry to approve, from a server that takes it; one
+  site's `approvals` read live (never kept), each worker with the entry page's own warnings. "Ready to approve": the
+  workers without a warning, approved unless rejected in their row. "Look at these first": the workers with a warning;
+  the list can only reject them, and "Open <Worker>" opens the single review page, the only place that approves them
+  (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
+  out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
+  end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
+  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but the server carries it out only
+  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry:
+  later it refuses it (`decision_too_old`) and the phone says "This approval could not be sent in time. Open it again and
+  decide again."; the answer per entry by its
+  `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
+  that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
+  memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
+  another site is chosen. An entry that changed since it was rejected is never approved in the step: it moves to
+  "Look at these first" and says "This changed after you opened it." After the step it counts as not decided, with its
+  Open button, never as one to approve. A rejected worker whose entry left the list (someone else decided it) is named
+  with the same sentence until the next step was answered or another site is chosen; not after the person's own
+  decision settled it or may have (kept on the phone, or no clear answer; a refused one settled nothing), at any later
+  reading, and not under a full answer of 200, where the entry may stand further down. While the phone still keeps that
+  decision, the worker is shown with "Approval saved on the phone. It sends by itself while the app is open." and the step sends nothing for
+  this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
+  sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
+  and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's
+  whole step (sent, its answer lost), the page shows the same sentence and no button; when it ended, the list is read again. With large text or
+  on a low screen the headline and the button's bar scroll with the list, the bar after the last worker. The Rejects are in memory only: the app locking, leaving Inbox or
+  the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
+  worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,
+  which says how many are approved. A photo check of "No clear face", and any value of
+  `face_chosen_by` or `hand_photo_check` the app does not know, counts as a warning.
   **Not built:** "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):

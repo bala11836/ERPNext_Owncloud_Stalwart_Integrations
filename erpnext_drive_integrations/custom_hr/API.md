@@ -923,6 +923,8 @@ confirmation is not listed here (see `hr_confirm`). Each row also carries `captu
 Since P313 (owner, 20 December 2026) each row also carries `checkout_outside_fence` (see `self_check_out`), with
 `location_missing`, `outside_fence` and `outside_zones` the last of the warning fields the entry page reads, so the
 app knows every warning of a row and can offer "Approve all" for the rows without one.
+Since P315 each row also carries `has_photo`: true when the entry has a photo. The photo and its file path are never
+in this answer; `entry_photo` gives the photo.
 
 ### `review` and `review_many` (POST)
 
@@ -953,28 +955,36 @@ now, also on a repeat, which keeps the first answer: #460 review).
   an entry the person verified, 417 otherwise), `not_ready`, `attendance_exists`, `remarks_too_long`, `return_off`,
   `decision_unknown`, `not_found`, `employee_inactive`.
 
-`review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
-`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
-one refusal does not stop the rest. It answers a list, one per entry:
+`review_many` takes `names` (a list of 1 to 200), and optionally `decision`, `remarks`, `site`, `cause` and
+`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …, "decision": …}` (P315): its own
+`decision` (`Approve` or `Reject`) wins over the call's `decision`, which goes for every entry without one; an entry
+with neither is refused on its own (`refused`, rule `decision_unknown`). `remarks` go with every entry. With `site`
+(P315) the list is of that site only: an entry of another site that the caller may approve refuses the whole call
+before anything changes (417, `mixed_sites` at the top); any other entry is refused on its own. `cause` (P316) goes
+only with the call's `decision` `Reject`. Each entry is reviewed on its own; one refusal does not stop the rest. It
+answers a list, one per entry:
 
 - decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`, and for a rejection
   `exception`;
 - not decided: `name`, `ok: false`, `error` (the sentence) and `code`:
   - `changed`: the entry is no longer what the person saw. Then also `state` and `revision` as they are now, and
-    `decided_by` (a user) and `decided_at` when someone has reviewed it;
+    `decided_by` (a user), `decided_by_name` (P315: the person's name, never a login) and `decided_at` when someone
+    has reviewed it;
   - `not_allowed`: this person may not review it. Nothing about the entry is told;
   - `refused`: a rule refused it (not ready for approval, HR attendance already exists, remarks over 2,000
     characters, `Return`);
   - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
-    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
+    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …; P315: `mixed_sites` for an entry moved to
+    another site after the list was checked). `code` keeps the three values above, so an
     older app reads it as before.
 
   - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
     with any warning the app shows (P332; before, only outside every zone, P215, or `checkout_outside_fence`,
     P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
     (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
-    when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
-    `outside_zones`). Nothing of it changes; it is approved with `review` on its own.
+    when "Does not match" or "No clear face" (P315), `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
+    `outside_zones`). Nothing of it changes; it is approved with `review` on its own. The server knows which call
+    came, not what the person looked at.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 

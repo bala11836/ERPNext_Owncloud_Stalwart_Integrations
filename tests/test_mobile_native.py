@@ -1457,18 +1457,21 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
-    def test_a_whole_sheet_is_approved_only_online_after_the_fingerprint_once_per_request(self):
-        # b72: `review_many`, only online, never queued; signed with the count; one request ID per sheet as seen.
+    def test_a_whole_sheet_is_decided_after_the_fingerprint_once_per_request(self):
+        # b72: `review_many`, read live and signed with the counts (P315: and the rejected); one request ID per sheet as
+        # seen. Kept without signal, the server takes it only within `decision_signature_seconds`.
         page = (KOTLIN / 'SheetScreen.kt').read_text(encoding='utf-8')
-        approve = page.split('fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {')[1].split('\n    }\n')[0]
-        self.assertIn('if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
+        approve = page.split('fun send(chosen: TeamSite, decided: List<Pair<SheetReview.Row, Verdict>>) {')[1].split('\n    }\n')[0]
+        self.assertIn('if (busy || decided.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
         self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
-        self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('sign(SheetReview.question(chosen.label, approve, rejected))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
-        self.assertLess(approve.index('if (!signed) {'), approve.index('send(mine, key, id)'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('deliver(chosen, decided, key, id)'))
         # P319: one send, reached from the fingerprint's answer, or again (the same ID and entries) for a busy sheet.
-        self.assertIn('sent = SentDecision(key, id) { send(mine, key, id) }', approve)
-        self.assertEqual((page.count('server.reviewMany(id,'), page.count('send(mine, key, id)')), (1, 2))
+        self.assertIn('sent = SentDecision(key, id) { deliver(chosen, decided, key, id) }', approve)
+        self.assertEqual((page.count('server.reviewMany(id,'), page.count('deliver(chosen, decided, key, id)')), (1, 2))
+        # P315: the names go out of the list of those waited for before the send, also when the page sends again.
+        self.assertLess(page.index('        held.sending(names)\n'), page.index('server.reviewMany(id,'))
         self.assertIn('NotSettled(said, sent, sending, server::status,', page)
         # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
         self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))
@@ -1511,19 +1514,21 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertEqual(2, lock.count('erasing = true\n            erase(KeyLoss.NEW_FINGERPRINT)\n            erasing = false'))
         self.assertIn('val id = InboxIds.of(key)', approve)
-        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', page)
+        self.assertIn('if (got.said?.keepId != true || got.said.kept) InboxIds.forget(key)', page)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
-        self.assertIn('"decision" to Verdict.APPROVE.server', rules)
+        self.assertIn('"decision" to v.server', rules)  # P315: a decision per entry, none at the top
         self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
         # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
         self.assertIn('Approvals.cautions(row.page, sites)', rules)
         self.assertIn('fields.all { it in row }', rules)
         self.assertIn('if (zones) WARNING_FIELDS else WARNING_FIELDS - "outside_zones"', rules)
         self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
-        # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
-        self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)
-        self.assertIn('if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })', page)
+        # P332: a warned entry is sent only as a rejection, never as an approval; the button waits for the end of the
+        # list (P315, owner, 20 Dec 2026), with its reason in words.
+        self.assertIn('if (rejected[row.name] == row.revision) Verdict.REJECT else Verdict.APPROVE.takeIf { g == Group.READY }', rules)
+        self.assertIn('if (decided.isEmpty()) return', page)
+        self.assertIn('enabled = waits == null,', page)
         self.assertNotIn('SheetReview.mine(', page)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)

@@ -232,6 +232,10 @@ class ApprovalsTest {
             Approvals.cautions(page.copy(flagged = true, flagRemarks = "Not on site", locationMissing = true, chosenBy = "by_hand", photoCheck = "Does not match")),
         )
         assertEquals(listOf("The name was picked after the face was not recognised."), Approvals.cautions(page.copy(chosenBy = "picked", photoCheck = "Matches")))
+        assertEquals(listOf("The photo shows no clear face."), Approvals.cautions(page.copy(chosenBy = "matched", photoCheck = "No clear face")))
+        assertEquals(emptyList<String>(), Approvals.cautions(page.copy(chosenBy = "matched", photoCheck = "Not checked")))
+        // A value this app does not know, in one field or both: said once.
+        assertEquals(listOf(Approvals.VALUE_NOT_KNOWN), Approvals.cautions(page.copy(chosenBy = "something_new", photoCheck = "Something new")))
         // L5 (P215, S8): outside every zone (which carries `outside_fence` too) is said once, in the zone's words.
         assertEquals(listOf("Outside every zone of the site."), Approvals.cautions(page.copy(outsideFence = true, outsideZones = true)))
         assertEquals(listOf("Checked in outside the site."), Approvals.cautions(page.copy(outsideFence = true)))

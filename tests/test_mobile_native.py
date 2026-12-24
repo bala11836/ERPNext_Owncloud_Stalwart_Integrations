@@ -1217,7 +1217,7 @@ class MobileNativeTests(unittest.TestCase):
     def test_the_real_mail_asks_the_gate_first_and_keeps_nothing_of_a_mail(self):
         """b74 (mail phase 3): the list, one mail and its attachments only after the gate; nothing of a mail kept."""
         screen = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
-        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount) {')[1].split('    // An alert for one mail')[0]
+        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount, link.signingIn) {')[1].split('    // An alert for one mail')[0]
         # The gate first, every time: the kept copy and every read only inside its RUN.
         self.assertLess(loop.index('current.gate()'), loop.index('link.session('))
         self.assertNotIn('here.gate()', loop)

@@ -67,7 +67,7 @@ object SignedDecision {
      * server guards as approvals, b113). `team_request_decide`: the team request page (R8, core `TeamDecisions`).
      */
     val METHODS: Set<String> = setOf(
-        Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, Exceptions.RECORD_DAY, HR + "team_request_decide",
+        Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, Exceptions.RECORD_DAY, ApprovedDays.CANCEL, HR + "team_request_decide",
         OtherApprovals.DECIDE, ApprovalDocument.AMEND, FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Presence.DECIDE,
         AdminLists.LIFT, AdminLists.BLOCK, AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE, Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON,
         SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY, SignupChecks.REKEY_UNDO,

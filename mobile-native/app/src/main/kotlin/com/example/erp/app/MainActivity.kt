@@ -136,7 +136,8 @@ class MainActivity : FragmentActivity() {
         )
     }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
-    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture) }
+    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer, picture = account::picture,
+        cancelledDays = { com.example.erp.core.ApprovedDays.server((account.door as? Door.In)?.contract) }) }
     // A3, TR7: a team request without an answer is kept in the outbox (C58) and sent by itself.
     private val serverTeams by lazy { ServerTeams(account.reader, account.transport, account.tracer, keep = { outbox.keep(it) }, me = { outbox.user() }, keptId = { outbox.idOf(it) }) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }
@@ -208,7 +209,8 @@ class MainActivity : FragmentActivity() {
     /** R29: HR's area, read live as the person (never kept). */
     private val serverHrPeople by lazy { ServerHrPeople(account.reader, serverAdminLists, writesOn = { com.example.erp.core.HrWrites.server((account.door as? Door.In)?.contract) }, markOn = { com.example.erp.core.HrWrites.mayMark(SettingsInUse.now) },
         hrHead = { (account.door as? Door.In)?.facts?.hrHead == true }, requestsOn = { com.example.erp.core.HrRequests.server((account.door as? Door.In)?.contract) }, me = { (account.door as? Door.In)?.person?.user },
-        newFacesOn = { com.example.erp.core.NewFaces.server((account.door as? Door.In)?.contract) }) }
+        newFacesOn = { com.example.erp.core.NewFaces.server((account.door as? Door.In)?.contract) },
+        cancelDayOn = { com.example.erp.core.ApprovedDays.server((account.door as? Door.In)?.contract) }, sites = { serverTeams.sites() }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
@@ -1042,11 +1044,12 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
-                        chat = if (now is Door.In) {
+                        // P387: Chat and Mail only in test builds and the phone test's release; a production release has neither.
+                        chat = if (now is Door.In && BuildConfig.CHAT_AND_MAIL) {
                             ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
-                        mail = if (now is Door.In && mail.config.ready) {
+                        mail = if (now is Door.In && BuildConfig.CHAT_AND_MAIL && mail.config.ready) {
                             MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         holdsKey = desk.hasKey,

@@ -314,6 +314,26 @@ class ServerHrTest {
         """{"name": "FAE-$it", "site": "Site A", "shift": "Day", "attendance_date": "$day", "state": "Approved", "check_in_time": "$day 09:00:00", "check_out_time": null}"""
     }
 
+    /** P24: a day HR cancelled, in the month view: not counted, or now a Half Day; from an older server only that HR changed it. */
+    @Test
+    fun aCancelledDaySaysWhatItIsNow() {
+        fun day(n: Int, more: String) = """{"name": "FAE-$n", "site": "Site A", "shift": "Day", "attendance_date": "2026-12-0$n", "state": "Cancelled", "check_in_time": "2026-12-0$n 09:00:00"$more}"""
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to "[${day(2, ", \"half_day\": true")}, ${day(1, ", \"half_day\": false")}]")
+        show()
+        shown("HR changed this day to a Half Day. If this is wrong, tell HR.")
+        shown("HR cancelled this approved day. It is not counted. If this is wrong, tell HR.")
+        absent(com.example.erp.core.ApprovedDays.WORKER_LINE)
+    }
+
+    @Test
+    fun aCancelledDayFromAnOlderServerIsNotGuessed() {
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to """[{"name": "FAE-1", "site": "Site A", "shift": "Day", "attendance_date": "2026-12-01", "state": "Cancelled"}]""")
+        show()
+        shown(com.example.erp.core.ApprovedDays.WORKER_LINE)
+        absent("not counted")
+        absent("to a Half Day")
+    }
+
     /** R3: the newest 100 stop inside a month: that month and earlier ones are read month by month (`month`). */
     @Test
     fun olderMonthsAreReadMonthByMonth() {

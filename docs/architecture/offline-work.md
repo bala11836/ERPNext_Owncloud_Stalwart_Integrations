@@ -44,7 +44,7 @@ The same for everyone. The phone's own check is not the last one: the server che
 - One request ID per save, kept through every retry; the server carries it out once and repeats its first answer (P103, P157).
 - A person is never asked to send again what the phone can send itself (P216).
 - An answer that is lost is not a refusal: the item stays until the server says what became of it (P319).
-- The exception to both: an admin change that names no document is refused by the server after its first minutes. The app then
+- The exception to both: a change or decision that names no document is refused by the server after its first minutes. The app then
   asks what became of it, never sends it again, and never promises that it sends itself (22 December 2026).
 - Every send of such a change is noted on the phone before it goes; one that cannot be noted is not sent.
 - A late save carries the time it was made and has an age limit set by the admin (OUT-1).

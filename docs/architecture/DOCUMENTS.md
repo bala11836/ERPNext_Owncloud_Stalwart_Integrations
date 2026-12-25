@@ -18,8 +18,8 @@ When two documents disagree: `AGENTS.md`, then the newest entry of the [decision
 |:--|:--|:--|
 | `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `LICENSES.md`, `README.md` (at the top) | CURRENT | the rules for everybody who changes something |
 | [Decision log](../decisions.md) | CURRENT | newest first; an older entry holds until a newer one replaces it, and stays |
-| [Guides](../guides/README.md) (`docs/guides`) | CURRENT | but for the ones under "Unclear" below; their README lists each |
-| [SOPs](../sop/README.md) (`docs/sop`) | CURRENT | each says its own state at the top: in use, partly, designed, or draft; the list in their README has them all |
+| [Guides](../guides/README.md) (`docs/guides`) | CURRENT | but for the ones found so far under "Unclear" below; their README has a line for each |
+| [SOPs](../sop/README.md) (`docs/sop`) | CURRENT | most say their state at the top: in use, partly, designed, or draft; the list in their README has a line for each |
 | [Pages about the system](INDEX.md) (`docs/architecture`) | CURRENT | where things are; the guide holds when they disagree |
 | The README beside each module's code, `custom_hr/API.md` | CURRENT | each module's README is named in `modules.json`, and a test asks for its sections |
 | [Work list](../p-list.md) with its pages, [closed items](../p-closed.md) | CURRENT | generated from the maintainers' list; do not edit. The Raven page holds items of a product that has left the system (27 November 2026) |
@@ -48,14 +48,15 @@ When two documents disagree: `AGENTS.md`, then the newest entry of the [decision
 | Document | State | Why |
 |:--|:--|:--|
 | `mobile-native/README.md`, `mobile-native/THIRD-PARTY-NOTICES.md` | CURRENT | the native app |
-| `mobile-native/docs/texts-p393.md` | ARCHIVE | the screen texts of one pull request, as agreed on 16 December 2026 |
+| `mobile-native/docs/texts-p393.md` | ARCHIVE | the screen texts of one pull request, agreed as written by its own status line |
 | `mobile/README.md`, `mobile/AGENTS.md` | CURRENT | the earlier app (Expo); by the native app's README it stays in use until the native one does everything it does |
 | `mobile/BUILD-GUIDE.md` | CURRENT, SUPERSEDED in part | says itself that "No Chat, Mail or Drive in the app" was replaced on 4 December 2026 |
 | `mobile/trials/passkey-android` | ARCHIVE | a trial of November 2026, never shipped; its results still say "in progress" |
 
-## Unclear: the state line and the code do not agree
+## Unclear: what the document says and the code do not agree
 
-What runs on production cannot be read from this repository. These lines compare only with `main`.
+These are the ones found so far, not a full comparison of every line. What runs on production cannot be read from this
+repository; these lines compare only with `main`.
 
 | Document | It says | On `main` |
 |:--|:--|:--|
@@ -63,12 +64,15 @@ What runs on production cannot be read from this repository. These lines compare
 | [Device and presence](../guides/device-and-presence.md) | built on a branch, not deployed | `custom_hr/presence.py` is there, and later rules in the same guide build on it |
 | [Reports from phones](../guides/test-phone-reports.md) | the server part is not merged | `phone_app/test_reports.py` is there |
 | [Checking a mobile number](../guides/number-verification.md) | planned, not built | `phone_app/number_check.py` and `phone_app/vendor_check.py` are there |
+| [Sign-in](../guides/sign-in.md) | the key in the phone and the computer sign-in by QR are decided, not built | `AppKey.kt` and `Hybrid.kt` are there; the QR sign-in is off unless a test build switches it on |
+| [The phone app](../guides/phone-app.md) | the computer sign-in by QR is not built | the same |
 | [Approvals on the phone](../guides/phone-approvals.md) | planned, not built | `custom_hr/phone_requests.py` and `custom_hr/kill_switch.py` are there |
 | [Roles and access](../guides/roles-and-access.md) | the roles of P155 and P159 are not on `main` yet | they are in `custom_hr/access.py` and `custom_hr/teams.py` |
 | [Inviting and onboarding](../guides/invite-and-onboard.md) | onboarding in the phone app is decided, not built | `phone_app/signup.py` is there |
 | [The private network](../guides/private-network.md) | no phone app carries a part of it yet | the app has `PrivateLink.kt` |
 | Thin clients: [LocalSend](../guides/thin-client-localsend.md), [only group](../guides/thin-client-only.md), [Personal](../guides/thin-client-personal.md), [Web app](../guides/thin-client-web.md) | built on a branch | their code is there |
 | [The guides' list](../guides/README.md), "Field attendance and the phone app" | on another pull request's line until it merges | it is merged |
+| SOP [approvals under a workflow](../sop/workflow-approvals.md) | designed, applies when P118 is released | `notifications/approvals.py` and the marks in `notifications/setup.py` are there |
 | SOPs [project setup](../sop/field-project-setup.md), [roles](../sop/field-roles.md), [teams](../sop/field-teams.md), [face enrolment](../sop/field-face-enrolment-and-consent.md), [load test](../sop/load-test.md) | on another pull request's line | the calls they use are there |
 
 Planned and really not on `main`, so CURRENT as plans: [letters](../guides/correspondence.md),

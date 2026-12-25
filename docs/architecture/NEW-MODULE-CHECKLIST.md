@@ -54,8 +54,9 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
 - [ ] The screen shows by the start answer (`Access.kt`), never by a role name guessed on the phone.
 - [ ] Every new save has its row in `Outbox.kt`: kept, never kept, or asked about.
 - [ ] A new signed call is in `SignedDecision.kt`, with a line in `ClockAheadPagesTest.kt` (a phone's clock that is ahead is said
-      in the server's words, P372). If it names no document, it is also in `NO_LATE` there and in the "No late resend" list of
-      `custom_hr/API.md` (`tests/test_decision_windows.py` compares them).
+      in the server's words, P372). If it names no document, so that the server refuses it late, it is also in `NO_LATE` there (or in
+      `NOT_RESENT`, when it keeps no request ID on the server) and in the "No late resend" list of `custom_hr/API.md`
+      (`tests/test_decision_windows.py` compares them).
 - [ ] A page that shows pay or a person's amounts carries `NoErrorPicture` (`Parts.kt`), so that the report a test version sends
       by itself has no picture there (P388).
 - [ ] Sent while locked: only if it may be, and then in all the places [work kept offline](offline-work.md) names.

@@ -31,6 +31,7 @@ a page there and a guide disagree, the guide holds.
 | [Sign-in](sign-in.md) | Single sign-on with passkeys, on the web and in the phone app |
 | [Inviting and onboarding](invite-and-onboard.md) | Invitations, first sign-in, onboarding and recovery |
 | [Roles and access](roles-and-access.md) | Groups in the sign-in service, roles in the business system |
+| [Device and presence](device-and-presence.md) | Approvals on the key phone only, the right to work tied to the day's check-in, incidents, and the admin's work on the phone and the computer |
 | [Leavers](leavers.md) | Closing every way in when someone leaves |
 | [The backup door](backup-door.md) | Getting in when single sign-on is down |
 | [The private network](private-network.md) | Headscale, the control server for phones, thin clients and admin tools (trial, not on production) |
@@ -42,6 +43,7 @@ a page there and a guide disagree, the guide holds.
 | Guide | Covers |
 |:--|:--|
 | [Field attendance](field-attendance.md) | Own check-in, team marking, faces, teams, approvals and exceptions |
+| [Site boundaries](site-boundary.md) | The site's area for check-ins: walking its edge, zones, corner points, drawing on the map, and who approves it (P177, P215, P298, P302) |
 | [The phone app](phone-app.md) | Sign-in, the start answer, settings, alerts, the outbox and downloads |
 | [Reports from phones](test-phone-reports.md) | The app's log and screen picture for the agents, without a cable (P331) |
 

@@ -41,7 +41,7 @@ approve or reject with one fingerprint. An approval started on a computer is fin
 ## Kept on the phone
 
 The marks of the alerts shown; a signed decision whose answer was lost, sealed in the outbox until the server answers, with the
-words of its question when it is an admin change;
+words of its question when it names no document;
 copies of the lists for reading. No amount from the Cockpit is kept (P141).
 
 ## Roles
@@ -59,7 +59,7 @@ manager, for HR's confirmations the HR Head or HR Exec. Being the admin does not
 - Nobody moves their own document's state (P118).
 - No approval is lost: a busy answer is sent again, an unknown one is asked for, a lost alert is tried again (P299, P319, P321).
 - Time limits for late decisions come from the server, per kind (P311).
-- An admin change that names no document (a role, a setting, a site, a block, a whole attendance sheet) is taken only within
+- A change or decision that names no document (a role, a setting, a site, a block, a whole attendance sheet) is taken only within
   `decision_signature_seconds`. After that the app never sends it again; it asks what became of it, and says "not made" only
   when that is certain (22 December 2026).
 - A phone's clock that is ahead is said in the server's own sentence, never as "too late" (P372).

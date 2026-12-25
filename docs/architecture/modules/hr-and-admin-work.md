@@ -20,7 +20,9 @@ gives roles and changes the app's settings, all from the phone. A setting can al
 - Server, `custom_hr`: `leave.py`, `hr_writes.py`, `hr_requests.py`, `approver_role.py`, `pay_privacy.py`, `admin_phone.py`,
   `admin_tools.py`, `app_settings.py`, `computer_changes.py`, `work_from_home.py`.
 - The computer's page: `www/admin-computer.html`, `www/admin_computer.py`, `public/custom_hr/admin-computer.js`.
-- After an update: `settings_fill.py` asks each settings page what applies now and writes it into its empty boxes.
+- After an install or update: `settings_fill.py` asks each settings page what applies now and fills the empty boxes that have a
+  default. Left out: a page never saved; Field Face Settings and Thin Client Profile Settings, which have their own step; Desk App
+  Access and Mailbox Administration, which have no default; Cockpit Settings, whose one default is "off", as empty is.
 
 ## Server functions
 
@@ -53,7 +55,7 @@ Everyone for themselves; HR Manager and HR User for others; the approver on reco
 - An admin's change needs the key phone, also when it is started on a computer (P364). It counts only within its first minutes,
   and the app never says that it will send itself (22 December 2026).
 - HR changes nothing in days that a submitted salary slip covers. That is asked again once the worker's record is locked (P24).
-- Every setting has a default and limits, checked when it is saved (P141). An update leaves no box with a default empty, and it
+- Every setting has a default and limits, checked when it is saved (P141). An update fills an empty box that has a default, and it
   writes what applies, not always the default (23 December 2026).
 
 ## Tests

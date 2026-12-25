@@ -47,8 +47,8 @@ flowchart LR
 2. **The business system is the only source.** The phone keeps sealed copies for reading and unsent work, nothing else
    ([phone app](../guides/phone-app.md)).
 3. **Every save carries a request ID and happens once** (P103, P157): [work kept offline](offline-work.md).
-4. **Decisions are made on the key phone** (P172, P217): [approvals and alerts](approvals-and-alerts.md). An admin change that
-   names no document counts only within its first minutes; the app then asks what became of it and never sends it again.
+4. **Decisions are made on the key phone** (P172, P217): [approvals and alerts](approvals-and-alerts.md). A change or
+   decision that names no document counts only within its first minutes; the app then asks what became of it and never sends it again.
 5. **Files live in Drive; chat, mail and records keep links** (P181): [files and links](../guides/files-and-links.md).
 
 ## The pages
@@ -86,7 +86,7 @@ These run on the servers or in the office and have only their guide:
 
 | Module | Guide |
 |:--|:--|
-| `erp-addon-shell` | joins our server modules into one app (`erpnext_drive_integrations/hooks.py`) and, after every install and migrate, fills the empty boxes of the settings pages (`settings_fill.py`; [phone app settings](../sop/phone-app-settings.md)); [building and deploying](../guides/operations-build-and-deploy.md) |
+| `erp-addon-shell` | joins our server modules into one app (`erpnext_drive_integrations/hooks.py`) and, after every install and migrate, fills the empty boxes of the settings pages that have a default (`settings_fill.py`; [phone app settings](../sop/phone-app-settings.md)); [building and deploying](../guides/operations-build-and-deploy.md) |
 | `deployment`, `branding` | [building and deploying](../guides/operations-build-and-deploy.md), [branding and client identity](../guides/operations-branding-and-client-identity.md) |
 | `test-refresh` | [the test site](../guides/operations-test-site.md) |
 | `backup` | [backups and recovery](../guides/operations-backups-and-recovery.md) |

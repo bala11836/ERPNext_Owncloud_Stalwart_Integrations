@@ -390,11 +390,22 @@ private fun toneKind(tone: Tone) = when (tone) {
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
+ * The only pages that a test build lets be pictured, to find faults on the test phones (MD, 24 Dec 2026). A real build keeps
+ * them off as every other page. Pay, faces, sign-up checks, approval documents, team faces and mail are never here.
+ */
+internal enum class TestPage { DRAW_FENCE, SITE_ZONES, SITE_SETUP, ADMIN_CONSOLE }
+
+/** Whether a page is kept off screenshots: always, but for a [TestPage] in a test build. */
+internal fun keptOff(page: TestPage?, testBuild: Boolean): Boolean = page == null || !testBuild
+
+/**
  * S1 (second review, 2 Dec): while real pay is on screen the window is secure in every build: no screenshot, no
- * picture in the recent apps. A window that was secure already (a real build) stays so when the page goes.
+ * picture in the recent apps. A window that was secure already (a real build) stays so when the page goes. Only a
+ * [TestPage], named by its own screen, is let through, and only in a test build.
  */
 @Composable
-internal fun KeepOffScreenshots() {
+internal fun KeepOffScreenshots(page: TestPage? = null, testBuild: Boolean = BuildConfig.DEBUG) {
+    if (!keptOff(page, testBuild)) return
     val view = LocalView.current
     DisposableEffect(view) {
         val window = view.context.activity()?.window

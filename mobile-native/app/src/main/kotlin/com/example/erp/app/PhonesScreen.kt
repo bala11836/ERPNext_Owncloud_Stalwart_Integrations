@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AdminLists
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminUsers
+import com.example.erp.core.ComputerChange
+import com.example.erp.core.ComputerChanges
 import com.example.erp.core.SettingsPage
 import com.example.erp.core.SetupOptions
 import com.example.erp.core.SiteForm
@@ -113,6 +115,17 @@ class ServerAdminLists(
     /** b113: every settings page the phone shows. */
     fun settings(): Listed<List<SettingsPage>> = read(AdminPhone.SETTINGS) { AdminPhone.settings(ServerAttendance.nested(it["pages"])) }
 
+    /**
+     * P364: the change the admin started on a computer, under the ID of its QR code; or why there is none, in words.
+     * [Listed.why] only where reading again by itself can help (core Recovery R13): never after a refusal.
+     */
+    fun computerChange(id: String): Listed<ComputerChange> {
+        val reply = reader.call(ComputerChanges.READ, mapOf("change" to id), UUID.randomUUID().toString())
+        ComputerChanges.problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)?.takeIf { com.example.erp.core.Recovery.retries(reply) }) }
+        val fields = (reply as Reply.Answer).fields
+        return ComputerChanges.read(id, fields, ServerAttendance.nested(fields["default"]))?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
+    }
+
     /** b113: the sites and the choices for a site (`setup_options`), read together. */
     fun siteSetup(): Listed<Pair<List<SiteRow>, SetupOptions>> {
         val sites = read(com.example.erp.core.HrRead.LIST, AdminPhone.SITE_LIST_ARGS) { AdminPhone.sites(ServerAttendance.nested(it["value"])) }
@@ -182,10 +195,10 @@ internal fun adminTone(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot in any build. [foot] stays under it, never scrolled away. */
+/** One scrolling page of the admin's lists; who has which phone is personal, so no screenshot ([test]: but for the few pages a test build lets through). [foot] stays under it, never scrolled away. */
 @Composable
-internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    KeepOffScreenshots()
+internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, test: TestPage? = null, content: @Composable ColumnScope.() -> Unit) {
+    KeepOffScreenshots(test)
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Look.Gap)) {

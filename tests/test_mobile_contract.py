@@ -144,5 +144,28 @@ class Bootstrap(unittest.TestCase):
             self.assertIn(word, readme)
 
 
+class App(unittest.TestCase):
+    """P390: the app holds lists of the contracts it knows (`*CONTRACTS` in core): one of all, and one per feature with
+    the servers that have its calls. A contract in the first list only switches those features off without a word."""
+
+    def lists(self):
+        found, elsewhere = {}, []
+        for path in sorted((ROOT / 'mobile-native').glob('*/src/main/**/*.kt')):
+            code = re.sub(r'/\*.*?\*/|//[^\n]*', '', path.read_text(encoding='utf-8'), flags=re.S)
+            sets = re.compile(r'\bval (\w*CONTRACTS) = setOf\((.*?)\)', re.S)
+            found.update({f'{path.stem}.{name}': set(re.findall(r'"([0-9a-f]{12})"', values)) for name, values in sets.findall(code)})
+            elsewhere += [f'{path.name}: {value}' for value in re.findall(r'"[0-9a-f]{12}"', sets.sub('', code))]
+        return found, elsewhere
+
+    def test_the_app_knows_this_servers_contract_in_every_list(self):
+        found, elsewhere = self.lists()
+        self.assertGreater(len(found), 10, 'the lists were read')
+        self.assertEqual([name for name, values in found.items() if contract.FINGERPRINT not in values], [], (
+            'Add the renewed fingerprint to these lists of the app, or leave a list out here with the reason its calls are gone.'))
+        self.assertEqual({name: sorted(values - found['SignIn.KNOWN_CONTRACTS']) for name, values in found.items()
+                          if values - found['SignIn.KNOWN_CONTRACTS']}, {}, 'a feature names a contract the app does not know')
+        self.assertEqual(elsewhere, [], 'a contract is named only in these lists')
+
+
 if __name__ == '__main__':
     unittest.main()

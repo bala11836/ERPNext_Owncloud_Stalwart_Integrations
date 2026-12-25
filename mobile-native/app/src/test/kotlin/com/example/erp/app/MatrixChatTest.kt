@@ -100,10 +100,14 @@ class MatrixChatTest {
         @Volatile var refuse = false
         @Volatile var hold: CompletableDeferred<Unit>? = null
         val sending = CompletableDeferred<Unit>()
+
+        /** The moment a message reaches the library, before it has it. */
+        @Volatile var reached: () -> Unit = {}
         val retried = java.util.concurrent.CopyOnWriteArrayList<String>()
         val aborted = java.util.concurrent.CopyOnWriteArrayList<String>()
 
         override suspend fun send(msg: RoomMessageEventContentWithoutRelation): SendHandle {
+            reached()
             sending.complete(Unit)
             hold?.await()
             if (refuse) throw ClientException.Generic("refused", null)
@@ -364,10 +368,14 @@ class MatrixChatTest {
             says("counted anew", "1")
             val a = timeline(server, "a-eng")
             a.hold = CompletableDeferred()
+            var before = ""
+            a.reached = { before = file.readText() } // read there: later the reading of the rooms writes the number too
             actions(chat).send("a-eng", null, "One", "c1")
-            actions(chat).send("b-eng", null, "Two", "c2")
             runBlocking { withTimeout(5_000) { a.sending.await() } }
-            assertEquals("before the library has it", "2", file.readText())
+            assertEquals("before the library has it", "2", before)
+            a.reached = {}
+            // From two rooms at once: only now, so the first is surely the one on its way (it had been left to chance).
+            actions(chat).send("b-eng", null, "Two", "c2")
             a.hold!!.complete(Unit)
             says("both on their way", "3")
             waitFor("both queued") { ChatStore.unsent.isEmpty() }

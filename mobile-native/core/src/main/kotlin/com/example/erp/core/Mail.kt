@@ -1,7 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.net.URI
-import java.time.LocalDateTime
 
 /**
  * The rules of mail that do not depend on a server or a screen (screen plan of 27 November 2026, points 14 to 17,

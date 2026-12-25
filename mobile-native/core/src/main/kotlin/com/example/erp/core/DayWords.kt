@@ -1,10 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
+import com.example.erp.core.platform.*
 import java.util.Locale
 
 /**
@@ -14,8 +10,8 @@ import java.util.Locale
  */
 object DayWords {
     // P363: the month names are the app's own fixed list ([Format.pattern]), never language data.
-    private val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
-    private val SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH)
+    private val WEEKDAY: DateTimeFormatter = timeForm("EEE")
+    private val SHORT: DateTimeFormatter = timeForm("EEE d")
     private val MONTH: DateTimeFormatter = Format.pattern("MMM")
     private val MONTH_YEAR: DateTimeFormatter = Format.pattern("MMM yyyy")
 
@@ -111,7 +107,7 @@ object DayWords {
 
     /** CH8: one chip per leave day ("Mon 22"), or null when the leave is longer than [HALF_DAY_CHIPS] days. */
     fun halfDayChips(from: LocalDate, to: LocalDate): List<Pair<String, LocalDate>>? {
-        if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= HALF_DAY_CHIPS) return null
+        if (to.isBefore(from) || daysBetween(from, to) >= HALF_DAY_CHIPS) return null
         return days(from, to).map { SHORT.format(it) to it }.toList()
     }
 

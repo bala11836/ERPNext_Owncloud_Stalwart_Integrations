@@ -1,10 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.security.MessageDigest
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 /**
  * Alerts: what the phone shows for a signal (plans of 27 and 28 November 2026, finalised by the owner).
@@ -199,7 +196,7 @@ object Alerts {
      * P321: a moment as `seq` counts it (server `notifications/rules.py` `sequence`): microseconds since 1970 of the
      * **site's own wall clock**, not UTC. [serverMs] is the server's time (UTC), [zone] the site's `time_zone`.
      */
-    fun seqAt(serverMs: Long, zone: ZoneId): Long = micros(LocalDateTime.ofInstant(Instant.ofEpochMilli(serverMs), zone))
+    fun seqAt(serverMs: Long, zone: ZoneId): Long = micros(dateTimeOf(serverMs, zone))
 
     /** P321: how far an answer's `Date` may be from the server time the phone expects ([readAt]). */
     private const val DATE_OFF_MS = 2 * 60_000L
@@ -215,7 +212,7 @@ object Alerts {
     /** P321: the highest `seq` of a record Inbox lists with this `waiting_since` (the site's time, cut to the second). */
     fun seqOf(waitingSince: LocalDateTime): Long = micros(waitingSince.withNano(0).plusSeconds(1)) - 1
 
-    private fun micros(time: LocalDateTime): Long = time.toEpochSecond(ZoneOffset.UTC) * 1_000_000 + time.nano / 1000
+    private fun micros(time: LocalDateTime): Long = time.wallSeconds() * 1_000_000 + time.nano / 1000
 
     /**
      * P321: the list the background check keeps: each mark of [listed] with the `seq` up to which it counts as rung. A mark
@@ -642,8 +639,8 @@ object Snoozes {
      * P320 (Opus review): an automatic reminder (the second, set by itself) keeps the server's day window: one that would
      * ring before 07:00 or from 21:00 rings at the next 07:00 instead. The first, which the person asked for, rings when asked.
      */
-    fun inDay(at: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
-        val time = Instant.ofEpochMilli(at).atZone(zone)
+    fun inDay(at: Long, zone: ZoneId = systemZone()): Long {
+        val time = instantOf(at).atZone(zone)
         val open = time.toLocalDate().atTime(DAY_FROM, 0).atZone(zone)
         return when {
             time.hour < DAY_FROM -> open
@@ -672,11 +669,11 @@ object Snoozes {
         AlertAction.Show(Slot.DECIDE, Alerts.reminderWords(1, null), Strength.RING, item = snooze.mark, about = snooze.about)
 
     /** Inbox's line: "Rings again at 15:40", or with the day when that is not today ("Rings again on 18-Dec 00:40"). */
-    fun ringsAgain(at: java.time.LocalDateTime, now: java.time.LocalDateTime): String =
+    fun ringsAgain(at: LocalDateTime, now: LocalDateTime): String =
         if (at.toLocalDate() == now.toLocalDate()) "Rings again at ${Format.time(at)}" else "Rings again on ${Format.dayTime(at)}"
 
     /** b132: the ring page's line after "Remind me": "Will ring again at 15:40". */
-    fun willRingAgain(at: java.time.LocalDateTime, now: java.time.LocalDateTime): String = ringsAgain(at, now).replaceFirst("Rings", "Will ring")
+    fun willRingAgain(at: LocalDateTime, now: LocalDateTime): String = ringsAgain(at, now).replaceFirst("Rings", "Will ring")
 }
 
 /** P334: the app's one line before Android's own battery question. */

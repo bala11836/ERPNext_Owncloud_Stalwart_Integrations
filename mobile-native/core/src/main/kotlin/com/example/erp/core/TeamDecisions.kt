@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDateTime
+import com.example.erp.core.platform.*
 
 /*
  * Team requests in the app (R8 of the web-only gaps plan, 13 Dec 2026; API.md "Team requests and the approval screen",
@@ -135,7 +135,7 @@ object TeamDecisions {
     /** T3: Inbox's rows with the team requests `waiting` does not list already, oldest first. */
     fun merge(items: List<WaitingItem>, team: List<WaitingItem>): List<WaitingItem> {
         val listed = items.filter { it.doctype == DOCTYPE }.map { it.name }.toSet()
-        return (items + team.filter { it.name !in listed }).sortedBy { it.since ?: LocalDateTime.MAX }
+        return (items + team.filter { it.name !in listed }).sortedBy { it.since ?: LAST_DATE_TIME }
     }
 
     fun isTeam(item: WaitingItem): Boolean = item.doctype == DOCTYPE

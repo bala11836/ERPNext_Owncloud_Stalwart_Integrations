@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * A worker's face through the server (P155; #218 / p155/roles-and-switch API.md at 912e282). `face_sites` and
  * `face_people` give the workers the person may register and each one's state; `face_agreement` the agreement shown
@@ -62,7 +64,7 @@ data class Agreement(val version: String, val text: String)
  * One worker of `face_people`. [mayEnrol]: the person may register this face. [event]: P159 `face_event`, `replaced`
  * (a confirmed re-registration replaced the face) or `removed` (one of `removed[]`: the worker left), on [eventOn].
  */
-data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean, val event: String? = null, val eventOn: java.time.LocalDate? = null, val site: String? = null)
+data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean, val event: String? = null, val eventOn: LocalDate? = null, val site: String? = null)
 
 /** One straight-on frame for `face_enrol`: the photo and its five points `[x, y]` in the photo's pixels. */
 data class EnrolShot(val photo: String, val points: List<Pair<Double, Double>>)
@@ -97,7 +99,7 @@ data class Unanswered(val method: String, val employee: String, val args: Map<St
  */
 data class WaitingRegistration(
     val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean,
-    val registeredAt: java.time.LocalDateTime? = null, val kind: String? = null, val replacesAFace: Boolean = false, val requestReason: String? = null,
+    val registeredAt: LocalDateTime? = null, val kind: String? = null, val replacesAFace: Boolean = false, val requestReason: String? = null,
     val registeredByShown: String? = null, val requestedByShown: String? = null,
     /** P290: the site's name (`site_label`), for someone who is no member of it (the HR Head); never the site's ID. */
     val siteLabel: String? = null,

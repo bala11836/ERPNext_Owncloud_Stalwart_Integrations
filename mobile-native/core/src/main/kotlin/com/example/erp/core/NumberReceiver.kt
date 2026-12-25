@@ -1,8 +1,6 @@
 package com.example.erp.core
 
-import java.time.Instant
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import com.example.erp.core.platform.*
 import java.util.Base64
 
 /*
@@ -162,10 +160,8 @@ object NumberReceiver {
     fun beatBytes(batteryPct: Any?, charging: Any?, requestId: String, sentAt: String): ByteArray? =
         prefixed(BEAT_PREFIX, canonical(mapOf("battery_pct" to batteryPct, "charging" to charging, "request_id" to requestId, "sent_at" to sentAt)))
 
-    private val UTC: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC)
-
     /** NR3: a moment in the server's form, UTC, whole seconds (milliseconds dropped). */
-    fun utc(epochMs: Long): String = UTC.format(Instant.ofEpochSecond(Math.floorDiv(epochMs, 1000L)))
+    fun utc(epochMs: Long): String = isoUtc(epochMs)
 
     /** The signature as the server reads it: base64url without padding. */
     fun signature(der: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(der)

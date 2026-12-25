@@ -1,8 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeParseException
+import com.example.erp.core.platform.*
 
 /** One notice of the Inbox's "For my information" (`team_tasks.inbox.items`, `inform`): the server's sentence, what it is about, when it came. */
 data class InfoNotice(val key: String, val subject: String, val doctype: String?, val name: String?, val reason: String?, val at: LocalDateTime?)
@@ -43,7 +41,7 @@ object Notices {
     }
 
     private fun moment(text: String?): LocalDateTime? = try {
-        text?.let { LocalDateTime.parse(it.replace(' ', 'T').substringBefore('.')) }
+        text?.let { parseDateTime(it.replace(' ', 'T').substringBefore('.')) }
     } catch (e: DateTimeParseException) {
         null
     }

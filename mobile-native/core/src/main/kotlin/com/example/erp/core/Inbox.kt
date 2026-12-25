@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDateTime
+import com.example.erp.core.platform.*
 
 /**
  * Inbox: what waits for a person's decision (plan of 28 November 2026, decided by the developer that day).
@@ -440,7 +440,7 @@ object Approvals {
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
                 row.text("path"), state = row.text("state"), aboutCode = row.text("about"), site = row.text("site"),
             )
-        }.sortedBy { it.since ?: LocalDateTime.MAX }
+        }.sortedBy { it.since ?: LAST_DATE_TIME }
     }
 
     /** PP1: `phone_pending`'s items in the server's order (oldest first); null when the answer or any row cannot be read. */
@@ -482,7 +482,7 @@ object Approvals {
             "hr:$name", HR_REASON, About.ATTENDANCE, ATTENDANCE, name,
             Attendance.time(row.text(if (checkoutOnly) "check_out_time" else "check_in_time")), null, hr = HrRow(checkoutOnly, yes("can_confirm")),
         )
-    }?.sortedBy { it.since ?: LocalDateTime.MAX }
+    }?.sortedBy { it.since ?: LAST_DATE_TIME }
 
     /** P173: an away-day incident is decided in the app's own tool (HR and the admin), never on the web. */
     const val PRESENCE = "Presence Incident"

@@ -1,11 +1,6 @@
 package com.example.erp.core
 
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
-import java.time.temporal.ChronoField
+import com.example.erp.core.platform.*
 import java.util.Locale
 
 /**
@@ -28,12 +23,7 @@ object Format {
     private const val TWO_DIGITS = "dd-MMM-yy"
     private val WHOLE_YEAR = pattern("dd-MMM-yyyy")
 
-    internal fun pattern(text: String, locale: Locale = Locale.ENGLISH): DateTimeFormatter = DateTimeFormatterBuilder().apply {
-        text.split("MMM").forEachIndexed { i, part ->
-            if (i > 0) appendText(ChronoField.MONTH_OF_YEAR, MONTHS)
-            appendPattern(part)
-        }
-    }.toFormatter(locale)
+    internal fun pattern(text: String, locale: Locale = Locale.ENGLISH): DateTimeFormatter = timeForm(text, MONTHS, locale)
 
     private fun ways(date: String, time: String): Ways? {
         val short = SHORT[date] ?: return null
@@ -43,7 +33,7 @@ object Format {
             else -> return null
         }
         return try {
-            Ways(date, pattern(date), pattern(short), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
+            Ways(date, pattern(date), pattern(short), timeForm(if (twelve) "h:mm a" else "HH:mm"), twelve)
         } catch (e: IllegalArgumentException) {
             null // a pattern the formatter does not take: the defaults (S2: a safe fallback)
         }
@@ -67,7 +57,7 @@ object Format {
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 
     /** 18:04, or 6:04 pm with `time_format` 12h. */
-    fun time(moment: java.time.temporal.TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase(Locale.ENGLISH) else it } }
+    fun time(moment: TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase(Locale.ENGLISH) else it } }
 
     /** [dateTime] inside a sentence: "as of today, 20:30" (walk F9). */
     fun inSentence(moment: LocalDateTime, now: LocalDateTime): String = dateTime(moment, now).replaceFirstChar { it.lowercaseChar() }
@@ -89,7 +79,7 @@ object Format {
      * A start in the future (a phone clock that is wrong) reads "just now" rather than a negative time.
      */
     fun waiting(since: LocalDateTime, now: LocalDateTime): String {
-        val minutes = Duration.between(since, now).toMinutes()
+        val minutes = minutesBetween(since, now)
         return when {
             minutes < 1 -> "just now"
             minutes < 60 -> "$minutes min"

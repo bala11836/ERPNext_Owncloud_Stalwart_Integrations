@@ -1,10 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Locale
 
 /*
@@ -820,7 +817,7 @@ object Attendance {
     /** The server's own limit on remarks; longer ones are refused (`remarks_too_long`). */
     const val MAX_REMARKS = 2000
 
-    private val SERVER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH)
+    private val SERVER_TIME: DateTimeFormatter = timeForm("yyyy-MM-dd HH:mm:ss")
 
     // ---- Reading the server's answers. A row without what it must have makes the whole list unreadable (null):
     // ---- a damaged answer never turns into "no entries" or "nobody on the team".
@@ -858,13 +855,13 @@ object Attendance {
 
     /** A server time ("2026-11-30 08:57:03", also with fractions of a second), or null when it is not one. */
     fun time(text: String?): LocalDateTime? = try {
-        text?.trim()?.takeIf { it.isNotEmpty() }?.let { LocalDateTime.parse(it.substringBefore('.'), SERVER_TIME) }
+        text?.trim()?.takeIf { it.isNotEmpty() }?.let { parseDateTime(it.substringBefore('.'), SERVER_TIME) }
     } catch (e: DateTimeParseException) {
         null
     }
 
     fun day(text: String?): LocalDate? = try {
-        text?.trim()?.takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
+        text?.trim()?.takeIf { it.isNotEmpty() }?.let(::parseDate)
     } catch (e: DateTimeParseException) {
         null
     }
@@ -901,7 +898,7 @@ object Attendance {
 
     /** Server clock minus phone clock in seconds, from `bootstrap` `server_now`; null when the server sent no time. */
     fun clockOffset(bootstrap: Map<String, Any?>, phoneNow: LocalDateTime): Long? =
-        time(bootstrap.text("server_now"))?.let { java.time.Duration.between(phoneNow, it).seconds }
+        time(bootstrap.text("server_now"))?.let { secondsBetween(phoneNow, it) }
 
     /** `my_attendance`. */
     fun ownDays(answer: Any?): List<OwnEntry>? = rows(answer)?.map {

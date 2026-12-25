@@ -1,10 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
@@ -386,7 +383,7 @@ object HrWrites {
 
     // ---------- made offline (HW17) ----------
 
-    internal fun at(madeAtMs: Long): String = Format.dayTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(madeAtMs), ZoneId.systemDefault()))
+    internal fun at(madeAtMs: Long): String = Format.dayTime(dateTimeOf(madeAtMs, systemZone()))
 
     /** HW17: the kept-notice of an HR write the phone could not send yet, with when it was made. */
     fun kept(madeAtMs: Long): String = "Saved on this phone, made at ${at(madeAtMs)}. It will send by itself."

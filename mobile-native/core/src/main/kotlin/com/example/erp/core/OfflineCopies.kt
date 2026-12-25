@@ -1,7 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.security.MessageDigest
-import java.time.LocalDateTime
 
 /*
  * Offline copies for reading (b34; MD, 6 Dec 2026: "on the Samsung without internet every screen says No connection and

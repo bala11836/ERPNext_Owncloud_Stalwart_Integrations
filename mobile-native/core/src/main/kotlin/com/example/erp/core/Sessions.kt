@@ -1,9 +1,6 @@
 package com.example.erp.core
 
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeParseException
+import com.example.erp.core.platform.*
 
 /*
  * The kill switch (P183; owner, 4 December 2026; API.md "my_sessions (GET) and end_other_sessions (POST)"): the
@@ -77,10 +74,10 @@ object Sessions {
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
     // KS1: a time far outside these years cannot be said on the phone's clock (the conversion would overflow).
-    private val TIMES = Instant.parse("2000-01-01T00:00:00Z")..Instant.parse("2200-01-01T00:00:00Z")
+    private val TIMES = parseInstant("2000-01-01T00:00:00Z")..parseInstant("2200-01-01T00:00:00Z")
 
     private fun instant(text: String?): Instant? = try {
-        text?.let(Instant::parse)?.takeIf { it in TIMES }
+        text?.let(::parseInstant)?.takeIf { it in TIMES }
     } catch (e: DateTimeParseException) {
         null
     }
@@ -97,8 +94,8 @@ object Sessions {
 
     /** The row's line: when it started and was last used, on this phone's clock. */
     fun line(session: OtherSession, now: LocalDateTime, zone: ZoneId): String {
-        val started = Format.inSentence(LocalDateTime.ofInstant(session.started, zone), now)
-        val used = session.lastUsed?.let { Format.inSentence(LocalDateTime.ofInstant(it, zone), now) }
+        val started = Format.inSentence(dateTimeOf(session.started, zone), now)
+        val used = session.lastUsed?.let { Format.inSentence(dateTimeOf(it, zone), now) }
         return "Started $started" + (used?.let { ", last used $it" }.orEmpty()) + "."
     }
 

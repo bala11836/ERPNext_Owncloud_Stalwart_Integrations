@@ -1,10 +1,9 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
-import java.time.Instant
-import java.time.format.DateTimeParseException
 import java.util.Base64
 
 /*
@@ -373,7 +372,7 @@ object Signup {
 
     /** `2026-12-05T10:00:00Z`, the server's form; null for anything else. */
     internal fun instant(text: String?): Instant? = try {
-        if (text == null || !text.endsWith("Z") || text.length > 30) null else Instant.parse(text)
+        if (text == null || !text.endsWith("Z") || text.length > 30) null else parseInstant(text)
     } catch (e: DateTimeParseException) {
         null
     }
@@ -490,7 +489,7 @@ object Signup {
      * the 120 s; the server decides anyway (`cue_expired`).
      */
     fun cueLifeMs(expiresAt: Instant, now: Instant): Long {
-        val left = java.time.Duration.between(now, expiresAt).toMillis()
+        val left = millisBetween(now, expiresAt)
         return if (left <= 0) CUE_DEFAULT_MS else minOf(left, CUE_DEFAULT_MS)
     }
 

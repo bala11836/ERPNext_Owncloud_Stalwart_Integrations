@@ -1,9 +1,8 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.net.URI
 import java.net.URLEncoder
-import java.time.Instant
-import java.time.format.DateTimeParseException
 
 /*
  * Mail through the app's own small JMAP client (RFC 8620 core, RFC 8621 mail), phase 1: reading only. Free of Android
@@ -423,7 +422,7 @@ object Jmap {
     }
 
     private fun time(value: Any?): Instant = try {
-        Instant.parse(text(value))
+        parseInstant(text(value))
     } catch (e: DateTimeParseException) {
         throw Damaged()
     }

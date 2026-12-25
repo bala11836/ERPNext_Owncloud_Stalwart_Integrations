@@ -1,11 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
@@ -156,7 +152,7 @@ object MyHr {
     const val REJECTED = "Rejected"
 
     private val HALF = BigDecimal("0.5")
-    private val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+    private val MONTH: DateTimeFormatter = timeForm("MMMM yyyy")
 
     /** "1 day", "1.5 days", "0.5 days". */
     fun days(count: BigDecimal): String {
@@ -277,7 +273,7 @@ object MyHr {
     fun month(month: YearMonth, today: LocalDate, facts: HrFacts, unapprovedWaiting: Boolean = AppSettings.DEFAULTS.attendanceUnapprovedWaiting): MonthCount {
         val holidays = facts.holidays.orEmpty().map { it.date }.toSet()
         val leave = mine(facts).filter { it.state == LeaveState.APPROVED }
-        val entries = facts.checkIns.orEmpty().filter { YearMonth.from(it.date) == month && it.state.trim() != REJECTED }.groupBy { it.date }
+        val entries = facts.checkIns.orEmpty().filter { monthOf(it.date) == month && it.state.trim() != REJECTED }.groupBy { it.date }
         var tally = MonthCount()
         var day = month.atDay(1)
         while (!day.isAfter(month.atEndOfMonth()) && !day.isAfter(today)) {

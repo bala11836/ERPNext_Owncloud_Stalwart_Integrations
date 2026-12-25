@@ -1,8 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.temporal.ChronoUnit
+import com.example.erp.core.platform.*
 
 /*
  * Tasks: the work a person was given, and for supervisors and above their team's work (the owner's decision of
@@ -428,7 +426,7 @@ object Tasks {
     /** The actions that will work for this person now, as the server lists them in `can` (#169 `allowed_actions`). */
     fun allowed(who: TaskPerson, task: TeamTask, assignable: Set<String>): Set<TaskAction> = TaskAction.entries.filter { action ->
         if (action == TaskAction.ASSIGN) task.state.pending && assignable.any { mayAssignTo(who, task, it, assignable) }
-        else check(who, task, action, TaskInput(reason = "-", note = "-", hasFile = true, dueDate = LocalDate.of(1970, 1, 1))) == null // not LocalDate.EPOCH: Android's Java lacks it (crash on the Samsung, 30 Nov)
+        else check(who, task, action, TaskInput(reason = "-", note = "-", hasFile = true, dueDate = dateOf(1970, 1, 1))) == null // not LocalDate.EPOCH: Android's Java lacks it (crash on the Samsung, 30 Nov)
     }.toSet()
 
     /**
@@ -466,7 +464,7 @@ object Tasks {
 
     fun daysLate(task: TeamTask, today: LocalDate): Long {
         val due = task.dueDate ?: return 0
-        return if (task.state.pending && due.isBefore(today)) ChronoUnit.DAYS.between(due, today) else 0
+        return if (task.state.pending && due.isBefore(today)) daysBetween(due, today) else 0
     }
 
     fun dueSoon(task: TeamTask, today: LocalDate, soonDays: Long = SOON_DAYS): Boolean {
@@ -480,7 +478,7 @@ object Tasks {
 
     /** Overdue first (the latest first), then by due date (none last), then by name. */
     fun sorted(tasks: List<TeamTask>, today: LocalDate): List<TeamTask> =
-        tasks.sortedWith(compareByDescending<TeamTask> { daysLate(it, today) }.thenBy { it.dueDate ?: LocalDate.MAX }.thenBy { it.name })
+        tasks.sortedWith(compareByDescending<TeamTask> { daysLate(it, today) }.thenBy { it.dueDate ?: LAST_DATE }.thenBy { it.name })
 
     /** What this person's Tasks place shows, cut from everything the stand-in holds as the server's `mine` and `board` do. */
     fun lists(who: TaskPerson, tasks: List<TeamTask>, today: LocalDate): TaskLists {
@@ -585,8 +583,8 @@ object Tasks {
 
     /** The trail keeps dates as the server wrote them ("2026-12-03"); anything else is shown as it is, never hidden. */
     private fun dateWords(text: String): String = try {
-        Format.date(LocalDate.parse(text))
-    } catch (e: java.time.format.DateTimeParseException) {
+        Format.date(parseDate(text))
+    } catch (e: DateTimeParseException) {
         text
     }
 
@@ -823,7 +821,7 @@ object Tasks {
         read()
     } catch (e: Unreadable) {
         null
-    } catch (e: java.time.format.DateTimeParseException) {
+    } catch (e: DateTimeParseException) {
         null
     }
 
@@ -835,7 +833,7 @@ object Tasks {
 
     private fun texts(value: Any?): List<String> = (value as? List<*> ?: bad()).map { it as? String ?: bad() }
 
-    private fun day(value: Any?): LocalDate? = (value as? String)?.let(LocalDate::parse)
+    private fun day(value: Any?): LocalDate? = (value as? String)?.let(::parseDate)
 
     private fun tasks(value: Any?): List<TeamTask> = (value as? List<*> ?: bad()).map { task(it, trail = false) }
 
@@ -858,7 +856,7 @@ object Tasks {
             val by = s.text("by")?.takeIf { it.isNotEmpty() } ?: bad()
             keep(by, s.text("by_name"))
             TaskStep(
-                s.text("step") ?: bad(), by, LocalDateTime.parse((s.text("at") ?: bad()).replace(' ', 'T')),
+                s.text("step") ?: bad(), by, parseDateTime((s.text("at") ?: bad()).replace(' ', 'T')),
                 s.text("reason"), s.text("from_value"), s.text("to_value"),
             )
         }
@@ -892,7 +890,7 @@ object Tasks {
             can = (if (finished) emptyList() else texts(m["can"])).mapNotNull { wire -> TaskAction.entries.firstOrNull { it.wire == wire } }.toSet(),
             trailHidden = hidden,
             // `completed_on` is the server's date and time ("2026-12-08 14:03:22"): its day.
-            completedOn = if (finished) LocalDate.parse((m.text("completed_on") ?: bad()).take(10)) else null,
+            completedOn = if (finished) parseDate((m.text("completed_on") ?: bad()).take(10)) else null,
             names = names,
         )
     }

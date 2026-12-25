@@ -1,10 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
+import com.example.erp.core.platform.*
 import java.util.Locale
 
 /*
@@ -319,11 +315,9 @@ object DriveFiles {
         else -> null
     }?.takeIf { it >= 0 }
 
-    private val HTTP_DATE = DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.ENGLISH)
-
     /** Drive's time (`Sat, 05 Dec 2026 10:00:00 GMT`) on the phone's clock; null when it gave none or another form. */
-    fun modified(text: String?, zone: ZoneId = ZoneId.systemDefault()): LocalDateTime? = try {
-        text?.takeIf { it.isNotBlank() }?.let { ZonedDateTime.parse(it.trim(), HTTP_DATE).withZoneSameInstant(zone).toLocalDateTime() }
+    fun modified(text: String?, zone: ZoneId = systemZone()): LocalDateTime? = try {
+        text?.takeIf { it.isNotBlank() }?.let { parseHttpDate(it.trim(), zone) }
     } catch (e: DateTimeParseException) {
         null // Drive's time is only shown: a form it does not use is left out, never guessed
     }

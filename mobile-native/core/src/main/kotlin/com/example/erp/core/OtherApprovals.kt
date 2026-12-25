@@ -1,7 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDateTime
 
 /**
  * The other approvals in the Inbox (the owner's P118, API.md "Other approvals in the app", contract `301c914b7eed`):

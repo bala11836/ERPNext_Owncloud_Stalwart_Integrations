@@ -1,8 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDate
-import java.time.YearMonth
 
 /*
  * My HR against the real server, the reading part (asking for and cancelling leave, R1 and P145 of 13 December 2026,
@@ -282,14 +281,14 @@ object HrRead {
 
     /** M2: the months to look at: those with check-ins and this month, newest first. */
     fun months(entries: List<OwnEntry>, today: LocalDate): List<YearMonth> =
-        (entries.map { YearMonth.from(it.attendanceDate) } + YearMonth.from(today)).distinct().sortedDescending()
+        (entries.map { monthOf(it.attendanceDate) } + monthOf(today)).distinct().sortedDescending()
 
     /** M1: one month of [entries] (the whole `my_attendance` answer), newest day first. */
     fun month(entries: List<OwnEntry>, month: YearMonth): MonthView {
-        val days = entries.filter { YearMonth.from(it.attendanceDate) == month }.sortedByDescending { it.attendanceDate }
+        val days = entries.filter { monthOf(it.attendanceDate) == month }.sortedByDescending { it.attendanceDate }
         val tones = days.map { EntryState.of(it.state).tone }
         // The server stops at its limit: the oldest month it reached, and any before, may have more check-ins.
-        val oldest = entries.minOfOrNull { YearMonth.from(it.attendanceDate) }
+        val oldest = entries.minOfOrNull { monthOf(it.attendanceDate) }
         val partial = entries.size >= ATTENDANCE_MOST && oldest != null && !month.isAfter(oldest)
         return MonthView(
             month, days,

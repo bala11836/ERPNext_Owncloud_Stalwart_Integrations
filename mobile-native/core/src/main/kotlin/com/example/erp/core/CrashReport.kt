@@ -1,7 +1,6 @@
 package com.example.erp.core
 
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import com.example.erp.core.platform.*
 
 /*
  * Crash reports (P150; owner, 1 December 2026: sent only to our own server): `phone_app.api.report_crash`, for a
@@ -142,7 +141,7 @@ object CrashReport {
         Attendance.json(
             linkedMapOf<String, Any?>(
                 "report_id" to reportId, "kind" to kind, "app_version" to appVersion, "app_build" to appBuild,
-                "android_sdk" to androidSdk, "device" to device, "occurred_at" to at.truncatedTo(ChronoUnit.SECONDS).toString(),
+                "android_sdk" to androidSdk, "device" to device, "occurred_at" to at.cutToSeconds().toString(),
                 "screen" to screen(screen), "stack" to stack,
             ).filterValues { it != null },
         )

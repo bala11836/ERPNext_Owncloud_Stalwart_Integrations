@@ -1,8 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.security.SecureRandom
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 /*
@@ -119,7 +118,7 @@ class SlowDown(private val clock: () -> Long) {
             val ms = if (text.all { it in '0'..'9' }) {
                 if (text.length > 9) CAP_MS else text.toLong() * 1_000
             } else {
-                runCatching { ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() - wallNow }.getOrNull() ?: return null
+                runCatching { parseHttpDateMs(text) - wallNow }.getOrNull() ?: return null
             }
             return if (ms <= 0) null else minOf(ms, CAP_MS)
         }

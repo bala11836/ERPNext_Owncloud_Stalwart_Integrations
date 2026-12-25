@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * A signed decision (P217, S10; owner, 11 December 2026; API.md "a signed decision" in the refusals of every verify,
  * approve and pay): from the key phone's app every verify, approve and pay carries the header
@@ -128,9 +130,7 @@ object SignedDecision {
         java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     /** SD2: the phone's clock at [atMs], ISO 8601 with [zone]'s offset, to the second. */
-    fun signedAt(atMs: Long, zone: java.time.ZoneId): String = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
-        java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(atMs), zone).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
-    )
+    fun signedAt(atMs: Long, zone: ZoneId): String = isoWithOffset(atMs, zone)
 
     /** SD2: the signed document (base64url without padding of the JSON), the six fields in this order; no offset known: left out. */
     fun document(user: String, method: String, requestId: String, body: String, signedAt: String, clockOffsetS: Long?): String {
@@ -477,7 +477,7 @@ object SignedDecision {
     }
 
     /** SD19: whether the reminder may sound at [atMs]. */
-    fun daytime(atMs: Long, zone: java.time.ZoneId): Boolean = java.time.Instant.ofEpochMilli(atMs).atZone(zone).hour in REMIND_FROM_HOUR until REMIND_TO_HOUR
+    fun daytime(atMs: Long, zone: ZoneId): Boolean = instantOf(atMs).atZone(zone).hour in REMIND_FROM_HOUR until REMIND_TO_HOUR
 
     /**
      * SD19: a reminder comes at the earliest this long after it is planned (the person leaving the app plans it, and is
@@ -492,10 +492,10 @@ object SignedDecision {
      * SD19: when the window ending at [end] is reminded of: [REMIND_BEFORE_MS] before it; where that is at night, at
      * [REMIND_EVENING_HOUR] the evening before.
      */
-    private fun remindAt(end: Long, zone: java.time.ZoneId): Long {
+    private fun remindAt(end: Long, zone: ZoneId): Long {
         val at = end - REMIND_BEFORE_MS
         if (daytime(at, zone)) return at
-        val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
+        val local = instantOf(at).atZone(zone)
         val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate().minusDays(1) else local.toLocalDate()
         return day.atTime(REMIND_EVENING_HOUR, 0).atZone(zone).toInstant().toEpochMilli()
     }
@@ -505,11 +505,11 @@ object SignedDecision {
      * of ([reminded]). One already due (a window of 2 hours or less, one kept late in the evening) comes
      * [REMIND_QUIET_MS] from now, never as the person leaves; at night at 07:00. None when its window has ended by then.
      */
-    fun nextReminder(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId): Long? =
+    fun nextReminder(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: ZoneId): Long? =
         notReminded(ends, reminded, nowMs).mapNotNull { end ->
             val at = maxOf(remindAt(end, zone), nowMs + REMIND_QUIET_MS)
             if (daytime(at, zone)) return@mapNotNull at.takeIf { it < end }
-            val local = java.time.Instant.ofEpochMilli(at).atZone(zone)
+            val local = instantOf(at).atZone(zone)
             val day = if (local.hour < REMIND_FROM_HOUR) local.toLocalDate() else local.toLocalDate().plusDays(1)
             day.atTime(REMIND_FROM_HOUR, 0).atZone(zone).toInstant().toEpochMilli().takeIf { it < end }
         }.minOrNull()
@@ -523,7 +523,7 @@ object SignedDecision {
      * ([reminded]) left out. [late]: the job of a window's own reminder ran; it counts as the first one's also when the
      * phone's clock was set back since and says none is due yet, so that window never gets a second.
      */
-    fun remindedNow(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: java.time.ZoneId, late: Boolean = false): List<Long> {
+    fun remindedNow(ends: List<Long>, reminded: List<Long>, nowMs: Long, zone: ZoneId, late: Boolean = false): List<Long> {
         val left = notReminded(ends, reminded, nowMs)
         return left.filter { remindAt(it, zone) <= nowMs }.ifEmpty { if (late) listOfNotNull(left.minOrNull()) else emptyList() }
     }

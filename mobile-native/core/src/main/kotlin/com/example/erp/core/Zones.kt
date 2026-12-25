@@ -1,7 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDateTime
 
 /*
  * Site zones on the phone (P215, our server PR S8, API.md "Site zones"; b86). A site may have several zones, each a
@@ -104,7 +104,7 @@ data class SiteZones(val site: String, val zones: List<Zone>, val settings: Zone
  * the question, the signature and what is sent. Its own first line on the key (`Purpose.DRAWN_ZONE_APPROVE`,
  * `BOUNDARY_APPROVE`) makes it an approval; the server checks every field and the time again.
  */
-data class ZoneApproval(private val name: String, private val why: String, private val atMs: Long, private val zone: java.time.ZoneId, private val clockOffsetS: Long?) {
+data class ZoneApproval(private val name: String, private val why: String, private val atMs: Long, private val zone: ZoneId, private val clockOffsetS: Long?) {
     val label: String = Zones.label(name)
     val reason: String = why.trim()
 
@@ -114,7 +114,7 @@ data class ZoneApproval(private val name: String, private val why: String, priva
 
     /** The question at the fingerprint: the name, the site, the area, that it approves, the time, the whole reason last. */
     fun question(siteLabel: String, areaM2: Double): String {
-        val at = java.time.Instant.ofEpochMilli(atMs).atZone(zone).toLocalDateTime()
+        val at = dateTimeOf(atMs, zone)
         return "Zone \"$label\" at $siteLabel\nArea: ${FenceShape.areaWords(areaM2)}\nYou approve it now.\nTime: ${Format.date(at.toLocalDate())}, ${Format.time(at)}\nWhy: $reason"
     }
 }

@@ -1,8 +1,6 @@
 package com.example.erp.core
 
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
+import com.example.erp.core.platform.*
 import kotlin.math.sqrt
 
 /*
@@ -316,7 +314,7 @@ object TeamOffline {
         if (mark.score != null && !(mark.score.isFinite() && mark.score in -1.0..1.0)) return null
         if (mark.live != null && !(mark.live.isFinite() && mark.live in 0.0..1.0)) return null
         val points = mark.points?.takeIf { p -> p.size == 5 && p.all { it.first.isFinite() && it.second.isFinite() } }
-        val offset = Duration.between(deviceNow, serverNow).seconds
+        val offset = secondsBetween(deviceNow, serverNow)
         val session = mark.sessionAttempts.takeLast(FaceIdentify.MOST_ATTEMPTS)
         if (mark.handMark && (session.isEmpty() || session.any { it !in attemptTimes || !Requests.valid(it) })) return null
         val phone = when (mark.chosenBy) {

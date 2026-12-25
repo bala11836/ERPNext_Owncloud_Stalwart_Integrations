@@ -1,11 +1,6 @@
 package com.example.erp.core
 
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeParseException
+import com.example.erp.core.platform.*
 
 /*
  * Site entry and exit times for a missed check-in (P288; owner, 17 December 2026, "fence crossing is better. go!",
@@ -77,7 +72,7 @@ object FenceTimes {
 
     /** The server's "HH:MM" (or "HH:MM:SS"); null when it is not a time. */
     private fun time(text: String?): LocalTime? = try {
-        text?.trim()?.takeIf { it.isNotEmpty() }?.let(LocalTime::parse)
+        text?.trim()?.takeIf { it.isNotEmpty() }?.let(::parseTime)
     } catch (e: DateTimeParseException) {
         null
     }
@@ -128,9 +123,9 @@ object FenceTimes {
     fun event(plan: Plan, site: String, entered: Boolean, atMs: Long, zone: ZoneId, accuracyM: Float?, id: String, nowMs: Long, mock: Boolean = false): Event? {
         if (mock) return null
         val watched = plan.sites.firstOrNull { it.name == site } ?: return null
-        val serverTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs + plan.offsetS * 1000), zone)
+        val serverTime = dateTimeOf(atMs + plan.offsetS * 1000, zone)
         if (!inShift(serverTime, watched.shifts, plan.marginMinutes)) return null
-        val at = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(atMs).atZone(zone).truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+        val at = isoWithOffset(atMs, zone)
         val accuracy = accuracyM?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
         return Event(id, plan.user, site, entered, at, plan.offsetS, accuracy, nowMs)
     }

@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDateTime
+import com.example.erp.core.platform.*
 
 /**
  * Delegation: handing a decision to someone else (the developer's decisions of 28 November 2026).

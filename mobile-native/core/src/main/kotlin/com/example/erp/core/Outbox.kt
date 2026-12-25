@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * The outbox: every save that is safe to send later is kept on the phone, sealed in the safe, with exactly what it
  * sends, until the server has answered it (idempotency plan of 1 December 2026, section 3, rules I1 to I8; CLAUDE.md
@@ -315,8 +317,8 @@ object Outbox {
      * server refuses `offline_too_old` past capture + 24 h; a late save: `late_save_max_days`) says by when it must reach
      * the server, on the phone's clock.
      */
-    fun waitingWords(item: Pending, zone: java.time.ZoneId, now: java.time.LocalDateTime, offsetNowS: Long? = null): String {
-        val by = deadline(item, offsetNowS)?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), zone) }
+    fun waitingWords(item: Pending, zone: ZoneId, now: LocalDateTime, offsetNowS: Long? = null): String {
+        val by = deadline(item, offsetNowS)?.let { dateTimeOf(it, zone) }
         return "$WAITING: ${item.what}." + (by?.let { " Send by ${Format.dateTime(it, now)}." } ?: "")
     }
 
@@ -430,10 +432,8 @@ object Outbox {
      * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made
      * it, on the phone's clock with its zone, and the server's clock minus the phone's at the last start answer.
      */
-    fun lateFields(madeAtMs: Long, zone: java.time.ZoneId, clockOffsetS: Long): Map<String, String> = mapOf(
-        "made_at" to java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
-            java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(madeAtMs), zone).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
-        ),
+    fun lateFields(madeAtMs: Long, zone: ZoneId, clockOffsetS: Long): Map<String, String> = mapOf(
+        "made_at" to isoWithOffset(madeAtMs, zone),
         "clock_offset_s" to clockOffsetS.toString(),
     )
 
@@ -522,7 +522,7 @@ object Outbox {
     fun lostWaitingWords(method: String, online: Boolean): String = "${ownWord(method)} waiting${if (online) "" else " for signal"}. It will send by itself."
 
     /** OB13: the same page once the outbox sent it, with the time the person made it. */
-    fun lostSentWords(method: String, madeAt: java.time.LocalDateTime): String = "${ownWord(method)} sent (made at ${Format.time(madeAt)})."
+    fun lostSentWords(method: String, madeAt: LocalDateTime): String = "${ownWord(method)} sent (made at ${Format.time(madeAt)})."
 
     private fun ownWord(method: String) = if (method == Attendance.CHECK_OUT) "Check-out" else "Check-in"
 
@@ -595,7 +595,7 @@ object Outbox {
     }
 
     /** I7: the document of an own check-in or check-out: the site and the day it counts for. */
-    fun ownDoc(site: String, day: java.time.LocalDate): String = "own|$site|$day"
+    fun ownDoc(site: String, day: LocalDate): String = "own|$site|$day"
 
     /** I7: the document of a leave request: a new one by its request ID, an existing one by its name. */
     fun leaveDoc(name: String): String = "leave|$name"

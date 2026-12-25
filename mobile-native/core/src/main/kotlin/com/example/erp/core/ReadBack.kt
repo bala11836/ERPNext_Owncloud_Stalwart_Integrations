@@ -1,9 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 
 /**
  * Read-back: after a save, the app reads the record again and compares it field by field with what it sent.
@@ -16,9 +14,9 @@ object ReadBack {
     /** One field that came back different. [sent] and [stored] are values: for test builds only. */
     data class Difference(val field: String, val sent: String?, val stored: String?, val why: String)
 
-    private val SERVER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    private val SERVER_TIME: DateTimeFormatter = timeForm("yyyy-MM-dd HH:mm:ss")
 
-    private fun time(text: String): LocalDateTime = LocalDateTime.parse(text.trim().substringBefore('.'), SERVER_TIME)
+    private fun time(text: String): LocalDateTime = parseDateTime(text.trim().substringBefore('.'), SERVER_TIME)
 
     private fun same(kind: Kind, sent: String, stored: String): Boolean = when (kind) {
         Kind.TEXT -> sent == stored
@@ -55,7 +53,7 @@ object ReadBack {
 
     private fun explain(kind: Kind, sent: String, stored: String): String {
         if (kind == Kind.DATETIME) {
-            val minutes = ChronoUnit.MINUTES.between(time(sent), time(stored))
+            val minutes = minutesBetween(time(sent), time(stored))
             // Whole and half hours are how time zones differ; this is the usual cause.
             if (minutes != 0L && minutes % 30 == 0L) return "time shifted by ${minutes / 60.0} hours: a time zone fault"
         }

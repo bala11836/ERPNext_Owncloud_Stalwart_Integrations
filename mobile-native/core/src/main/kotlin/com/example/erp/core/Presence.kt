@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.time.LocalDate
+import com.example.erp.core.platform.*
 
 /*
  * Presence incidents (P172/P173; the owner, 2 December 2026; API.md "Device and presence security"): a person away today

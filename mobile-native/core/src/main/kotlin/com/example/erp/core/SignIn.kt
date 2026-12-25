@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -744,8 +745,8 @@ object SignIn {
 
     /** S34: `bootstrap`'s `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when unreadable or implausible. */
     fun serverTimeMs(serverNowUtc: String?): Long? = try {
-        serverNowUtc?.let { java.time.OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() }?.takeIf { it in EARLIEST_MS..LATEST_MS }
-    } catch (e: java.time.format.DateTimeParseException) {
+        serverNowUtc?.let { parseOffsetTimeMs(it.trim()) }?.takeIf { it in EARLIEST_MS..LATEST_MS }
+    } catch (e: DateTimeParseException) {
         null
     } catch (e: ArithmeticException) {
         null // a time too far out for milliseconds

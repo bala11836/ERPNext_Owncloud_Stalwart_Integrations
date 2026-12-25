@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
@@ -274,7 +275,7 @@ object DrawnFence {
         val sha256: String,
         val credit: String,
         /** M2: "Photo from 30-Nov-26" (`scene_date`, else `made_at`); null when the server sends no date. */
-        val photoDay: java.time.LocalDate? = null,
+        val photoDay: LocalDate? = null,
     )
 
     /** F17: the read's `map` (the nested object); null: not ready, or anything missing or damaged. */

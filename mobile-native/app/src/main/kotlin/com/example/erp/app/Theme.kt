@@ -27,7 +27,7 @@ import com.example.erp.core.Palettes
 
 private val LocalPalette = staticCompositionLocalOf { Palettes.LIGHT }
 
-private val Long.color: Color get() = Color(0xFF000000L or this)
+internal val Long.color: Color get() = Color(0xFF000000L or this)
 
 /**
  * The colours of the look in use. Screens name a colour only by its job, so they follow the phone's day or night

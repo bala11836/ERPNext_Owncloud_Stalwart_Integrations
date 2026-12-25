@@ -8,13 +8,13 @@ SOPs: [app key and re-key](../../sop/app-key-enrolment-and-rekey.md),
 ## What it does for a person
 
 They ask for access, prove their mobile number and see their figures on the first page. If the app fails, a report reaches us
-without their help.
+without their help; a test version also sends one when a red error sentence shows.
 
 ## Entry files
 
 `phone_app/signup.py` with `phone_app/signup_rules.py` and `phone_app/signup_authentik.py`, `phone_app/mobile_signup.py`
 (the calls), `phone_app/number_check.py`, `phone_app/vendor_check.py`, `phone_app/cockpit.py`, `phone_app/home.py`,
-`phone_app/crash.py`, `phone_app/test_reports.py`; in the app `SignUp.kt`, `NumberCheckScreen.kt`, `CockpitCards.kt`,
+`phone_app/crash.py`, `phone_app/test_reports.py` with `phone_app/test_report_rules.py`; in the app `SignUp.kt`, `NumberCheckScreen.kt`, `CockpitCards.kt`,
 `Crashes.kt`, `PhoneReports.kt`.
 
 ## Server functions
@@ -42,6 +42,8 @@ Anyone may ask for access; the project manager confirms, the admin approves. A r
 - The figures are ERPNext's own cards, read as the person (1 December 2026).
 - A number check proves control of the number, nothing more (P184).
 - Crash reports hold no personal data and stay on our server (P150); reports from phones are read only by their reader (P331).
+- A report a test version sends by itself at an error (kind `error`) is kept and counted apart from all others, gives its place
+  first when the store is full, and has no picture where pay may show (P388).
 
 ## Tests
 
@@ -53,4 +55,6 @@ Anyone may ask for access; the project manager confirms, the admin approves. A r
 
 - **`mobile_signup.py`:** a person without a key has no other way in; its calls are part of the contract.
 - **`signup_authentik.py`:** presence, re-key and the kill switch use the same client of the sign-in service.
+- **A new kind of report:** the server first, then the app. A server that does not know the kind refuses it for good, and the phone
+  deletes the report.
 - **`home.py`:** one answer for several places of the app; a slow part delays the first page.

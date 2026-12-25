@@ -47,7 +47,8 @@ flowchart LR
 2. **The business system is the only source.** The phone keeps sealed copies for reading and unsent work, nothing else
    ([phone app](../guides/phone-app.md)).
 3. **Every save carries a request ID and happens once** (P103, P157): [work kept offline](offline-work.md).
-4. **Decisions are made on the key phone** (P172, P217): [approvals and alerts](approvals-and-alerts.md).
+4. **Decisions are made on the key phone** (P172, P217): [approvals and alerts](approvals-and-alerts.md). An admin change that
+   names no document counts only within its first minutes; the app then asks what became of it and never sends it again.
 5. **Files live in Drive; chat, mail and records keep links** (P181): [files and links](../guides/files-and-links.md).
 
 ## The pages
@@ -60,6 +61,7 @@ flowchart LR
 | [Work kept offline](offline-work.md) | The outbox, sending while locked, copies for reading |
 | [Sites, zones and maps](sites-zones-maps.md) | Fences, walked and drawn zones, the site map, entry and exit times |
 | [A new module or feature](NEW-MODULE-CHECKLIST.md) | The steps, and the files that must change together |
+| [Which document holds](DOCUMENTS.md) | Every set of documents of this repository, and whether it is current, superseded or a dated record |
 
 ## Every module
 
@@ -84,11 +86,11 @@ These run on the servers or in the office and have only their guide:
 
 | Module | Guide |
 |:--|:--|
-| `erp-addon-shell` | joins our server modules into one app (`erpnext_drive_integrations/hooks.py`); [building and deploying](../guides/operations-build-and-deploy.md) |
+| `erp-addon-shell` | joins our server modules into one app (`erpnext_drive_integrations/hooks.py`) and, after every install and migrate, fills the empty boxes of the settings pages (`settings_fill.py`; [phone app settings](../sop/phone-app-settings.md)); [building and deploying](../guides/operations-build-and-deploy.md) |
 | `deployment`, `branding` | [building and deploying](../guides/operations-build-and-deploy.md), [branding and client identity](../guides/operations-branding-and-client-identity.md) |
 | `test-refresh` | [the test site](../guides/operations-test-site.md) |
 | `backup` | [backups and recovery](../guides/operations-backups-and-recovery.md) |
-| `monitoring` | [monitoring and alerts](../guides/operations-monitoring-and-alerts.md) |
+| `monitoring` | [monitoring and alerts](../guides/operations-monitoring-and-alerts.md); the watch over the phone alerts belongs to [`mobile-push`](modules/mobile-push.md) |
 | `admin-board` | [the Admin board](../guides/admin-board.md) |
 | `scanner` | [virus scanning](../guides/virus-scanning.md) |
 | `dms`, `document-worker` | [documents](../guides/documents-dms.md) |
@@ -109,8 +111,8 @@ These run on the servers or in the office and have only their guide:
 | `erpnext_drive_integrations/<module>` | Our server code, one folder per module; rules without Frappe are in files named `*rules.py` |
 | `integrations/<service>` | What we configure or patch in the other services |
 | `deployment` | Images, stacks, proxy routes ([building and deploying](../guides/operations-build-and-deploy.md)) |
-| `modules.json` | Every file's module, and which module may use which (`tests/test_module_manifest.py` holds it) |
+| `modules.json` | Every file's module, and which module may use which. `tests/test_module_manifest.py` holds it, with the list of the borders that are crossed all the same, each with its reason |
 
 The app's calls and what each takes and answers are in `erpnext_drive_integrations/custom_hr/API.md`. For "which call
-reaches which function and record", make the map of the code on your own computer (`tools/build_code_atlas.py`;
-[guide, section 5](../guides/operations-build-and-deploy.md)).
+reaches which function and record", make the map of the code on your own computer (`tools/build_code_atlas.py`, which writes to
+`.build/code-atlas/`; [guide, section 5](../guides/operations-build-and-deploy.md)). Make it again after every merge into `main`.

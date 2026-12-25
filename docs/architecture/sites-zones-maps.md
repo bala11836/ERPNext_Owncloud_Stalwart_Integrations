@@ -52,6 +52,8 @@ manager or the admin, set per site. The site's people read its map.
 - A zone is never in use without its approval, and a drawn zone counts once it is confirmed on site, unless the site's
   setting says otherwise (P298).
 - A corner nobody can reach is computed by the server from the spot, the distance and the direction, and marked so (P302).
+- Setting a site up is an admin change that is taken only within its first minutes. While one is without an answer, only the page
+  it belongs to waits: that site's, or "Set up a new site" (22 December 2026).
 - Entry and exit times are only "in" and "out" of the person's own check-in sites, in their shift, never a track (P288).
 
 ## Tests
@@ -66,5 +68,6 @@ manager or the admin, set per site. The site's people read its map.
 - **`validate_location` or a margin:** every own check-in and team mark at every site is judged by it.
 - **The signed text of a walk or a drawing:** `site_boundary.py` and `BoundaryWalk.kt` or `DrawnFence.kt` change together.
 - **The map's file format:** the maker, the server's upload check and the app's map library all read it.
-- **`Field Site`:** attendance, teams, chat rooms, photos and tasks hang on it.
+- **`Field Site`:** attendance, teams, chat rooms, photos and tasks hang on it, and the load test makes its made-up sites from it
+  (`custom_hr/load_test.py`, with a made-up map from `custom_hr/load_test_map.py`).
 - **A site without zones** keeps its point and radius; a change must leave that case as it is.

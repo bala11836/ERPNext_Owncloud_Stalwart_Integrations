@@ -51,8 +51,9 @@ discussion that led to a decision is not repeated here.
 - **Our proposal, the second part (24 December 2026; not yet agreed by the owner): the borders between the modules.** No new package.
   - `tests/test_module_manifest.py` reads every import and every dotted name in a string, a hook or a job for example. What
     one module uses of another must be covered by `depends_on` in `modules.json`, directly or through a declared dependency:
-    whoever takes a module over takes those with it. The crossings of today stand in one list in the test, each with its
-    files and its reason; `depends_on` was not changed for them. A new crossing fails, and so does a line that is no longer true.
+    whoever takes a module over takes those with it. The crossings stand in one list in the test (`CROSSED`), each with its
+    files and its reason; `depends_on` was not changed for them. One that is not in the list fails, and so does a line that is no
+    longer true. A pull request that needs a new crossing adds its line and the reason.
   - `tests/test_mobile_native.py`: the app's rules module (`core`) names no Android plugin and no library but its test
     library, so the compiler keeps refusing Android there.
   - `tests/test_mobile_contract.py`: the server's contract fingerprint stands in every contract list of the app. A list
@@ -60,7 +61,8 @@ discussion that led to a decision is not repeated here.
 - **Our proposal, the third part (24 December 2026; not yet agreed by the owner): pages that say where things are.** `docs/architecture`:
   an index with one overview, one page each for sign-in and keys, attendance and face, approvals and alerts, work kept
   offline, and sites, zones and maps, short pages for the other modules of the app and its server side (`modules/`), one
-  line with the guide for the rest, and a checklist for a new module. They link to the guides and do not repeat them;
+  line with the guide for the rest, a checklist for a new module, and a list that says for every set of documents whether it
+  is current, superseded or a dated record (`DOCUMENTS.md`). They link to the guides and do not repeat them;
   where a page and a guide disagree, the guide holds. `tests/test_module_manifest.py` checks that the links, files,
   functions and records a page names exist.
 - **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`, `tests/test_module_manifest.py`,

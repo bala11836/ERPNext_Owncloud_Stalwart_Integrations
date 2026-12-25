@@ -37,6 +37,7 @@ Only the staff on a room's member list; the front desk assigns what has no depar
 - The outsider sees the department's name; inside, the sender is shown (P178).
 - The log keeps edits and deletions (P178).
 - It loads only where `cloud_features` switches it on.
+- A number of the settings that was never saved counts as its default, a saved 0 as 0 (24 December 2026).
 
 ## Tests
 

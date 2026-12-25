@@ -44,6 +44,9 @@ The same for everyone. The phone's own check is not the last one: the server che
 - One request ID per save, kept through every retry; the server carries it out once and repeats its first answer (P103, P157).
 - A person is never asked to send again what the phone can send itself (P216).
 - An answer that is lost is not a refusal: the item stays until the server says what became of it (P319).
+- The exception to both: an admin change that names no document is refused by the server after its first minutes. The app then
+  asks what became of it, never sends it again, and never promises that it sends itself (22 December 2026).
+- Every send of such a change is noted on the phone before it goes; one that cannot be noted is not sent.
 - A late save carries the time it was made and has an age limit set by the admin (OUT-1).
 - The send-only token takes only the calls in its list, and never verifies, approves or pays (BG-1b, BG-S4).
 - A late save is signed by the phone's key when it is made (BG-S6).
@@ -54,7 +57,7 @@ The same for everyone. The phone's own check is not the last one: the server che
 
 `tests/test_request_ids.py`, `tests/test_late_saves.py`, `tests/test_send_token.py`, `tests/portal/test_native_app.py`
 (the proxy's route has exactly the token's calls); in the app `OutboxTest.kt`, `OutboxStoreTest.kt`,
-`BackgroundSendTest.kt`, `SendJobTest.kt`, `SendSafeTest.kt`, `SaverTest.kt`, `OfflineCopiesTest.kt`,
+`KeptWorkTest.kt`, `LateChangesTest.kt`, `BackgroundSendTest.kt`, `SendJobTest.kt`, `SendSafeTest.kt`, `SaverTest.kt`, `OfflineCopiesTest.kt`,
 `KeptCopiesTest.kt`, `HeartbeatTest.kt`.
 
 ## What breaks if you change it
@@ -62,6 +65,8 @@ The same for everyone. The phone's own check is not the last one: the server che
 - **A new save in the app** needs its row in the table in `Outbox.kt`, or nobody decided what happens without signal.
 - **A new call for the locked phone** needs `CALLS`, the proxy's route `cloud-native-send-token` in
   `deployment/config/proxy/cloud-native-clients.yaml` and the app's own list, together.
-- **The way an item is stored:** installed phones hold items in the old form; the new version must read them.
+- **The way an item is stored:** installed phones hold items in the old form; the new version must read them
+  (`KeptWorkTest.kt` reads items kept by earlier versions).
 - **A server function's meaning for the same fields:** work made days ago under the old meaning still arrives.
-- **The answer's codes:** the app decides by them whether to send again, ask, or show the refusal.
+- **The answer's codes:** the app decides by them whether to send again, ask, or show the refusal. A phone's clock that is ahead
+  has the code of a late signature with the reason `clock_ahead`; the app looks at the reason first (P372).

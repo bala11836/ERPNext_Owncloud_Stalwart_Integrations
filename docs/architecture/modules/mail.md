@@ -6,7 +6,8 @@ README: `integrations/mail/README.md`.
 
 ## What it does for a person
 
-They read and send the company's mail in the Desk and in the phone app, for the mailboxes they were given.
+They read and send the company's mail in the Desk and in the phone app, for the mailboxes they were given. In the app, Mail is in
+test builds and the phone test's release; a production release does not show it yet (P387).
 
 ## Entry files
 

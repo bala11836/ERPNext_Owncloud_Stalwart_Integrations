@@ -38,6 +38,8 @@ Each person reads only their own. The admin sets the times.
 - A thing that was decided closes its records and takes its alerts away (P108).
 - A lost send job is found and queued again; a decision or work is mailed only when the phone was not reached (P299).
 - A document under a workflow moves only through its workflow, by every route of the Desk (P118).
+- A notice about something only the phone app can open (`APP_ONLY` in `notifications/rules.py`) carries no link, in the Inbox
+  and in the mail (P24).
 
 ## Tests
 
@@ -45,6 +47,8 @@ Each person reads only their own. The admin sets the times.
 
 ## What breaks if you change it
 
+- **A reason's word** (`DAY_CANCELLED` for example): attendance writes it, the Inbox lets the notice through by it, and installed
+  apps open the right page by it.
 - **`events.py`:** it runs on every saved document of every type, so an error or a slow step is felt everywhere.
 - **`entry_points.py`** stands in front of the framework's own save and submit calls; after an upgrade each is compared
   ([upgrade checklist](../../sop/upgrade-checklist.md)).

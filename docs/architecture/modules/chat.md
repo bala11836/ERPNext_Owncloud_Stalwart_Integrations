@@ -5,7 +5,8 @@ Guide: [chat](../../guides/chat.md). SOPs: [spaces and rooms](../../sop/chat-spa
 
 ## What it does for a person
 
-They talk with their site and department, in the phone app and in the Desk, with the sign-in they already have.
+They talk with their site and department, in the phone app and in the Desk, with the sign-in they already have. In the app, Chat
+is in test builds and the phone test's release; a production release does not show it yet (P387).
 
 ## Entry files
 

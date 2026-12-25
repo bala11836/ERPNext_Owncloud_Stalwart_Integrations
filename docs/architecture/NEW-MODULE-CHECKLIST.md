@@ -9,8 +9,9 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
 - [ ] ERPNext, Frappe HR or a module of ours does not do it already.
 - [ ] It has a home: a module of `modules.json`, or a new entry there with its paths, tests, README (the sections
       `tests/test_module_manifest.py` asks for) and `depends_on`.
-- [ ] What it uses of other modules is covered by `depends_on`. The list of crossings in that test is for what was there
-      before, not for new ones.
+- [ ] What it uses of other modules is covered by `depends_on`. Where that cannot be (it would make a circle, or a module
+      would drag in much more than it needs), the crossing gets its line in `CROSSED` in that test: from, to, the file and a
+      plain reason. Listed with a reason, never hidden.
 
 ## 2. A switch
 
@@ -19,6 +20,8 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
       into `_OFF_UNLESS_ON`.
 - [ ] A choice of the admin is a setting with a default and limits checked on save (`custom_hr/app_settings.py` for the
       phone app), never a number in the code.
+- [ ] A new settings page is in `PAGES` in `settings_fill.py`, or named there with the reason why not, so that an update never
+      leaves its boxes empty (`tests/test_settings_fill.py`).
 - [ ] Switched off, it is gone cleanly: no menu entry, and its calls answer that it is not available.
 
 ## 3. Who may use it
@@ -34,7 +37,8 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
 - [ ] Writing functions take POST only and a `request_id`, and run through `request_log.once` (P157).
 - [ ] An open function (no sign-in) has a rate limit and its exact path in the proxy's route file.
 - [ ] A refusal has a code; the app decides by the code, the person reads the sentence.
-- [ ] A message to a person goes through `notifications.service.notify`.
+- [ ] A message to a person goes through `notifications.service.notify`. If only the phone app can open what it is about, its
+      reason is in `APP_ONLY` in `notifications/rules.py`, so that no link leads to a refusal.
 - [ ] `custom_hr/API.md` says what the call takes and answers.
 - [ ] A function the app does not name has its line in `tests/endpoint_classes.txt`.
 
@@ -49,6 +53,11 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
 - [ ] Rules and their tests in `mobile-native/core`, without Android; then the client (`Server*.kt`); then the screen.
 - [ ] The screen shows by the start answer (`Access.kt`), never by a role name guessed on the phone.
 - [ ] Every new save has its row in `Outbox.kt`: kept, never kept, or asked about.
+- [ ] A new signed call is in `SignedDecision.kt`, with a line in `ClockAheadPagesTest.kt` (a phone's clock that is ahead is said
+      in the server's words, P372). If it names no document, it is also in `NO_LATE` there and in the "No late resend" list of
+      `custom_hr/API.md` (`tests/test_decision_windows.py` compares them).
+- [ ] A page that shows pay or a person's amounts carries `NoErrorPicture` (`Parts.kt`), so that the report a test version sends
+      by itself has no picture there (P388).
 - [ ] Sent while locked: only if it may be, and then in all the places [work kept offline](offline-work.md) names.
 - [ ] Anything new kept on the phone is sealed and is in the list at `Account.wipe`.
 - [ ] A new library or model file: licence and source first, then `docs/open-source.json` and the app's licence page.

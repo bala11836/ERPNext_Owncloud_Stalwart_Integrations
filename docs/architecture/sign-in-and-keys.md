@@ -73,4 +73,5 @@ Everyone signs in the same way. The project manager confirms who a new person is
   a way for what is already stored loses it.
 - **The signed text of a key's use:** decisions, late saves and zones are refused until both sides agree again.
 - **Something new kept on the phone** belongs in the list at `Account.wipe`, in the same pull request.
-- Chat and Mail have their own sign-in and session (`ChatLink.kt`, `MailLink.kt`).
+- Chat and Mail have their own sign-in and session (`ChatLink.kt`, `MailLink.kt`), and are only in test builds and the phone
+  test's release (P387).

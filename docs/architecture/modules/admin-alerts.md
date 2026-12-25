@@ -13,7 +13,8 @@ The admin sees every problem of every server and module in one list, once each, 
 
 ## Server functions
 
-`admin_alerts.api.report`: one check's result, from a server with its own token. Our own modules raise theirs in the same file.
+`admin_alerts.api.report`: one check's result, from a server with its own token. Our own modules raise theirs through
+`admin_alerts.api.upsert`; the phone alert watch asks there for its mail at once, past the mail queue (P351).
 
 ## Records
 
@@ -40,5 +41,7 @@ The files in `tests/admin_alerts`, `tests/test_send_alert.py`.
 ## What breaks if you change it
 
 - **An alert's key:** the open record is never closed and a second one appears.
+- **`upsert`'s answer with `mail_now`:** the phone alert watch reads there which mail it was, and tries again when that one did
+  not go out.
 - **`report`'s fields:** the sender is installed on every server; old senders must still be understood.
 - **The module itself:** attendance, alerts, phones, onboarding and the private network report their trouble here.

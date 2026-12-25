@@ -156,7 +156,6 @@ sealed interface Settled {
 object Outbox {
     private const val HR = "erpnext_drive_integrations.custom_hr.api."
     private const val FACE = "erpnext_drive_integrations.custom_hr.face_api."
-    private const val PHONE = "erpnext_drive_integrations.phone_app.api."
 
     /** An offline own check-in or check-out: the server takes its corrected time only within the last day (API.md "A time"). */
     const val ONE_DAY_MS = 86_400_000L
@@ -244,7 +243,7 @@ object Outbox {
         Route("C46", Tasks.ACT, "move_due", SendClass.NEVER, false, "moves someone's due date"),
         Route("C47", "erpnext_drive_integrations.team_tasks.inbox.read", null, SendClass.NEVER, false, "a mark that something was read: read again online, nothing to keep"),
         Route("C48", SignIn.FORGET_PHONE, null, SendClass.NEVER, false, "at sign-out, best effort; the phone is wiped"),
-        Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
+        Route("C49", Heartbeat.CALL, null, SendClass.NEVER, false, "says the phone is here now"),
         Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
         Route("C56", ApprovalDocument.AMEND, null, SendClass.NEVER, false, "a corrected copy of a cancelled document (P238), signed like a decision: never queued as a save; a signed one whose answer was lost is kept with its signature and sent again by itself for up to 24 h with the same request ID and header (SD6; the server does it once per request ID)"),
         Route("C51", MyHr.APPLY, null, SendClass.QUEUE, true, "a late save (P237 with P145, contract b0a2a89e096e): the person's own leave request once by its `request_id`, `made_at` and `clock_offset_s` inside `payload`; Frappe HR's own refusals told in its words"),

@@ -262,7 +262,11 @@ class ServerApprovalsTest {
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 
-    private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    /** Waited for first, as in [tap]: on a busy machine the page is still being drawn. */
+    private fun shown(text: String) {
+        until("$text, to read") { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    }
 
     /** [text] in Inbox's list just after a decision: the list is read again beside it, and its new rows push [text] out of view between the scroll and the look; so both again until then. */
     private fun shownInListReadAgain(text: String) = until("$text, in view") { runCatching { shown(text) }.isSuccess }

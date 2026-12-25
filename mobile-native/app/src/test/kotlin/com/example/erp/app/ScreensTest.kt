@@ -630,6 +630,33 @@ class ScreensTest {
         assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
+    /** P395: the offered key: its account named, one button for it, and the page's own ways stay; without the offer nothing of it. */
+    @Test
+    fun theKeyOfALostAnswerIsOfferedByNameOnBothSignedOutPages() {
+        val asked = com.example.erp.core.SignupRecord("S".repeat(48), "042517", com.example.erp.core.SignupState.APPROVED, java.time.Instant.parse("2026-12-26T10:00:00Z"))
+        val none = WelcomeFacts(account = "", keyFor = "a@example.com", now = java.time.LocalDateTime.of(2026, 12, 25, 9, 0))
+        var facts by mutableStateOf(none)
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.RequestAccess)
+        var signIns = 0
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, { signIns++ }, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(front, facts, actions) } }
+        for ((page, own) in listOf(com.example.erp.core.Welcome.RequestAccess to "Request access", com.example.erp.core.Welcome.Asked(asked, "words") to "Check now")) {
+            front = page
+            facts = none
+            compose.waitForIdle()
+            absent("a@example.com")
+            absent("Sign in with fingerprint")
+            facts = none.copy(tryKey = true)
+            compose.waitForIdle()
+            shown("This phone made a key for a@example.com, but the app does not know if the login service took it. To try this key, tap Sign in with fingerprint.")
+            shown(own)
+            val before = signIns
+            compose.onNode(hasText("Sign in with fingerprint") and hasClickAction()).performScrollTo().performClick()
+            assertEquals("the person's tap", before + 1, signIns)
+        }
+    }
+
     /** P331: the reports' notice, word for word as the owner agreed on 22 Dec 2026; its second sentence (P336): docs/decisions.md, 23 Dec 2026; only the title differs between builds. */
     @Test
     fun theReportsNoticeSaysTheOwnersWordsAndHasOneButton() {

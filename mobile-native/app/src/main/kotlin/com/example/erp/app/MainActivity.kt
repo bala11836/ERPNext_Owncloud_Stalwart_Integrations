@@ -1153,6 +1153,7 @@ class MainActivity : FragmentActivity() {
                 gate = if (front == Welcome.Working || (front is Welcome.Stuck && front.retry)) GateView(startWaitFailed, Recover.online, (door as? Door.Stuck)?.noAnswer == true) else null,
                 faceLocked = desk.faceLocked,
                 photosWaiting = desk.photosWaiting,
+                tryKey = desk.tryKey,
             ),
             WelcomeActions(
                 requestAccess = { desk.startOver(keys) },

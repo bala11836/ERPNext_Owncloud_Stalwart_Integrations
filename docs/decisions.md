@@ -4,6 +4,36 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
+
+- **Decided:** agreed: owner, 25 December 2026 (#225, comment 8062644230: "Yes: P395"), points 1 to 4 of comment 8023865377,
+  with a security review of its own; the MD, 25 December 2026 (#225, 8062444766: "sign-up repair yes").
+- **Why:** on 24 December an invitation was started twice on a phone. The second start deleted the phone's unconfirmed key,
+  although the sign-in service had accepted it and only its answer was lost. The person could not go on without an admin.
+- **1. A new start keeps an unconfirmed key.** It is deleted only when the service asks for a new one (just before that one is
+  made), or says that it does not hold this one: at the sign-in it names other keys, or refuses this key by its own code.
+  This replaces the owner's earlier rule (b1b67a5) that a new start deletes the unfinished key.
+  The test that held the old rule, `aNewInvitationDeletesTheKeyOfTheUnfinishedAttempt`, is changed openly: it is now
+  `aNewInvitationDeletesTheOldKeyWhenTheServiceAsksForANewOne`, and `p395_aSecondStartKeepsTheKeyTheServiceMayHold` holds the new one.
+- **2. After "Invalid invite"** with an unconfirmed key on the phone, the app offers the sign-in with that key. The page names the
+  account. Nothing starts before the person taps "Sign in with fingerprint" and uses the finger. With an own request `status` is
+  asked as before, and the offer stands beside it. No offer after a refused or expired request, after a wipe, or while the phone
+  holds another person's data. The key counts as the person's own once a sign-in made with exactly this key succeeded.
+- **3. After a lost answer** to the key, the app reads the session's step again by itself (a GET, nothing sent), after 2, 5 and 10
+  seconds. It goes on when the service has finished, refuses, or waits for a step that was not sent yet. It never sends the
+  key or its second step twice by itself and makes no new key by itself: when the service still waits for one of them, the
+  person is told and taps Make my key, as before. A wipe or a lost key ends the reading.
+- **4. The app's own log** gets the class name of the connection error ("no answer: SocketTimeoutException"), never its message.
+- **Not changed:** the key stays in the phone's chip behind the fingerprint; one key at a time; the wipe of an earlier person's
+  data; an unconfirmed key signs no document; a refused key is deleted at once; "Ask again" and "Request access" give up a key
+  nobody confirmed ("Start again" on an open request asks `status` first).
+- **Left out:** the offer after the service's other refusal of an invitation (`APP_KEY_INVITATION_REFUSED`): the agreed text
+  names "Invalid invite" only. The key is kept there too.
+- **Where:** `mobile-native` `SignUp.kt` (`start`, `make`, `stopped`, `tryKey`), `KeyFlow.kt` (`readAgain`), `HttpTransport.kt`
+  (`hop`), `WelcomeScreen.kt` (`tryKeyWords`), the test builds' `InvitedKey.kt`; path tables in core `Signup.kt` (SU18, SU19) and
+  `AuthFlow.kt` (FL18, FL20); tests `SignUpTest` (`p395_*`), `ScreensTest`; guide `docs/guides/sign-in.md`, SOP
+  `docs/sop/onboarding-identity-and-biometrics.md`. No server change, no manual step. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

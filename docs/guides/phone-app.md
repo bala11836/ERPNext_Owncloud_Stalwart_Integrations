@@ -146,6 +146,13 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **A new role shows while the app is open** (owner and MD, 25 December 2026; P396): when a person's role, place in a site's
+  team or account changed, their phone is told, and the open app reads the start answer again. New pages appear at once and
+  one line says "Your access has changed. The app is up to date."; what is typed on the open page stays. A page they may no longer
+  use closes with a sentence. A fingerprint question, a face capture or a save on its way is finished first. If the alert is
+  lost, the app finds the change by one number that comes with a call it makes anyway: at the return to the front and at most
+  every 5 minutes. The alert and the number give nothing: only the start answer decides what is shown, and the server
+  checks every call, as before.
 - **The app asks for alerts by itself, once per install** (owner and MD, 24 December 2026; P382): on the first open after
   sign-in its own page says why and "Allow alerts" opens the phone's question; while approvals cannot ring on the phone,
   Cockpit shows everybody a line with the button that repairs it. Alerts come before the battery question.

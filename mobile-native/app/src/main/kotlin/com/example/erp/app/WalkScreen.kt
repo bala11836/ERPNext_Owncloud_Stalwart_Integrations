@@ -226,12 +226,16 @@ class ServerWalk(
      * The one way a drawn fence is sent (the Opus review of fd78b039, 1 and 2): its tracking ID is its `request_id`, so
      * the server's `X-Request-ID` check takes it; null while the recovery pass or the page is already sending one. Bound to
      * the sign-in as [sendDrawn]'s: after the erase (P370) nothing goes, also with the pair still held (`no_access`).
+     * It is still the page's own save, so it ends before the pages follow a changed access (P396, [OPEN_WORK]); a bound sender
+     * does not count by itself ([Account]).
      */
     fun proposeDrawn(args: Map<String, String?>): Reply? {
         if (!drawnSending.compareAndSet(false, true)) return null
+        OPEN_WORK.begin()
         try {
             return proposed(args, drawnWriter() ?: return Reply.Answer(401))
         } finally {
+            OPEN_WORK.end()
             drawnSending.set(false)
         }
     }

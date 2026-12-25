@@ -25,7 +25,9 @@ discussion that led to a decision is not repeated here.
   itself: when the service still waits for one of them, the person is told and taps Make my key, as before. A wipe or a lost
   key ends the reading. **The price is time:** each read may itself wait 60 seconds. With a silent service that is about 4
   minutes 20 seconds at worst (about 5 minutes 20 if the second step also goes out and is lost). The page then shows "Talking
-  to the login service…" and its main buttons are off.
+  to the login service…" and its main buttons are off. After the first minute a second line stands under it: "No answer yet.
+  The app keeps trying for a few minutes. Please keep it open." (agreed in wording with the owner's agent, 25 December 2026,
+  #225, 8066260730; for the owner).
 - **4. The app's own log** gets the class name of the connection error ("no answer: SocketTimeoutException"), never its message.
 - **The approver's page (agreed by the owner on 25 December 2026, relayed by his agent):** when an admin approves again although the person's phone already
   has its key, a later server answers `enrolled` and makes no new link. The app then says "This person's phone is set up

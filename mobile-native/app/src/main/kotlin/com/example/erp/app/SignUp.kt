@@ -212,6 +212,13 @@ class SignupDesk internal constructor(
     var busy by mutableStateOf<String?>(null)
         private set
 
+    /** P395: the app has waited [LONG_WAIT_MS] for an answer about the key it sent, and goes on by itself. */
+    private var longWait by mutableStateOf(false)
+    private val longWaits = Handler(Looper.getMainLooper())
+
+    /** [busy] as every page says it: with a second line once the wait for the key's answer is long ([STILL_TRYING]). */
+    val busyWords: String? get() = busy?.let { if (longWait) "$it\n$STILL_TRYING" else it }
+
     /** Why the last step did not work, in plain words. */
     var trouble by mutableStateOf<String?>(null)
 
@@ -802,6 +809,10 @@ class SignupDesk internal constructor(
         // P395: it reads again by itself only while it is the session in use and no wipe began.
         val at = wipes
         session.go = { flow === session && at == wipes && !Account.wipeDue(app) }
+        // The wait starts here: the line comes after its first minute, never for a step without a key on its way.
+        longWait = false
+        longWaits.removeCallbacksAndMessages(null)
+        longWaits.postDelayed({ longWait = flow === session && busy == WORKING && session.keySent }, LONG_WAIT_MS)
         later {
             val next = work(session)
             main { if (flow === session) handle(next, keys) else KeyFlow.note("answer-dropped") }
@@ -1078,6 +1089,10 @@ class SignupDesk internal constructor(
 
         const val SENDING = "Sending your request…"
         const val WORKING = "Talking to the login service…"
+
+        /** P395: under [WORKING] after the first minute of a wait for the key's answer. */
+        const val STILL_TRYING = "No answer yet. The app keeps trying for a few minutes. Please keep it open."
+        const val LONG_WAIT_MS = 60_000L
         const val LOST = "No answer came back, so the app cannot tell whether your request arrived. Tap Send again: it is the same request, so it is counted once."
         const val NO_CONNECTION = "No connection, so nothing was sent. Send it when you have signal."
         const val UNREADABLE = "The answer could not be read, so nothing was changed. Try again; if it stays, ask your admin."

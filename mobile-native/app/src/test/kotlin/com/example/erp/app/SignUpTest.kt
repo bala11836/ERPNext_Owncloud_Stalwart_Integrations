@@ -1231,6 +1231,47 @@ class SignUpTest {
         assertTrue(account.door is Door.In)
     }
 
+    /** Point 3: the second line comes after the first minute of the wait, not before, and goes with the wait. */
+    @Test
+    fun p395_afterTheFirstMinuteTheWaitSaysThatTheAppKeepsTrying() {
+        val long = "Talking to the login service…\nNo answer yet. The app keeps trying for a few minutes. Please keep it open."
+        val seen = mutableListOf<String?>()
+        atPause = { // each pause here: half a minute of waiting
+            later(29)
+            seen += desk.busyWords
+            later(1)
+            seen += desk.busyWords
+        }
+        promptFails = 1
+        approve()
+        assertEquals("29, 30, 59, 60, 89, 90 seconds", listOf(SignupDesk.WORKING, SignupDesk.WORKING, SignupDesk.WORKING, long, long, long), seen)
+        assertNull("gone with the wait", desk.busyWords)
+        assertEquals(KeyFlow.KEY_SENT_LOST, desk.trouble)
+        // The next wait starts its own minute: its answer is there at once.
+        seen.clear()
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+        later(120)
+        assertNull(desk.busyWords)
+    }
+
+    /** The line speaks of a key on its way: a long wait of the sign-in, or before a key was made, does not say it. */
+    @Test
+    fun p395_aLongWaitWithoutAKeyOnItsWayHasNoSecondLine() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        val slow = deferredDesk()
+        slow.signIn(keys)
+        later(61)
+        assertEquals(SignupDesk.WORKING, slow.busyWords)
+        jobs.clear()
+        SignupStore.forget(app)
+        val fresh = deferredDesk()
+        fresh.testInvitation(invite, keys)
+        later(61)
+        assertEquals(SignupDesk.WORKING, fresh.busyWords)
+        jobs.clear()
+    }
+
     /** Point 3: the key's own answer lost, but it arrived: the reading finds the next step, which was not sent yet. */
     @Test
     fun p395_aLostKeyAnswerGoesOnWithTheNextStep() {

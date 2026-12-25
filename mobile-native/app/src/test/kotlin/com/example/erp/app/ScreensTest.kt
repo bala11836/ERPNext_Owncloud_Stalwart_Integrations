@@ -664,6 +664,33 @@ class ScreensTest {
         absent("I had the app before")
     }
 
+    /** P395: the long wait's two lines, whole on every page that shows the wait, in each look. */
+    private fun theLongWaitIsReadable() {
+        val asked = com.example.erp.core.SignupRecord("S".repeat(48), "042517", com.example.erp.core.SignupState.APPROVED, java.time.Instant.parse("2026-12-26T10:00:00Z"))
+        val words = "Talking to the login service…\nNo answer yet. The app keeps trying for a few minutes. Please keep it open."
+        assertEquals(words, SignupDesk.WORKING + "\n" + SignupDesk.STILL_TRYING)
+        var palette by mutableStateOf(Palettes.LIGHT)
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.MakeAppKey)
+        val facts = WelcomeFacts(account = "", keyFor = "a@example.com", now = java.time.LocalDateTime.of(2026, 12, 25, 9, 0), busy = words)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(palette) { WelcomeScreen(front, facts, actions) } }
+        for (look in Palettes.all) for (page in listOf(com.example.erp.core.Welcome.MakeAppKey, com.example.erp.core.Welcome.RequestAccess, com.example.erp.core.Welcome.Asked(asked, "words"), com.example.erp.core.Welcome.NeedsSignIn())) {
+            palette = look
+            front = page
+            compose.waitForIdle()
+            compose.onNodeWithText(words).performScrollTo().assertIsDisplayed()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(words).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            assertFalse("${look.name}: cut", layouts.single().hasVisualOverflow)
+            assertTrue("${look.name}: at least 15 sp", layouts.single().layoutInput.style.fontSize.value >= 15f)
+        }
+    }
+
+    @Test fun p395_theLongWaitInEveryLook() = theLongWaitIsReadable()
+
+    @Test @Config(fontScale = 2.0f) fun p395_theLongWaitInEveryLookAtDoubleFontSize() = theLongWaitIsReadable()
+
     /** P331: the reports' notice, word for word as the owner agreed on 22 Dec 2026; its second sentence (P336): docs/decisions.md, 23 Dec 2026; only the title differs between builds. */
     @Test
     fun theReportsNoticeSaysTheOwnersWordsAndHasOneButton() {

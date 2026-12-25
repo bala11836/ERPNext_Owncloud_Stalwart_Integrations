@@ -66,7 +66,10 @@ class KeyFlow(
     private val origin = "https://" + scope.rpId
     private var executor: String? = null
     private var userName: String? = null
-    private var made: Created? = null
+    @Volatile private var made: Created? = null
+
+    /** P395: the key was made and sent in this session: a lost answer is read again ([readAgain]), so a wait can take minutes. */
+    val keySent: Boolean get() = made != null
     /** The prompt step was sent: the key may be taken although its last answer was lost. */
     var prompted = false
         private set

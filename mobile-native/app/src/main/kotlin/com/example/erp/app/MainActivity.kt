@@ -1140,7 +1140,7 @@ class MainActivity : FragmentActivity() {
                 trouble = (view.trouble ?: desk.trouble?.takeIf { it != Account.SIGNOUT_UNFINISHED }
                     ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED })
                     ?.let { if (it == Account.SIGNOUT_UNFINISHED && Account.storageFull) Account.SIGNOUT_STORAGE_FULL else it },
-                busy = desk.busy,
+                busy = desk.busyWords,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
                 appName = com.example.erp.core.AppName.shown(BuildConfig.APP_NAME),
@@ -1155,6 +1155,7 @@ class MainActivity : FragmentActivity() {
                 gate = if (front == Welcome.Working || (front is Welcome.Stuck && front.retry)) GateView(startWaitFailed, Recover.online, (door as? Door.Stuck)?.noAnswer == true) else null,
                 faceLocked = desk.faceLocked,
                 photosWaiting = desk.photosWaiting,
+                tryKey = desk.tryKey,
             ),
             WelcomeActions(
                 requestAccess = { desk.startOver(keys) },

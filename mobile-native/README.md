@@ -1457,14 +1457,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
-  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL16): on the first
+  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL20): on the first
   `approved` answer with `invitation_url` (or the verified App Link `/erp-mobile-invite` on the ERP host, only for a
   request this phone sent), the token is read from the link's fragment and the flow `erp-mobile-enrollment` runs at
   the app's own sign-in address through the flow API, in its own cookie jar (`X-authentik-CSRF` on every POST, no
   redirect followed): the registration, the key (origin exactly `https://<sign-in host>`, its rp ID, the challenge
   as received), the WebAuthn answer (`transports` ["internal"], `authenticatorAttachment` "platform"), the same
   attestation again in the prompt step, then `xak-flow-redirect`: the key is confirmed. `APP_KEY_REFUSED` deletes
-  the key; every refusal has its sentence. **The app's own sign-in (3a):** PKCE S256 as before, each redirect taken
+  the key; every refusal has its sentence. **A lost answer or a second start (P395, FL20, SU18, SU19):** after the key was
+  sent, a step without an answer is read again by the app itself (a GET, three times), and nothing is sent twice by
+  itself. A new start keeps a key nobody confirmed until the service asks for a new one or says it does not hold it, or the
+  person asks for access again ("Request access", "I had the app before", "Ask again", "Start again"). After
+  "Invalid invite" the page names that key's account and offers "Sign in with fingerprint" with it (`SignupDesk.tryKey`):
+  only the person's tap and fingerprint start it. **The app's own sign-in (3a):** PKCE S256 as before, each redirect taken
   by the app itself on the ERP or the sign-in host only, the flow API at `/if/flow/<slug>/` (identification with the
   user name the key was made for, the passkey step signed with the fingerprint), up to the return address, which goes
   through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a

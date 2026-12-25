@@ -21,6 +21,9 @@ discussion that led to a decision is not repeated here.
   much went. New is only the time: an open app that nobody touched erased nothing until its next call; now it asks within
   seconds. So a wrong switch-off, or a move done in two saves that leaves the person without any place in between, costs the
   unsent work at once. *What to do:* give the new place or role first, then take the old one.
+  **A site switched off is the bigger case:** its whole team is told, and everybody whose only tie to the app was that site (no
+  active Employee record, no HR or admin role) meets this at the same moment. *What to do:* let the team send first (no phone
+  says "Saved on this phone, ... waiting to send." any more), then switch the site off.
 - **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
   their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
   every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
@@ -29,11 +32,14 @@ discussion that led to a decision is not repeated here.
 - **4. What is open is finished first:** a fingerprint question, a face capture, a save on its way, and two seconds after.
 - **An older app** drops the alert it does not know and reads its access at the next opening, as before. An older server
   sends no number, and the app then compares nothing. The contract's fingerprint does not change: no covered function did.
+- **Exception to P108** ("The notification service: one trigger, one record per person and thing"): `access_changed` does not go through
+  the service. It has no record, no mail and no Inbox entry; the number finds a lost one.
+- **A hint stops nothing:** an error while queueing the alert (the queue is down) is written to the server's log; the save goes through.
 - **Also told:** the person who made the change, when it is their own access; the whole team of a site that is new or switched
   on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
 - **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
   (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
-  (linked, unlinked, no longer Active); their own worker assignment. A module or a setting switched for everybody is not a person's access.
+  (linked, unlinked, no longer Active); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
 - **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
   something or took a photo and did not send it, it was not sent."
 - **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
@@ -7707,6 +7713,7 @@ replaced by its default, so the service never stops over a setting.
   "inform" yet (admin alerts and document notices will); the portal's older opt-in browser alerts keep their own
   triggers for now.
 - **Where:** `erpnext_drive_integrations/notifications/`, `erpnext_drive_integrations/mobile_push/`.
+- **Exception, 25 December 2026:** the alert that a person's own access changed; P396, see there.
 - **Replaced in part on 29 November 2026** by "The phone app has five places" (three kinds of notice, only a decision rings) and "No personal Notices room in chat; notices are in the Inbox": inform no longer goes to a Notices room in chat. The rest of this entry stands.
 - **Where (SOP, guide):** `docs/guides/notifications-and-phone-alerts.md`; no manual step: the service runs by itself; its settings are on its admin page (P162).
 

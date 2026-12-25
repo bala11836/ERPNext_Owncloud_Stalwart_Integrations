@@ -232,6 +232,8 @@ the day's check-in, the fingerprint (the phone key signs the request), a reason 
 team changed is told on their phone, and their open app follows at once (P396); nobody has to close and open the app.
 **Switching an account off, or taking a person's last place and role, erases the unsent work on their phone within seconds when
 the app is open** (before, at the app's next call). To move someone, give the new place or role first, then take the old one.
+**Switching a site off does the same to everybody at once** whose only tie to the app is that site (no active Employee record, no
+HR or admin role). First let the team send, until no phone says "Saved on this phone, ... waiting to send." any more. Then switch the site off.
 
 **Logic.** Only roles on the owner's list `phone_admin_roles` (Phone App Settings, owner only; System Manager only if
 the owner adds it; Frappe's own roles never) are given or taken. Nobody changes their own account; Administrator and

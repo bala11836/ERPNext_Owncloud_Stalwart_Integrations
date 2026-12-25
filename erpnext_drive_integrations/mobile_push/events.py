@@ -39,8 +39,7 @@ def on_user_update(doc, method=None):
             else:
                 frappe.delete_doc('Mobile Device', name, ignore_permissions=True, force=True, delete_permanently=True)
         if last:
-            frappe.enqueue(sender.JOB + 'last_alert', queue=sender.queue(), enqueue_after_commit=True, user=doc.name,
-                           kind=rules.ACCESS_CHANGED)
+            _queue('last_alert', user=doc.name, kind=rules.ACCESS_CHANGED)
     elif before and (_roles(doc) != _roles(before) or not before.get('enabled')):
         _access_changed([doc.name])
 
@@ -77,5 +76,22 @@ def _access_changed(users):
     if flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch'):
         return
     told = flags.get('access_changed_told') or set()
-    sender.send(sorted({u for u in users if u} - told), rules.ACCESS_CHANGED, include_actor=True)
-    flags['access_changed_told'] = told | set(users)
+    people = [user for user in rules.recipients(users, None) if user not in told]
+    if people and sender.configured():
+        _queue('deliver', users=people, kind=rules.ACCESS_CHANGED)
+    flags['access_changed_told'] = told | set(people)
+
+
+def _queue(job, **values):
+    """Queue one of the sender's jobs after the commit. This alert is only a hint, so an error while queueing (the queue
+    is down) never stops the save of the User or the Field Site, nor its answer: it is written to the server's log, without
+    a name. The app then finds the change by its number (`custom_hr/access_number.py`); the phones of an account that was
+    switched off are off already, and the daily clean-up deletes them."""
+    from erpnext_drive_integrations.mobile_push import sender
+
+    def put():
+        try:
+            frappe.enqueue(sender.JOB + job, queue=sender.queue(), **values)
+        except Exception as error:  # noqa: BLE001 - a hint, never a reason for the save to fail
+            frappe.logger('mobile_push').error(f'access alert not queued ({job}): {type(error).__name__}')
+    frappe.db.after_commit.add(put)

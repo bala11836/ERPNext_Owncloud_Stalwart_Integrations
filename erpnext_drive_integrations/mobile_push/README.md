@@ -40,7 +40,8 @@ changed.", to the person whose role, place in a site's team or account changed. 
 - `events.py`: a disabled person's phones are removed. P396: `on_user_update` and `on_site_update` follow every save of a User
   and a Field Site and tell who got, lost or changed a role or a place (once in a request; also the person who made the
   change, when it is their own); an account just switched off gets one last alert (`sender.last_alert`): its phones are switched
-  off with the save, tried once, then deleted. Not told: a new account, a save that changes neither, an install or a migrate.
+  off with the save, tried once, then deleted. Not told: a new account, a save that changes neither, a deleted Field Site, an install or a migrate.
+  An error while queueing stops no save: it is in the server's log.
   **What sends an alert, and to whom, is decided by the
   notification service** (`../notifications/`): it uses this module to reach phones, so an event has one trigger.
 - `Mobile Push Send` (DocType, System Manager read only; P299): an alert Google has not taken yet, per phone: kind,

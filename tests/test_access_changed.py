@@ -58,17 +58,18 @@ class Told(unittest.TestCase):
     """Point 1: who is told, once, and what goes to Google."""
 
     def setUp(self):
-        self.jobs, self.phones, self.deleted, self.lines = [], {}, [], []
+        self.jobs, self.phones, self.deleted, self.lines, self.waiting = [], {}, [], [], []
         fake.conf = {'mobile_push_fcm_key_file': '/run/secrets/fcm.json'}
         fake.flags = Row()
         fake.session.user = 'admin@example.com'
         fake.enqueue = lambda method, **job: self.jobs.append((method, job))
         fake.get_all = self.get_all
         fake.delete_doc = lambda doctype, name, **k: (self.deleted.append((name, k.get('delete_permanently'))), self.phones.pop(name))
-        fake.db = types.SimpleNamespace(set_value=lambda d, name, field, value: self.phones[name].update({field: value}))
+        fake.db = types.SimpleNamespace(set_value=lambda d, name, field, value: self.phones[name].update({field: value}),
+                                        after_commit=types.SimpleNamespace(add=self.waiting.append))
         fake.cache = types.SimpleNamespace(get_value=lambda key: ['access', 10 ** 12] if key == sender.CACHE_KEY else None,
                                            set_value=lambda *a, **k: None)
-        fake.logger = lambda name=None: types.SimpleNamespace(info=self.lines.append)
+        fake.logger = lambda name=None: types.SimpleNamespace(info=self.lines.append, error=self.lines.append)
         fake.log_error = lambda *a, **k: self.lines.append(str(a))
 
     def get_all(self, doctype, filters=None, fields=None, pluck=None):
@@ -82,15 +83,21 @@ class Told(unittest.TestCase):
     def save_site(self, now, before):
         events.on_site_update(Doc(now, before=before))
 
+    def commit(self):
+        """What waits for the commit runs, as Frappe runs it."""
+        while self.waiting:
+            self.waiting.pop(0)()
+        return self.jobs
+
     def told(self):
+        self.commit()
         return [u for method, job in self.jobs for u in job.get('users', ()) if method == ALERT]
 
     def test_a_role_given_or_taken_tells_that_person_once(self):
         self.save_user(user('a@example.com', ['Employee', 'HR User']), user('a@example.com', ['Employee']))
         self.save_user(user('a@example.com', ['Employee']), user('a@example.com', ['Employee', 'HR User']))
         self.assertEqual(self.told(), ['a@example.com'], 'two saves of one request: one alert')
-        method, job = self.jobs[0]
-        self.assertEqual((method, job['kind'], job['enqueue_after_commit']), (ALERT, 'access_changed', True))
+        self.assertEqual(self.jobs, [(ALERT, dict(queue='short', users=['a@example.com'], kind='access_changed'))])
         fake.flags = Row()  # the next request
         self.save_user(user('a@example.com', ['Employee']), user('a@example.com', ['Employee', 'HR User']))
         self.assertEqual(self.told(), ['a@example.com'] * 2)
@@ -99,7 +106,7 @@ class Told(unittest.TestCase):
         same = user('a@example.com', ['Employee'])
         self.save_user(same, same)
         self.save_user(user('b@example.com', ['Employee']), None)
-        self.assertEqual(self.jobs, [])
+        self.assertEqual(self.commit(), [])
 
     def test_the_persons_own_change_reaches_their_own_phone_and_no_system_user(self):
         fake.session.user = 'a@example.com'
@@ -126,7 +133,7 @@ class Told(unittest.TestCase):
     def test_a_site_switched_off_tells_its_team_and_any_other_change_of_the_site_nobody(self):
         team = [member('a@example.com'), member('b@example.com', 'Approver')]
         self.save_site(dict(site(*team), radius_m=200), site(*team))
-        self.assertEqual(self.jobs, [])
+        self.assertEqual(self.commit(), [])
         self.save_site(site(*team, enabled=0), site(*team))
         self.assertEqual(self.told(), ['a@example.com', 'b@example.com'])
 
@@ -138,7 +145,7 @@ class Told(unittest.TestCase):
         for flags, conf in ((Row(in_migrate=True), fake.conf), (Row(in_install=True), fake.conf), (Row(in_patch=True), fake.conf), (Row(), {})):
             fake.flags, fake.conf = flags, conf
             self.save_user(user('a@example.com', ['HR User']), user('a@example.com', []))
-        self.assertEqual(self.jobs, [])
+        self.assertEqual(self.commit(), [])
 
     def sent(self, method, **job):
         post = mock.Mock(return_value=types.SimpleNamespace(status_code=200, json=lambda: {}, headers={}))
@@ -151,7 +158,7 @@ class Told(unittest.TestCase):
         self.phones['MD-2'] = dict(user='b@example.com', enabled=1, token='other')
         fake.utils.now_datetime = lambda: None
         self.save_site(site(member('a@example.com', 'Approver', department='D-1')), site())
-        job = {k: v for k, v in self.jobs[0][1].items() if k in ('users', 'kind', 'about', 'marks', 'extra', 'seqs')}
+        job = {k: v for k, v in self.commit()[0][1].items() if k != 'queue'}
         message, = self.sent('deliver', **job)
         self.assertEqual(message['token'], TOKEN, 'only that person\'s phone')
         self.assertRegex(message['data'].pop('alert_id'), r'^[0-9a-f]{24}$')
@@ -163,7 +170,8 @@ class Told(unittest.TestCase):
         self.phones['MD-1'] = dict(user='a@example.com', enabled=1, token=TOKEN)
         self.save_user(user('a@example.com', ['HR User'], enabled=0), user('a@example.com', ['HR User']))
         self.assertEqual(self.phones['MD-1']['enabled'], 0, 'no other alert reaches it from here on')
-        self.assertEqual(self.jobs, [(LAST, dict(queue='short', enqueue_after_commit=True, user='a@example.com', kind='access_changed'))])
+        self.assertEqual(self.jobs, [], 'nothing before the commit')
+        self.assertEqual(self.commit(), [(LAST, dict(queue='short', user='a@example.com', kind='access_changed'))])
         self.assertEqual(self.sent('deliver', users=['a@example.com'], kind='approval'), [], 'an approval of the same moment')
         message, = self.sent('last_alert', user='a@example.com', kind='access_changed')
         self.assertEqual((message['token'], message['data']['kind']), (TOKEN, 'access_changed'))
@@ -181,7 +189,19 @@ class Told(unittest.TestCase):
         for before, conf in ((user('a@example.com', [], enabled=0), fake.conf), (user('a@example.com', []), {}), (None, fake.conf)):
             self.phones['MD-1'], fake.conf = dict(user='a@example.com', enabled=1, token=TOKEN), conf
             self.save_user(user('a@example.com', [], enabled=0), before)
-            self.assertEqual((self.phones, self.jobs), ({}, []))
+            self.assertEqual((self.phones, self.commit()), ({}, []))
+
+    def test_a_queue_that_is_down_stops_no_save_and_is_logged_without_a_name(self):
+        fake.enqueue = mock.Mock(side_effect=ConnectionError('redis for a@example.com is gone'))
+        self.phones['MD-1'] = dict(user='b@example.com', enabled=1, token=TOKEN)
+        self.save_user(user('a@example.com', ['HR User']), user('a@example.com', []))
+        self.save_site(site(member('c@example.com')), site())
+        self.save_user(user('b@example.com', [], enabled=0), user('b@example.com', []))
+        self.commit()  # raises nothing, so what waits for the commit after it runs too, and the answer is the save's
+        self.assertEqual(fake.enqueue.call_count, 3)
+        self.assertEqual(self.lines, ['access alert not queued (deliver): ConnectionError'] * 2 + [
+            'access alert not queued (last_alert): ConnectionError'])
+        self.assertEqual(self.phones['MD-1']['enabled'], 0, 'off all the same; the daily clean-up deletes it')
 
     def test_the_hooks_follow_every_save_of_a_user_and_a_site(self):
         from erpnext_drive_integrations.mobile_push import hooks
@@ -203,7 +223,7 @@ class Number(unittest.TestCase):
             return self.checks if 'm.verifier=%s' in query else self.places
         fake.db = types.SimpleNamespace(sql=sql, get_value=lambda *a, **k: self.employee, exists=lambda *a: self.assigned)
         fake.log_error = lambda title=None, message=None: self.logged.append(title)
-        fake.logger = lambda name=None: types.SimpleNamespace(warning=lambda *a, **k: self.logged.append(a[0]))
+        fake.logger = lambda name=None: types.SimpleNamespace(error=lambda *a, **k: self.logged.append(a[0]))
         fake.get_request_header = lambda name: self.header if name == 'X-Unformat-Access' else None
         fake.session.user = 'a@example.com'
         patch = mock.patch.object(teams, 'led_sites', lambda who: self.leads)

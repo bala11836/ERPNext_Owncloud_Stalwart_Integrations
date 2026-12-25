@@ -55,4 +55,4 @@ def after_request(response=None, request=None):
             return
         response.headers[HEADER] = str(number(user))
     except Exception:  # noqa: BLE001 - the app asks again with a later call
-        frappe.logger().warning('access number not sent', exc_info=True)
+        frappe.logger().error('access number not sent', exc_info=True)

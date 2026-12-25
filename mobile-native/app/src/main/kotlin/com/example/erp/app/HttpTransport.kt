@@ -124,7 +124,8 @@ open class HttpTransport(
      * One step of the app's own sign-in or key enrolment (P82, [KeyFlow]): a GET, or a POST of [json], to the ERP or
      * the sign-in service only, in the session [jar] (its cookies sent and kept; on a POST the `authentik_csrf`
      * cookie's value as `X-authentik-CSRF`, as the sign-in service asks). A redirect is never followed: its Location
-     * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
+     * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged but
+     * (P395) the class name of the error when no answer came: never its message, which can hold an address.
      * Null: no answer (no connection, a timeout, an address that is not one of the two).
      */
     open fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
@@ -137,15 +138,26 @@ open class HttpTransport(
         val connection = try {
             open(uri, signIn = true)
         } catch (e: IOException) {
+            KeyFlow.note(lostLine(e))
             return null
         } catch (e: IllegalArgumentException) {
+            KeyFlow.note(lostLine(e))
             return null
         }
         // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
-        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }, urgent = true) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
+        // P395: why no answer came. The first reason counts: past the limit the connection is ended, which is an error too.
+        val why = java.util.concurrent.atomic.AtomicReference<Exception?>()
+        val page = bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { why.compareAndSet(null, TimeoutException()); null }, urgent = true) { gate ->
+            hopOn(connection, gate, jar, uri, json, enrol) { why.compareAndSet(null, it) }
+        }
+        if (page == null) why.get()?.let { KeyFlow.note(lostLine(it)) }
+        return page
     }
 
-    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean): Page? {
+    /** P395: the error's class name and nothing else of it. */
+    private fun lostLine(e: Exception) = "no answer: ${e.javaClass.simpleName}"
+
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean, lost: (Exception) -> Unit): Page? {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -185,8 +197,10 @@ open class HttpTransport(
             }
             return Page(status, connection.getHeaderField("Location"), body)
         } catch (e: IOException) {
+            lost(e)
             return null
         } catch (e: RuntimeException) {
+            lost(e)
             return null // some phones' network code throws unchecked errors (as in [send])
         } finally {
             connection.disconnect()

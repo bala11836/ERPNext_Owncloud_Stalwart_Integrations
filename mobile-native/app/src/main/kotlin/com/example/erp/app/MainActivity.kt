@@ -132,8 +132,8 @@ class MainActivity : FragmentActivity() {
     private val serverHr by lazy {
         ServerHr(
             keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays },
-            loadDraft = { Safe(this).get(ServerHr.DRAFT) },
-            saveDraft = { text -> if (text == null) true.also { Safe(this).remove(ServerHr.DRAFT) } else Safe(this).put(ServerHr.DRAFT, text) },
+            loadDraft = { Safe(this).read(ServerHr.DRAFT) },
+            saveDraft = { text -> if (text == null) true.also { Safe(this).remove(ServerHr.DRAFT) } else account.whileIn { Safe(this).put(ServerHr.DRAFT, text) } },
         )
     }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
@@ -157,7 +157,7 @@ class MainActivity : FragmentActivity() {
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
             load = { Safe(this).read(ServerWalk.KEPT) },
             save = { text ->
-                if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
+                if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else account.whileIn { Safe(this).put(ServerWalk.KEPT, text) }
             },
             sign = { activity, signed, done ->
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
@@ -177,7 +177,7 @@ class MainActivity : FragmentActivity() {
             clockOffsetS = { outbox.clockOffsetS },
             loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
             saveDrawn = { text ->
-                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
+                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else account.whileIn { Safe(this).put(ServerWalk.DRAWN, text) }
             },
             drawnStored = { Safe(this).sealed(ServerWalk.DRAWN) != null },
             sessionOpen = { Session.isOpen },
@@ -623,13 +623,9 @@ class MainActivity : FragmentActivity() {
         if (!goes) then(false)
     }
 
-    /** P384: how much waits to be sent. A locked outbox cannot be read: then what was last seen, or the send copies if they are more. */
+    /** P384: how much waits to be sent ([unsentForUpdate]), and what was last seen of it while the app was open. */
     @Volatile private var unsentSeen = 0
-    private fun unsentNow(): Int {
-        val other = if (com.example.erp.app.fence.FenceWatch.waiting(this)) 1 else 0
-        if (Session.isOpen) unsentSeen = outbox.waiting.size + DrawnWaiting.count
-        return other + if (Session.isOpen) unsentSeen else maxOf(unsentSeen, SendBox.ids(this)?.size ?: 1)
-    }
+    private fun unsentNow(): Int = unsentForUpdate(this, outbox, unsentSeen).also { if (Session.isOpen) unsentSeen = it }
 
     /**
      * P384, in front: an update the person began goes on; the page "Update the app" asks the company system again
@@ -917,7 +913,7 @@ class MainActivity : FragmentActivity() {
         Recover.mark(drawnToken, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
-        unsentNow() // P384: seen while the outbox can still be read
+        if (updates.news?.offer != null) unsentNow() // P384: seen while it can still be read; without a release to offer nobody asks
         DecisionReminder.left(this) // b137: approvals still waiting to send: one plain entry (no details)
         Session.left()
         Speed.flush() // P336
@@ -1191,7 +1187,7 @@ class MainActivity : FragmentActivity() {
                 trouble = (view.trouble ?: desk.trouble?.takeIf { it != Account.SIGNOUT_UNFINISHED }
                     ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED })
                     ?.let { if (it == Account.SIGNOUT_UNFINISHED && Account.storageFull) Account.SIGNOUT_STORAGE_FULL else it },
-                busy = desk.busy,
+                busy = desk.busyWords,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
                 appName = com.example.erp.core.AppName.shown(BuildConfig.APP_NAME),
@@ -1206,6 +1202,7 @@ class MainActivity : FragmentActivity() {
                 gate = if (front == Welcome.Working || (front is Welcome.Stuck && front.retry)) GateView(startWaitFailed, Recover.online, (door as? Door.Stuck)?.noAnswer == true) else null,
                 faceLocked = desk.faceLocked,
                 photosWaiting = desk.photosWaiting,
+                tryKey = desk.tryKey,
                 update = updates,
             ),
             WelcomeActions(

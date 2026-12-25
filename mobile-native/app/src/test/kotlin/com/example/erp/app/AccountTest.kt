@@ -2780,8 +2780,10 @@ class AccountTest {
                 account.reader.call(ping, emptyMap(), callId)
             }
             mailGone()
-            until("$code: the renewal is revoked") { asked.isNotEmpty() }
-            assertTrue("$code", asked.single().let { it.startsWith(com.example.erp.core.MailSignIn.REVOKE + " ") && "token=mail-refresh" in it && "office-mail" in it })
+            // The start answer of the opening may have asked the mail server meanwhile (no mailbox): only the revoking counts here.
+            fun revoked() = asked.filter { it.startsWith(com.example.erp.core.MailSignIn.REVOKE + " ") }
+            until("$code: the renewal is revoked") { revoked().isNotEmpty() }
+            assertTrue("$code", revoked().single().let { "token=mail-refresh" in it && "office-mail" in it })
         }
     }
 

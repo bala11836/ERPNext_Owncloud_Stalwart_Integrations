@@ -2689,6 +2689,7 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         waitFor("Approved.")
+        compose.waitUntil(WAIT_MS) { dropped.isNotEmpty() } // dropped beside the page, so it may come a moment later
         assertEquals(listOf(approve), dropped.toList())
         tap("Back to the list")
         waitFor("Done today")

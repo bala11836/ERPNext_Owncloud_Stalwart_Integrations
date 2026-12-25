@@ -290,7 +290,7 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
     val list = read?.value
     when {
         read == null -> Status(StatusKind.WAIT, "Reading the invitations.")
-        list == null -> Status(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "")
+        list == null -> Status(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", report = true)
         list.isEmpty() -> Text("No open invitation.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> {
             val now = LocalDateTime.now()
@@ -340,7 +340,7 @@ private fun InvitePage(server: ServerZones, site: TeamSite, sending: ZoneSending
             val list = found?.value
             when {
                 reading || found == null -> Unit
-                list == null -> Status(if (found?.offline == true) StatusKind.NONE else StatusKind.BAD, found?.problem ?: "")
+                list == null -> Status(if (found?.offline == true) StatusKind.NONE else StatusKind.BAD, found?.problem ?: "", report = true)
                 list.people.isEmpty() -> Text(Zones.NOBODY, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 else -> {
                     for (who in list.people) {

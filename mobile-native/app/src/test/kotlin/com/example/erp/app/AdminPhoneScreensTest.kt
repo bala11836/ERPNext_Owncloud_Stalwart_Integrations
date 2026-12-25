@@ -767,7 +767,7 @@ class AdminPhoneScreensTest {
                         Palettes.LIGHT, testBuild = false, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f,
                         adminLists = server, adminPhone = true,
                     )
-                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { true }, {}), {}, {}, {})
                 }
             }
             for (id in listOf("req-changed-00000001", "req-changed-00000002")) {

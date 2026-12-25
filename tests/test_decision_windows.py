@@ -76,7 +76,8 @@ def _signing():
         for inner in ast.walk(node):
             if isinstance(inner, ast.Call):
                 called = (_dotted(inner.func) or '').rsplit('.', 1)[-1]
-                named = named or called == 'decides' or (called == 'guard' and len(inner.args) + len(inner.keywords) > 1)
+                given = len(inner.args) + sum(k.arg not in ('check_in', 'by_statement') for k in inner.keywords)
+                named = named or called == 'decides' or (called == 'guard' and given > 1)
                 if called == 'guard' and inner.args:
                     words = {getattr(x, 'value', None) for x in ast.walk(inner.args[0]) if isinstance(x, ast.Constant)}
                     words |= {x.attr for x in ast.walk(inner.args[0]) if isinstance(x, ast.Attribute)}

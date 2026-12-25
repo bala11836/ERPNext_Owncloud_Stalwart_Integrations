@@ -46,7 +46,7 @@ internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoC
         start()
     }
 
-    /** The person's OK on a notice that names the speed records (nothing in the app sets it yet). */
+    /** The person's OK on a notice that names the speed records ([Account.reportsNoticeRead]). */
     fun noticed(yes: Boolean) { ok.edit().putBoolean(Account.SPEED_NOTICE, yes).commit() }
 
     private fun clean() {
@@ -185,7 +185,7 @@ class SpeedTest {
         assertFalse("a server that does not send the setting takes none", com.example.erp.core.AppSettings.DEFAULTS.speedRecord)
     }
 
-    /** The notice's text of today does not name this record: an OK on it (P331's, all [PhoneReports.signIn] asks) allows none. */
+    /** The notice's text before 23 Dec 2026 did not name this record: an OK on it (P331's, all [PhoneReports.signIn] asks) allows none. */
     @Test
     fun anOkOnTheOldNoticeRecordsNobody() {
         PhoneReports.forget(app)
@@ -207,12 +207,70 @@ class SpeedTest {
             started()
             assertFalse("the old text", folder.exists())
             speed.noticed(true)
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS // the setting is no, or an older server sends none
+            started()
+            assertFalse("the OK alone", folder.exists())
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
             started()
             assertEquals("a text that names it", 1, speed.files().size)
         } finally {
             PhoneReports.signIn = before
             SettingsInUse.now = settings
             ok.edit().clear().commit()
+        }
+    }
+
+    /** Nothing measured before the recording began (the OK, or the setting's yes) is a row, also not after a restart of the app. */
+    @Test
+    fun whatBeganBeforeTheRecordingGivesNoRow() {
+        val clock = SendJob.clock
+        fun item(tapped: Long) = com.example.erp.core.Pending(UUID.randomUUID().toString(), "frappe.ping", emptyMap(), "a", "d", "k", "u", tapped, mark = com.example.erp.core.ClockMark(tapped, tapped, 3))
+        fun at(ms: Long) = { com.example.erp.core.ClockMark(ms, ms, 3) }
+        try {
+            SendJob.clock = { com.example.erp.core.ClockMark(50_000, 50_000, 3) }
+            speed.start(record = false)
+            val early = call()
+            speed.start()
+            val late = call()
+            Speed.ended(early)
+            Speed.ended(late)
+            assertEquals("the call begun after it alone", 1, speed.rows().size)
+            val before = item(49_000)
+            val after = item(51_000)
+            for (one in listOf(before, after)) Speed.waited(one, "done", at(60_000), null)
+            assertEquals(listOf(after.id), speed.rows().map { it["id"] })
+            // The app starts again with the OK given: the same line between them; a call needs none.
+            Speed.stopped()
+            Speed.install(app)
+            Speed.ended(call())
+            for (one in listOf(before, after)) Speed.waited(one, "done", at(70_000), null)
+            assertEquals(listOf("call", "wait"), speed.rows().map { it["k"] })
+        } finally {
+            SendJob.clock = clock
+        }
+    }
+
+    /** The app locked while the reports went, before the recording began: the outbox says no server time then, the send job's copy does. */
+    @Test
+    fun aRecordingThatBeginsWhileLockedKnowsTheServersTime() {
+        val clock = SendJob.clock
+        val chip = SendSafe.chip
+        fun item(tapped: Long) = com.example.erp.core.Pending(UUID.randomUUID().toString(), "frappe.ping", emptyMap(), "a", "d", "k", "u", tapped, offsetS = 3_600)
+        try {
+            SendSafe.chip = PlayedChip()
+            Session.lock()
+            assertTrue(SendSafe.ready(app) && SendBox.keepOffset(app, 3_600))
+            assertEquals("the outbox cannot say it", null, OutboxStore.of(app).clockOffsetS)
+            SendJob.clock = { com.example.erp.core.ClockMark(50_000, 50_000, 3) }
+            speed.start(record = false)
+            speed.start()
+            val before = item(49_000)
+            val after = item(51_000)
+            for (one in listOf(before, after)) Speed.waited(one, "done", { com.example.erp.core.ClockMark(60_000, 60_000, 3) }, 3_600)
+            assertEquals("the one tapped after it, never the one before", listOf(after.id), speed.rows().map { it["id"] })
+        } finally {
+            SendJob.clock = clock
+            try { SendSafe.wipe(app) } finally { SendSafe.chip = chip }
         }
     }
 
@@ -389,14 +447,77 @@ class SpeedTest {
     @Test
     fun theVisibleLineNamesItOnlyWhereItIsRecorded() {
         val plain = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
-        assertEquals(
-            "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
-            PhoneReports.reportingOn(app),
-        )
-        speed.noticed(false)
-        assertEquals(plain, PhoneReports.reportingOn(app))
-        speed.noticed(true)
-        Account.reportsContact = ""
-        assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
+        val settings = SettingsInUse.now
+        try {
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS
+            assertEquals("their OK, but the server's setting is not yes", plain, PhoneReports.reportingOn(app))
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
+            assertEquals(
+                "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
+                PhoneReports.reportingOn(app),
+            )
+            speed.noticed(false)
+            assertEquals(plain, PhoneReports.reportingOn(app))
+            speed.noticed(true)
+            Account.reportsContact = ""
+            assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
+        } finally {
+            SettingsInUse.now = settings
+        }
+    }
+
+    /** A row still being written while a wipe empties the folder: the wipe is still whole, never "not finished" for it. */
+    @Test
+    fun aRowWrittenWhileAWipeEmptiesTheFolderNeverFailsTheWipe() {
+        val many = 3_000
+        val write = PhoneReports.writeFile
+        // A round only counts when the row reached the folder before it was gone; on a busy machine it may come too late, and
+        // the round is played again. Never asserted, so a slow machine does not fail the test.
+        for (round in 1..5) {
+            speed.start()
+            record(1)
+            Speed.drain()
+            repeat(many) { File(speed.folder, "1-1-$it.bin").createNewFile() }
+            val writing = CountDownLatch(1)
+            val wiped = CountDownLatch(1)
+            val written = java.util.concurrent.atomic.AtomicBoolean()
+            PhoneReports.writeFile = { file, bytes ->
+                writing.countDown()
+                val until = System.currentTimeMillis() + 10_000
+                while ((speed.folder.list()?.size ?: 0) >= many && System.currentTimeMillis() < until) Unit // until the wipe is at the folder's files
+                write(file, bytes) // throws when the folder is gone already
+                written.set(true)
+                wiped.await(10, java.util.concurrent.TimeUnit.SECONDS) // a slow phone is still writing: the writer's own clean-up comes later
+            }
+            try {
+                Speed.flush()
+                assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                assertTrue("the wipe is done", PhoneReports.forget(app))
+            } finally {
+                wiped.countDown()
+                Speed.drain()
+                PhoneReports.writeFile = write
+            }
+            assertFalse("and nothing came back", speed.folder.parentFile!!.exists())
+            println("the race, round $round: the row was written: ${written.get()}")
+            if (written.get()) break
+        }
+    }
+
+    /** The second try hides nothing: what cannot be deleted still leaves the wipe unfinished, and a later one finishes it. */
+    @Test
+    fun aRowThatCannotBeDeletedStillLeavesTheWipeUnfinished() {
+        record(1)
+        Speed.flush(waitMs = 5_000)
+        assertEquals(1, speed.files().size)
+        assertTrue(speed.folder.setWritable(false)) // Linux, not as root: the build machines
+        try {
+            assertFalse(PhoneReports.forget(app))
+            assertEquals(1, speed.files().size)
+        } finally {
+            speed.folder.setWritable(true)
+        }
+        assertTrue(PhoneReports.forget(app))
+        assertFalse(speed.folder.exists())
     }
 }

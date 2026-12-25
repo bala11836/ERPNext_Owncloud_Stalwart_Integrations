@@ -243,7 +243,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_timeline, Group.APP, screen = Screen.TRACE),
 
     /** S6 (b88): only while the admin has this phone on as a number-check receiver (`granted`) and someone is signed in. */
-    RECEIVER(RECEIVER_TITLE, "This phone receives the company's number-check messages: its key and its check-ins.", R.drawable.ic_phone, Group.APP),
+    RECEIVER(RECEIVER_TITLE, RECEIVER_OFF, R.drawable.ic_phone, Group.APP),
 
     /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.why`). */
     COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
@@ -273,7 +273,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     PHONES("Phones", "Phones that hold workers' faces: remove the face part of a lost phone, or lift it.", R.drawable.ic_phone_lock, Group.ADMIN),
 
     /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
-    RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
+    RECEIVERS("Number-check receivers", "Phones set up for number checks. In this version you can only switch them off.", R.drawable.ic_phone, Group.ADMIN),
 
     /** b113 (A1): people, their roles and their accounts; the admin only, on a server with these calls (core AdminPhone). */
     PEOPLE("People", "Give or take a role, switch an account off or on.", R.drawable.ic_person, Group.ADMIN),
@@ -343,6 +343,8 @@ class FrameState(
     val alerts: AlertsView = AlertsView(),
     /** P334: Android's battery question or the maker's card is due, for the signed-in person's first page; null: neither. */
     val battery: BatteryStep? = null,
+    /** P382: the app's own page about alerts is due, on the signed-in person's first page. */
+    val askAlerts: Boolean = false,
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
     /** What the server sent wrongly (each replaced by its default); shown in test builds. */
@@ -776,9 +778,12 @@ fun AppFrame(
             onWent()
         }
     }
-    // P334: only over the first page itself, never over a screen opened from it (My attendance) or while an alert leads
+    // P334, P382: only over the first page itself, never over a screen opened from it (My attendance) or while an alert leads
     // elsewhere; where Inbox is the first page (no Cockpit, no Tasks), not over what an alert opened in it either.
-    if (state.battery == BatteryStep.ASK && place == places.first() && tool == null && cardList == null && goTo == null && (place == Place.COCKPIT || !led)) BatteryQuestion(alertActions)
+    val onFirstPage = place == places.first() && tool == null && cardList == null && goTo == null && (place == Place.COCKPIT || !led)
+    // P382: alerts first; the battery question comes once this page, and the phone's question behind it, are closed.
+    if (state.askAlerts && onFirstPage) return AlertAskPage(alertActions.askAlerts)
+    if (state.battery == BatteryStep.ASK && onFirstPage) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
     val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
@@ -846,6 +851,7 @@ fun AppFrame(
             // Cockpit's QR button: "Sign in on a computer", drawn over Cockpit like a card's screen, where the route is offered.
             val toComputer = if (Tool.COMPUTER in tools) ({ open(Tool.COMPUTER) }) else null
             val computerNote = computerWhy ?: COMPUTER_LATER
+            val cannotRing = alertLine(state.alerts)
             val listed = cardList
             when (place) {
                 // A screen opened from a card is drawn here, so Back returns to Cockpit and the bar stays on it (walk R8).
@@ -862,7 +868,9 @@ fun AppFrame(
                         onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
                         // ponytail: the card lives in Cockpit's own scroll; with the cockpit module off it is not shown (the Alerts screen has the same steps).
-                        notice = if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
+                        // P382: one place for both; without alerts the battery card helps nobody, so it waits (it counts only once answered).
+                        notice = if (cannotRing != null) ({ AlertLine(cannotRing, state.alerts, alertActions) })
+                        else if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }
@@ -877,7 +885,7 @@ fun AppFrame(
                 Place.INBOX -> {
                     val server = state.inbox
                     if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { asked = null }, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
-                        onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
+                        reminders = alertActions.reminders, onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,

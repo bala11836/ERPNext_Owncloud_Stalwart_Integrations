@@ -399,10 +399,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   save, decision) only when it is the one the sign-up names as this person's enrolled key; any other key record on the
   phone signs nothing, and a key the sign-up gives up (a new key asked for, or refused by the sign-in service) is
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
-  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, a sealed leave draft, site
-  entry and exit times, the receiver's messages, team marks refused for good); a key erase, another person and `no_access` erase them too. An outbox that
+  they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, the signed
+  fences drawn on the map (read from the safe when the question opens), a sealed leave draft, site
+  entry and exit times, the receiver's messages, how many chat messages (`ChatStore.unsentCount`; while chat is closed the number in `noBackupFilesDir/chat/unsent`, a count only), team marks and drawn fences refused for good; past the offline hours only how many); a key erase and another person erase them too, and so does `no_access`. An outbox that
   cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
-  the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted. **Not yet:** team face marking without
+  the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted; both take the kept site walk, the sealed leave draft and the signed drawn fences too (`Account.forgetUnsent`; a fence the server had refused goes uncounted), counted with the site times and the unsent chat messages that go at the same moment; the same person let in again before they read the count reads it once in the app (`OutboxStore.tellErased`). The question is read off the main thread (`unsentParts`, at most 5 s); until then "Sign out" cannot be tapped. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
   manager's done on someone else's task) until the owner decides. Cleanup row 2.78. Only a phone shows the camera's step and the
@@ -599,7 +600,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     chip does not delete, still lists or does not answer about is a failing step too. While it is not
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
-    refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
+    refuses the note (full), the file of the kept copies, the opened files and the kept site maps (P298) are deleted first to make room; if it still
     refuses, every step runs, nobody signs in on that run, and the note is written after the steps, for the next
     start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
     is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known
@@ -1161,7 +1162,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
   check-in, while the app is open; messages an earlier version kept go at the next start answer. Every start answer
   without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. A sealed list that cannot be read is never replaced by the
-  next message: the page asks before it is removed, and new ones are sealed beside it until then (P370). Not yet: check-ins and hand-overs while the app is
+  next message: the page asks before it is removed, and new ones are sealed beside it until then; one message that cannot be read stays in the list the same way (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what

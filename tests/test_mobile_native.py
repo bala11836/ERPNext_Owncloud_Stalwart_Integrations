@@ -1001,6 +1001,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('now.asContextElement', within)
         self.assertEqual(hr.count('OfflineReads.read('), 1)
 
+    def test_the_pages_put_a_walk_a_leave_draft_or_a_drawn_fence_in_the_safe_only_for_a_person_who_is_in(self):
+        # P370: every write goes through the account's door and lock, so an open page puts nothing back after the erase.
+        for name in ('ServerHr.DRAFT', 'ServerWalk.KEPT', 'ServerWalk.DRAWN'):
+            puts = [line.strip() for p in KOTLIN.rglob('*.kt') for line in p.read_text(encoding='utf-8').splitlines() if f'put({name}' in line]
+            self.assertEqual(len(puts), 1, name)
+            self.assertIn('else account.whileIn { Safe(this).put(' + name + ', text) }', puts[0])
+
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
         # Every write is sealed with the data key first, and a locked app writes nothing.
@@ -1066,6 +1073,7 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
+        # And (P370) how many unsent things such an erase took, until the person read it: a number only.
         # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until a whole wipe clears this file;
         # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice, and
         # (P336, 23 Dec 2026) a second one for the text that names the speed records.
@@ -1074,7 +1082,7 @@ class MobileNativeTests(unittest.TestCase):
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_WALL', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
+                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'ERASE_UNSAID', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_WALL', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
         self.assertIn('fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
@@ -1142,7 +1150,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
         # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
         self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
-        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
+        # P370: done, the numbers of the due erases that are done, sealed too.
+        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS', 'done'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
         # Fingerprints of what waits and of chats with something unread, and two plain counts: nothing readable.
@@ -1786,7 +1795,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('deleteToken', text, name)
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
         self.assertIn('const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."', parts)
-        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut, danger = true) }', parts)
+        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut, enabled = unsent != null, danger = true) }', parts)
         self.assertIn('dismissButton = { SmallAction("Cancel", onCancel) }', parts)
         for name in ('PhoneScreen.kt', 'WelcomeScreen.kt'):  # every place that offers sign-out asks through the one dialog
             text = (KOTLIN / name).read_text(encoding='utf-8')
@@ -1953,7 +1962,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('        val expect = begun.signIn\n', account.split('private fun decided(')[1])
         self.assertIn('        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }\n', account)
         self.assertEqual(account.count('outbox.keepDecision('), 1)
-        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)\n', account)
+        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !eraseDue\n', account)
         transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
@@ -2576,6 +2585,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
         self.assertIn('Safe(context).remove(SESSION)', link)
         self.assertIn('Safe(context).remove(STORE_KEY)', link)
+        # P370: chat's own files hold one thing in the clear, the number of unsent messages, in the store's own folder.
+        self.assertEqual(link.count('FileOutputStream('), 1)
+        self.assertIn('out.write((count?.toString() ?: "?").toByteArray())', link)
+        matrix = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(matrix, r'FileOutputStream|writeText|writeBytes|openFileOutput')
         # The chat library's TLS helper is never fetched from a repository other than Google's and Maven Central.
         settings = (NATIVE / 'settings.gradle.kts').read_text(encoding='utf-8')
         self.assertNotIn('maven(', settings)

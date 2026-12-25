@@ -839,7 +839,8 @@ fun AppFrame(
         val density = LocalDensity.current
         // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
         val outbox = OutboxStore.of(LocalContext.current)
-        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
+        val unreadable = keptUnreadable(outbox)
+        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || unreadable || DrawnWaiting.count > 0
         // Without the bar for the map, the phone's own buttons at the bottom keep their room.
         Box(Modifier.statusBarsPadding().then(if (MapRoom.pages > 0 && barType == NavigationSuiteType.None) Modifier.navigationBarsPadding() else Modifier)) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
@@ -937,7 +938,7 @@ fun AppFrame(
             Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { lineHeight = with(density) { it.height.toDp() } }) {
                 if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
                 missing?.let { words -> LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
-                OutboxLines(outbox, opens = { told ->
+                OutboxLines(outbox, unreadable = unreadable, opens = { told ->
                     if (told.method == com.example.erp.core.SheetReview.METHOD) ({ fromCockpit = false; go(Place.INBOX) }).takeIf { Place.INBOX in places }
                     else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about); openTaps++ } }
                 })

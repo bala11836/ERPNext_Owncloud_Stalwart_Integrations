@@ -61,6 +61,7 @@ package com.example.erp.core
  * |      |                                              | the phone's clock ahead: [lateClock]; anything else: [lateUnknown]. |
  * |      |                                              | Each names the change, on the screen only, as [lateLine] does      |
  * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
+ * | SD24 | a settings change started on a computer      | never kept, whatever its answer ([resends]; core ComputerChange)   |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -108,7 +109,8 @@ object SignedDecision {
 
     fun signs(method: String): Boolean = method in METHODS
 
-    fun resends(method: String): Boolean = method in METHODS && method !in NOT_RESENT
+    /** SD24 (P364): a change started on a computer lives a few minutes only: its page asks again while open, nothing keeps it. */
+    fun resends(method: String, args: Map<String, String?> = emptyMap()): Boolean = method in METHODS && method !in NOT_RESENT && args[ComputerChanges.REQUEST] == null
 
     /** SD7: the hours of a call of no kind by default (`decision_resend_hours`); SD14 decides by kind. */
     const val RESEND_HOURS = 24

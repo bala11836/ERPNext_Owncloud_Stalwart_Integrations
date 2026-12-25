@@ -15648,11 +15648,14 @@ check themselves in keep their existing workflows.
   saved number and the erase of chat or the site times counts those once more at the next refusal. When the
   server ended a person's sign-in, their unsent work stays for them; another person who then signs in on that phone and is
   refused ("no access") before the server named them has that work erased and reads how many things went (as before this
-  change; a small rule for it is with the owner, #225). Refused while locked on a phone so full that it refuses the note of the
+  change, and since 25 December 2026 the signed drawn fences with it; a small rule for it is with the owner, #225). Refused while locked on a phone so full that it refuses the note of the
   erase too, and the app then ends: after the restart nothing is due until the server refuses again (as before). Site entry
   and exit times stand in a file of their own: when a full phone refuses only the file of the other work, the person let in
   again gets new times kept, and the app ends before that file is written, those times go with the old work. When only the safe's file refuses the write and the app
-  then ends, the old work is back until the next unlock erases it: the sentence can then name each thing twice, too many and never too few. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it.
+  then ends, the old work is back until the next unlock erases it: the sentence can then name each thing twice, too many and never too few.
+  Two or more signed fences wait and the sign-in ends while one is on its way: one the server has taken in that moment stays on the phone, is
+  named as unsent, and goes once more at the next sign-in with the same tracking ID, so the server keeps it once. A fence
+  signed at the very moment the app closes its pages (a newer version is needed) is not kept, as a site walk and a leave draft: it is drawn again. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) on 24 December 2026 (#225, 8016488260, point 7).
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tellErased`, `OutboxLines`, `forget`),

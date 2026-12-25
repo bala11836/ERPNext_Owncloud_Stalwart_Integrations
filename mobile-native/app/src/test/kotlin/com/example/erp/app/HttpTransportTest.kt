@@ -966,6 +966,11 @@ class HttpTransportTest {
         val ended = java.util.concurrent.atomic.AtomicInteger()
         val taken: Int get() = clients.size
 
+        private val got = StringBuffer()
+
+        /** Whether a request came with its body, or the beginning of it. */
+        val heard: Boolean get() = got.toString().substringAfter("\r\n\r\n", "").isNotEmpty()
+
         init {
             thread(isDaemon = true) {
                 while (!socket.isClosed) {
@@ -973,7 +978,7 @@ class HttpTransportTest {
                     clients += client
                     thread(isDaemon = true) {
                         runCatching {
-                            if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (input.read(buffer) >= 0) Unit } }
+                            if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (true) { val n = input.read(buffer); if (n < 0) break; got.append(String(buffer, 0, n)) } } }
                             if (trickle) {
                                 val out = client.getOutputStream()
                                 out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n$head\r\n{".toByteArray())
@@ -1515,10 +1520,31 @@ class HttpTransportTest {
 
     @Test
     fun p336_aCallWithoutAnAnswerSaysHowItEnded() {
+        /**
+         * The record of one call past its limit, and that limit. A machine too slow to get so far within the limit that the body
+         * reached the server, or with [trickle] the answer's first line the phone, proves nothing: the same call again, with twice the time.
+         */
+        fun late(trickle: Boolean, call: HttpTransport.() -> Unit): Pair<org.json.JSONObject, Long> {
+            var limit = roomy
+            repeat(4) {
+                SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
+                    Hang(trickle).use { server ->
+                        HttpTransport(server.base, limit = short(limit)).call()
+                        val row = speed.rows().single()
+                        if (if (trickle) row.has("status") else server.heard) return row to limit
+                    }
+                }
+                limit *= 2
+            }
+            throw AssertionError("the call did not get far enough within ${limit / 2} ms")
+        }
+        // Its body went out and nothing came: past the limit, and the late thread changes nothing any more.
+        val (silent, limit) = late(trickle = false) { call("frappe.ping", mapOf("a" to "b"), uuid()) }
+        assertEquals("$silent", listOf("past_limit", 1, null), listOf(silent.opt("end"), silent.opt("sent"), silent.opt("status")))
+        assertTrue("$silent", silent.getLong("ms") in limit - 50..limit + 4_600)
+        val (trickled, _) = late(trickle = true) { callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
+        assertEquals("$trickled", listOf("past_limit", 1, 200), listOf(trickled.opt("end"), trickled.opt("sent"), trickled.opt("status")))
         SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
-            // Its body went out and nothing came: past the limit, and the late thread changes nothing any more.
-            Hang().use { HttpTransport(it.base, limit = short(roomy)).call("frappe.ping", mapOf("a" to "b"), uuid()) }
-            Hang(trickle = true).use { HttpTransport(it.base, limit = short(roomy)).callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
             // Nobody listens there.
             val gone = Hang().let { server -> server.base.also { server.close() } }
             HttpTransport(gone).call("frappe.ping", emptyMap(), uuid())
@@ -1535,10 +1561,9 @@ class HttpTransportTest {
             // A sign-in step is never recorded.
             HttpTransport(gone).hop(java.net.CookieManager(), "$gone/start")
             val rows = speed.rows()
-            assertEquals(listOf("past_limit", "past_limit", "no_answer", "no_answer", "unsafe", "held"), rows.map { it["end"] })
-            assertEquals(listOf(1, 1, 0, 0, 0, 0), rows.map { it["sent"] })
-            assertEquals(listOf("ConnectException", "NotJoined", "SSLHandshakeException"), rows.subList(2, 5).map { it["err"] })
-            assertTrue(rows[0].getLong("ms") in roomy - 50..roomy + 4_600 && !rows[0].has("status") && rows[1].getInt("status") == 200)
+            assertEquals(listOf("no_answer", "no_answer", "unsafe", "held"), rows.map { it["end"] })
+            assertEquals(listOf(0, 0, 0, 0), rows.map { it["sent"] })
+            assertEquals(listOf("ConnectException", "NotJoined", "SSLHandshakeException"), rows.take(3).map { it["err"] })
         }
     }
 

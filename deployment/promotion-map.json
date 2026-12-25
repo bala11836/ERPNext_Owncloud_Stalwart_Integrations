@@ -5,7 +5,7 @@
       "name": "Field face capture record (P158 6(b))",
       "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_face_capture/**", "erpnext_drive_integrations/custom_hr/doctype/field_face_attempt/**", "erpnext_drive_integrations/custom_hr/doctype/field_face_settings/**"],
       "stacks": ["erp"],
-      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the new fields exist before the new code uses them: Field Face Capture's state Checking and its re-check fields (a sync served before the migrate is refused for every capture), Field Face Attempt's withdrawn (every count of hand marks reads it), and Field Face Settings' recheck_tries and recheck_stale_minutes", "on the test site before promotion (P144), the checks no unit test can make: two drain jobs of one site at once (no capture decided twice, none left Checking), a worker with a long attempt history (the drain's time and the locks), and a forced deadlock or lock wait timeout during a decision (rolled back, the try counted, the capture decided on a later try)"]
+      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the new fields exist before the new code uses them: Field Face Capture's state Checking and its re-check fields (a sync served before the migrate is refused for every capture), Field Face Attempt's withdrawn (every count of hand marks reads it), and Field Face Settings' recheck_tries and recheck_stale_minutes", "on the test site before promotion (P144), the checks no unit test can make: two drain jobs of one site at once (no capture decided twice, none left Checking), a worker with a long attempt history (the drain's time and the locks), and a forced deadlock or lock wait timeout during a decision (rolled back, the try counted, the capture decided on a later try)", "after the migrate, check the index of a person's captures of a day (P325; it must list two rows, captured_by and attendance_date): bench --site <site> mariadb -e 'SHOW INDEX FROM `tabField Face Capture` WHERE Key_name=\"captured_by_date_index\"'. Without it every rejection reads the whole table"]
     },
     {
       "name": "ERP add-on",
@@ -19,6 +19,13 @@
       "paths": ["erpnext_drive_integrations/custom_hr/**"],
       "stacks": ["erp"],
       "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)", "before the deploy of the 22 December 2026 change (P325 follow-up), on the version still running: the two read-only queries in docs/guides/field-attendance.md, section 2 step 7 (draft Attendance records nobody can submit after it); HR settles every row they list"],
+      "restart": []
+    },
+    {
+      "name": "Earlier verifiers of an attendance entry (P325)",
+      "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_attendance_earlier_verifier/**"],
+      "stacks": ["erp"],
+      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the DocType Field Attendance Earlier Verifier exists before the new code asks for it", "after the migrate, check that the table exists (it must print true): bench --site <site> execute frappe.db.table_exists --args '[\"Field Attendance Earlier Verifier\", False]'. Without it an earlier verifier is not recognised, answers may carry a message that the DocType is not found, and sending such an entry again fails", "after the deploy, run the patch once more: bench --site <site> execute erpnext_drive_integrations.custom_hr.patches.earlier_verifiers.execute. Between the migrate and the deploy the old image can still clear a verifier without keeping them; the patch writes only what is missing"],
       "restart": []
     },
     {

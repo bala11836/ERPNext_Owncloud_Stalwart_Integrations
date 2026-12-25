@@ -511,8 +511,11 @@ class OutboxStoreTest {
     @Test
     fun p336_everyWayOutOfTheQueueIsOneRow() {
         fun uuid() = java.util.UUID.randomUUID().toString()
+        store().keepClock(0)
+        val clock = store().phoneClock
+        store().phoneClock = { com.example.erp.core.ClockMark(T0 - 20_000, 30_000, 3) } // the recording begins before the taps
         SpeedCatcher(app).use { speed ->
-            store().keepClock(0)
+            store().phoneClock = clock
             val steady = com.example.erp.core.ClockMark(T0, 50_000, 3)
             fun kept(made: Long = T0, tried: Boolean = false) = checkIn(uuid(), at = made, tried = tried).copy(mark = steady.copy(sinceBootMs = 40_000)).also { assertTrue(store().keep(it)) }
             val sent = kept()

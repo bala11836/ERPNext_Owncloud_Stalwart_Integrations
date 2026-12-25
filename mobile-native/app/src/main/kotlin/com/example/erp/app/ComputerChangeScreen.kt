@@ -120,7 +120,7 @@ private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerCh
         refusal = { code, said -> ComputerChanges.refusal(code, said) ?: said }, doneLabel = "Back",
         onRefused = { _, words -> onEnded(words); true }, askAgain = ComputerChanges.NO_ANSWER_YET, asksItself = { Recover.clock() < until },
     ) { submit ->
-        WholeWords(change.setting.label, MaterialTheme.typography.titleLarge, Look.Ink)
+        MaterialTheme.typography.titleLarge.let { Text(change.setting.label, style = it, color = Look.Ink, autoSize = WholeWords(it.fontSize.value.toInt(), 15, oneLine = false)) }
         NowAndAfter(change.words(change.setting.value), change.words(change.value))
         Text("Reason typed on the computer: ${change.reason}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         Text(change.started, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

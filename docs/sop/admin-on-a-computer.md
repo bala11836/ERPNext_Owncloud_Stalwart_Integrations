@@ -1,7 +1,7 @@
 # Admin work on a computer
 
-*Draft, applies when built (P364): the server part and the phone's part are there (see "On the phone" below); the
-computer's page follows.*
+*Draft, applies when built (P364): the server part, the computer's page and the phone's part are there (see "On the phone"
+below).*
 
 **Purpose:** let an admin read the admin lists and prepare a settings change at a desk, while every change is still
 confirmed on the admin's own key phone.
@@ -11,8 +11,10 @@ confirmed on the admin's own key phone.
 **When:** a setting is easier to look up or type at a desk; the phone alone works as before.
 
 ## Changing a setting
-1. Sign in on your own computer and open the admin page.
-2. Pick the setting, type the new value and the reason, and press the button. A QR code appears. Nothing is changed yet.
+1. Sign in on your own computer and open `/admin-computer` on the ERP's address.
+2. Pick the setting (in the [admin console](../guides/admin-board.md) "Change it with your key phone" opens this page with the
+   new value filled in), press Change, type the new value and the reason, and press Show the code. A QR code appears. Nothing
+   is changed yet. One change at a time: Cancel stops it.
 3. On your key phone, open the app and scan the code.
 4. Read the phone, not the computer: the setting, "now", "after", the reason and when the computer was signed in.
 5. Right? Confirm with your fingerprint. Not right, or you did not start it? Tap "Not me".
@@ -34,6 +36,7 @@ have checked in today, as for every approval.
    time is over: tap "Try again" once there is signal, or look at the computer, which also shows if it was saved.
 
 ## Rules
+- The values leave the screen after 5 minutes without use; Show again brings them back. Sign out all the same.
 - Never scan a code somebody sends you or shows you on another computer. A code from another person's account is refused
   on your phone, and the try is written down.
 - Sign out when you leave the computer. Somebody at an open computer can read the lists and start a change; a change
@@ -48,6 +51,10 @@ another person's phone: Activity Log, subject `computer-change: ...` (the same p
 written once an hour).
 
 ## When it goes wrong
+- **"No answer. Nothing was changed. Try again.":** the list was not read or the change was not started. Press the button again.
+- **"The company system could not answer just now. Try again later.":** a change was waiting or just saved. Look on your phone,
+  or read the setting again, before you start it once more.
+- **"This page needs JavaScript. Switch it on in the browser.":** switch it on in the browser's settings and open the page again.
 - **"This code does not work any more":** it was used, cancelled or too old. Show a new code on the computer.
 - **"The computer was signed out":** sign in there again and start again.
 - **"This is not a code for a change":** you scanned another code, for example a sign-in code. On the computer, open the

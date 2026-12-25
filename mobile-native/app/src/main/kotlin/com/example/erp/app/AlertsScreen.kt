@@ -88,7 +88,7 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
             Text("Alerts", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val fix = view.fix
             if (view.blocked != null && fix != null) {
-                ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) })
+                ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) }, report = false)
                 NoPage(view, fix)
             } else Notice(StatusKind.OK, "Alerts can show on this phone.")
             if (view.blocked == null && !view.fullPage) {

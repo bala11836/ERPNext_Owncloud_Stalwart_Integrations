@@ -111,7 +111,7 @@ class ComputerChangeTest {
         for (code in listOf("change_gone", "decision_too_old", "stale_decision", null)) assertFalse("$code", ComputerChanges.lost(result(Outcome.REFUSED), code))
     }
 
-    /** SD20 too: whatever the answer, nothing keeps it to send later; the phone's own settings change is kept as before. */
+    /** SD24 too: whatever the answer, nothing keeps it to send later; the phone's own settings change is kept as before. */
     @Test
     fun cc7NeverKeptToSendLater() {
         assertFalse(SignedDecision.resends(AdminPhone.SETTING_SET, change.args))

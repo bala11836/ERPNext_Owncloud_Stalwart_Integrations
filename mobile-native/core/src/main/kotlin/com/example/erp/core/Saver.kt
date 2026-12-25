@@ -64,8 +64,9 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
     ): SaveResult {
         var got: Reply? = null
         val result = answer(id, action, method, args, kinds, readBack) { got = it }
-        // SD6: a signed decision kept on the phone says so, whatever the answer was (it sends by itself).
-        return if (got?.kept == true) result.copy(sentence = SignedDecision.KEPT, kept = true) else result
+        // SD6: a signed decision kept on the phone says so, whatever the answer was (it sends by itself); SD21: one the
+        // server refuses late says that it may not go through.
+        return if (got?.kept == true) result.copy(sentence = SignedDecision.keptWords(method), kept = true) else result
     }
 
     private fun answer(
@@ -130,8 +131,10 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
                 tracer.mark(id, Point.SERVER, false, "refused by a rule of the company system (${reply.status})", detail = reply.message)
                 // A refusal about the request ID itself (P157) has the app's own plain words, never the server's.
                 // b56: a 429 with a code (a limit the server names) keeps its sentence, and is still "slow down" for the outbox.
-                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: SignedDecision.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
-                    .copy(slowDown = reply.status == 429, framed = reply.frappe && reply.status in FRAMED, said = readable(reply.message))
+                // P311: a phone's clock that is ahead is no late decision: the server's own sentence, and its code and `reason` handed on.
+                val ahead = SignedDecision.clockAhead(reply.fields)
+                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: SignedDecision.sentence(reply.fields["code"]).takeUnless { ahead } ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
+                    .copy(slowDown = reply.status == 429, framed = reply.frappe && reply.status in FRAMED, said = readable(reply.message), fields = if (ahead) mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD) else emptyMap())
             }
             // P216 (S9): the server does not take this app for now (`client_revoked` at the renewal): kept, tried again later.
             reply.fields["code"] == SignIn.CLIENT_REVOKED -> {

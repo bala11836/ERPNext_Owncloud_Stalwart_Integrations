@@ -216,6 +216,8 @@ class ServerInboxTest {
             com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(200, fields = mapOf("value" to "[]"))
             // P325: the notices that only inform (null: a server without them, 404).
             com.example.erp.core.Notices.ITEMS -> noticesReply ?: Reply.Answer(404)
+            // P24: the worker's own cancelled day.
+            com.example.erp.core.ApprovedDays.CANCELLED_DAY -> cancelledReply
             else -> Reply.Answer(404)
         }
     }
@@ -566,6 +568,9 @@ class ServerInboxTest {
         shown("Worker Four")
         shown(Approvals.CHANGED)
     }
+
+    @Volatile
+    private var cancelledReply: Reply = Reply.NoConnection("timeout")
 
     /** P325: `team_tasks.inbox.items`' answer; null: 404. */
     @Volatile
@@ -1590,6 +1595,40 @@ class ServerInboxTest {
         tap(com.example.erp.core.Notices.OPEN)
         waitFor("Worker Seven: the day of 01-Dec-26 was rejected.")
         compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
+    }
+
+    /** P24: the worker's notice of a day HR cancelled opens that one day; read only once it was seen. Another notice of an entry opens nothing. */
+    @Test
+    fun p24_theCancelledDaysNoticeOpensThatDayWithoutPhotoOrPlace() {
+        fun notice(key: String, name: String, reason: String?) = """{"key": "$key", "kind": "notice", "subject": "Sentence of $key", "doctype": "Field Attendance Entry",
+            "name": "$name", "reason": ${reason?.let { "\"$it\"" }}, "at": "2026-12-02T09:00:00", "unread": true}"""
+        noticesReply = Reply.Answer(200, fields = mapOf("inform" to "[${notice("log/N1", "FAE-1", "day_cancelled")}, ${notice("log/N2", "FAE-2", null)}]"))
+        fun marked() = sent.filter { it.method == com.example.erp.core.Notices.READ }.map { it.args["keys"].orEmpty() }
+        show()
+        goTo = Place.INBOX
+        waitFor("Sentence of log/N2")
+        // One button only: the notice without the word (who marked the day, who approved it) opens nothing.
+        tap(com.example.erp.core.Notices.OPEN_DAY)
+        waitFor(com.example.erp.core.ExceptionKind.DAY_CANCELLED.word)
+        waitFor("No connection")
+        assertTrue("not read before it was seen", marked().isEmpty())
+        cancelledReply = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "revision" to "4", "employee" to "E1", "employee_name" to "Worker One", "site" to "s1", "site_label" to "Site A",
+            "attendance_date" to "2026-11-30", "shift" to "Night Shift", "state" to "Cancelled"))
+        phoneBack()
+        tap(com.example.erp.core.Notices.OPEN_DAY)
+        waitFor("Worker One")
+        waitFor("Shift: Night Shift") // the owner, 24 December 2026: which of two days of one date it was
+        // The notice's own sentence (the server says there whether it is now a Half Day), not the app's general one.
+        waitFor("Sentence of log/N1")
+        absent(com.example.erp.core.ApprovedDays.WORKER_LINE)
+        waitFor("Cancelled")
+        absent("photo")
+        assertEquals("FAE-1", read.last { it.method == com.example.erp.core.ApprovedDays.CANCELLED_DAY }.args["name"])
+        compose.waitUntil(WAIT_MS) { marked().any { "N1" in it } }
+        assertTrue(marked().none { "N2" in it })
+        phoneBack()
+        waitFor("Sentence of log/N2")
+        absent("Sentence of log/N1")
     }
 
     /** P325: the tap that opens the problem takes Inbox off the screen; the notice is marked read also when no IO thread was free until then. */
@@ -2650,6 +2689,7 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(1)
         waitFor("Approved.")
+        compose.waitUntil(WAIT_MS) { dropped.isNotEmpty() } // dropped beside the page, so it may come a moment later
         assertEquals(listOf(approve), dropped.toList())
         tap("Back to the list")
         waitFor("Done today")

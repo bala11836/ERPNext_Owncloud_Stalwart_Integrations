@@ -124,13 +124,20 @@ data class Pending(
     val refused: String? = null,
     /** S10 (core `SignedDecision`, SD6): a signed decision's `X-Signed-Decision`, sent again unchanged; null: not a decision. */
     val decision: String? = null,
+    /** SD22: what a change of `SignedDecision.NO_LATE` does, for the screen inside the open app only (it names a person). */
+    val about: String? = null,
+    /** SD22: true while surely no send of it ever left the phone whole; false before any send of the outbox. */
+    val unsent: Boolean = false,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
 data class ClockMark(val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
-/** What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. */
-data class Told(val id: String, val sentence: String, val ok: Boolean)
+/**
+ * What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. [method] and
+ * [about] (SD22): the change it is about and what the "Open" button opens; null: only "OK".
+ */
+data class Told(val id: String, val sentence: String, val ok: Boolean, val method: String? = null, val about: String? = null)
 
 /** What one send's answer means for the item kept (OB2 to OB5). */
 sealed interface Settled {
@@ -245,6 +252,7 @@ object Outbox {
         Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
         Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
         Route("C57", Exceptions.RECORD_DAY, null, SendClass.NEVER, false, "a signed decision (R18: HR records the worked day): never kept as a new item here; once sent, a lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6)"),
+        Route("C70", ApprovedDays.CANCEL, null, SendClass.NEVER, false, "a signed decision (P24: HR cancels an approved day, with the `revision` read): SD6 as C57"),
         // Q6 on #383: HR's requests for other people, each a signed decision: never kept as a new item here; once sent, a
         // lost answer is kept with its first signature and sent again unchanged by the decisions' own path (SD6).
         Route("C66", HrRequests.MAKE, null, SendClass.NEVER, false, "a signed decision (HR asks for a day off for holiday work, on-duty or work-from-home days or a shift for an employee): SD6 as C57"),
@@ -315,7 +323,7 @@ object Outbox {
     /** I8, OB8: what the person is told about an item too old to send. */
     fun tooOldWords(item: Pending): String = when {
         // SD7: the only case a person acts again.
-        item.decision != null -> SignedDecision.EXPIRED
+        item.decision != null -> decisionClosed(item, SignedDecision.EXPIRED_CODE)
         // Made with a connection, its answer lost, and no answer in the minutes its place and step are good for.
         item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
@@ -442,25 +450,45 @@ object Outbox {
     fun doneWords(item: Pending): String = if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
 
     /** SD6: a kept decision carried out; an HR write for someone says when it was made offline (core HrWrites HW17). */
-    private fun decisionSent(item: Pending): String = if (item.method in HrWrites.CHANGES) HrWrites.sent(item) else SignedDecision.SENT
+    private fun decisionSent(item: Pending): String = if (item.method in HrWrites.CHANGES || item.method == ApprovedDays.CANCEL) HrWrites.sent(item) else SignedDecision.SENT
+
+    /** SD7, SD11, SD12: a kept decision that ended without being taken; a cancel of an approved day never says "approve again" (P24, CD9). */
+    private fun decisionClosed(item: Pending, code: String): String =
+        if (item.method == ApprovedDays.CANCEL) ApprovedDays.told(item, code) else SignedDecision.sentence(code)!!
 
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
+    /**
+     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken (N2: [partly]), or refused as too late,
+     * where only one that had never left the phone before this send ([Pending.unsent]) is surely not made; SD23: refused
+     * as changed meanwhile; null: as any other item.
+     */
+    private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
+        !SignedDecision.late(item) -> null
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
+        result.outcome == Outcome.REFUSED && SignedDecision.clockAhead(result.fields) -> SignedDecision.lateClock(item, result.sentence)
+        result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
+            if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
+        result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
+        else -> null
+    }
+
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
             // SD17 (b137): `busy` is never final (the server kept nothing under the ID): kept and sent again like `in_progress`.
             code == "in_progress" || code == SignedDecision.BUSY -> Settled.Keep(stop = false)
+            // P311: the phone's clock is ahead: the server's own sentence, for an approval sent later too.
+            item.decision != null && SignedDecision.clockAhead(result.fields) -> Settled.Done(Told(item.id, "Not accepted: ${named(item)}. ${result.sentence}", ok = false))
             // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
-            item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
-            item.decision != null && code in SignedDecision.STALE_CODES -> Settled.Done(Told(item.id, SignedDecision.STALE, ok = false))
             // SD12: `signature_used` while the request never arrived: it can never pass, so it is closed once.
-            item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
+            item.decision != null && (code == SignedDecision.EXPIRED_CODE || code in SignedDecision.STALE_CODES || code == SignedDecision.USED_LOST_CODE) ->
+                Settled.Done(Told(item.id, decisionClosed(item, code!!), ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // b137 (G14): decided first by another approver: the line names the document it was sent for.
             item.decision != null && code in SignedDecision.DECIDED_CODES -> Settled.Done(Told(item.id, SignedDecision.decidedFirst(item.args), ok = false))
@@ -476,8 +504,13 @@ object Outbox {
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
 
-    /** b137 (G14): a kept decision is named by its document (the arguments it was sent with), else by its [Pending.what]. */
-    private fun named(item: Pending): String = item.decision?.let { SignedDecision.document(item.args) } ?: item.what
+    /**
+     * b137 (G14): a kept decision is named by its change (SD22, [Pending.about]) or its document (the arguments it was sent
+     * with), else by its [Pending.what]. A cancel of an approved day keeps its own name (P24, CD9): it is sent with the
+     * entry's number alone.
+     */
+    private fun named(item: Pending): String =
+        item.about ?: item.decision?.takeIf { item.method != ApprovedDays.CANCEL }?.let { SignedDecision.document(item.args) } ?: item.what
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
@@ -544,6 +577,7 @@ object Outbox {
         Attendance.SAVE_CAPTURE -> Attendance.refusal(code, sentence, doing = Doing.MARK).sentence
         Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
         MyHr.APPLY, MyHr.CANCEL -> LeaveSend.refusal(code) ?: if (code == null && LeaveSend.noMethod(sentence)) LeaveSend.OFF else sentence
+        ApprovedDays.CANCEL -> lateRefusal(code) ?: ApprovedDays.refusal(code) ?: sentence
         else -> lateRefusal(code) ?: sentence
     }
 

@@ -61,6 +61,7 @@ PAGE = ['What it does for a person', 'Entry files', 'Server functions', 'Records
 SHELL = 'the shell puts the modules together: it names their hooks and start functions'
 DESK_PAGE = 'the Desk page asks each application whether this person sees its entry'
 ALERT = "a problem is told to the admins in their alert inbox"
+FILL = "after an update the shell asks each module's own settings reader what applies now, and writes it into the empty boxes"
 # P390: the borders between modules that are crossed without a declared dependency: (from, to): (why, the files, relative
 # to the app's folder). Not a pattern to follow: a new file here needs a reason, and an entry that is no longer true fails.
 CROSSED = {
@@ -68,9 +69,10 @@ CROSSED = {
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
-        "a decision about attendance, a site or a phone is told to the people it concerns",
-        'custom_hr/admin_phone.py custom_hr/admin_tools.py custom_hr/attendance_exception.py custom_hr/face_service.py '
-        'custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/phone_requests.py '
+        "a decision about attendance, a site or a phone is told to the people it concerns; the word the phone app knows the "
+        "notice of a cancelled day by stands with the notices' rules",
+        'custom_hr/admin_phone.py custom_hr/admin_tools.py custom_hr/attendance_exception.py custom_hr/exception_rules.py '
+        'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
     ('custom-hr', 'phone-app-server'): (
@@ -84,10 +86,13 @@ CROSSED = {
     ('custom-hr', 'private-network-devices'): (
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
         'custom_hr/api.py custom_hr/app_settings.py custom_hr/send_token.py'),
-    ('erp-addon-shell', 'custom-hr'): (SHELL, 'bootstrap.py hooks.py'),
-    ('erp-addon-shell', 'onboarding'): (SHELL, 'bootstrap.py'),
-    ('erp-addon-shell', 'phone-app-server'): (SHELL, 'hooks.py'),
-    ('erp-addon-shell', 'portal-sso'): (SHELL, 'hooks.py'),
+    ('erp-addon-shell', 'custom-hr'): (f'{SHELL}; {FILL}', 'bootstrap.py hooks.py settings_fill.py'),
+    ('erp-addon-shell', 'file-links'): (FILL, 'settings_fill.py'),
+    ('erp-addon-shell', 'notifications'): (FILL, 'settings_fill.py'),
+    ('erp-addon-shell', 'onboarding'): (f'{SHELL}; {FILL}', 'bootstrap.py settings_fill.py'),
+    ('erp-addon-shell', 'outside-chat'): (FILL, 'settings_fill.py'),
+    ('erp-addon-shell', 'phone-app-server'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
+    ('erp-addon-shell', 'portal-sso'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('file-links', 'onboarding'): ("a test copy mails a code with the sender of the onboarding forms", 'file_links/service.py'),
     ('mail', 'portal-sso'): (
         "the settings records of the Desk stand in the folder of the mail settings, their rules in the portal",
@@ -96,7 +101,7 @@ CROSSED = {
     ('mail', 'thinclient-sessions'): (
         "the settings record of the thin clients stands in the folder of the mail settings",
         'cloud_integrations/doctype/thin_client_profile_settings/thin_client_profile_settings.py'),
-    ('mobile-push', 'admin-alerts'): (ALERT, 'mobile_push/sender.py'),
+    ('mobile-push', 'admin-alerts'): (ALERT, 'mobile_push/alert_watch.py mobile_push/sender.py'),
     ('mobile-push', 'custom-hr'): ("the request log answers a repeated save once", 'mobile_push/api.py'),
     ('mobile-push', 'notifications'): ("the sender tells the notice it belongs to that no phone was reached", 'mobile_push/sender.py'),
     ('notifications', 'admin-alerts'): (ALERT, 'notifications/mail.py'),
@@ -118,6 +123,10 @@ CROSSED = {
     ('private-network-devices', 'custom-hr'): (
         "a change needs the key phone and the day's check-in; its limits are phone app settings",
         'private_network/api.py private_network/phone.py private_network/waiting.py www/thinclient_approvals.py'),
+    ('team-tasks', 'notifications'): (
+        "the notice of a cancelled day is known by its word and its record in the notices' rules: the worker may not open "
+        "that record, so this one notice is kept for them",
+        'team_tasks/inbox.py'),
     ('team-tasks', 'phone-app-server'): ("the app's home counts the unread notices, so its kept answer is dropped", 'team_tasks/inbox.py'),
     ('test-refresh', 'onboarding'): (
         "the check after a release asks the outgoing mail server through the onboarding monitor",

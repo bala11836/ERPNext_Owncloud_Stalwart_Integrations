@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -49,6 +53,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,18 +64,21 @@ import com.example.erp.core.Snooze
 import com.example.erp.core.About
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
+import com.example.erp.core.ApprovedDays
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Attendance
 import com.example.erp.core.DoneHere
 import com.example.erp.core.DoneToday
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
+import com.example.erp.core.ExceptionKind
 import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.Part
 import com.example.erp.core.FaceWork
 import com.example.erp.core.InfoNotice
 import com.example.erp.core.Lead
+import com.example.erp.core.ListRow
 import com.example.erp.core.Notices
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -138,6 +147,13 @@ class ServerInbox(
 
     /** P325: the worked day of one attendance problem, for its notice's line; null when it could not be read. */
     fun problemDay(name: String): LocalDate? = read(Exceptions.DETAIL, mapOf("name" to name))?.let { Attendance.day(it["attendance_date"]) }
+
+    /** P24: the worker's own cancelled day a notice opens, read live and never kept (core ApprovedDays CD8), or why not. */
+    fun cancelledDay(name: String): Part<ListRow> {
+        val reply = reader.call(ApprovedDays.CANCELLED_DAY, mapOf("name" to name), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return ApprovedDays.cancelledDay((reply as Reply.Answer).fields)?.takeIf { it.name == name }?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
 
     /** P325: notices read (Outbox C47: nothing kept; a mark lost on the way leaves them unread, and they show again). */
     fun markRead(keys: List<String>) {
@@ -298,6 +314,12 @@ internal object InboxIds {
         intents.remove(key)
     }
 
+    /** N5: the outbox settled the request [id]: the same step done again is a new request. */
+    @Synchronized
+    fun forgetId(id: String) {
+        ids.filterValues { it == id }.keys.toList().forEach(::forget)
+    }
+
     /** b129: what was decided on this phone today, for Inbox's "Done today"; in memory only, gone at sign-out. */
     private var done = emptyList<DoneHere>()
 
@@ -451,6 +473,8 @@ fun ServerInboxScreen(
     var notices by remember { mutableStateOf<List<InfoNotice>>(emptyList()) }
     var noticeDays by remember { mutableStateOf<Map<String, LocalDate>>(emptyMap()) }
     var unfolded by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // P24: the notice whose cancelled day is open.
+    var cancelledDay by remember { mutableStateOf<InfoNotice?>(null) }
     val noticeScope = rememberCoroutineScope()
     fun readNotices(keys: List<String>) {
         notices = notices.filter { it.key !in keys }
@@ -640,6 +664,8 @@ fun ServerInboxScreen(
         })
         return
     }
+    val told = cancelledDay
+    if (told != null) return CancelledDayPage(server, told, onRead = { readNotices(listOf(told.key)) }, onBack = { cancelledDay = null })
     InboxPage {
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         note?.let { Notice(StatusKind.INFO, it) }
@@ -683,13 +709,14 @@ fun ServerInboxScreen(
                         val tapped = { openRow(row, { note = null }, tools) { open = row; openFrom = listAsOf } }
                         val at = snoozed.getValue(row.mark).at.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
                         InboxRow(row, pending, other, now(), tools, onClick = tapped) {
-                            // The reminder's pill and "Decide now" side by side; one above the other from a font size of 1.5.
+                            // The reminder's pill and "Decide now" side by side where both fit whole (P320), otherwise one
+                            // above the other; always so from a font size of 1.5.
                             if (LocalDensity.current.fontScale >= 1.5f) {
                                 Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell_ring)
                                 CapsuleButton("Decide now", tapped, Modifier.fillMaxWidth())
                             } else {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), Modifier.weight(1f, fill = false), icon = R.drawable.ic_bell_ring)
+                                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                                    Pill(StatusKind.WARN, Snoozes.ringsAgain(at, now()), icon = R.drawable.ic_bell_ring)
                                     CapsuleButton("Decide now", tapped)
                                 }
                             }
@@ -732,12 +759,39 @@ fun ServerInboxScreen(
             RowCard(R.drawable.ic_bell, Notices.title(row), Notices.line(row, first.name?.let { noticeDays[it] }, now()), chevron = folded || zones != null, minHeight = 84.dp,
                 onClick = if (folded) ({ unfolded = unfolded + first.key }) else zones)
             if (problem != null) OutlineButton(Notices.OPEN, problem)
+            if (!folded && Notices.cancelledDay(first) != null) OutlineButton(Notices.OPEN_DAY, { cancelledDay = first })
             if (folded && first.key in unfolded) for (one in row) {
                 RowCard(R.drawable.ic_bell, Notices.title(listOf(one)), Notices.line(listOf(one), null, now()), minHeight = 84.dp)
                 one.name?.let { name -> onException?.let { go -> OutlineButton(Notices.OPEN, { readNotices(listOf(one.key)); go(name) }) } }
             }
         }
         if (notices.isNotEmpty()) OutlineButton(Notices.READ_ALL, { readNotices(notices.map { it.key }) })
+    }
+}
+
+/**
+ * P24: the one day HR cancelled, for its own worker (the server refuses anybody else): date, shift, site, name and state. No
+ * photo and no place. The notice counts as read once the day is on screen, so one opened without signal stays.
+ */
+@Composable
+private fun CancelledDayPage(server: ServerInbox, notice: InfoNotice, onRead: () -> Unit, onBack: () -> Unit) {
+    var version by remember(notice.key) { mutableIntStateOf(0) }
+    var read by remember(notice.key) { mutableStateOf<Part<ListRow>?>(null) }
+    LaunchedEffect(notice.key, version) {
+        read = null
+        read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.cancelledDay(Notices.cancelledDay(notice).orEmpty()) }
+        if (read is Part.Shown) onRead()
+    }
+    AdminPage(onBack, ExceptionKind.DAY_CANCELLED.word) {
+        when (val now = read) {
+            null -> Status(StatusKind.WAIT, "Reading.")
+            is Part.Missing -> MissingRead(now.why, again = { version++ })
+            is Part.Shown -> {
+                RowCard(R.drawable.ic_schedule, now.value.title, now.value.line, pill = StatusKind.NONE to EntryState.CANCELLED.word)
+                // The notice's own sentence: the server says there whether the day is not counted or now a Half Day.
+                Text(notice.subject.ifBlank { ApprovedDays.WORKER_LINE }, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            }
+        }
     }
 }
 
@@ -763,6 +817,7 @@ private fun InboxRow(
     val back = !Approvals.counted(row)
     // The money at the right of the first line, from the typed field only (a title cannot pose as it: it is drawn apart).
     val right = other.figure(row)
+    if (right != null) NoErrorPicture() // the amount of a claim, an advance, a salary
     val pills = listOfNotNull(
         sent?.let { Triple(StatusKind.INFO, R.drawable.ic_computer, Approvals.FROM_COMPUTER) },
         // PP3: its version moved on since its page was last shown on this phone (said again on that page).
@@ -812,9 +867,21 @@ internal fun PlainRows(rows: List<@Composable () -> Unit>) {
 }
 
 /**
+ * P320: the size of a text with an amount, from [most] down to [least] sp: the largest at which it stands on one line;
+ * where none does, the largest at which its lines part only between words, so a number is never broken.
+ */
+internal data class WholeWords(val most: Int, val least: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        fun largest(fits: (TextLayoutResult) -> Boolean) = (most downTo least).firstOrNull { fits(performLayout(constraints, text, it.sp)) }
+        return (largest { it.lineCount == 1 } ?: largest { laid -> (0 until laid.lineCount - 1).all { text[laid.getLineEnd(it) - 1].isWhitespace() } } ?: least).sp
+    }
+}
+
+/**
  * b132: the designer's plain row (E1): 72 dp or more, 14 dp above and below, 16 dp at the sides, 6 dp between its lines.
  * Line 1: the kind's icon (18 dp) and word in the accent, and at the right the amount or count ([right], a warning
- * mark before words that are not an amount); from a font size of 1.5 the right part goes under the kind. Line 2: the
+ * mark before words that are not an amount); where the two do not fit whole beside each other (P320), and always from a
+ * font size of 1.5, the right part goes under the kind. Line 2: the
  * heading (17 sp bold; two lines, every line from a font size of 2). Line 3: [line] (15 sp, the muted ink, never
  * fainter). Line 4: the [pills], each an icon and words. Then [below]. With [onClick] the whole row is one tap target
  * with a chevron (20 dp).
@@ -834,7 +901,7 @@ internal fun PlainRow(
         }
         val amount: (@Composable () -> Unit)? = right?.let { (words, kind) ->
             {
-                if (kind == null) Text(words, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                if (kind == null) MaterialTheme.typography.titleMedium.let { Text(words, style = it, color = Look.Ink, autoSize = WholeWords(it.fontSize.value.toInt(), 15)) }
                 else Status(kind, words, style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -842,8 +909,8 @@ internal fun PlainRow(
             meta()
             amount?.invoke()
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                meta()
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(end = 8.dp)) { meta() }
                 amount()
             }
         }

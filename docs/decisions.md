@@ -66,7 +66,7 @@ discussion that led to a decision is not repeated here.
   active Employee record, no HR or admin role) meets this at the same moment. *What to do:* let the team send first (no phone
   says "Saved on this phone, ... waiting to send." any more), then switch the site off.
 - **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
-  their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
+  their places in the teams, the teams they lead, their Employee record, and since P392 their chat name; it names nothing). When the app comes to the front, and at most
   every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
   read again. No call is added. *So an open app that nobody touches may make no call and compare nothing:* there the alert does it, else
   the next call. (On the key phone the heartbeats of the same-network rule, where it is on, ask for the number too.)
@@ -80,8 +80,8 @@ discussion that led to a decision is not repeated here.
   on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
 - **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
   (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
-  (linked, unlinked, no longer Active); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
-- **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
+  (linked, unlinked, no longer Active); their chat name (P392); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
+- **Agreed by the owner, 25 December 2026:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
   something or took a photo and did not send it, it was not sent."
 - **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
   `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,

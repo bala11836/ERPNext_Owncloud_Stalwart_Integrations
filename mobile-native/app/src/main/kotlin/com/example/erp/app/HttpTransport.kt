@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.AccessWatch
 import com.example.erp.core.CallLimits
 import com.example.erp.core.CallTimes
 import com.example.erp.core.FaceAddon
@@ -85,6 +86,10 @@ open class HttpTransport(
      */
     @Volatile
     var signDecision: (method: String, requestId: String, body: String) -> String? = { _, _, _ -> null }
+
+    /** P396 (core [AccessWatch]): whether the call that leaves now also asks for the number of what the person may do. */
+    @Volatile
+    var asksAccess: () -> Boolean = { false }
 
     init {
         // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
@@ -300,6 +305,7 @@ open class HttpTransport(
             // reads too; never on a sign-in form.
             if (wrapped && bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
             decision?.let { connection.setRequestProperty(SignedDecision.HEADER, it) }
+            if (wrapped && bearer != null && asksAccess()) connection.setRequestProperty(AccessWatch.HEADER, "1")
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true
@@ -334,7 +340,7 @@ open class HttpTransport(
             if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
             val text = String(bytes, Charsets.UTF_8)
             // P321: the server's own time, for a reading that must not trust the phone's clock (0: no `Date` header).
-            val got = answer(status, text, took(), wrapped).let { if (it is Reply.Answer) it.copy(serverMs = connection.date.takeIf { ms -> ms > 0 }) else it }
+            val got = answer(status, text, took(), wrapped).let { if (it is Reply.Answer) it.copy(serverMs = connection.date.takeIf { ms -> ms > 0 }, access = connection.getHeaderField(AccessWatch.HEADER)) else it }
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
             val header = if (status == 401 && wrapped) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null

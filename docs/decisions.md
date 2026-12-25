@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A new role shows while the app is open — P396 (25 December 2026)
+
+- **Decided:** the MD's wish of 24 December 2026 (the app should follow a new role by itself while it is open, and tell the
+  person); the plan's points 1 to 4 on #225 (comment 8022592288); the owner's yes, 25 December 2026 (comment 8062644230: "Yes:
+  P396"), with two sentences: "Your access in the app has changed." and "Your access has changed. The app is up to date."
+- **1. The server tells the person once.** After a role, a place in a site's team or an account changed, one alert
+  (`access_changed`) goes to that person's phone, whoever changed it and wherever: it follows the save of the User or the
+  Field Site. It carries nothing but its kind. An account that was just switched off gets one last alert; its phone's record
+  is switched off with the save itself, so no other alert reaches it, and is deleted right after.
+- **2. The open app follows.** The alert is only a hint: the app reads the start answer again, and that answer alone decides
+  what is shown. The page on screen stays with all that is typed on it; one the person may no longer use closes with a
+  sentence that stays until it is read. What waits to be sent stays in the outbox and goes; the server decides it, as always.
+- **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
+  their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
+  every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
+  read again. No call is added. *So an open app that nobody touches makes no call and compares nothing:* there the alert does it, else
+  the next call.
+- **4. What is open is finished first:** a fingerprint question, a face capture, a save on its way, and two seconds after.
+- **An older app** drops the alert it does not know and reads its access at the next opening, as before. An older server
+  sends no number, and the app then compares nothing. The contract's fingerprint does not change: no covered function did.
+- **Not told by an alert:** the role Request Approver, which the system gives and takes by itself (P291), and an engineer's
+  first own team; the number finds both. A module or a setting switched for everybody is not a person's access.
+- **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
+  something and did not send it, it was not sent."
+- **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
+  `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,
+  `AccessFrameTest`; guides `docs/guides/notifications-and-phone-alerts.md`, `docs/guides/phone-app.md`,
+  `docs/guides/device-and-presence.md`. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

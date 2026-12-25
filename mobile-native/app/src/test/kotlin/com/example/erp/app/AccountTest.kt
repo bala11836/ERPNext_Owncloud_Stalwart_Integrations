@@ -91,6 +91,9 @@ class AccountTest {
         /** DA-1: the code of a refused token's 401 (`account_disabled`, the owner's PR #286); null: none. */
         @Volatile var tokenCode: String? = null
 
+        /** P396: the person's number as the server has it now, answered to a call that asks; null: a server without it. */
+        @Volatile var access: String? = null
+
         /** One header line sent with every 401 (Opus M-1: `WWW-Authenticate: Bearer error="invalid_token"`); null: none. */
         @Volatile var refusalHeader: String? = null
 
@@ -264,7 +267,8 @@ class AccountTest {
                     val (status, body) = answer(request)
                     if (status < 0) return@use // the whole request was read, and its answer is lost
                     val bytes = body.toByteArray()
-                    val extra = refusalHeader?.takeIf { status == 401 }?.let { "$it\r\n" }.orEmpty()
+                    val extra = refusalHeader?.takeIf { status == 401 }?.let { "$it\r\n" }.orEmpty() +
+                        access?.takeIf { status == 200 && "X-Unformat-Access: 1" in request.head }?.let { "X-Unformat-Access: $it\r\n" }.orEmpty()
                     client.getOutputStream().apply { write("HTTP/1.1 $status Answer\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n$extra\r\n".toByteArray() + bytes); flush() }
                 } }
             }
@@ -4238,7 +4242,7 @@ class AccountTest {
         fun asked() = tracer.all().count { it.action == "Start" }
 
         /** A question is not over with its answer: the answer is still used, and the screen told ([OneAtATime]). */
-        private fun onItsWay(): Boolean {
+        fun onItsWay(): Boolean {
             val starting = MainActivity::class.java.getDeclaredMethod("getStarting").apply { isAccessible = true }.invoke(screen.get())
             return synchronized(starting) { OneAtATime::class.java.getDeclaredField("busy").apply { isAccessible = true }.getBoolean(starting) }
         }
@@ -6609,5 +6613,232 @@ class AccountTest {
             reading.join(5_000)
             noReportLeft(lock)
         }
+    }
+
+    // P396: a new role shows while the app is open (core `AccessWatch`).
+
+    /** A start answer with this number: with [hr], the person is HR as well. */
+    private fun bootWith(number: Int?, hr: Boolean) = serverBoot("a@example.com", hr = hr, sites = supervisorSite).dropLast(1) + number?.let { ", \"access_number\": $it" }.orEmpty() + ", \"decision_windows\": ${TestWindows.JSON}}"
+
+    private fun hrNow(account: Account) = (account.door as Door.In).facts!!.hr
+
+    /** The app's open screen, its access as number 7 without HR; [shown]: what the frame was last given. */
+    private fun onTheOpenScreenWithAccess(test: OpenScreen.(shown: () -> Door.In) -> Unit) = onTheOpenScreen {
+        server.boot = bootWith(7, hr = false)
+        account.start()
+        Recover.network(true)
+        later(10_000)
+        ended("the app's own question at the network's return")
+        later(3_000)
+        test { MainActivity::class.java.getDeclaredMethod("getDoor").apply { isAccessible = true }.invoke(screen.get()) as Door.In }
+    }
+
+    /** No question is on its way any more; the phone's time goes on meanwhile, as the waits of [OPEN_WORK] need it. */
+    private fun OpenScreen.ended(what: String) = until(what) { later(100); !onItsWay() }
+
+    /** [count] questions went and their end reached the screen. */
+    private fun OpenScreen.went(count: Int, what: String) {
+        val end = System.currentTimeMillis() + 10_000
+        while (asked() < count || onItsWay()) {
+            assertTrue("waited for: $what; asked ${asked()} of $count, owed ${account.accessOwed}, open ${Session.isOpen}, network ${Recover.online}, busy ${OPEN_WORK.busy}, on its way ${onItsWay()}, " +
+                "front ${screen.get().lifecycle.currentState}, door ${account.door::class.simpleName}", System.currentTimeMillis() < end)
+            Thread.sleep(10)
+            later(100)
+        }
+        Thread.sleep(200)
+        later(1)
+        assertEquals(what, count, asked())
+    }
+
+    private fun accessPush(vararg more: Pair<String, String>) = org.robolectric.Robolectric.setupService(AlertService::class.java).onMessageReceived(
+        com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").setData(mapOf("v" to "2", "kind" to "access_changed", *more)).build(),
+    )
+
+    private fun rounds(open: OpenScreen) = MainActivity::class.java.getDeclaredField("accessRounds").apply { isAccessible = true }.getInt(open.screen.get())
+
+    /** Point 2: the alert reads the start answer again at once and the open screen follows it; the alert itself gives nothing. */
+    @Test
+    fun p396_theAlertMakesTheOpenAppFollowTheServer() = onTheOpenScreenWithAccess { shown ->
+        val first = asked()
+        assertFalse(shown().facts!!.hr)
+        accessPush("role" to "HR Manager", "hr" to "true", "access_number" to "8")
+        went(first + 1, "the start answer is read again")
+        later(5_000)
+        assertFalse("the server says as before: nothing changes, whatever the alert carries", shown().facts!!.hr)
+        assertEquals("and nothing is said", 0, rounds(this))
+        server.boot = bootWith(8, hr = true)
+        accessPush()
+        went(first + 2, "read again")
+        later(5_000)
+        assertTrue("the pages follow", shown().facts!!.hr)
+        assertEquals("said once", 1, rounds(this))
+        later(5 * minute)
+        assertEquals(first + 2, asked())
+    }
+
+    /** Point 3: the alert was lost: at the return to the front the next call asks for the number; no call is added for it. */
+    @Test
+    fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = onTheOpenScreenWithAccess { shown ->
+        val first = asked()
+        server.boot = bootWith(8, hr = true)
+        server.access = "8"
+        account.transport.call(ping, emptyMap(), callId)
+        assertFalse("not asked for within the few minutes", "X-Unformat-Access" in server.requests.last { it.path.endsWith(ping) }.head)
+        assertFalse(account.accessOwed)
+        account.accessFront()
+        account.transport.call(ping, emptyMap(), callId)
+        assertTrue("X-Unformat-Access: 1" in server.requests.last { it.path.endsWith(ping) }.head)
+        went(first + 1, "another number: the start answer is read again")
+        later(5_000)
+        assertTrue(shown().facts!!.hr)
+        assertEquals(1, rounds(this))
+        assertFalse(account.accessOwed)
+    }
+
+    /** Point 3: every few minutes while the app is open, with a call it makes anyway; the same number is nothing. */
+    @Test
+    fun p396_everyFewMinutesACallAsksForTheNumber() = onTheOpenScreenWithAccess { _ ->
+        server.access = "7"
+        fun asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
+        account.accessFront()
+        account.transport.call(ping, emptyMap(), callId)
+        val before = asks()
+        val first = asked()
+        repeat(3) { account.transport.call(ping, emptyMap(), callId) }
+        assertEquals(before, asks())
+        running += 5 * minute
+        repeat(3) { account.transport.call(ping, emptyMap(), callId) }
+        assertEquals("one of the calls", before + 1, asks())
+        later(3_000)
+        assertEquals("the same access: nothing is read again", first, asked())
+    }
+
+    /** No signal when the alert came (or the server could not answer): it stays owed and goes by itself at the passes. */
+    @Test
+    fun p396_withoutAnAnswerItStaysOwedAndGoesByItself() = onTheOpenScreenWithAccess { shown ->
+        val first = asked()
+        Recover.network(false)
+        accessPush()
+        later(3_000)
+        assertEquals("no network: nothing is asked", first, asked())
+        assertTrue(account.accessOwed)
+        server.boot = null
+        server.bootstrapStatus = 503
+        Recover.network(true)
+        later(3_000)
+        went(first + 1, "the network is back")
+        assertTrue("no answer: the same screen, still owed", account.accessOwed && !shown().facts!!.hr)
+        server.boot = bootWith(8, hr = true)
+        later(8_000)
+        went(first + 2, "again by itself")
+        later(5_000)
+        assertTrue(shown().facts!!.hr)
+        assertFalse(account.accessOwed)
+    }
+
+    /** Point 4: what is open is finished first: nothing is read for the alert, and an answer that comes meanwhile waits. */
+    @Test
+    fun p396_whatIsOpenIsFinishedFirst() = onTheOpenScreenWithAccess { shown ->
+        val first = asked()
+        fun question(open: Boolean) = MainActivity::class.java.getDeclaredMethod("setAsking", Boolean::class.java).apply { isAccessible = true }.invoke(screen.get(), open)
+        server.boot = bootWith(8, hr = true)
+        question(true)
+        accessPush()
+        later(minute)
+        assertEquals("a fingerprint question is open", first, asked())
+        account.start(byItself = true) // the app's own question, on its way before the fingerprint's opened
+        later(5_000)
+        assertTrue(hrNow(account))
+        assertFalse("the page under the question stays", shown().facts!!.hr)
+        assertEquals(0, rounds(this))
+        question(false)
+        later(1_000)
+        assertFalse("nor right after it: its save follows", shown().facts!!.hr)
+        later(3_000)
+        assertTrue(shown().facts!!.hr)
+        assertEquals(1, rounds(this))
+    }
+
+    /** Point 4: a decision on its way ends before the pages follow. */
+    @Test
+    fun p396_aDecisionBeingSentIsFinishedFirst() = onTheOpenScreenWithAccess { _ ->
+        later(3_000)
+        assertFalse(OPEN_WORK.busy)
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = com.example.erp.core.OtherApprovals.DECIDE to held
+        val sending = thread { account.transport.call(com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PO-1", "action" to "Approve", "request_id" to callId), callId) }
+        until("it is on its way") { server.gateWaits.get() == 1 }
+        val first = asked()
+        accessPush()
+        later(10_000)
+        assertTrue(OPEN_WORK.busy)
+        assertEquals(first, asked())
+        held.countDown()
+        sending.join(5_000)
+        later(3_000)
+        went(first + 1, "after it")
+    }
+
+    /** A role taken away takes nothing that waits on the phone: a kept decision stays in the outbox and goes; the server decides it. */
+    @Test
+    fun p396_unsentWorkStaysWhenARoleIsTakenAway() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        server.boot = bootWith(8, hr = true)
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(503 to "{}", 403 to """{"exc_type": "PermissionError", "code": "not_allowed"}"""))
+        assertTrue(Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PO-1", "action" to "Approve", "request_id" to callId)).kept)
+        server.boot = bootWith(7, hr = false)
+        account.accessAlert()
+        account.start(byItself = true)
+        assertTrue((account.door as Door.In).accessChanged && !hrNow(account))
+        val box = OutboxStore.of(app)
+        assertNotNull("still there", box.keptDecision(callId))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertEquals("sent to the server, which refused it", 2, server.requests.count { it.path.endsWith(method) })
+        assertEquals("and the person is told: ${box.told}", 1, box.told.size)
+        box.forget()
+        Unit
+    }
+
+    /** Locked: nothing is asked for the alert; the start answer of the unlock does it, and it is said then. Signed out: nothing at all. */
+    @Test
+    fun p396_aLockedAppAndASignedOutOneAskNothing() = Pretend().use { server ->
+        server.boot = bootWith(7, hr = false)
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        Session.lock()
+        val before = server.requests.size
+        account.accessAlert()
+        account.transport.call(ping, emptyMap(), callId)
+        assertEquals("a locked app sends nothing", before, server.requests.size)
+        server.boot = bootWith(8, hr = true)
+        Session.open(ByteArray(32) { 7 })
+        assertTrue(account.opened())
+        account.start()
+        assertTrue((account.door as Door.In).accessChanged)
+        assertFalse(account.accessOwed)
+        account.start()
+        assertFalse("said once", (account.door as Door.In).accessChanged)
+        account.accessAlert()
+        account.signOut(null)()
+        assertFalse(account.accessOwed)
+    }
+
+    /** A server without the number (before this release) is compared with nothing: no header, nothing said. */
+    @Test
+    fun p396_aServerWithoutTheNumberIsAskedNothing() = Pretend().use { server ->
+        server.boot = bootWith(null, hr = false)
+        val account = signedInAndOpen(server)
+        until("in") { account.door is Door.In }
+        account.accessFront()
+        account.transport.call(ping, emptyMap(), callId)
+        assertTrue(server.requests.none { "X-Unformat-Access" in it.head })
+        server.boot = bootWith(null, hr = true)
+        account.start()
+        assertFalse((account.door as Door.In).accessChanged)
     }
 }

@@ -66,6 +66,10 @@ FILL = "after an update the shell asks each module's own settings reader what ap
 # to the app's folder). Not a pattern to follow: a new file here needs a reason, and an entry that is no longer true fails.
 CROSSED = {
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
+    ('custom-hr', 'admin-board'): (
+        "the computer's list of settings shows the accounts in a security setting by name, never by address, with the admin "
+        "console's own reader; the console builds on custom-hr, so declaring it here would make a circle",
+        'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (

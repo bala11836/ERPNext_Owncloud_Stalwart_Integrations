@@ -11,12 +11,14 @@ Attendance, sites and presence have their own pages: [attendance](../attendance-
 
 Everyone asks for leave and sees their own pay details. HR does the same work for other people. The admin blocks a person,
 gives roles and changes the app's settings, all from the phone. A setting can also be started on the computer's page
-`/admin-computer`; until the phone's screens for it are there, nothing is saved from that page (P364).
+`/admin-computer` and is saved only when the same person confirms it on the key phone (P364).
 
 ## Entry files
 
-- App: `MyHr.kt`, `HrRead.kt`, `HrWrites.kt`, `HrRequests.kt`, `AdminPhone.kt`, `AdminLists.kt`, `AdminConsole.kt` (core);
-  `HrScreen.kt`, `HrRequestsScreen.kt`, `ApprovedDaysScreen.kt`, `ServerHr.kt`, `AdminPhoneScreens.kt`, `AdminConsoleScreen.kt`.
+- App: `MyHr.kt`, `HrRead.kt`, `HrWrites.kt`, `HrRequests.kt`, `AdminPhone.kt`, `AdminLists.kt`, `AdminConsole.kt`,
+  `ComputerChange.kt` (core);
+  `HrScreen.kt`, `HrRequestsScreen.kt`, `ApprovedDaysScreen.kt`, `ServerHr.kt`, `AdminPhoneScreens.kt`, `AdminConsoleScreen.kt`,
+  `ComputerChangeScreen.kt` (reads the computer's code with `QrReader.kt`).
 - Server, `custom_hr`: `leave.py`, `hr_writes.py`, `hr_requests.py`, `approver_role.py`, `pay_privacy.py`, `admin_phone.py`,
   `admin_tools.py`, `app_settings.py`, `computer_changes.py`, `work_from_home.py`.
 - The computer's page: `www/admin-computer.html`, `www/admin_computer.py`, `public/custom_hr/admin-computer.js`.
@@ -42,7 +44,7 @@ HR's own: Employee, Leave Application, Leave Allocation, Attendance Request, Shi
 ## Kept on the phone
 
 Copies of lists for reading, sealed; an admin change without an answer, until the app knows what became of it
-([work kept offline](../offline-work.md)).
+([work kept offline](../offline-work.md)). A change started on the computer is never kept: only the open page asks again.
 
 ## Roles
 
@@ -64,7 +66,7 @@ Everyone for themselves; HR Manager and HR User for others; the approver on reco
 `tests/test_custom_hr_approver_role.py`, `tests/test_custom_hr_app_settings.py`, `tests/test_admin_phone_jobs.py`,
 `tests/test_admin_phone_tools.py`, `tests/test_computer_changes.py`, `tests/test_admin_computer_page.py`,
 `tests/test_settings_fill.py`, `tests/test_work_from_home.py`; in the app `HrScreensTest.kt`, `AdminPhoneScreensTest.kt`,
-`AdminListsScreensTest.kt`, `LateChangesTest.kt`.
+`AdminListsScreensTest.kt`, `LateChangesTest.kt`, `ComputerChangeTest.kt`, `ComputerChangeScreenTest.kt`.
 
 ## What breaks if you change it
 

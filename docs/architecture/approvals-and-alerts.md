@@ -41,7 +41,7 @@ approve or reject with one fingerprint. An approval started on a computer is fin
 ## Kept on the phone
 
 The marks of the alerts shown; a signed decision whose answer was lost, sealed in the outbox until the server answers, with the
-words of its question when it names no document;
+words of its question when it names no document (a change started on a computer is never kept);
 copies of the lists for reading. No amount from the Cockpit is kept (P141).
 
 ## Roles

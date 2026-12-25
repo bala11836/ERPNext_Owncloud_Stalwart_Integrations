@@ -19,7 +19,8 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
       site's `cloud_features` switches it. A feature is on unless switched off; one that must wait for a decision goes
       into `_OFF_UNLESS_ON`.
 - [ ] A choice of the admin is a setting with a default and limits checked on save (`custom_hr/app_settings.py` for the
-      phone app), never a number in the code.
+      phone app), never a number in the code. The admin console says of each one its topic and when a new value counts
+      (`admin_board/setting_facts.py`; `tests/test_admin_console_settings.py` fails without it).
 - [ ] A new settings page is in `PAGES` in `settings_fill.py`, or named there with the reason why not, so that an update never
       leaves its boxes empty (`tests/test_settings_fill.py`).
 - [ ] Switched off, it is gone cleanly: no menu entry, and its calls answer that it is not available.

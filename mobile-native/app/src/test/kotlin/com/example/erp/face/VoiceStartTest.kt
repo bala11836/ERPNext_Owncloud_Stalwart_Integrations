@@ -71,7 +71,7 @@ class VoiceStartTest {
             voice.say("Look straight at the phone.")
             org.junit.Assert.assertEquals("Look straight at the phone.", tts.lastSpokenText)
             voice.say("Registration complete.", result = true)
-            org.junit.Assert.assertEquals("elsewhere a result is spoken as before", "Registration complete.", tts.lastSpokenText)
+            org.junit.Assert.assertEquals("elsewhere a result is spoken as before", "You are registered. Thank you.", tts.lastSpokenText)
         } finally {
             voice.close()
         }

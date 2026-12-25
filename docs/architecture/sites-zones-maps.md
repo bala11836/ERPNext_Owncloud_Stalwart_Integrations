@@ -13,7 +13,7 @@ a zone on the site's own map; whoever approves the site's zones puts it in use.
 
 - App, `core`: `BoundaryWalk.kt`, `Zones.kt`, `DrawnFence.kt`, `FenceTimes.kt`.
 - App, Android: `WalkScreen.kt`, `ZonesScreen.kt`, `DrawFenceScreen.kt`, `MapLibreFenceMap.kt`, `SiteMaps.kt`,
-  `FenceWatch.kt`, `FenceScreens.kt`.
+  `SiteShapes.kt` (buildings, roads, water and green areas out of the map file), `FenceWatch.kt`, `FenceScreens.kt`.
 - Server, `custom_hr`: `site_boundary.py` (the shape's rules and the signed texts), `site_boundary_service.py` (the walk),
   `site_zones.py` (zones, drawing, approval, invitations), `site_map.py` (the map file), `domain.py`
   (`validate_location`: inside or not), `fence_rules.py`, `fence_times.py`, `app_grants.py`.
@@ -61,13 +61,13 @@ manager or the admin, set per site. The site's people read its map.
 `tests/test_site_boundary.py`, `tests/test_site_boundary_walk.py`, `tests/test_site_zones.py`, `tests/test_site_map.py`,
 `tests/test_site_map_maker.py`, `tests/test_app_grants.py`, `tests/test_custom_hr_fence_times.py`; in the app
 `BoundaryWalkTest.kt`, `ZonesTest.kt`, `DrawnFenceTest.kt`, `WalkScreenTest.kt`, `ZonesScreenTest.kt`,
-`DrawFenceScreenTest.kt`, `SiteMapsTest.kt`, `FenceTimesTest.kt`, `FenceWatchTest.kt`.
+`DrawFenceScreenTest.kt`, `MapLibreFenceMapTest.kt`, `SiteMapsTest.kt`, `SiteShapesTest.kt`, `FenceTimesTest.kt`, `FenceWatchTest.kt`.
 
 ## What breaks if you change it
 
 - **`validate_location` or a margin:** every own check-in and team mark at every site is judged by it.
 - **The signed text of a walk or a drawing:** `site_boundary.py` and `BoundaryWalk.kt` or `DrawnFence.kt` change together.
-- **The map's file format:** the maker, the server's upload check and the app's map library all read it.
+- **The map's file format:** the maker, the server's upload check, the app's map library and `SiteShapes.kt` all read it.
 - **`Field Site`:** attendance, teams, chat rooms, photos and tasks hang on it, and the load test makes its made-up sites from it
   (`custom_hr/load_test.py`, with a made-up map from `custom_hr/load_test_map.py`).
 - **A site without zones** keeps its point and radius; a change must leave that case as it is.

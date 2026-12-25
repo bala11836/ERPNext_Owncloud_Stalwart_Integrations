@@ -54,6 +54,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   lock stays within 1 to 30 minutes away, 3 to 10 misses, 1 to 24 hours without a connection.
 - **The lock and the offline window** (owner, 27 November 2026): the fingerprint again after 3 minutes away, 5 misses,
   12 hours without a connection; photos kept offline at most 200 MB and 7 days, of the person's own sites.
+  The time the phone slept counts as time away, measured with clocks nobody can set (24 December 2026).
+- **Fingerprint pages** (P386, 24 December 2026): no page draws a fingerprint to touch. The page names its button; the
+  phone's own fingerprint box opens after the tap and shows where the sensor is.
 - **Sign-up** (owner, 27 November 2026): the user name is the full mail address; 6-digit codes by our own mail and
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Call limits and lanes** (P333, 22 December 2026): each server call has its own limit (20 s a read, 60 s a save,
@@ -132,6 +135,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **The app asks for alerts by itself, once per install** (owner and MD, 24 December 2026; P382): on the first open after
+  sign-in its own page says why and "Allow alerts" opens the phone's question; while approvals cannot ring on the phone,
+  Cockpit shows everybody a line with the button that repairs it. Alerts come before the battery question.
 - **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
   says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
   Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
@@ -142,12 +148,21 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Dates read 22-Dec-26** (owner and MD, 22 December 2026; P363): day, three-letter month, two-digit year, or
   "22-Dec" where the year is this one. The admin can choose another of the five forms in Phone App Settings
   (`date_format`). The month names are fixed English ones, whatever the phone's language.
+- **Every date is picked the same way** (owner, 20 December 2026; P314): one tap on "Today", "Tomorrow" and the like, or
+  "Pick a day", which opens a month calendar; for several days, tap the first and then the last. The chosen day always
+  stands with its weekday. A day that cannot be picked is struck through with a lock, and a line says why.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
   off by default, that only the admin switches on. An open Chat or Mail page is hidden when the offline limit ends, also
   when it ends just while the page asks for it (owner, 23 December 2026); in Mail, once a reading under way has ended. When the app comes back to the front, both
-  look at the limit again at once (owner, 24 December 2026).
+  look at the limit again at once (owner, 24 December 2026). Hidden, they open again by themselves when the signal is back:
+  the open, unlocked app asks the server for the start answer when the signal returns, at half of the limit, and past it at
+  the automatic recovery (about 5, 15 and 60 seconds, then every 5 minutes); before the limit by itself at most once in
+  5 minutes. From half of the limit on, with the network up and no answer, it asks every 5 minutes while it is in front.
+  These questions are no use of the app: on the phone only an opening renews the days a key
+  may stay unused; the server counts them as a request of the open app (owner and the MD, 24 December 2026). An answer
+  that finds those days passed signs the person out as at an unlock, also while the app is open (review of #548).
 - **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
 - **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
   page wherever the app is live, 30 November 2026).
@@ -345,4 +360,4 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334, P382.

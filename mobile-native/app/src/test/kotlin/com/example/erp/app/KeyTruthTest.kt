@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
+import android.os.Looper
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import androidx.compose.ui.test.hasText
@@ -11,6 +12,8 @@ import com.example.erp.core.CreateRequest
 import com.example.erp.core.KeyScope
 import java.security.InvalidAlgorithmParameterException
 import java.security.Security
+import java.security.UnrecoverableKeyException
+import java.util.concurrent.CountDownLatch
 import javax.crypto.spec.SecretKeySpec
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +46,7 @@ class KeyTruthTest {
 
     @Before
     fun aPhoneWithItsFingerprintSaved() {
+        PlayedKeyStore.readers.clear()
         PlayedKeyStore.install()
         Shadow.extract<ShadowBiometricManager>(app.getSystemService(BiometricManager::class.java)).setCanAuthenticate(true)
     }
@@ -52,6 +56,9 @@ class KeyTruthTest {
         PlayedKeyStore.keys.clear()
         PlayedKeyStore.info = null
         PlayedKeyStore.refuses = null
+        PlayedKeyStore.unreadable = null
+        PlayedKeyStore.gate = null
+        PlayedKeyStore.readers.clear()
         Security.removeProvider(PhoneLock.STORE)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -85,51 +92,117 @@ class KeyTruthTest {
         PlayedKeyStore.info = keyInfo(level)
     }
 
-    private fun chipLine() = checkPhone(app).lines.single { it.title == "Secure chip" }
+    private fun count(words: String) = compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().size
 
-    private fun drawn(): (String) -> Int {
+    /** This phone, drawn, once its "Secure chip" line says [line]. */
+    private fun saysOfTheChip(line: String) {
+        draw()
+        compose.waitUntil(10_000) { count(line) == 1 }
+        assertEquals("the checking is over", 0, count("Checking this phone."))
+    }
+
+    private fun draw() {
         val check = checkPhone(app)
         assertTrue("only the fingerprint decides this one", check.usable)
         compose.setContent { ErpTheme(com.example.erp.core.Palettes.LIGHT) { PhoneScreen(check, "Test Phone", "0.1.0") } }
-        return { words -> compose.onAllNodes(hasText(words)).fetchSemanticsNodes().size }
+    }
+
+    private val good = "This phone can keep a fingerprint-locked key."
+    private val notKnown = "The app does not know yet whether this phone can keep a fingerprint-locked key."
+    private val noAnswer = "The phone's secure chip did not answer. Restart the phone and try again."
+    private val noKey = "Not known yet. The app finds out when it makes your key."
+
+    private fun aKeyInTheChipIsOk(level: Int) {
+        holds(level)
+        saysOfTheChip("Built into the processor.")
+        assertEquals("the sensor, the chip and Android", 3, count("OK"))
+        assertEquals(1, count(good))
     }
 
     @Test
-    fun thisPhoneSaysOkForAKeyInTheChip() {
-        for (level in listOf(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, KeyProperties.SECURITY_LEVEL_STRONGBOX)) {
-            holds(level)
-            assertEquals(StatusKind.OK, chipLine().kind)
-        }
-        assertEquals("Built into the processor.", chipLine().text)
-        assertEquals(1, drawn()("This phone can keep a fingerprint-locked key."))
-    }
+    fun thisPhoneSaysOkForAKeyInTheProcessorsChip() = aKeyInTheChipIsOk(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT)
 
+    @Test
+    fun thisPhoneSaysOkForAKeyInStrongBox() = aKeyInTheChipIsOk(KeyProperties.SECURITY_LEVEL_STRONGBOX)
+
+    /** A key that was accepted and reads weaker later; a phone without a chip never gets this far ([afterTheRefusalThisPhoneSaysThatItIsNotKnownYet]). */
     @Test
     fun thisPhoneSaysThatAKeyIsNotInTheChip() {
         holds(KeyProperties.SECURITY_LEVEL_SOFTWARE)
-        assertEquals(StatusKind.BAD, chipLine().kind)
-        val count = drawn()
-        assertEquals(1, count("This phone does not keep your key safely. Tell your admin."))
+        saysOfTheChip("This phone does not keep your key safely. Tell your admin.")
+        assertEquals(1, count("Failed"))
         assertEquals(1, count("This phone cannot keep a fingerprint-locked key safely."))
-        assertEquals("never the good word beside it", 0, count("This phone can keep a fingerprint-locked key."))
+        assertEquals("never the good word beside it", 0, count(good))
     }
 
     /** Only making a key shows it: the page says so, makes none, and leaves the lock's file alone. */
-    @Test
-    fun withoutAKeyThisPhoneSaysThatItIsNotKnownYetAndMakesNone() {
-        assertEquals(StatusKind.INFO, chipLine().kind)
-        val count = drawn()
-        assertEquals(1, count("Not known yet. The app finds out when it makes your key."))
-        assertEquals(1, count("The app does not know yet whether this phone can keep a fingerprint-locked key."))
+    private fun withoutAKey() {
+        saysOfTheChip(noKey)
+        assertEquals(1, count(notKnown))
+        assertEquals(0, count(good))
         assertTrue(PlayedKeyStore.keys.isEmpty())
         assertTrue(app.getSharedPreferences("lock", Context.MODE_PRIVATE).all.isEmpty())
     }
 
     @Test
-    fun aKeyStoreThatDoesNotAnswerIsNeverOk() {
+    fun withoutAKeyThisPhoneSaysThatItIsNotKnownYetAndMakesNone() = withoutAKey()
+
+    /** What a phone without a secure chip shows: its weak key is deleted when it is made, so there is none to read. */
+    @Test
+    fun afterTheRefusalThisPhoneSaysThatItIsNotKnownYet() {
+        PlayedKeyStore.info = keyInfo(KeyProperties.SECURITY_LEVEL_SOFTWARE)
+        assertEquals(chipSentence, lockKeyRefused())
+        withoutAKey()
+    }
+
+    /** Android's store says a destroyed key (a new fingerprint) this way, without a cause. */
+    @Test
+    fun aDestroyedKeyIsNoKey() {
+        PlayedKeyStore.unreadable = UnrecoverableKeyException("User changed or deleted their auth credentials")
+        withoutAKey()
+    }
+
+    private fun saysThatItDidNotAnswer() {
+        saysOfTheChip(noAnswer)
+        assertEquals(1, count(notKnown))
+        assertEquals(0, count(good) + count(noKey))
+    }
+
+    @Test
+    fun aKeyStoreThatRefusesIsNeverOk() {
         PlayedKeys.fresh() // refuses to give a key out
-        assertEquals(StatusKind.WARN, chipLine().kind)
-        assertEquals("The phone's secure chip did not answer. Restart the phone and try again.", chipLine().text)
+        saysThatItDidNotAnswer()
+    }
+
+    /** Android 12 and later say every passing fault of the store this way, with the fault as its cause: a key is there. */
+    @Test
+    fun aFaultOfTheKeyStoreIsNotCalledNoKey() {
+        holds(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT)
+        PlayedKeyStore.unreadable = UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(IllegalStateException("busy")) }
+        saysThatItDidNotAnswer()
+    }
+
+    /** What the start page and every return to the app read ([checkPhone]) asks the key store for no key. */
+    @Test
+    fun theStartOfTheAppDoesNotReadTheKey() {
+        holds(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT)
+        assertTrue(checkPhone(app).usable)
+        assertTrue("${PlayedKeyStore.readers}", PlayedKeyStore.readers.isEmpty())
+    }
+
+    @Test
+    fun theKeyIsReadBesideTheMainThreadAndThePageSaysSoMeanwhile() {
+        holds(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT)
+        val gate = CountDownLatch(1)
+        PlayedKeyStore.gate = gate
+        draw()
+        compose.waitForIdle()
+        assertTrue("the line and the note", count("Checking this phone.") == 2)
+        assertEquals("nothing is said before it is known", 0, count(good) + count("Built into the processor."))
+        gate.countDown()
+        compose.waitUntil(10_000) { count(good) == 1 }
+        assertEquals(0, count("Checking this phone."))
+        assertTrue(PlayedKeyStore.readers.isNotEmpty() && Looper.getMainLooper().thread !in PlayedKeyStore.readers)
     }
 
     private fun lockKeyRefused(): String {

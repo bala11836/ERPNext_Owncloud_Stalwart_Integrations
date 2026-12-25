@@ -1004,7 +1004,12 @@ internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "
 
     class Store : java.security.KeyStoreSpi() {
         override fun engineLoad(stream: java.io.InputStream?, password: CharArray?) = Unit
-        override fun engineGetKey(alias: String, password: CharArray?): java.security.Key? = keys[alias]
+        override fun engineGetKey(alias: String, password: CharArray?): java.security.Key? {
+            readers += Thread.currentThread()
+            gate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            unreadable?.let { throw it }
+            return keys[alias]
+        }
         override fun engineDeleteEntry(alias: String) { keys.remove(alias) }
         override fun engineContainsAlias(alias: String) = alias in keys
         override fun engineAliases(): java.util.Enumeration<String> = java.util.Collections.enumeration(keys.keys)
@@ -1061,6 +1066,11 @@ internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "
         /** What the played phone says of its keys, and why it makes none (null: it makes them). */
         @Volatile var info: android.security.keystore.KeyInfo? = null
         @Volatile var refuses: java.security.InvalidAlgorithmParameterException? = null
+
+        /** Who asked for a key; what holds the answer up (5 s at most); and what it fails with, as Android's store does. */
+        val readers: MutableList<Thread> = java.util.Collections.synchronizedList(mutableListOf())
+        @Volatile var gate: java.util.concurrent.CountDownLatch? = null
+        @Volatile var unreadable: java.security.UnrecoverableKeyException? = null
 
         /** In place of the one every test starts with ([PlayedKeys]), which holds no key; a second of the name would not be taken. */
         fun install() {

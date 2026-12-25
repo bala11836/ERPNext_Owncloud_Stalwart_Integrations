@@ -162,14 +162,17 @@ class PhoneLock(context: Context) {
 
     /**
      * Whether the chip keeps this phone's lock key as asked: the check of its making ([ChipKey.asAsked]) on the key that
-     * is here, for This phone's line. Null: no key here (none is made to find out). Reads only; throws when the key
-     * store does not answer.
+     * is here, for This phone's line. Null: no key here (none is made to find out). Reads only, and never on the main
+     * thread; throws when the key store does not answer.
      */
     fun keptAsAsked(): Boolean? {
         val key = try {
             store().getKey(ALIAS, null) as? SecretKey
         } catch (e: UnrecoverableKeyException) {
-            null // some phones report a destroyed key this way
+            // Android's store reports a destroyed key this way, without a cause; with a cause it is a fault of the store
+            // (from Android 12 on it wraps every one so), and the key may well be there.
+            if (e.cause != null) throw e
+            null
         } ?: return null
         return ChipKey.asAsked(SecretKeyFactory.getInstance(key.algorithm, STORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo)
     }

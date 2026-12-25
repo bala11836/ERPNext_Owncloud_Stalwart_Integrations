@@ -139,7 +139,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   delegations. Display keeps its own sentence for the look in use ("Light: follows your phone's day mode"); there is no chooser of looks (the
   design's four choices): the look follows the phone, and Outdoor has its two switches. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
-  secure chip (what the check of the key's making says of the key this phone holds; without a key "Not known yet"), Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
+  secure chip (what the check of the key's making says of the key this phone holds; read only while the page is open; without a key, so also on a phone without a secure chip, "Not known yet"), Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
   action; a message that needs the person to act cannot be created without its action. The look of every screen
   comes from these (colours, corners and type weights follow the design handoff of 5 Dec 2026; where one of its

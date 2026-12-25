@@ -1,7 +1,9 @@
 package com.example.erp.app
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageInstaller
 import com.example.erp.core.ApkFacts
 import com.example.erp.core.SelfUpdate
@@ -22,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -113,6 +116,11 @@ class AppUpdateTest {
 
     private fun part(have: Int, from: ByteArray = apk) = file.apply { parentFile!!.mkdirs(); writeBytes(from.copyOf(have)) }
 
+    /**
+     * Before too: [AppUpdate] is one for the whole test process, and another class's sign-out leaves it stopped, as a wipe
+     * must. The app takes that back in [AppUpdate.start] only; most tests here call [AppUpdate.run] itself.
+     */
+    @Before
     @After
     fun clean() {
         AppUpdate.stopped = false
@@ -283,6 +291,7 @@ class AppUpdateTest {
 
     @Test
     fun u11_whatThePersonBeganGoesOnByItselfUntilTheyStopIt() {
+        AppUpdate.wipe(app) // an earlier person's sign-out never stops what the next one begins
         assertFalse(AppUpdate.wanted(app, offer))
         AppUpdate.start(app, nowhere(), offer, none) // this pretend phone does not let the app install
         until { AppUpdate.now.value.step == UpdateStep.ALLOW && !AppUpdate.busy }
@@ -486,6 +495,7 @@ class AppUpdateTest {
         leave()
         part(1000)
         displaySettings(app).edit().putBoolean("outdoor-test", true).commit()
+        val neighbour = File(app.noBackupFilesDir, "update-not-ours").apply { writeText("not sent yet") }
         assertTrue(AppUpdate.wipe(app))
         assertFalse(file.parentFile!!.exists())
         for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
@@ -495,6 +505,7 @@ class AppUpdateTest {
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         val began = CountDownLatch(1)
         val wiped = CountDownLatch(1)
+        val wentOn = CopyOnWriteArrayList<Boolean>() // looked at below: an error thrown in the run is caught there
         val http = object : HttpTransport("https" + "://erp.example.com") {
             override fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
                 // Written again and again until the wipe is over: it meets a folder that is there.
@@ -502,7 +513,8 @@ class AppUpdateTest {
                     runCatching { part.parentFile!!.mkdirs(); part.writeBytes(ByteArray(10)) }
                     began.countDown()
                 } while (wiped.count > 0)
-                return if (more(10, size)) error("it went on after the wipe") else Fetched.Lost("stopped")
+                wentOn += more(10, size)
+                return Fetched.Lost("stopped")
             }
         }
         AppUpdate.start(app, http, offer, none, mobileData = true)
@@ -511,8 +523,45 @@ class AppUpdateTest {
         wiped.countDown()
         assertFalse("a run on its way does not make the wipe fail: it cleans up itself", false in done)
         until { !AppUpdate.busy }
+        assertEquals("asked once after the wipe, and told to stop", listOf(false), wentOn)
         assertEquals(UpdateNow(UpdateStep.OFFER), AppUpdate.now.value)
         assertFalse(file.parentFile!!.exists())
+        for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+        assertEquals("what stands beside the update's folder stays", "not sent yet", neighbour.readText())
+        neighbour.delete()
+    }
+
+    /** The account's wipe is then not called done, and runs again at the next start (P323). */
+    @Test
+    fun u36_aWipeThatCouldNotFinishSaysSo() {
+        // The folder cannot be emptied (Linux, not as root: the build machines).
+        part(1000)
+        val folder = file.parentFile!!
+        assertTrue(folder.setWritable(false))
+        try {
+            assertFalse(AppUpdate.wipe(app))
+            assertTrue(file.exists())
+        } finally {
+            folder.setWritable(true)
+        }
+        assertTrue("it can again", AppUpdate.wipe(app))
+        assertFalse(folder.exists())
+        // The entries could not be written away.
+        val full = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
+                val real = super.getSharedPreferences(name, mode)
+                return object : SharedPreferences by real {
+                    override fun edit() = object : SharedPreferences.Editor by real.edit() {
+                        override fun remove(key: String) = this
+                        override fun commit() = false
+                    }
+                }
+            }
+        }
+        leave()
+        assertFalse(AppUpdate.wipe(full))
+        assertTrue(AppUpdate.wipe(app))
         for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
     }
 

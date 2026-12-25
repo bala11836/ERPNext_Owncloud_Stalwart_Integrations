@@ -4681,6 +4681,15 @@ class AccountTest {
         for (name in listOf("state", "pause", "1-5-rows.bin", "batch-1-5.bin")) File(dir, name).writeText("x")
     }
 
+    /** P384: where the app's own update is loaded, and a begun one. */
+    private val updateFolder get() = File(app.noBackupFilesDir, "update")
+
+    private fun begunUpdate() {
+        updateFolder.mkdirs()
+        File(updateFolder, "${"a".repeat(64)}.apk").writeText("part")
+        assertTrue(displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).commit())
+    }
+
     /** P349: where the person's own face is kept; beside it the plain files with its times and with the role answer. */
     private val ownFace get() = File(app.noBackupFilesDir, "own-face/own.sealed")
 
@@ -4819,6 +4828,8 @@ class AccountTest {
         assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
         assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
         assertNoOwnFace(why)
+        assertFalse("$why: the update's folder is gone (P384)", updateFolder.exists())
+        assertFalse("$why: no update is asked for (P384)", displaySettings(app).contains("update-wanted"))
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)
@@ -4837,6 +4848,7 @@ class AccountTest {
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
             keepOwnFace(server, account)
+            begunUpdate()
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
             Account.afterWipeStep = {}
@@ -4916,6 +4928,7 @@ class AccountTest {
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
             keepOwnFace(server, account)
+            begunUpdate()
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }

@@ -173,8 +173,10 @@ internal object AppUpdate {
     }
 
     /**
-     * U36: with every wipe of the account (sign-out, another person): nothing of a begun update stays. False: something
-     * did. A run still on its way does not count: what it writes meanwhile goes when it ends ([wiped]).
+     * U36: with every wipe of the account (sign-out, another person): the app keeps nothing of a begun update. False:
+     * something stayed. A run still on its way does not count: what it writes meanwhile goes when it ends ([wiped]). A copy
+     * Android's installer already has stays with Android, until it installs or drops it or the next run abandons it
+     * ([UpdatePhone.abandon]): the public release, nothing about a person.
      */
     @SuppressLint("UseKtx") // the suggested form hides whether it was written
     @Synchronized

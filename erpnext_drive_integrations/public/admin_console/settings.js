@@ -186,6 +186,11 @@
     server_now_phone_later: () => 'The server uses it from now. Each phone shows it when it next has signal.',
     new_ones: () => 'Counts for new ones. Those already waiting keep the old time.',
     stricter_of_both: () => 'For a check-in made before the change, the stricter of the old and the new value counts.',
+    waits_finish: () => 'Works from now. A wait that is already running keeps the old time.',
+    new_captures: () => 'Counts for face captures that arrive from now. Those already waiting keep the old value.',
+    receiver_later: () => 'The server uses it from now. The receiver phone gets it when it next checks in.',
+    next_mailbox_list: () => 'Counts when the server next reads the list of mailboxes, after at most an hour.',
+    no_effect: () => 'A new value changes nothing today.',
   };
   /** Where, who, when and the warning. A missing number of people and a missing time are said, so nothing reads as "touches nobody". */
   function facts(item, found) {

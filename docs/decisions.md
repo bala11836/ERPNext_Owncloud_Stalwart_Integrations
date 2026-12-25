@@ -65,8 +65,13 @@ discussion that led to a decision is not repeated here.
   of a computer sign-in with the passkey (see [admin work on a computer](sop/admin-on-a-computer.md), "To be read once on the
   test site"), those views answer with its refusal; the start page works.
 - **Never a made-up number:** a queue that could not be read says so and is not 0. Which phones have the newest settings is not
-  known to the server and is left out. How many people a setting touches is not counted, and the page says that at each one, as
-  it says where it does not know when a new value starts to count: a missing number must not read as "touches nobody".
+  known to the server and is left out. How many people a setting touches is not counted, and the page says that at each one: a
+  missing number must not read as "touches nobody".
+- **When a new value counts** is said at every setting, from what the code that uses it does (`setting_facts.APPLIES`, held by
+  tests); a new setting without an answer says that the page does not know. Wish of the owner's agent, 25 December 2026 (#225,
+  8058714046), like the next one.
+- **No inner codes in the settings' descriptions** (refusal codes, function names, register numbers), on the console and on the two
+  settings pages in the Desk. Only the values one types for two settings stay as they are (`to_confirm`, `check_out`).
 - **Security settings** are shown with a lock and the sentence "Only the owner can change this security setting.", before a click.
 - **"Change back"** starts a new change with the earlier value, only for a setting that still has the value of that change and is
   no security setting. It is confirmed on the key phone like any other.

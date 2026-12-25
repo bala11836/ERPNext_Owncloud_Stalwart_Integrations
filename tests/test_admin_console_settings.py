@@ -19,6 +19,7 @@ import test_computer_changes as changes  # noqa: E402  (its fake site; imported 
 from erpnext_drive_integrations.admin_board import console_settings, setting_facts  # noqa: E402
 from erpnext_drive_integrations.custom_hr import (  # noqa: E402
     admin_phone, api, app_settings, approval_rules, face_settings)
+from erpnext_drive_integrations.notifications import mail_rules  # noqa: E402
 
 fake, gates, jobs = changes.fake, changes.gates, changes.jobs
 ADMIN, PERSON, REASON = changes.ADMIN, changes.PERSON, changes.REASON
@@ -93,7 +94,44 @@ class Facts(unittest.TestCase):
         self.assertEqual(len(named), len(set(named)))
         tables = [setting_facts._keys(t) for t in (setting_facts._NOW, setting_facts._NEW_ONES, setting_facts._NEXT_SYNC,
                                                    setting_facts._SERVER_NOW)]
-        self.assertEqual(sum(map(len, tables)) + 2, len(setting_facts.APPLIES), 'each in one list; two stand alone')
+        self.assertEqual(sum(map(len, tables)) + len(setting_facts._ALONE), len(setting_facts.APPLIES), 'each in one list')
+
+    def test_every_setting_says_when_a_new_value_counts(self):
+        self.assertEqual(keys() - set(setting_facts.APPLIES), set())
+
+    def test_the_answers_given_one_by_one_are_what_the_code_does(self):
+        app = gates.ROOT / 'erpnext_drive_integrations'
+        read = lambda name: (app / name).read_text(encoding='utf-8')  # noqa: E731
+        mail, check, sync = read('notifications/mail.py'), read('phone_app/number_check.py'), read('custom_hr/face_sync.py')
+        for key in ('read', 'sound'):
+            self.assertIn(f"limits['mail_{key}_every_seconds'])", mail)
+        self.assertIn('ex=int(seconds), nx=True', mail)  # the wait's end is set when it begins
+        self.assertIn("expires_in_sec=limits['mail_owners_seconds'])", mail)
+        self.assertEqual(mail_rules.LIMITS['mail_owners_seconds'][2], 3600, 'at most an hour')
+        self.assertIn("limits['mail_group_max_members'])}", mail)
+        beat = check.split('\ndef beat(')[1].split('\ndef ')[0]
+        for key in ('receiver_beat_minutes', 'late_hours'):
+            self.assertIn(f"signup.settings()['number_check_{key}']", beat)
+        self.assertIn("minutes=limits['recheck_stale_minutes'] * tries)", sync)
+        self.assertIn('face_service.add_adaptive(', sync)
+        self.assertEqual(app_settings.BY_KEY['language'].choices, ('en',), 'a second language needs a real answer here')
+        for root, kind in ((app, '*.py'), (KOTLIN.parents[7], '*.kt')):
+            for file in root.rglob(kind):
+                if 'test' in file.parts or file.name in ('app_settings.py', 'setting_facts.py', 'AppSettings.kt', 'SettingsPreview.kt'):
+                    continue
+                self.assertNotIn('chat_announcement_posters', file.read_text(encoding='utf-8').lower(), file.name)
+
+    def test_no_inner_code_stands_in_a_settings_text(self):
+        """The console, the phone and the settings pages: no refusal code, no function name, no register number. Two settings
+        have such words as the values one types."""
+        code = re.compile(r'\b[A-Za-z]+_[a-z_0-9]+\b|\b[PS]\d+\b')
+        hr = gates.ROOT / 'erpnext_drive_integrations/custom_hr/doctype'
+        texts = {**{s.key: f'{s.label} {s.why}' for s in app_settings.SETTINGS + face_settings.SETTINGS}}
+        for name in ('phone_app_settings', 'field_face_settings'):
+            for field in json.loads((hr / name / f'{name}.json').read_text(encoding='utf-8'))['fields']:
+                texts[field['fieldname']] = texts.get(field['fieldname'], '') + ' ' + (field.get('description') or '')
+        found = {key: set(code.findall(text)) for key, text in texts.items() if code.search(text)}
+        self.assertEqual(found, {'tasks_count': {'to_confirm'}, 'late_signature_kinds': {'check_out'}})
 
     def test_what_a_phone_gets_later_is_really_sent_to_it(self):
         """`next_sync` and `server_now_phone_later` only for what the start answer or the face sync holds, and the app's core reads."""
@@ -121,7 +159,7 @@ class Facts(unittest.TestCase):
     def test_a_face_limit_a_waiting_capture_keeps_is_not_said_to_count_from_now(self):
         kept = {'match_line', 'match_margin', 'resembles_floor', 'adaptive_templates', 'picks_before_block'}
         for key in kept:
-            self.assertIn(setting_facts.facts('face', key)['applies'], (None, 'next_sync'), key)
+            self.assertIn(setting_facts.facts('face', key)['applies'], ('new_captures', 'next_sync'), key)
 
     def test_every_page_is_one_record_for_the_company(self):
         found = {d['name']: d for d in (json.loads(p.read_text(encoding='utf-8')) for p in (
@@ -164,7 +202,7 @@ class Settings(Console):
         self.assertEqual([items['app', k]['applies'] for k in (
             'location_max_age_minutes', 'auto_check_out_hours', 'remind_hours', 'check_in_grace_minutes',
             'computer_change_minutes', 'check_in_offline_allowed', 'language')], [
-                'stricter_of_both', 'next_checkin', 'next_sync', 'now', 'new_ones', 'server_now_phone_later', None])
+                'stricter_of_both', 'next_checkin', 'next_sync', 'now', 'new_ones', 'server_now_phone_later', 'no_effect'])
 
     def test_changed_is_a_value_other_than_the_default(self):
         self.assertFalse([k for k, i in self.items().items() if i['changed']])

@@ -3,12 +3,14 @@ starts to count, and an example. Values, defaults, ranges, sentences and owner-o
 (`admin_phone.pages`), never from here. tests/test_admin_console_settings.py fails when a setting has no topic, or when a
 key here no longer exists.
 
-`applies` is only what the code that uses the setting shows; a key in no list below has none (None), and the page then
-says that it does not know when a new value starts to count.
+`applies` is only what the code that uses the setting shows. Every setting has one today; a new setting in no list below
+has none (None), and the page then says that it does not know when a new value starts to count.
 """
 
 NOW, NEXT_CHECKIN, NEXT_SYNC, STRICTER = 'now', 'next_checkin', 'next_sync', 'stricter_of_both'
 NEW_ONES, SERVER_NOW = 'new_ones', 'server_now_phone_later'
+WAITS_FINISH, NEW_CAPTURES, RECEIVER = 'waits_finish', 'new_captures', 'receiver_later'
+NEXT_LIST, NO_EFFECT = 'next_mailbox_list', 'no_effect'
 COMPANY = 'company'  # every page is one record for the whole site; none has a value per site or per role
 
 TOPICS = (
@@ -78,7 +80,7 @@ _NOW = {
         decision_signature_seconds pay_resend_after_rollback decision_web_view_unsigned send_key_idle_days
         late_signature_kinds thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
         private_network_joins_per_day test_reports_per_hour test_reports_per_day test_reports_kept_per_phone
-        test_report_store_mb phone_report_screens computer_change_keep_days''',
+        test_report_store_mb phone_report_screens computer_change_keep_days hr_link_stamp_since''',
     'face': '''hand_mark_review_percent attestation_list_max_days identify_per_hour capture_per_hour enrol_per_hour
         queue_photo_per_hour request_keep_days recheck_tries report_close_margin''',
     'signup': '''requests_per_address_hour requests_per_install_day requests_per_person_day status_per_install_hour
@@ -87,7 +89,7 @@ _NOW = {
         rekey_auto_passkey rekey_prove_minutes rekey_auto_cooldown_days link_refetch_minutes number_check_tries_day
         number_check_inbound_per_sender_hour number_check_receivers_max vendor_check_tries_day
         vendor_check_per_address_hour vendor_check_status_per_address_hour vendor_check_token_minutes
-        photo_views_per_hour photo_detail_views_per_hour photo_orphan_hours''',
+        photo_views_per_hour photo_detail_views_per_hour photo_orphan_hours rekey_undo_watch_hours''',
     'approvals': '''team_setup_approver team_change_approver away_check_in_approver supervisor_review_approver
         no_location_review_approver''',
     'exceptions': 'reminder_days no_location_review_count',
@@ -131,6 +133,22 @@ _SERVER_NOW = {
     'face': 'days_without_sync_stop days_without_contact_wipe',
 }
 
+# One by one, each with the place in the code that shows it.
+_ALONE = {
+    ('app', 'auto_check_out_hours'): NEXT_CHECKIN,
+    ('app', 'location_max_age_minutes'): STRICTER,
+    ('app', 'language'): NO_EFFECT,                      # one choice only
+    ('app', 'chat_announcement_posters'): NO_EFFECT,     # sent to the app; neither the server nor the app decides by it
+    ('face', 'adaptive_templates'): NEW_CAPTURES,        # `face_sync._kept_limits`: a waiting capture keeps its own
+    ('face', 'recheck_stale_minutes'): WAITS_FINISH,     # `face_sync`: the next try's time is written down before it
+    ('notifications', 'mail_read_every_seconds'): WAITS_FINISH,   # `mail._once`: the wait's end is set when it begins
+    ('notifications', 'mail_sound_every_seconds'): WAITS_FINISH,
+    ('notifications', 'mail_owners_seconds'): NEXT_LIST,          # `mail.directory`: kept for at most an hour
+    ('notifications', 'mail_group_max_members'): NEXT_LIST,
+    ('signup', 'number_check_receiver_beat_minutes'): RECEIVER,   # `number_check.beat` answers both
+    ('signup', 'number_check_late_hours'): RECEIVER,
+}
+
 # A check made at the sites themselves, so "every active site" is true of it.
 _AT_SITES = {'app': '''auto_check_out_hours location_max_age_minutes check_in_cue_seconds check_in_offline_allowed
         fence_times fence_shift_margin_minutes boundary_corner_points boundary_corner_offset_max_m
@@ -159,8 +177,7 @@ def _keys(table):
 
 TOPIC = {found: topic for topic, table in _BY_TOPIC.items() for found in _keys(table)}
 APPLIES = {**{k: NOW for k in _keys(_NOW)}, **{k: NEW_ONES for k in _keys(_NEW_ONES)},
-           **{k: NEXT_SYNC for k in _keys(_NEXT_SYNC)}, **{k: SERVER_NOW for k in _keys(_SERVER_NOW)},
-           ('app', 'auto_check_out_hours'): NEXT_CHECKIN, ('app', 'location_max_age_minutes'): STRICTER}
+           **{k: NEXT_SYNC for k in _keys(_NEXT_SYNC)}, **{k: SERVER_NOW for k in _keys(_SERVER_NOW)}, **_ALONE}
 AT_SITES = _keys(_AT_SITES)
 
 

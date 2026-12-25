@@ -24,6 +24,9 @@ discussion that led to a decision is not repeated here.
   key or its second step twice by itself and makes no new key by itself: when the service still waits for one of them, the
   person is told and taps Make my key, as before. A wipe or a lost key ends the reading.
 - **4. The app's own log** gets the class name of the connection error ("no answer: SocketTimeoutException"), never its message.
+- **The approver's page (agreed: owner, 25 December 2026):** when an admin approves again although the person's phone already
+  has its key, a later server answers `enrolled` and makes no new link. The app then says "This person's phone is set up
+  already. Nothing more to do." A server without that change answers as before, and the app says what it said before.
 - **Not changed:** the key stays in the phone's chip behind the fingerprint; one key at a time; the wipe of an earlier person's
   data; an unconfirmed key signs no document; a refused key is deleted at once; "Ask again" and "Request access" give up a key
   nobody confirmed ("Start again" on an open request asks `status` first).
@@ -32,7 +35,8 @@ discussion that led to a decision is not repeated here.
 - **Where:** `mobile-native` `SignUp.kt` (`start`, `make`, `stopped`, `tryKey`), `KeyFlow.kt` (`readAgain`), `HttpTransport.kt`
   (`hop`), `WelcomeScreen.kt` (`tryKeyWords`), the test builds' `InvitedKey.kt`; path tables in core `Signup.kt` (SU18, SU19) and
   `AuthFlow.kt` (FL18, FL20); tests `SignUpTest` (`p395_*`), `ScreensTest`; guide `docs/guides/sign-in.md`, SOP
-  `docs/sop/onboarding-identity-and-biometrics.md`. No server change, no manual step. AI-assisted by Claude Code.
+  `docs/sop/onboarding-identity-and-biometrics.md`; the approver's page: core `SignupCheck.kt` (SC7b), `SignupChecks.kt`. No
+  server change here, no manual step. AI-assisted by Claude Code.
 
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 

@@ -92,14 +92,20 @@ class TheFiles(unittest.TestCase):
     def test_nothing_is_written_as_html_kept_or_logged(self):
         for word in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'DOMParser', 'srcdoc', 'eval(',
                      'new Function', 'localStorage', 'sessionStorage', 'indexedDB', 'document.cookie', 'caches.',
-                     'console.', 'history.', 'postMessage'):
+                     'console.', 'pushState', 'postMessage'):
             self.assertNotIn(word, JS + HTML, word)
+        self.assertEqual(re.findall(r'history\.\w+\([^)]*\)', JS), ["history.replaceState(null, '', location.pathname + location.search)"],
+                         'the address is only made shorter')
+
+    def test_a_browser_that_kept_the_first_files_reads_the_new_ones(self):
+        self.assertIn('admin-computer.css?v=2', HTML)
+        self.assertIn('admin-computer.js?v=2', HTML)
 
     def test_nothing_comes_from_another_place(self):
         for text in (JS, CSS, HTML):
             self.assertEqual(re.findall(r'(?:https?:)?//[\w.-]+\.\w+[^\s\'"]*', text.replace('http://www.w3.org/2000/svg', '')), [])
         for address in re.findall(r'(?:src|href)="([^"]+)"', HTML):
-            self.assertRegex(address, r'^(/assets/erpnext_drive_integrations/|#ac-i-)')
+            self.assertRegex(address, r'^(/assets/erpnext_drive_integrations/|#ac-i-|/admin-console#/settings$)')
         self.assertNotIn('url(', CSS)
         self.assertNotIn('@import', CSS)
 
@@ -157,7 +163,7 @@ class TheFiles(unittest.TestCase):
 HARNESS = r"""
 const vm = require('vm'), fs = require('fs');
 const [script, given] = process.argv.slice(1);
-const {answers, steps, opened} = JSON.parse(given);
+const {answers, steps, hash, opened} = JSON.parse(given);
 class Text { constructor(text) { this.text = String(text); } get textContent() { return this.text; } }
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.hidden = false; this.value = ''; }
@@ -166,18 +172,20 @@ class Node {
   get textContent() { return this.children.map((c) => c.textContent).join(''); }
   set textContent(text) { this.children = [new Text(text)]; }
   setAttribute(name, value) { this.attrs[name] = value; }
+  removeAttribute(name) { delete this.attrs[name]; }
   focus() { focused = this; }
   * all() { for (const c of this.children) if (c instanceof Node) { yield c; yield* c.all(); } }
 }
 let focused = null, now = 1e12, ticker = null;
 const heard = {}, calls = [];
-const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again'].map((n) => ['ac-' + n, new Node(n)]));
-const main = fixed['ac-main'];
+const location = {hash, pathname: '/admin-computer', search: ''}, history = {replaceState: (s, t, url) => { location.hash = ''; location.now = url; }};
+const fixed = Object.fromEntries(['main', 'say', 'tabs', 'settings', 'people', 'again', 'look', 'console'].map((n) => ['ac-' + n, new Node(n)]));
+const main = fixed['ac-main'], root = new Node('html');
 const find = (test) => [...main.all()].find(test);
 const context = {
-  document: {createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t),
+  document: {documentElement: root, createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t),
     getElementById: (id) => fixed[id] || find((n) => n.id === id), querySelector: () => ({content: 'csrf-1'}), addEventListener() {}},
-  window: {scrollTo() {}}, Date: {now: () => now}, AbortSignal: {timeout: () => null}, URLSearchParams,
+  window: {scrollTo() {}}, location, history, Date: {now: () => now}, AbortSignal: {timeout: () => null}, URLSearchParams,
   performance: {getEntriesByType: () => [{type: opened}]},
   addEventListener: (kind, fn) => { heard[kind] = fn; }, setInterval: (fn) => { ticker = fn; },
   fetch: async (url, options) => {
@@ -208,6 +216,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
     await settle();
     seen.push({say: fixed['ac-say'].textContent, main: main.textContent, tabs: !fixed['ac-tabs'].hidden, focus: focused && focused.textContent,
       buttons: [...main.all()].filter((x) => ['button', 'a'].includes(x.tag)).map((x) => x.textContent),
+      fields: [...main.all()].filter((x) => ['input', 'textarea'].includes(x.tag)).map((x) => x.value), address: location.now || null, look: root.attrs['data-look'] || '', back: !fixed['ac-console'].hidden,
       qr: [...main.all()].filter((x) => x.tag === 'img').map((x) => x.src), calls: calls.length});
   }
   process.stdout.write(JSON.stringify({seen, calls}), () => process.exit(0));
@@ -221,8 +230,8 @@ LOCK = {'key': 'lock', 'label': 'Offline limit', 'value': None, 'default': 12, '
 LISTED = {'pages': [{'page': 'exceptions', 'items': [LATE, LOCK]},
                     {'page': 'app', 'items': [dict(LATE, key='roles', label='Roles', value='A\nB', default=['A'])]}]}
 PEOPLE = {'count': 2, 'limit': 500, 'assignable': [], 'items': [
-    {'user': 'one@example.com', 'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
-    {'user': 'two@example.com', 'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
+    {'full_name': 'Person <b>One</b>', 'enabled': True, 'roles': ['HR User'], 'admin': False, 'own': True},
+    {'full_name': None, 'enabled': False, 'roles': [], 'admin': False, 'own': False}]}
 STARTED = {'change': 'ID-1', 'qr': '<svg onload="x()"></svg>', 'state': 'waiting', 'because': None, 'expires_in_s': 300,
            'page': 'exceptions', 'key': 'late_after', 'value': '20', 'before': '15', 'reason': 'more time <i>please</i>'}
 
@@ -238,11 +247,11 @@ SHOWN = TYPED + [('send',)]
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class TheScript(unittest.TestCase):
-    def run_page(self, steps, listed=(LISTED,), opened='navigate', **answers):
+    def run_page(self, steps, listed=(LISTED,), hash='', opened='navigate', **answers):
         answers = {'list': list(listed), 'change_start': [STARTED], 'change_status': [state('waiting')],
                    'change_cancel': [state('cancelled', 'cancelled')], **answers}
         done = subprocess.run(['node', '-e', HARNESS, str(SCRIPT), json.dumps({
-            'answers': answers, 'steps': steps, 'opened': opened})],
+            'answers': answers, 'steps': steps, 'hash': hash, 'opened': opened})],
                               capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[:1500])
         out = json.loads(done.stdout)
@@ -276,6 +285,54 @@ class TheScript(unittest.TestCase):
         self.assertEqual([seen[i]['say'] for i in (1, 3, 5)], ['This is the value now. Change it first.'] +
                          ['Write why, in at least 5 characters.'] * 2)
         self.assertEqual({c['method'] for c in self.calls}, {'list'}, 'nothing was started')
+
+    def test_the_address_of_the_admin_console_only_fills_the_form_in(self):
+        for hash, now, fields in (('exceptions/late_after/20', '15', ['20', '']), ('exceptions/late_after/', '15', ['', '']),
+                                  ('exceptions/late_after', '15', ['15', '']), ('app/roles/C%0AD%2F1', 'A, B', ['C\nD/1', '']),
+                                  ('exceptions/late_after/%3Cb%3Ex%3C%2Fb%3E', '15', ['<b>x</b>', ''])):
+            seen = self.last([('wait', 60)], hash='#' + hash)
+            self.assertIn('Now: ' + now, seen['main'], hash)
+            self.assertEqual((seen['fields'], seen['buttons'], seen['say'], seen['tabs']),
+                             (fields, ['Show the code', 'Back'], '', False), hash)
+            self.assertEqual([(c['method'], c['http']) for c in self.calls], [('list', 'GET')], 'nothing was sent')
+            self.assertEqual(seen['address'], '/admin-computer', 'a reload does not fill it in again')
+
+    def test_the_look_chosen_on_the_console_comes_along_and_nothing_else_does(self):
+        for look, wanted in (('dark', 'dark'), ('outdoor', 'outdoor'), ('light', 'light')):
+            seen = self.last([('wait', 1)], hash='#exceptions/late_after/20/' + look)
+            self.assertEqual((seen['look'], seen['fields']), (wanted, ['20', '']))
+        for hash in ('#exceptions/late_after/20/red', '#exceptions/late_after/dark', '#exceptions/late_after/20'):
+            self.assertEqual(self.last([('wait', 1)], hash=hash)['look'], '', hash)
+
+    def test_the_way_back_to_the_console_is_only_for_who_came_from_it(self):
+        self.assertIn('href="/admin-console#/settings" hidden>', HTML)
+        for hash, back in (('', False), ('#exceptions/late_after/20', True), ('#exceptions/late_after/20/dark', True)):
+            self.assertEqual(self.last([('wait', 1)], hash=hash)['back'], back, hash)
+
+    def test_the_admin_still_gives_the_reason_and_goes_back_to_the_list(self):
+        at = '#exceptions/late_after/20'
+        self.assertEqual(self.last([('send',)], hash=at)['say'], 'Write why, in at least 5 characters.')
+        self.assertEqual({c['http'] for c in self.calls}, {'GET'})
+        self.last([('type', 1, 'more time'), ('send',)], hash=at)
+        self.assertEqual(self.calls[-1]['args'], {'page': 'exceptions', 'key': 'late_after', 'value': '20', 'reason': 'more time'})
+        back = self.last([('press', 'Back')], hash='#app/roles/C')
+        self.assertEqual((back['fields'], 'RolesA, B' in back['main'], back['tabs']), ([], True, True))
+
+    def test_an_address_that_leads_nowhere_shows_the_ordinary_list(self):
+        for hash in ('exceptions/nothing/1', 'nothing/late_after/1', 'exceptions/late_after/%E0%A4%A', '%', 'exceptions',
+                     'exceptions/late_after/1/2', '//', 'constructor/__proto__/1'):
+            seen = self.last([('wait', 1)], hash='#' + hash)
+            self.assertIn('Late after (minutes)15', seen['main'], hash)
+            self.assertEqual((seen['fields'], seen['say'], seen['address']), ([], '', '/admin-computer'), hash)
+        for hash in ('exceptions/lock/1', 'exceptions/lock'):
+            seen = self.last([('wait', 1)], hash='#' + hash)
+            self.assertEqual((seen['fields'], seen['say'], seen['buttons']), ([], OWNER_ONLY, ['Change']))
+
+    def test_the_address_waits_for_the_settings_and_is_used_once(self):
+        at = '#exceptions/late_after/20'
+        self.assertEqual(self.last([('press', 'Read again')], listed=('down', LISTED), hash=at)['fields'], ['20', ''])
+        seen = self.last([('tab', 'people'), ('tab', 'settings'), ('wait', 5)], listed=('never', PEOPLE, LISTED), hash=at)
+        self.assertEqual(seen['fields'], [], 'the admin went on to something else')
 
     def test_the_code_is_a_picture_with_the_time_left(self):
         seen = self.run_page(SHOWN + [('wait', 28)])

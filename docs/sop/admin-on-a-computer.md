@@ -12,7 +12,8 @@ confirmed on the admin's own key phone.
 
 ## Changing a setting
 1. Sign in on your own computer and open `/admin-computer` on the ERP's address.
-2. Pick the setting, press Change, type the new value and the reason, and press Show the code. A QR code appears. Nothing
+2. Pick the setting (in the [admin console](../guides/admin-board.md) "Change it with your key phone" opens this page with the
+   new value filled in), press Change, type the new value and the reason, and press Show the code. A QR code appears. Nothing
    is changed yet. One change at a time: Cancel stops it.
 3. On your key phone, open the app and scan the code.
 4. Read the phone, not the computer: the setting, "now", "after", the reason and when the computer was signed in.

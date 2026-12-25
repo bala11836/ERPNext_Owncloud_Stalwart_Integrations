@@ -3,6 +3,11 @@
 
 admin_alerts.api.report
 admin_board.api.board
+admin_board.console.job_map
+admin_board.console.needs_you
+admin_board.console_history.history
+admin_board.console_settings.impact
+admin_board.console_settings.settings
 cameras.api.authorize_stream
 cameras.api.day
 custom_hr.api.admin_blocked_tablets

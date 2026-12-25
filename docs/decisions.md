@@ -51,6 +51,39 @@ discussion that led to a decision is not repeated here.
 - **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`; `mobile-native` core
   `Outbox.kt`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
 
+### Admin console: one page for the admin's work at a desk — P393 (24 December 2026)
+
+- **What:** `/admin-console`, read only: what waits for the admin, all admin jobs in eight groups with where each is done, the
+  settings with what a new value would touch, the people, the history of changes, and support. A change is started on
+  `/admin-computer` and saved only by the same person's key phone (P364): this page has no call that saves.
+- **Decided:** agreed: owner, 25 December 2026 (#225, 8058750629): the start page with the waiting counts, the change history and
+  the support page, beyond "settings and people" of 22 December, with the texts of the pull request and the pictures.
+- **Basis:** the design of 22 December 2026 for the admin's work, with the words settled then. The MD, 24 December 2026, asked for
+  it.
+- **Who:** the start page is for the people of the Admin board (`admin_board.api.allowed`). Values, names and history need what
+  `/admin-computer` needs (`computer_changes.require_admin_computer`), checked on every call. Until that page knows the mark
+  of a computer sign-in with the passkey (see [admin work on a computer](sop/admin-on-a-computer.md), "To be read once on the
+  test site"), those views answer with its refusal; the start page works.
+- **Never a made-up number:** a queue that could not be read says so and is not 0. Which phones have the newest settings is not
+  known to the server and is left out. How many people a setting touches is not counted, and the page says that at each one: a
+  missing number must not read as "touches nobody".
+- **When a new value counts** is said at every setting, from what the code that uses it does (`setting_facts.APPLIES`, held by
+  tests); a new setting without an answer says that the page does not know. Wish of the owner's agent, 25 December 2026 (#225,
+  8058714046), like the next one.
+- **No inner codes in the settings' descriptions** (refusal codes, function names, register numbers), on the console and on the two
+  settings pages in the Desk. Only the values one types for two settings stay as they are (`to_confirm`, `check_out`).
+- **Security settings** are shown with a lock and the sentence "Only the owner can change this security setting.", before a click.
+- **"Change back"** starts a new change with the earlier value, only for a setting that still has the value of that change and is
+  no security setting. It is confirmed on the key phone like any other.
+- **History that does not exist is named:** the page lists our records that keep no change history (`track_changes` 0), among them
+  Response Rule, which has none at all. Switching histories on is a decision of its own and not part of this.
+- **Not built:** handing over approvals during leave (on hold, 22 December 2026) and Screen help; both stand in the list as not ready.
+- **Page:** own files only (`Content-Security-Policy` with `default-src 'none'`), what the server sends is written as text,
+  hidden after 5 minutes without use, light, dark and outdoor looks, from 360 px on.
+- **Where:** `admin_board/console.py`, `jobs.py`, `console_settings.py`, `console_history.py`, `setting_facts.py`,
+  `www/admin-console.html`, `www/admin_console.py`, `public/admin_console/`; tests `tests/test_admin_console_*.py`; guide
+  [admin board](guides/admin-board.md). AI-assisted by Claude Code.
+
 ### Admin work on a computer: the computer's page — P364, part 2 (24 December 2026)
 
 - **What:** `/admin-computer`, on which the admin reads the settings and the people and starts the change of one setting that

@@ -68,6 +68,8 @@ object ComputerChanges {
     const val NOT_A_CHANGE = "This is not a code for a change. On the computer, open the settings page and press Show the code."
     const val NO_SIGNAL = "This needs signal. Nothing was changed. Do it again where there is signal."
     const val NO_ANSWER_YET = "No answer yet. The app asks again by itself. The computer also shows if it was saved."
+    /** In its place once the code's time is over and the page no longer asks by itself (owner, 25 December 2026). */
+    const val NO_ANSWER_LEFT = "No answer yet. Look on the computer if it was saved, or tap Try again."
     const val STOPPED = "Stopped. Nothing was changed. Someone may be using your computer sign-in."
     const val GONE = "This code does not work any more. Nothing new was changed. Show a new code on the computer."
     const val NOT_YOURS = "Another person's account started this change. You cannot confirm it. Nothing was changed."

@@ -102,6 +102,8 @@ internal fun ChangePage(
      * words and sends the same request again by itself (same ID, same signature, no new question). null: "Try again".
      */
     askAgain: String? = null,
+    /** With [askAgain]: its words once [asksItself] is false. */
+    askedOut: String = "",
     /** With [askAgain]: false once it no longer asks by itself (the time is over); then "Try again" sends the same request. */
     asksItself: () -> Boolean = { true },
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
@@ -158,7 +160,8 @@ internal fun ChangePage(
                         answer = StatusKind.WAIT to (keptWords?.invoke() ?: got.sentence)
                     } else if (askAgain != null && ComputerChanges.lost(got, code)) {
                         kept = change
-                        answer = StatusKind.WAIT to askAgain
+                        timeOver = !asksItself()
+                        answer = StatusKind.WAIT to if (timeOver) askedOut else askAgain
                     } else when (got.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(change.key)
@@ -218,7 +221,13 @@ internal fun ChangePage(
                 if (askAgain == null) MainButton("Try again", { send(again) })
                 else if (timeOver) SmallAction("Try again", { send(again, SIGNED) })
                 else {
-                    AutoRecover(true) { if (asksItself()) send(again, SIGNED) else timeOver = true }
+                    AutoRecover(true) {
+                        if (asksItself()) send(again, SIGNED)
+                        else {
+                            timeOver = true
+                            answer = StatusKind.WAIT to askedOut
+                        }
+                    }
                     QuietRetry { send(again, SIGNED) }
                 }
             }

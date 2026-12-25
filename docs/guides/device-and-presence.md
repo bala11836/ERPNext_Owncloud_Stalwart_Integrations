@@ -341,8 +341,8 @@ code, then the page "Change this setting?". The row is there for the admin on th
 - **The app** (`core` `ComputerChange.kt`, `app` `ComputerChangeScreen.kt`) opens this page from its own row and nothing
   else. It reads the change again just before the fingerprint, so without signal, or once the change is gone, nothing is
   signed. It never keeps the change to send it later: after a lost answer the open page asks again by itself with the
-  same request ID and signature, until the code's time is over; then "Try again" sends that same request. The same code
-  scanned again is a new request with its own fingerprint. "Not me" is asked again by itself too, then the page leads to
+  same request ID and signature, until the code's time is over; then it says "No answer yet. Look on the computer if it
+  was saved, or tap Try again.", which sends that same request. The same code scanned again is a new request with its own fingerprint. "Not me" is asked again by itself too, then the page leads to
   "End all other sign-ins". A computer's sign-in code scanned there is refused; no screenshot of these pages by the phone.
 - **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with

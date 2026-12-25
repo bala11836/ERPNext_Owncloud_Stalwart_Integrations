@@ -966,6 +966,9 @@ discussion that led to a decision is not repeated here.
   - Once the page is left nothing is sent any more, and the same code scanned again is a new request with a new
     fingerprint. When the code's time is over the page stops asking by itself and shows "Try again", which sends the same
     request: the server still gives the first answer if it was saved.
+- **Words agreed after the build** (agreed: owner, 25 December 2026, #225, 8058750629): "Scan a new code", "Scan the
+  computer's code, then your fingerprint." and, once the code's time is over, "No answer yet. Look on the computer if it was
+  saved, or tap Try again."
 - **Alternatives:** the outbox, as for the phone's own settings changes (a change that lives a few minutes would be sent
   long after the admin left the computer); a second reader (two cameras' code to keep right).
 - **Where:** `mobile-native/core/src/main/kotlin/com/example/erp/core/ComputerChange.kt`, `SignedDecision.kt` (SD24), and in

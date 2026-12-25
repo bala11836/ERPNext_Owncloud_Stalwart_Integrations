@@ -118,7 +118,7 @@ private fun ConfirmPage(server: ServerAdminLists, sign: Sign, change: ComputerCh
         server, lookThenSign, ComputerChanges.QUESTION, held = false, onBack = onLeave, onFresh = onLeave,
         result = { AdminPhone.settingResult(change.setting, change.value, it, change.value) },
         refusal = { code, said -> ComputerChanges.refusal(code, said) ?: said }, doneLabel = "Back",
-        onRefused = { _, words -> onEnded(words); true }, askAgain = ComputerChanges.NO_ANSWER_YET, asksItself = { Recover.clock() < until },
+        onRefused = { _, words -> onEnded(words); true }, askAgain = ComputerChanges.NO_ANSWER_YET, askedOut = ComputerChanges.NO_ANSWER_LEFT, asksItself = { Recover.clock() < until },
     ) { submit ->
         MaterialTheme.typography.titleLarge.let { Text(change.setting.label, style = it, color = Look.Ink, autoSize = WholeWords(it.fontSize.value.toInt(), 15, oneLine = false)) }
         NowAndAfter(change.words(change.setting.value), change.words(change.value))

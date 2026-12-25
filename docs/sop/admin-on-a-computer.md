@@ -33,7 +33,8 @@ have checked in today, as for every approval.
    computer.
 5. It needs signal the whole time. Stay on the page until it is answered ("Saved.", or "Stopped." after "Not me"): after
    "No answer yet" it asks again by itself, but only while the page is open. For a change it stops asking when the code's
-   time is over: tap "Try again" once there is signal, or look at the computer, which also shows if it was saved.
+   time is over and says "No answer yet. Look on the computer if it was saved, or tap Try again.": do one of the two, "Try
+   again" once there is signal.
 
 ## Rules
 - The values leave the screen after 5 minutes without use; Show again brings them back. Sign out all the same.

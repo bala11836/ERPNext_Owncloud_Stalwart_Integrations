@@ -2601,7 +2601,9 @@ contract fingerprint:
   `report_field_not_allowed`, `report_too_large`, `screen_invalid`, `request_id_mismatch`; refused for now (429)
   `report_rate_limited`, `report_store_full`; also `not_signed_in`, `not_allowed`, `not_available`. The reader's
   calls (`phone_app.test_reports`) are not the app's. The data message `test_report` carries nothing but its kind,
-  normal priority. Fields: `phone_app/README.md`, "Reports from phones".
+  normal priority. Fields: `phone_app/README.md`, "Reports from phones". `kind` is `request`, `crash`, `anr`, `native` or
+  `error` (P388: a test version by itself at a red error sentence; kept and counted apart from the others). An older server
+  answers `error` with `report_invalid`, and the phone deletes that report.
   Speed records (P336) use the same call with `kind` = `speed` and their own fields (`phone_app/README.md`, "Speed
   records"): once a day, only while `settings.speed_record` is `"yes"`; also `speed_off` (417: delete them).
 
@@ -3340,14 +3342,14 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 
 | Call | Who | Takes | Answers |
 |---|---|---|---|
-| `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show `credit` on the map at all times; `site_unknown`, `not_allowed` (403) |
+| `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show on the map at all times "Contains modified Copernicus Sentinel data <year>", with the year from `credit`, and the whole `credit`, word for word, one tap away under "Map data" (a `credit` without that sentence: the whole of it on the map; agreed: owner, 24 December 2026, #225, 8029228636); on a map too low for that (small screens with large text) at least its first whole line, underlined, and a tap opens all of it (agreed: owner, 25 December 2026, #225, 8062644230); `site_unknown`, `not_allowed` (403) |
 | `site_map_file` (GET) | as `site_map` | `site` | the file's bytes (`application/octet-stream`, a download named `site-map-<version>.pmtiles`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`); check it against `sha256`; `map_missing`, `site_unknown`, `not_allowed` (403) |
 | `upload` (POST) | the map-maker only: header `X-Site-Map-Token` | `site` (query); the whole PMTiles file as the request body (`application/octet-stream`) | `{ok, site, version, sha256, size_bytes}`; the version goes up by one and the previous file is removed; `not_allowed` (403; also when no token hash is set), `map_too_large` (413), `site_unknown`, `map_invalid` (not PMTiles v3, tiles that are not JPEG, metadata that cannot be read or unpacks to more than 8 MB, bad bounds or zooms), `map_credit_missing` (the metadata's `attribution` must hold "Contains modified Copernicus Sentinel data"), `map_wrong_place` (the bounds do not hold the site's point) |
 
 - The file's metadata (gzip JSON) carries `attribution` (the full credit), `scene_id`, `scene_date`, `cloud_cover`,
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
   and when the map-maker could add them (each may be missing): `roads` (a FeatureCollection of LineStrings, property
-  `class`: `major`, `minor` or `path`), `water` and `green` (FeatureCollections of Polygons), `streets_source`,
+  `class`: `major`, `minor` or `path`), `water` and `green` (FeatureCollections of Polygons; the app draws all three), `streets_source`,
   `heights_source` (whose model estimates the heights are),
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
@@ -3515,11 +3517,25 @@ names another document or field than the table says.
 | `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
 | `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |
 
-No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
-lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.
+No late resend (`decision_too_old`; these name no document; a test finds them in the code and compares this list, and
+the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
+`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
+`custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
+`custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.pay_privacy.review_document`,
+`custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
+`custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
+`phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
+`private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
+`private_network.api.remove`, `private_network.waiting.approve`, `private_network.waiting.refuse`; and bulk pay.
+
+For these the app promises nothing after a lost answer. It sends the change again only within
+`decision_signature_seconds` of the fingerprint (`bootstrap`'s `decision_windows.signal_seconds`); after that it asks
+`request_status` only, and says "not made" only when it is certain.
 
 The site walk's close is not a decision: `site_boundary_service.close` (BoundaryWalk.CLOSE) carries its own boundary
 signature by the phone key over the walked points (`signed`, `signature`) and is never asked for `X-Signed-Decision`.
+A zone drawn on the map (`site_zones.propose_drawn`) carries its own signature over the corners too; the app sends no such
+header with it, so it is not in the list above and the app may send it again by itself.
 
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
@@ -3925,7 +3941,7 @@ app on the key phone (`phone_only`, `not_allowed`). The same person must be sign
 
 | Call | For | Takes | Answers |
 |---|---|---|---|
-| `computer_list` (GET) | computer | `list_name`: `settings` (`page` optional) or `people` (`search` optional) | as `admin_settings` (`pages`; `may_change` false for every `owner_only` setting, for the owner too) or `admin_users`. Also `list_unknown`, `page_unknown`. |
+| `computer_list` (GET) | computer | `list_name`: `settings` (`page` optional) or `people` (`search` optional) | as `admin_settings` (`pages`; `may_change` false for every `owner_only` setting, for the owner too) or `admin_users` without `user` (the sign-in name). Also `list_unknown`, `page_unknown`. |
 | `computer_change_start` (POST) | computer | `page`, `key`, `value`, `reason` | `change` (the one-time ID), `qr` (SVG), `state` `waiting`, `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`, `reason` (as stored: Frappe may take markup out; show this one). The person's older waiting change is cancelled (`replaced`). Also `reason_needed`, `page_unknown`, `setting_unknown`, `owner_only`, `setting_invalid`, `nothing_to_change`, `text_not_allowed` (hidden characters, or a line break in the reason; the joiners of Indian scripts are allowed in the reason, right after a virama), `signature_needed` (phone-key signatures are switched off: this way is closed), `qr_unavailable`, `in_progress`; `limit_reached` over 60 an hour. |
 | `computer_change_status` (GET) | the computer sign-in that started it | `change` | `state` (`waiting`, `done`, `cancelled`, `expired`), `because` (`saved`, `cancelled`, `replaced`, `not_me` or null), `expires_in_s`, `page`, `key`, `value`, `before`. Also `change_unknown`. |
 | `computer_change_cancel` (POST) | the same | `change` | as `computer_change_status`; one already closed stays as it was. Also `in_progress`. |

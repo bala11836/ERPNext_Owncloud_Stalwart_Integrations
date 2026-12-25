@@ -290,6 +290,12 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
     val started: Boolean get() = turn0 != null
 
     /**
+     * For the camera's picture only, never judged on: how far [turn] is from the straight-on start (before it: from
+     * [centre]), in steps of the turn asked; above 0: to the person's own left.
+     */
+    fun lean(turn: Double): Double = (turn - (turn0 ?: centre)) / goal
+
+    /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
      * With [since] (SF2): and it is still that pass, not a later one.
      */
@@ -765,7 +771,8 @@ data class FaceMark(
 /**
  * A refusal's `code` stands at the top of the server's answer, beside the sentence; [Saver] hands on the sentence
  * only. This keeps each refusal's code by its tracking number until the screen takes it. The real connection must
- * put the answer's top-level `code` into the reply's fields (for the lead to wire).
+ * put the answer's top-level `code` into the reply's fields (for the lead to wire). A phone's clock that is ahead (P311)
+ * hands on no code, so every page shows the server's own sentence about the clock and none calls it "too late".
  */
 class RefusalCodes(private val inner: Transport) : Transport {
     private val codes = HashMap<String, String>()
@@ -778,7 +785,7 @@ class RefusalCodes(private val inner: Transport) : Transport {
     override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
         keep(trackingId, null)
         val reply = inner.call(method, args, trackingId)
-        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"])
+        if (reply is Reply.Answer && reply.status >= 400) keep(trackingId, reply.fields["code"].takeUnless { SignedDecision.clockAhead(reply.fields) })
         return reply
     }
 
@@ -1295,8 +1302,8 @@ object Attendance {
     /** b136 (O47): while a new step is asked by itself, the camera still open. */
     const val ONE_MOMENT = "One moment…"
 
-    /** b136: said once when the check starts with the phone's sound off; it blocks nothing. */
-    const val SOUND_OFF = "Sound is off. Turn up the volume or switch off silent to hear the steps."
+    /** b136, P381 (the owner's words, 24 Dec 2026): shown when the check starts at media volume 0; it blocks nothing. */
+    const val SOUND_OFF = "Sound is off. Turn up the media volume to hear the steps."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */

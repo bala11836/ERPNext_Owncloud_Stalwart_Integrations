@@ -103,6 +103,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shift and its margin; never a position or a route. Kept 45 days (`fence_keep_days`), then deleted. "I was at the site
   but missed my check-in" in HR sends an attendance request the approver decides with that day's times. Guide
   [site entry and exit times](fence-times.md); every text in [the texts](fence-times-texts.md).
+- **The round scan and its voice at one's own check-in, on every phone** (owner, 24 December 2026; P381): the camera
+  shows the ring of the face trial and speaks each step and hint, also on a phone without the face files. The side to
+  turn to lights up and fills with the turn; the ring turns green while the photo is taken; the tick comes only with the
+  server's answer. The voice uses the phone's media volume and speaks also on silent or vibrate, but there only the steps and hints, never the
+  result: the page goes on to the server's answer, which is shown; at media volume 0 it is
+  quiet and one line says so. The app never changes the volume or Do Not Disturb. Other music gets quieter while the
+  camera is open and comes back by itself. Marking a team, registering a face and
+  the new phone's step are as before.
 - **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
   owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a
   yes the phone downloads the face model once (Wi-Fi) and a sealed copy of the person's own confirmed face (never
@@ -115,7 +123,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   button and the next opening finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
   from two models are never compared): first because nobody is registered with the new model yet, and after the person
   is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
-  A person without face work keeps the plain check-in camera. The server sends the copy only
+  A person without face work keeps the check-in camera without the face check (with the round scan, P381). The server sends the copy only
   to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
   record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
   protecting the face service, not a setting.
@@ -253,6 +261,18 @@ For the first 3 months the release app sends the app team a report of its own st
 - **When it sends:** after a crash or freeze, at the next start; and when the server sends a data message whose only
   field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
   the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
+- **By itself at an error, in test versions only** (P388; the owner and the MD, 24 December 2026): when a red error sentence
+  is in view, the app takes the same report as when asked, with its picture, under the same consent. At most one in 10
+  minutes and the same sentence not twice in an hour. A request has its own 10 minutes. The server keeps and counts such a
+  report apart (kind `error`), and it neither pushes another one out nor makes one wait, there or on the phone. The picture is drawn
+  from the app's own views, as for a request: faces and mail ARE in it, only the key fields are blacked out. It goes
+  without a picture where pay, bank details or a document's amounts show or may show (payslips, pay, approvals, whole
+  documents, card lists, sums on Cockpit, amounts in Inbox, opened files; the mark `NoErrorPicture`), where the page is not
+  known, and when the page with the error was left before the drawing. An open mail, a chat room, a task's notes and the
+  rows "For my information" are in the picture (open, for the owner). A request has its picture there too. When the two
+  limits cannot be kept on the phone, nothing is sent.
+  The sentence is only in the picture; the phone keeps a keyed hash of it for that hour. A red state (a rejected leave,
+  alerts blocked) sends none.
 - **At sign-out: one try, then deleted** (the owner, 22 December 2026: "at sign-out the phone first tries to send the
   unsent reports, then deletes whatever is left, along with their mark file and name key."; the MD the same day: "ok").
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);

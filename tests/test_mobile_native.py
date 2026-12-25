@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -340,7 +341,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z_]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ADMIN_HOME': 'ADMIN', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ADMIN_HOME': 'ADMIN', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'COMPUTER_CHANGE': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'INVITE': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -369,7 +370,7 @@ class MobileNativeTests(unittest.TestCase):
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
-        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # The admin's start page: only with the server's part for the admin, never a stand-in.
@@ -517,7 +518,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('MessageDigest', reports)
         self.assertIn('const val REST_SHORT_MS = 15L * 60 * 1000', reports)
         self.assertIn('text.lowercase(java.util.Locale.ROOT).toByteArray()', reports)
-        self.assertIn('keep(context, who, report, e = e, still = still)', reports)
+        self.assertIn('keep(context, who, report, e = e, auto = auto, still = still)', reports)
         self.assertIn('if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return', reports)
         self.assertIn('readExits(app, me.who, e = e) { epoch.get() == e && me.now() == me.made }', reports)
         self.assertIn('e: Int = epoch.get(), still: () -> Boolean) {', reports)
@@ -527,6 +528,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val PUSH_GAP_MS = 10L * 60 * 1000', reports)
         self.assertIn('private val FINAL = setOf(400, 413, 417)', reports)
         self.assertIn('PhoneReports.ReportingNote()', main['AppFrame.kt'])
+        # P388 (the owner's review of #562): where pay, bank details or a document's amounts show, or may show, a report the
+        # app takes by itself has no picture. A new such page carries the mark too; none of these loses it.
+        self.assertEqual({n: main[n].count('NoErrorPicture()') for n in sorted(main) if 'NoErrorPicture()' in main[n] and n != 'Parts.kt'},
+                         {'ApprovalDocumentPage.kt': 1, 'CockpitCards.kt': 1, 'DocListPage.kt': 1, 'FileOpen.kt': 1, 'HrScreen.kt': 1,
+                          'ServerApprovals.kt': 1, 'ServerHr.kt': 2, 'ServerInbox.kt': 1})
         # The owner, 10:38Z: the parts that work as keys are blanked, always, no switch; marked by the screens themselves.
         self.assertIn('for (key in KeyFields.now()) canvas.drawRect(', screens)
         self.assertNotRegex(screens + reports, r'blankKeys|keyScreen')
@@ -709,6 +715,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('assertEquals("rules files were read", true, sources.size > 5)', test)
         self.assertIn('":core:test"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'), 'the check command runs it')
 
+    def test_the_rules_module_stays_free_of_android(self):
+        # P390: a pure Kotlin/JVM module has no Android on its classpath, so the compiler refuses it; this keeps it one.
+        code = re.sub(r'//[^\n]*|/\*.*?\*/', '', (NATIVE / 'core/build.gradle.kts').read_text(encoding='utf-8'), flags=re.S)
+        self.assertEqual(re.findall(r'\bid\(([^)]*)\)', code), ['"org.jetbrains.kotlin.jvm"'], 'the only plugin')
+        self.assertEqual(re.findall(r'(\w+)\("([^":]+):', code), [('testImplementation', 'junit')], 'the only library')
+        self.assertNotRegex(code, r'(?i)android|\bapply\b|\bproject\(|\bfiles\(|\bfileTree\(|\blibs\.')
+
     def test_delegation_is_signed_and_keeps_to_its_rules(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Delegation.kt').read_text(encoding='utf-8')
         # Everything: never the higher official, nobody on leave, only with approved leave, never past its end.
@@ -768,7 +781,7 @@ class MobileNativeTests(unittest.TestCase):
             # Inbox: the server's screen while signed in, else the stand-in (test builds).
             # A stand-in may be wrapped in its made-up label; Cockpit chooses between the server's and the stand-in.
             self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) |MadeUp\(madeUp\) \{{ |when \{{\n(?:.*\n)*?\s+else -> )?(\w+Screen|TestParts\.\w+|more)\(', f'{place} has no screen')
-        self.assertIn('val more = @Composable {\n                MoreScreen(', main)
+        self.assertIn('val more = @Composable { androidx.compose.runtime.key(openTaps) {\n                MoreScreen(', main)
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -1076,6 +1089,11 @@ class MobileNativeTests(unittest.TestCase):
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },', main)
         self.assertIn('drawnLock = account,', main)
+        # P298: a second finger lets a held corner go, and the map gets the first finger too (needs a running map to be seen).
+        fence_map = (KOTLIN / 'MapLibreFenceMap.kt').read_text(encoding='utf-8')
+        second = fence_map.split('MotionEvent.ACTION_POINTER_DOWN -> {')[1].split('MotionEvent.ACTION_CANCEL')[0]
+        self.assertIn('if (touch.second()) handOver(v, e)', second)
+        self.assertIn('view.onTouchEvent(first)', fence_map.split('internal fun handOver(')[1].split('\n    }\n')[0])
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
@@ -1923,7 +1941,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('HttpTransport(', main)
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
-        self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        # SD22: anything that is no read goes through `noted`, which sends once too.
+        self.assertIn('val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)', account)
         # P319 (Opus B1): a decision's later tries are bound to the sign-in it began under, and it is kept only for the person
         # it began under: asked and written in one step under the wipe's lock, and nowhere else in this class.
         self.assertIn('return decided(method, args, trackingId, reply, begun)', account.split('private fun signedCall(')[1].split('\n    }\n')[0])
@@ -2243,7 +2262,10 @@ class MobileNativeTests(unittest.TestCase):
         for photo in ('ImageCapture', 'takePicture', 'MediaStore', 'FileOutputStream', 'compress('):
             self.assertNotIn(photo, reader)
         self.assertIn('alive.compareAndSet(true, false) -> onRead(text)', reader)
-        self.assertIn('!isSignInCode(text) -> if (alive.get()) refused = if (text == TWO_SIGN_IN_CODES) QrWords.ONE_CODE else HybridWords.NOT_A_CODE', reader)
+        self.assertIn('!takes(text) -> if (alive.get()) refused = if (text == TWO_SIGN_IN_CODES) QrWords.ONE_CODE else notTaken', reader)
+        # P364: which code the reader takes is its caller's; without a word of the caller it is the sign-in's, as before.
+        self.assertIn('internal fun QrScanner(onRead: (String?) -> Unit, takes: (String) -> Boolean = ::isSignInCode, notTaken: String = HybridWords.NOT_A_CODE) {', reader)
+        self.assertIn('    takes: (String) -> Boolean = ::isSignInCode,\n): String?', reader)
         # Two sign-in codes are never handed on: the marker is not a sign-in code (S6 said instead).
         self.assertIn('internal const val TWO_SIGN_IN_CODES = "two sign-in codes"', reader)
         self.assertIn('multi: MultipleBarcodeReader = QRCodeMultiReader()', reader)
@@ -2257,6 +2279,29 @@ class MobileNativeTests(unittest.TestCase):
             if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
                 self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
+    def test_a_computers_change_is_opened_by_its_row_only(self):
+        # P364 (owner and MD, 22 Dec 2026): the page that confirms a computer's settings change opens from the admin's row
+        # and nothing else: no alert, no link, no other app; the scanned code never reaches the sign-in; no screenshot.
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('(it != Tool.COMPUTER_CHANGE || (state.adminLists != null && state.computerChange && state.holdsKey))', frame)
+        for path in KOTLIN.rglob('*.kt'):
+            if path.name not in ('AppFrame.kt', 'AdminConsoleScreen.kt'):
+                self.assertNotIn('Tool.COMPUTER_CHANGE', path.read_text(encoding='utf-8'), path.name)
+        console = (KOTLIN / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
+        self.assertEqual(console.count('Tool.COMPUTER_CHANGE'), 1)
+        # The row is there on this repository's own server: its contract stands in ComputerChanges.CONTRACTS.
+        contract = re.search(r"^FINGERPRINT = '(\w+)'", (ROOT / 'erpnext_drive_integrations/custom_hr/contract.py').read_text(encoding='utf-8'), re.M).group(1)
+        changes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ComputerChange.kt').read_text(encoding='utf-8')
+        self.assertIn(f'"{contract}"', re.search(r'val CONTRACTS = setOf\(([^)]*)\)', changes).group(1))
+        self.assertNotIn('ERP-CHANGE', (NATIVE / 'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+        # Its reader takes a change's code only.
+        opened = frame.split('if (tool == Tool.COMPUTER_CHANGE) {')[1].split('return\n')[0]
+        self.assertIn('QrScanner(onRead, takes = { com.example.erp.core.ComputerChanges.id(it) != null }, notTaken = com.example.erp.core.ComputerChanges.NOT_A_CHANGE)', opened)
+        screen = (KOTLIN / 'ComputerChangeScreen.kt').read_text(encoding='utf-8')
+        self.assertLess(screen.index('KeepOffScreenshots()\n'), screen.index('AdminPage('))
+        for other in ('hybrid', 'FIDO', 'SharedPreferences', 'OutboxStore', 'Log.', 'rememberSaveable'):
+            self.assertNotIn(other, screen, other)
+
     def test_calm_camera_only_for_the_self_check_in(self):
         # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
         senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
@@ -2268,6 +2313,71 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
 
+    def test_every_result_of_the_own_check_says_it_is_one(self):
+        # Owner, 25 Dec 2026: on silent or vibrate a result is never spoken, so no place that speaks one may forget to say so.
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        said = [line for line in check.splitlines() if 'voice.say(' in line]
+        self.assertEqual(len(said), 2)
+        for line in said:
+            self.assertIn(', calm, result = true)', line)
+
+    def test_the_app_never_changes_the_phones_volume(self):
+        # P381 (owner, 24 Dec 2026): a media volume of 0 stays 0; the voice then says nothing.
+        for path in KOTLIN.parent.rglob('*.kt'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'setStreamVolume|adjust\w*Volume|setRingerMode|ringerMode = |setInterruptionFilter', path.name)
+
+    def test_other_music_gets_quieter_only_at_the_own_check_in(self):
+        # P381 (owner, 24 Dec 2026): both cameras, only at the own check-in (`calm`), and no longer after an error.
+        # The three ways it is given back are run in CheckInVoiceTest; the session with the face files cannot run there.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('if (calm && !broken) QuieterMusic()', camera)
+        self.assertEqual(camera.count('broken = true'), 4)
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!crashed) QuieterMusic()', check.split('below = if (!calm) null else { ink ->')[1].split('\n            },')[0])
+        uses = [p.name for p in KOTLIN.parent.rglob('*.kt') if re.search(r'QuieterMusic\(\)|requestAudioFocus', p.read_text(encoding='utf-8'))]
+        self.assertEqual(sorted(uses), ['CheckInVoice.kt', 'FaceCamera.kt', 'FaceCheck.kt'])
+
+    def test_the_ring_and_its_voice_are_wired_to_the_own_check_in_only(self):
+        # P381: the camera runs only on a phone, so its wiring is read here; the parts themselves are run in
+        # CheckInScanTest and CheckInVoiceTest.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        for line in (
+            'val voice = remember { if (calm) CheckInVoice(context, owner.lifecycle) else null }',
+            # Quiet at once when the page closes or the app goes to the back.
+            'LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }',
+            'if (calm) implementationMode = PreviewView.ImplementationMode.COMPATIBLE',
+            'scan = if (!calm) null else if (taking) GREEN_RING else scan,',
+            # Nothing is said over the photo being taken.
+            'if (!taking) voice?.shown(words, SystemClock.elapsedRealtime())',
+            'if (calm) SoundOff()',
+        ):
+            self.assertEqual(camera.count(line), 1, line)
+        self.assertRegex(camera, r'if \(calm\) \{\n[^}]*\}\n\s*scan = scanOf\(')
+        for once in ('CheckInVoice(', '.implementationMode', 'implementationMode =', 'scanOf(', '?.shown(', 'RoundScan('):
+            self.assertLessEqual(camera.count(once), 1, once)
+
+    def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
+        # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
+        # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.
+        spec = importlib.util.spec_from_file_location('make_check_in_sounds', NATIVE / 'tools/make_check_in_sounds.py')
+        sounds = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sounds)
+        said = sounds.sentences()
+        self.assertEqual(len(said), 15)
+        voice = (KOTLIN / 'CheckInVoice.kt').read_text(encoding='utf-8')
+        self.assertEqual(sorted(re.findall(r'^    "([^"]+)" to R\.raw\.(\w+),$', voice, re.M)),
+                         sorted((s, sounds.file_name(s).removesuffix('.ogg')) for s in said))
+        files = {p.name: p.read_bytes() for p in (APP / 'res/raw').glob('check_in_*')}
+        self.assertEqual(sorted(files), sorted(sounds.file_name(s) for s in said))
+        for sentence in said:
+            tag = f'TITLE={sentence}'.encode()
+            self.assertIn(len(tag).to_bytes(4, 'little') + tag, files[sounds.file_name(sentence)], sentence)
+        self.assertLess(sum(map(len, files.values())), 1_000_000)
+        # Made in the voice, at the speed, that a phone with the face files speaks with.
+        kokoro = (APP / 'kotlin/com/example/erp/face/Kokoro.kt').read_text(encoding='utf-8')
+        self.assertIn(f'const val SPEED = {sounds.SPEED}f', kokoro)
+        self.assertIn('HEART("Heart", "af_heart")', kokoro)
+
     def test_the_phones_face_model_is_the_servers(self):
         # P349: another `model_id` drops the hint without a word, so the two names move only together.
         pinned = json.loads((ROOT / 'deployment/face-models.json').read_text(encoding='utf-8'))['model_id']
@@ -2276,7 +2386,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
-        take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
+        take = camera.split('    fun take() {')[1].split('\n' + '    CameraPage(')[0]
         # Before the shot (SF2): the pass's token is kept, and without a holding pass the app refuses and takes nothing.
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)
@@ -2359,6 +2469,24 @@ class MobileNativeTests(unittest.TestCase):
             if path.exists():
                 self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
 
+    def test_only_four_pages_may_be_pictured_and_only_in_a_test_build(self):
+        # MD, 24 Dec 2026: the fence drawing, the site zones, the first page of site setup and the admin's start page,
+        # in test builds only. A real build, and every other page in every build, stays off screenshots.
+        main = {path.name: path.read_text(encoding='utf-8') for path in (APP / 'kotlin').rglob('*.kt')}
+        pay = main['ServerHr.kt']
+        self.assertIn('internal enum class TestPage { DRAW_FENCE, SITE_ZONES, SITE_SETUP, ADMIN_CONSOLE }', pay)
+        self.assertIn('internal fun keptOff(page: TestPage?, testBuild: Boolean): Boolean = page == null || !testBuild', pay)
+        self.assertIn('internal fun KeepOffScreenshots(page: TestPage? = null, testBuild: Boolean = BuildConfig.DEBUG) {\n'
+                      '    if (!keptOff(page, testBuild)) return\n', pay)
+        used = {name: sorted(re.findall(r'\bTestPage\.(\w+)', text)) for name, text in main.items() if 'TestPage.' in text}
+        self.assertEqual(used, {'DrawFenceScreen.kt': ['DRAW_FENCE'] * 2, 'ZonesScreen.kt': ['SITE_ZONES'] * 5,
+                                'AdminPhoneScreens.kt': ['SITE_SETUP'], 'AdminConsoleScreen.kt': ['ADMIN_CONSOLE']})
+        for name, text in main.items():
+            # Nobody hands in another build's answer; every other page asks without a name (AdminPage passes its own on).
+            self.assertNotRegex(text, r'KeepOffScreenshots\([^)]*testBuild\s*=\s*(?!BuildConfig)', name)
+            calls = set(re.findall(r'(?<!fun )KeepOffScreenshots\(([^)]*)\)', text)) - {''}
+            self.assertLessEqual(calls, {'TestPage.DRAW_FENCE', 'TestPage.ADMIN_CONSOLE'} | ({'test'} if name == 'PhonesScreen.kt' else set()), name)
+
     def test_the_admin_lists_keep_their_protections(self):
         # AD5, AD6 (b52): no screenshot on either list; only the number's last four digits; the test message through
         # the messaging app (no SMS permission); Remove, Lift and Block never wait in the outbox; "Block this person now"
@@ -2367,10 +2495,10 @@ class MobileNativeTests(unittest.TestCase):
         phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
         receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
-        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, test: TestPage? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots(test)', phones)
         # The admin's start page: no screenshot either, nothing kept, and never a way to the web.
         console = (app / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
-        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n    refresh: Int = 0,\n) {\n    KeepOffScreenshots()', console)
+        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n    refresh: Int = 0,\n) {\n    KeepOffScreenshots(TestPage.ADMIN_CONSOLE)', console)
         for never in ('OutboxStore', 'KeptCopies', 'OfflineReads.read(', 'http', 'openUri', 'Intent('):
             self.assertNotIn(never, console)
         self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)
@@ -2946,7 +3074,7 @@ class MobileNativeTests(unittest.TestCase):
         # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
         self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
-        self.assertIn('AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
+        self.assertIn('AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
         self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
         # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
         alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

@@ -357,11 +357,25 @@ tap leads to a finished screen. This folder currently holds the foundation every
   counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
   is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
   only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
-  slim line without a number shows under the camera. The face voice plays on the media volume and only when the phone
-  is not set quiet: on silent, vibrate or media volume 0 it says nothing, and one line, never spoken, says "Sound is
-  off. Turn up the volume or switch off silent to hear the steps." P318 (owner and MD, 20 Dec): the calm hints and this
-  voice rule are for the self check-in only (a flag from its caller); registration, team marking, the new phone's step
-  and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  slim line without a number shows under the camera. The face voice plays at the media
+  volume, also on silent and vibrate (P381; until then it said nothing there), but there only the steps and hints: the
+  result is not spoken (owner, 25 Dec), and the page goes on to the server's answer as before; at media volume 0 it says nothing, the app
+  never raises the volume, and one line, never spoken, says "Sound is off. Turn up the media volume to hear the
+  steps." Other music gets quieter while the camera is open (`QuieterMusic`, Android's audio focus) and comes back when the
+  page closes, the camera fails or the app goes to the back. P318 (owner and MD, 20 Dec): the
+  calm hints and this voice rule are for the self check-in only (a flag from its caller); registration, team marking, the
+  new phone's step and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  **The round scan and voice on every phone (P381, owner 24 Dec; `CheckInScan.kt`, `CheckInVoice.kt`):** a phone without
+  the face files shows the face trial's ring (`FaceGuide`) round the camera too: empty until a face came, a light running
+  round it before the step, the side to turn to filling with the turn `CueJudge` measures (`lean`, a picture only, never
+  judged on), its side green once the step is seen, the whole ring green while the photo is taken, never a tick (that
+  waits for the server's answer on the check-in page). Fifteen fixed sentences are spoken there: the three steps at once
+  and again after 8 s, the same three after "Once more.", and "Look at the camera." and the eight hints of `PhotoCheck`
+  once they have lasted 3 s. They are sounds in the app (`res/raw/check_in_*.ogg`, 213 kB together), made once by
+  `tools/make_check_in_sounds.py` with the voice Heart; a changed sentence fails a test until its sound is made again.
+  A frame still under way when the app goes to the back starts no sentence. At large text on a small phone the ring keeps
+  164 dp and Back stays whole; the words between them scroll. The judging, the photo and what is sent did not change. Not
+  tried on a real phone yet.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
@@ -462,7 +476,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
   `request_status` (an approved payment too, MD 11 Dec), told "Approval sent." (a whole sheet partly refused: "Sent. 1 worker was not changed. Read the sheet again.", the count only, P315; with a rejection in it and all done "Done: 1 approved, 1 rejected."; an answer that cannot be read is said to be unknown; core `SheetReview` S16); past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
-  not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
+  not be sent in time. Please approve again."; with the reason `clock_ahead`, on every page that signs, the server's own
+  sentence about the phone's clock instead (P372, `ClockAheadPagesTest`). `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
@@ -477,6 +492,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app to send it."; no document, name or amount), once more when a network returns if there was none when the entry was made, and once for each one 2 hours before its window ends
   (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
   sends them only while open (SD10).
+- **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
+  resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
+  person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
+  boot; the page says "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again." and has no
+  button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.noted`, also for a try after `busy`). Past them only `request_status` is asked (`OutboxStore.once`; a busy server again and again by itself, at most 5 minutes apart, or after the wait it names in `Retry-After`): made (or partly), not made, or could not be checked, naming
+  the change (`Pending.about`: screen only) with one button "Open" (`changeTool`; only "OK" after a block, as a worker without a desk account is in no list of people). A phone's clock that is ahead (`clock_ahead`) is never "too late": `RefusalCodes` hands on no code, so the server's own sentence is shown (`Sessions.tabletSaid` and `PrivateNetwork.refusal`, with fixed sentences of their own, look at the code and that reason first; the reason beside another code changes nothing, `SignedDecision.clockAhead`). "Not made" needs `Pending.unsent` (no
+  send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out
+  of `NO_LATE`. The entry outside the app (SD19) never counts them, and never says that they ran out of time.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -1019,17 +1042,35 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `approve_signed`; #225): the question names the zone, the site, the area, the time and the whole reason, these go as
   they were signed at every resend, and a new name asks for a new fingerprint. Cancel, and removing another site's kept walk or one that cannot be read (P370: never
   replaced by a new start), after a question. One walk at a time on a phone.
-- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+- **Draw a new zone on the map** (P298, b144; `core` `DrawnFence` F1-F23 with `FenceShape`, `app` `DrawFenceScreen.kt`,
   `MapLibreFenceMap.kt`, `SiteMaps.kt`): beside the walk, for the same people (the admin, or an invited person; the
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
   site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
   `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
   app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
   gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
-  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
-  pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
-  checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
-  the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. The building outlines in the file's
+  details (`SiteShapes.kt`; at most 8 MB unpacked, as on the server) are drawn on a plain ground, sharp at every zoom, and the page
+  opens on them, looking straight down (plain outlines, so no roof leans over the ground). Tilted, they are 3D blocks, each in one of three close shades taken from its own outline, so that buildings wall to wall do not look like one, under one fixed light; a touch on the tilted
+  map changes no corner, it turns the map flat first. "Photo" and "Map" switch. A height the file does not give is drawn 6 m and
+  said so under "Map data". Roads (major, minor, path), water and green areas in the details are drawn under the
+  buildings, without names; each may be missing. A file without buildings, or whose details cannot be read, opens on the photo. While the fence is drawn on a phone the app's bottom bar
+  is away (`MapRoom`); it is back however the page is left. The map then fills the page over a dock: the corners, the area and what is
+  wrong or missing, then "Undo", "Add corner" (a corner under the cross in the middle of the map) and "Done"; for a tapped
+  corner "Delete corner N", "Move" (to the cross) and "Cancel". Walking instead, clearing and removing the saved map are in the menu.
+  "Done" opens the name, the reason and the signature under the closed shape; Back leads to the same corners. From 840 dp, and on a
+  phone lying down, the same words and buttons stand at the left (40 %; on such a phone with large text, half). The phone's place is a
+  blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept
+  or sent; a made-up place never counts), and "Where am I" is always there; without a place one line says what to do (also when only the approximate place is allowed). The map opens on the
+  phone's place when that lies on it, else on the site's saved point, else on its middle. The saved point is a pin with its radius as a
+  dotted circle, only when the start answer has them (`check_in_sites[]`, the sites where the person checks in). Two fingers turn the map; while it is turned a button with the letter N and a red tip to the north turns it back. Taps make corners (7 decimals), where the finger came down; a corner is dragged to move it (not the one under the cross,
+  none while one is picked, and never out of the map in view), tapped to
+  pick it; no corner changes before the map was drawn once; the extra room the server allows is shown as a band; the app
+  checks the shape at every corner as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit
+  is always on a solid panel over the map, clear of the buttons and the cross: "Contains modified Copernicus Sentinel data <year>",
+  read out of the file's credit; the whole credit is under "Map data", and on the map itself when it has no such sentence (owner,
+  24 December 2026). On a map too low for that, at least its first whole line stands there, underlined, and a tap opens all of
+  it. While the photo is shown its date stands there too, or behind that tap where it would take the credit's room. Then the zone's name, one fingerprint ("Sign the fence",
   its own first line `unformat-drawn-zone-v1`), and one call `site_zones.propose_drawn` (`label`, `points`,
   `request_id`), kept sealed until answered and sent again by itself after a lost or busy answer. A typed reason lets
   the same fingerprint approve the zone, as for a walk (`DRAWN_ZONE_APPROVE`, `unformat-drawn-zone-approve-v1`). A drawn zone counts
@@ -1077,6 +1118,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`act`, a signed decision, `X-Signed-Decision`), one request ID; the server keeps each request ID, so a lost answer is
   kept and sent again by itself (SignedDecision SD6) and the page says so while it is kept (SD13). Receivers (A5) were
   already on the phone (below).
+- **Confirm a change from the computer** (P364, part 3; `core` `ComputerChange`, `app` `ComputerChangeScreen.kt`; owner and
+  MD, 22 Dec 2026): under More, group Admin, and under Settings of the start page, for the admin on the phone that holds
+  their key, where the start answer's `contract` has the calls (`ComputerChanges.CONTRACTS`). The QR reader below takes only
+  a computer's change here (`ERP-CHANGE:1:` and an ID); a sign-in code is refused. The change is read with the app's own
+  sign-in (`computer_change`) and shown on the settings change's own page: the setting, Now, After, the reason and when it
+  was started; one fingerprint signs exactly that (`admin_setting_set` with `computer_request`). It is read once more just
+  before the fingerprint, never kept in the outbox (SignedDecision SD24), and asked again by the open page after a lost
+  answer, with the same request ID, until the code's time is over (then "Try again"); each scan has its own request ID. "Not me" (`computer_change_stop`) stops it without a fingerprint and leads to "Sign out
+  other devices". No alert, link or other app opens it; no screenshot by the phone.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
@@ -1199,10 +1249,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
   out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
   end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
-  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but the server carries it out only
-  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry:
-  later it refuses it (`decision_too_old`) and the phone says "This approval could not be sent in time. Open it again and
-  decide again."; the answer per entry by its
+  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but only
+  within `decision_windows.signal_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry
+  (`SignedDecision.NO_LATE`): after that the app only asks what became of it and says so; the answer per entry by its
   `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
   that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
   memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
@@ -1216,7 +1265,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
   sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
   and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's
-  whole step (sent, its answer lost), the page shows the same sentence and no button; when it ended, the list is read again. With large text or
+  whole step (sent, its answer lost), the page says "No answer yet. This must reach the company system within 2 minutes. ..." and has no button (right after sending "Back to the Inbox"); when it ended, the list is read again. With large text or
   on a low screen the headline and the button's bar scroll with the list, the bar after the last worker. The Rejects are in memory only: the app locking, leaving Inbox or
   the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
   worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,
@@ -1471,7 +1520,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec 2026):
   ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no photo
   taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is left;
-  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
+  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on. (The
+  admin's change from the computer uses the same reader with its own kind of code, also where this route is off.)
   A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (the owner's P173, AppKey
   PK34); the fingerprint question adds "Only if you just scanned the code on the computer in front of you."
   Tightened after an outside review (9 Dec, b66): **no key is ever made on this route** (makeCredential gets CTAP

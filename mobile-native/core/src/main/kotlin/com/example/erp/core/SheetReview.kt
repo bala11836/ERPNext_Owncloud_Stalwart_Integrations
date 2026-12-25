@@ -7,8 +7,8 @@ package com.example.erp.core
  * Read live with `approvals` for one site, never from a kept copy. Signed and sent, its answer lost or without signal, it
  * is kept and sent again by itself (core `SignedDecision` SD6), but not for hours like a decision on one entry: the call
  * names no single document, so the server carries it out only within `decision_signature_seconds` of the fingerprint (120
- * by default). Later it refuses it (`decision_too_old`, SD11: "Open it again and decide again"); a step it had carried out
- * already still gets its first answer. One request ID per sheet as the person saw it, so a resend is carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
+ * by default). After that it is never sent again (SD22): the app only asks `request_status` and says what became of it: done
+ * by its results (S16), "Your change was not made: ..." when that is certain, or that it could not be checked. One request ID per sheet as the person saw it, so a resend is carried out once. Behaviour follows the server's `code` and `rule`, never its sentence.
  *
  * Path table (one test each in SheetReviewTest):
  * | Row | Case                                                    | Rule                                                         |

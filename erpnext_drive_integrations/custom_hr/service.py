@@ -436,7 +436,7 @@ def capture(data,actor=None,evidence=None):
             if doc.last_capture_digest!=digest:stop('A retry cannot change the capture. Refresh and try again.','request_id_mismatch')
             return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
         effective['machine_required']=bool(doc.machine_required)
-        if doc.state in ('Pending Verification','Submitted','Verified','Approved','Rejected'):
+        if doc.state in ('Pending Verification','Submitted','Verified','Approved','Rejected','Cancelled'):
             if doc.request_id==request_id:return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
             if doc.state=='Rejected':stop(domain.REJECTED_FINAL,'rejected_final')
             frappe.throw('Attendance has already been submitted for this worker and shift.')
@@ -599,7 +599,7 @@ def submit_entry(name, actor=None):
     may_send = removed or site_access(doc.site, role, user) or (other_team and site_access(doc.site, 'Verifier', user))
     if doc.captured_by != user or doc.get('entry_type') == 'Self' or not may_send:
         frappe.throw('This is not your submission.', frappe.PermissionError)
-    if doc.state in ('Pending Verification', 'Submitted', 'Verified', 'Approved'):
+    if doc.state in ('Pending Verification', 'Submitted', 'Verified', 'Approved', 'Cancelled'):
         return {'name': doc.name, 'state': doc.state}
     if doc.state == 'Rejected':  # as `capture` refuses it: sent again, it would lose its verifier and be decided anew
         stop(domain.REJECTED_FINAL, 'rejected_final')

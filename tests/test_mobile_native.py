@@ -1084,6 +1084,11 @@ class MobileNativeTests(unittest.TestCase):
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } },', main)
         self.assertIn('drawnLock = account,', main)
+        # P298: a second finger lets a held corner go, and the map gets the first finger too (needs a running map to be seen).
+        fence_map = (KOTLIN / 'MapLibreFenceMap.kt').read_text(encoding='utf-8')
+        second = fence_map.split('MotionEvent.ACTION_POINTER_DOWN -> {')[1].split('MotionEvent.ACTION_CANCEL')[0]
+        self.assertIn('if (touch.second()) handOver(v, e)', second)
+        self.assertIn('view.onTouchEvent(first)', fence_map.split('internal fun handOver(')[1].split('\n    }\n')[0])
         self.assertIn('if (!done) show(Door.Out(SIGNOUT_UNFINISHED)) else if (', account)
         self.assertIn('fun wipeHolds(): Boolean = !wipeCleared()', account)
         self.assertIn('if (Account.signOutDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
@@ -2459,6 +2464,24 @@ class MobileNativeTests(unittest.TestCase):
             if path.exists():
                 self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
 
+    def test_only_four_pages_may_be_pictured_and_only_in_a_test_build(self):
+        # MD, 24 Dec 2026: the fence drawing, the site zones, the first page of site setup and the admin's start page,
+        # in test builds only. A real build, and every other page in every build, stays off screenshots.
+        main = {path.name: path.read_text(encoding='utf-8') for path in (APP / 'kotlin').rglob('*.kt')}
+        pay = main['ServerHr.kt']
+        self.assertIn('internal enum class TestPage { DRAW_FENCE, SITE_ZONES, SITE_SETUP, ADMIN_CONSOLE }', pay)
+        self.assertIn('internal fun keptOff(page: TestPage?, testBuild: Boolean): Boolean = page == null || !testBuild', pay)
+        self.assertIn('internal fun KeepOffScreenshots(page: TestPage? = null, testBuild: Boolean = BuildConfig.DEBUG) {\n'
+                      '    if (!keptOff(page, testBuild)) return\n', pay)
+        used = {name: sorted(re.findall(r'\bTestPage\.(\w+)', text)) for name, text in main.items() if 'TestPage.' in text}
+        self.assertEqual(used, {'DrawFenceScreen.kt': ['DRAW_FENCE'] * 2, 'ZonesScreen.kt': ['SITE_ZONES'] * 5,
+                                'AdminPhoneScreens.kt': ['SITE_SETUP'], 'AdminConsoleScreen.kt': ['ADMIN_CONSOLE']})
+        for name, text in main.items():
+            # Nobody hands in another build's answer; every other page asks without a name (AdminPage passes its own on).
+            self.assertNotRegex(text, r'KeepOffScreenshots\([^)]*testBuild\s*=\s*(?!BuildConfig)', name)
+            calls = set(re.findall(r'(?<!fun )KeepOffScreenshots\(([^)]*)\)', text)) - {''}
+            self.assertLessEqual(calls, {'TestPage.DRAW_FENCE', 'TestPage.ADMIN_CONSOLE'} | ({'test'} if name == 'PhonesScreen.kt' else set()), name)
+
     def test_the_admin_lists_keep_their_protections(self):
         # AD5, AD6 (b52): no screenshot on either list; only the number's last four digits; the test message through
         # the messaging app (no SMS permission); Remove, Lift and Block never wait in the outbox; "Block this person now"
@@ -2467,10 +2490,10 @@ class MobileNativeTests(unittest.TestCase):
         phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
         receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
-        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, test: TestPage? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots(test)', phones)
         # The admin's start page: no screenshot either, nothing kept, and never a way to the web.
         console = (app / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
-        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n    refresh: Int = 0,\n) {\n    KeepOffScreenshots()', console)
+        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n    refresh: Int = 0,\n) {\n    KeepOffScreenshots(TestPage.ADMIN_CONSOLE)', console)
         for never in ('OutboxStore', 'KeptCopies', 'OfflineReads.read(', 'http', 'openUri', 'Intent('):
             self.assertNotIn(never, console)
         self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)

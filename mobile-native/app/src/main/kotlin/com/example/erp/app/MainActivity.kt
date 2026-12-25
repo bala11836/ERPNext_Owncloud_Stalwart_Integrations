@@ -1044,11 +1044,12 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
-                        chat = if (now is Door.In) {
+                        // P387: Chat and Mail only in test builds and the phone test's release; a production release has neither.
+                        chat = if (now is Door.In && BuildConfig.CHAT_AND_MAIL) {
                             ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
-                        mail = if (now is Door.In && mail.config.ready) {
+                        mail = if (now is Door.In && BuildConfig.CHAT_AND_MAIL && mail.config.ready) {
                             MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         holdsKey = desk.hasKey,

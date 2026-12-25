@@ -9,7 +9,7 @@ has none (None), and the page then says that it does not know when a new value s
 
 NOW, NEXT_CHECKIN, NEXT_SYNC, STRICTER = 'now', 'next_checkin', 'next_sync', 'stricter_of_both'
 NEW_ONES, SERVER_NOW = 'new_ones', 'server_now_phone_later'
-WAITS_FINISH, NEW_CAPTURES, RECEIVER = 'waits_finish', 'new_captures', 'receiver_later'
+WAITS_FINISH, RETRY_WAITS, NEW_CAPTURES, RECEIVER = 'waits_finish', 'retry_waits', 'new_captures', 'receiver_later'
 NEXT_LIST, NO_EFFECT = 'next_mailbox_list', 'no_effect'
 COMPANY = 'company'  # every page is one record for the whole site; none has a value per site or per role
 
@@ -140,7 +140,7 @@ _ALONE = {
     ('app', 'language'): NO_EFFECT,                      # one choice only
     ('app', 'chat_announcement_posters'): NO_EFFECT,     # sent to the app; neither the server nor the app decides by it
     ('face', 'adaptive_templates'): NEW_CAPTURES,        # `face_sync._kept_limits`: a waiting capture keeps its own
-    ('face', 'recheck_stale_minutes'): WAITS_FINISH,     # `face_sync`: the next try's time is written down before it
+    ('face', 'recheck_stale_minutes'): RETRY_WAITS,      # `face_sync`: only the time after a failed try is written down before it
     ('notifications', 'mail_read_every_seconds'): WAITS_FINISH,   # `mail._once`: the wait's end is set when it begins
     ('notifications', 'mail_sound_every_seconds'): WAITS_FINISH,
     ('notifications', 'mail_owners_seconds'): NEXT_LIST,          # `mail.directory`: kept for at most an hour

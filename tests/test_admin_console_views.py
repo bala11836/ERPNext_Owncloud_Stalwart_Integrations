@@ -36,7 +36,7 @@ class TheSeams(unittest.TestCase):
         sent = set(re.findall(r"'(\w+)'", ' '.join(re.findall(r'^(?:NOW|NEW_ONES|WAITS_FINISH|NEXT_LIST), .*$', facts, re.M))))
         when = re.search(r'const WHEN = \{(.*?)\n  \};', JS['settings'], re.S).group(1)
         self.assertEqual(sent, set(re.findall(r'^    (\w+): \(', when, re.M)))
-        self.assertEqual(len(sent), 11)
+        self.assertEqual(len(sent), 12)
 
     def test_every_call_of_the_page_is_a_read_of_the_server(self):
         for call in (SETTINGS, IMPACT, HISTORY, MAP, BOARD + 'console.needs_you'):

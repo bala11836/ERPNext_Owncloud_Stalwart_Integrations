@@ -215,6 +215,65 @@ discussion that led to a decision is not repeated here.
   (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
   `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
+### An update leaves no settings box empty (23 December 2026)
+
+- **Decision:** after every install and migrate, each settings page of ours gets a value stored in every empty box whose
+  setting has a default (`settings_fill.fill`). The value is the one that applies at that moment, asked from the page's own
+  reader, so nothing that applies changes, but for two numbers and one rare case (below). A box that holds anything
+  stays as it is, 0 and values out of range included. A setting without a default stays empty.
+- **Wider than the one page that was reported:** eleven further pages of ours can have the same fault, so the step covers
+  twelve: Phone App, Field Approval, Field Attendance Exception, Phone Sign-up, App Crash, File Link, Outside Chat,
+  Notification Service, Native Sign-in, Mail Check, Desk Web and Desk File Tab Settings.
+- **Two numbers get their default (owner, 24 December 2026, #225, 8016835840):** empty, `working_start_hour` and
+  `move_messages_max` of Outside Chat Settings apply as 0 (working hours from midnight, no messages moved), which nobody
+  chose. They get 9 and 10. A 0 that is stored stays, because it may be a choice. If the saved working hours end at 9 or
+  before, the start stays 0: with 9 the page would refuse every save.
+- **Three switches stay off (owner, the same answer):** `rekey_auto`, `erp_mail_print_as_link` and `notice_mail`, although
+  their default is on. `notice_mail` is decided later, with #512.
+- **The rare case:** a number of Notification Service Settings stored as empty text is read as 0, which is out of range,
+  and then the page's defaults apply instead of everything saved there. Once it is filled, the saved values apply again.
+- **Why:** Frappe writes a page's defaults only when the page is first made. A setting that comes with an update is stored
+  empty on a site that has the page. The server reads empty as the default, but the Desk sends an empty number box as 0,
+  and then the whole page is refused. It happened with 112 boxes, filled by hand, and again with `drawn_max_area_m2`.
+- **At every migrate, not a patch per setting:** a patch runs once, so each new setting would need its own, and the test
+  site showed that it is forgotten. Older patches of this kind (trace keep time, mail alerts, locale) stay as they are.
+- **What applies, not always the default:** an empty number that a page reads as 0 is 0 in force where 0 is allowed. The
+  automatic accept of a new phone (`rekey_auto`, default 1) is off then, and the default would switch it on. The box gets 0,
+  which the Desk showed already.
+- **The security settings:** Phone App Settings gets the plain defaults. Empty stands for them already, so the comparison
+  with the newest settings version, its alerts and the versions themselves come out the same. A security box that someone
+  emptied around the page stays held at the version's value and reported.
+- **A page never saved is left alone:** its form on the Desk shows all the defaults by itself; one written row would end
+  that, and its tick boxes with a default would come out unticked. (Code that reads one field with `get_single_value` sees
+  an empty number or tick box as 0 there too, before this change and after it.)
+- **What can be seen later:** one row in the version history of each page filled, in Frappe's own form: the settings by
+  their label, from empty to the value, "by an update", as the Administrator, who runs the update. The settings that did
+  not get their default are named there apart, because nobody may ever have chosen that 0. Row and values are written
+  together or not at all.
+- **Not the Error Log, and no numbered settings version:** nothing is wrong when a box is filled, a release is checked for
+  new Error Log rows, and Frappe deletes those after 14 days; it has no clearing by age for versions. A new number in Phone
+  App Settings Version would say that a rule changed, and none did. That comparison, and the check for values written
+  around the page, do not read Frappe's version rows.
+- **Who can read it:** whoever may open the page, as every earlier change of it. Its history already held the values of its
+  security settings, and a filled box holds only what the page shows.
+- **Safe beside other work:** a page is locked only when a box of it must be filled, and what is empty is read again under
+  the lock, so no save is overwritten. A save made after the page is locked waits. One made shortly before may stop the
+  migrate, as a deadlock does; run it again. This can happen only in a migrate that really fills a box. (MariaDB 11.6 and
+  later refuse to lock a row that changed after the transaction's first read.)
+- **A page that fails** is undone and logged, and the migrate goes on. After a deadlock it stops, because the database has
+  then undone the other steps' work too.
+- **Alternative (not taken):** letting a page take 0 from an empty box as "empty". The server cannot tell it from a 0 that
+  a person typed, and that mistake would be saved as the default without a word.
+- **Known effects:** the page's "last modified" moves when a box is filled, so a page left open during the update must be
+  loaded again. A change of such a box that a phone kept from before the update is answered `stale_decision` once.
+- **A default changed later in the code no longer reaches a filled box**, as after any save of the page. That needs a
+  patch, also when the default of a security setting is made stricter.
+- **Where:** SOP `docs/sop/phone-app-settings.md` ("After an update of the server");
+  `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py`. A new settings
+  page, or a new setting on one of the twelve, that is left out fails there. Field Face Settings and Thin Client Profile
+  Settings keep their own step, which goes through their own list of settings; a new one there is not looked at by these
+  tests. AI-assisted by Claude Code.
+
 ### Thin clients: laptop built-in microphones get their driver; desks on screen sooner (owner, 22 December 2026)
 
 - **Decided (owner):** laptop microphones, 22 December 2026: "go as recommended"; desks, 21 December 2026: "desk1 is

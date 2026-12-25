@@ -58,18 +58,21 @@ import com.example.erp.core.Snooze
 import com.example.erp.core.About
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
+import com.example.erp.core.ApprovedDays
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Attendance
 import com.example.erp.core.DoneHere
 import com.example.erp.core.DoneToday
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
+import com.example.erp.core.ExceptionKind
 import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.Part
 import com.example.erp.core.FaceWork
 import com.example.erp.core.InfoNotice
 import com.example.erp.core.Lead
+import com.example.erp.core.ListRow
 import com.example.erp.core.Notices
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -138,6 +141,13 @@ class ServerInbox(
 
     /** P325: the worked day of one attendance problem, for its notice's line; null when it could not be read. */
     fun problemDay(name: String): LocalDate? = read(Exceptions.DETAIL, mapOf("name" to name))?.let { Attendance.day(it["attendance_date"]) }
+
+    /** P24: the worker's own cancelled day a notice opens, read live and never kept (core ApprovedDays CD8), or why not. */
+    fun cancelledDay(name: String): Part<ListRow> {
+        val reply = reader.call(ApprovedDays.CANCELLED_DAY, mapOf("name" to name), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        return ApprovedDays.cancelledDay((reply as Reply.Answer).fields)?.takeIf { it.name == name }?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
 
     /** P325: notices read (Outbox C47: nothing kept; a mark lost on the way leaves them unread, and they show again). */
     fun markRead(keys: List<String>) {
@@ -457,6 +467,8 @@ fun ServerInboxScreen(
     var notices by remember { mutableStateOf<List<InfoNotice>>(emptyList()) }
     var noticeDays by remember { mutableStateOf<Map<String, LocalDate>>(emptyMap()) }
     var unfolded by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // P24: the notice whose cancelled day is open.
+    var cancelledDay by remember { mutableStateOf<InfoNotice?>(null) }
     val noticeScope = rememberCoroutineScope()
     fun readNotices(keys: List<String>) {
         notices = notices.filter { it.key !in keys }
@@ -646,6 +658,8 @@ fun ServerInboxScreen(
         })
         return
     }
+    val told = cancelledDay
+    if (told != null) return CancelledDayPage(server, told, onRead = { readNotices(listOf(told.key)) }, onBack = { cancelledDay = null })
     InboxPage {
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         note?.let { Notice(StatusKind.INFO, it) }
@@ -738,12 +752,39 @@ fun ServerInboxScreen(
             RowCard(R.drawable.ic_bell, Notices.title(row), Notices.line(row, first.name?.let { noticeDays[it] }, now()), chevron = folded || zones != null, minHeight = 84.dp,
                 onClick = if (folded) ({ unfolded = unfolded + first.key }) else zones)
             if (problem != null) OutlineButton(Notices.OPEN, problem)
+            if (!folded && Notices.cancelledDay(first) != null) OutlineButton(Notices.OPEN_DAY, { cancelledDay = first })
             if (folded && first.key in unfolded) for (one in row) {
                 RowCard(R.drawable.ic_bell, Notices.title(listOf(one)), Notices.line(listOf(one), null, now()), minHeight = 84.dp)
                 one.name?.let { name -> onException?.let { go -> OutlineButton(Notices.OPEN, { readNotices(listOf(one.key)); go(name) }) } }
             }
         }
         if (notices.isNotEmpty()) OutlineButton(Notices.READ_ALL, { readNotices(notices.map { it.key }) })
+    }
+}
+
+/**
+ * P24: the one day HR cancelled, for its own worker (the server refuses anybody else): date, shift, site, name and state. No
+ * photo and no place. The notice counts as read once the day is on screen, so one opened without signal stays.
+ */
+@Composable
+private fun CancelledDayPage(server: ServerInbox, notice: InfoNotice, onRead: () -> Unit, onBack: () -> Unit) {
+    var version by remember(notice.key) { mutableIntStateOf(0) }
+    var read by remember(notice.key) { mutableStateOf<Part<ListRow>?>(null) }
+    LaunchedEffect(notice.key, version) {
+        read = null
+        read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.cancelledDay(Notices.cancelledDay(notice).orEmpty()) }
+        if (read is Part.Shown) onRead()
+    }
+    AdminPage(onBack, ExceptionKind.DAY_CANCELLED.word) {
+        when (val now = read) {
+            null -> Status(StatusKind.WAIT, "Reading.")
+            is Part.Missing -> MissingRead(now.why, again = { version++ })
+            is Part.Shown -> {
+                RowCard(R.drawable.ic_schedule, now.value.title, now.value.line, pill = StatusKind.NONE to EntryState.CANCELLED.word)
+                // The notice's own sentence: the server says there whether the day is not counted or now a Half Day.
+                Text(notice.subject.ifBlank { ApprovedDays.WORKER_LINE }, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            }
+        }
     }
 }
 

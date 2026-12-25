@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.ApprovedDays
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
@@ -275,7 +276,7 @@ class OutboxStore private constructor(private val app: Context) {
         if (limitMs <= 0) return false
         val me = user() ?: return false
         val item = Pending(
-            id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
+            id, method, args, if (method == ApprovedDays.CANCEL) ApprovedDays.WHAT_KEPT else SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
             limitMs = limitMs, tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
             about = if (method in SignedDecision.NO_LATE) DECISIONS.what(id)?.let { SignedDecision.about(method, it) } else null, unsent = unsent,
         )

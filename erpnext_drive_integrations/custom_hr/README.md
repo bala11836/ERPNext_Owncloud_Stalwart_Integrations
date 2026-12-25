@@ -165,7 +165,7 @@ value written around the form gives way to it), and nobody approves their own re
 A rejected attendance is a lapse somewhere: the supervisor, the process or a technical fault. It is reviewed so it
 does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-exception-review.md)).
 
-- **Three kinds** (`kind`): **Rejection** (below), **Supervisor review**: a supervisor who marked many workers by
+- **Four kinds** (`kind`): **Approved day cancelled** (P24, below), **Rejection** (below), **Supervisor review**: a supervisor who marked many workers by
   hand in a rolling seven days, and since 2 December 2026 **No-location review**: a person whose own check-ins
   without a location reached `no_location_review_count` in a rolling seven days
   (`attendance_exception.no_location_check`, called after every own check-in or correction without a location; at
@@ -202,6 +202,21 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   (`half_day_status`) follows the own-mark and payroll rules too, through HRMS's attendance tool
   (`guards.mark_employee_attendance`, in place of HRMS's) and an approved Attendance Request
   (`guards.before_change_attendance`); so does cancelling a submitted day by hand (`guards.before_cancel_attendance`).
+- **HR cancels a wrong approved day** (P24; owner, 22 December 2026): `attendance_exception.cancel_day`, called by
+  `attendance_day_cancel`, a signed decision on the key phone, until payroll. The site's HR Exec or the HR Head; never a
+  project manager, the worker or who marked or checked the worker that day. In one transaction it cancels the HR Attendance
+  (`flags.field_service` lets only this act past `guards.before_cancel_attendance`), records a Half Day when the worker
+  worked half a day, sets the entry to `Cancelled` and opens a closed exception with the cause and the reason. `Cancelled`
+  is never counted and still blocks the shift: `service.capture`, `submit_entry`, `self_checkout`, the automatic
+  check-out and `presence.checked_in` treat it so. Any new code that reads an entry's state must know it.
+  HR finds the day with `attendance_days_approved` (one date, their own sites, paged) and its worker opens it from the notice
+  with `attendance_day_cancelled` (owner, 23 December 2026): both answer `DAY_FIELDS` and the site's name only (the
+  shift too: two days of one worker on one date), never the photo or the place. `tell_half_day` puts `half_day` on the rows of
+  `my_attendance`, `team` and `entry` once the caller may read them: whether a cancelled day is now a Half Day, is not
+  counted, or (`None`) has another HR Attendance that decides it. The list leaves out what the cancel would refuse as changed (its Attendance is no longer as the approval left it) and
+  HR's own day. The worker's notice also writes an `inform` record with the reason `exception_rules.DAY_CANCELLED_REASON`, as
+  P325's does: the app opens the notice by that word, and `team_tasks/inbox.py` lets only that notice through to a worker, who has
+  no read right on the entry (`own_cancelled`); it never carries a Desk link (`notifications/rules.py`, `APP_ONLY`). `entry_access` is unchanged: HR opens an approved entry itself only after the cancel, through its exception.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

@@ -364,6 +364,13 @@ class ScreensTest {
     /** A button of the open dialog (the page behind it may have a button with the same word). */
     private fun inDialog(label: String) = compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog()))
 
+    /** The dialog's "Sign out", once it has read what waits. */
+    private fun signOutInDialog() {
+        val button = hasText("Sign out") and androidx.compose.ui.test.isEnabled() and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        compose.waitUntil(30_000) { compose.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(button).performClick()
+    }
+
     /** Every button of the open dialog is at least 48 dp tall. */
     private fun checkTargets(where: String) {
         val dialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
@@ -472,7 +479,7 @@ class ScreensTest {
         absent(SIGN_OUT_QUESTION)
         shown("Not finished")
         tap("Sign out")
-        inDialog("Sign out").performClick()
+        signOutInDialog()
         shown("Sign in with your fingerprint.")
         go(Situation.UPDATE)
         shown("Update the app")
@@ -521,7 +528,7 @@ class ScreensTest {
         tap("Sign out")
         compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
         checkTargets("the sign-out dialog")
-        inDialog("Sign out").performClick()
+        signOutInDialog()
         assertEquals(1, signOuts)
         absent(SIGN_OUT_QUESTION)
     }
@@ -2449,7 +2456,9 @@ class ScreensTest {
     fun signedInTheCockpitAndTheInboxNumberAreTheServersAndStandInsSaySo() {
         val shift = """[{"name": "NIGHT", "label": "Night", "start": "19:00", "end": "07:00", "attendance_date": "2026-12-01"}]"""
         val workers = (1..10).joinToString(",", "[", "]") { """{"employee": "W$it", "employee_name": "fake-staff$it", "state": "Not recorded", "can_capture": true}""" }
+        val teamLateMs = java.util.concurrent.atomic.AtomicLong()
         val reader = com.example.erp.core.Transport { method, _, _ ->
+            if (method.endsWith(".team")) Thread.sleep(teamLateMs.get())
             when (method.substringAfterLast('.')) {
                 "bootstrap" -> com.example.erp.core.Reply.Answer(200, fields = mapOf(
                     "user" to "sup@example.com", "employee" to "ME",
@@ -2515,7 +2524,9 @@ class ScreensTest {
         // My sent records hold the team's rejected entry only, as information (walk R8, R9, b125).
         place(Place.COCKPIT).performClick()
         compose.waitUntil(30_000) { compose.onAllNodes(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() } // Cockpit reads its cards again
+        teamLateMs.set(500)
         reach(compose.onNode(hasText("Crew Attendance") and hasClickAction())).performClick()
+        compose.waitUntil(30_000) { compose.onAllNodes(hasText("My sent records") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() } // My team is read first, beside the screen
         tap("My sent records")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")

@@ -215,7 +215,9 @@ class CockpitFrameTest {
 
     private fun endsAbove(words: String) {
         val line = compose.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
+        // SD22: the lines scroll too when they are many; they are not the screen.
+        val lines = androidx.compose.ui.test.hasAnyDescendant(hasText(words))
+        val screens = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction() and !lines).fetchSemanticsNodes().map { it.boundsInRoot.bottom }
         assertTrue("$screens end above $line", screens.isNotEmpty() && screens.all { it <= line })
     }
 

@@ -756,6 +756,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
         val word = if (state.tone == Tone.WAITING) HrRead.waitingWord(settings.attendanceUnapprovedWaiting) else state.word
         val times = listOfNotNull(day.checkInTime?.let { "In ${it.format(CLOCK)}" }, day.checkOutTime?.let { "out ${it.format(CLOCK)}" }).joinToString(", ").ifEmpty { "No time recorded" }
         RowCard(R.drawable.ic_fingerprint, Format.date(day.attendanceDate), "$times.", pill = toneKind(state.tone) to word)
+        com.example.erp.core.ApprovedDays.ownLine(day)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     }
 }
 

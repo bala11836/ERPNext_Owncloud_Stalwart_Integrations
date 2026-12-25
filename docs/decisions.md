@@ -88,8 +88,28 @@ discussion that led to a decision is not repeated here.
   a line. A new server function gets its line there, or its call in the app; otherwise the test fails. So nobody adds, renames
   or removes one by accident.
 - **Corrected on the way:** the outbox table named the heartbeat call in the wrong module (row C49). Nothing changes for a person.
-- **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`; `mobile-native` core
-  `Outbox.kt`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
+- **The second part (our proposal of 24 December 2026; agreed: owner, 25 December 2026, #568, 8063622025): the borders between
+  the modules.** No new package.
+  - `tests/test_module_manifest.py` reads every import and every dotted name in a string, a hook or a job for example. What
+    one module uses of another must be covered by `depends_on` in `modules.json`, directly or through a declared dependency:
+    whoever takes a module over takes those with it. The crossings stand in one list in the test (`CROSSED`), each with its
+    files and its reason; `depends_on` was not changed for them. One that is not in the list fails, and so does a line that is no
+    longer true. A pull request that needs a new crossing adds its line and the reason.
+  - `tests/test_mobile_native.py`: the app's rules module (`core`) names no Android plugin and no library but its test
+    library, so the compiler keeps refusing Android there.
+  - `tests/test_mobile_contract.py`: the server's contract fingerprint stands in every contract list of the app. A list
+    that lacks it hides its feature without a word once the app knows the contract. So a change that renews the fingerprint adds it to the app's lists too.
+- **The third part (our proposal of 24 December 2026; agreed: owner, 25 December 2026, #568, 8063622025): pages that say where
+  things are.** `docs/architecture`:
+  an index with one overview, one page each for sign-in and keys, attendance and face, approvals and alerts, work kept
+  offline, and sites, zones and maps, short pages for the other modules of the app and its server side (`modules/`), one
+  line with the guide for the rest, a checklist for a new module, and a list that says for every set of documents whether it
+  is current, superseded or a dated record (`DOCUMENTS.md`). They link to the guides and do not repeat them;
+  where a page and a guide disagree, the guide holds. `tests/test_module_manifest.py` checks that the links, files,
+  functions and records a page names exist.
+- **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`, `tests/test_module_manifest.py`,
+  `tests/test_mobile_native.py`, `tests/test_mobile_contract.py`; `mobile-native` core
+  `Outbox.kt`; `docs/architecture/INDEX.md`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
 
 ### Admin console: one page for the admin's work at a desk — P393 (24 December 2026)
 

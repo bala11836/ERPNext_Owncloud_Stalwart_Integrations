@@ -822,8 +822,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in a later build."; a tablet; a phone without Bluetooth LE advertising): a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", that sentence and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
   size; cleanup row 2.74). The first line is one line where the site and the date fit side by side, and neither is ever cut; the date
   ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
-  dp slot, 8 dp apart; from 1.3 times the phone's font size the line is over the title and the buttons, at the page's
-  width; where the two do not fit side by side the site takes the lines it needs and the date goes on its own line under it (tested on 360 dp, and at double font size on 411, 360 and 320 dp). The notice is 340 dp wide at most on a
+  dp slot, 8 dp apart; from 1.3 times the phone's font size, and wherever the site and the date do not fit beside the buttons, the line is over the title and the buttons, at the page's
+  width (with more than two lines of sites it is under them, so the buttons stay at the top); where the two do not fit side by side the site takes the lines it needs and the date goes on its own line under it (tested on 360 dp, and at double font size on 411, 360 and 320 dp). The notice is 340 dp wide at most on a
   phone and 400 on a tablet, over a 64% scrim, and scrolls. Under it "Online" or "Offline" (a pill of 36 dp or more) and the
   status line at 15 sp. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then

@@ -588,7 +588,8 @@ class CockpitFrameTest {
         assertTrue("nothing over the title or the buttons: $site $date $title $qr", maxOf(site.bottom, date.bottom) <= title.top + 1 && (site.right <= qr.left || site.bottom <= qr.top + 1))
     }
 
-    @Test @Config(qualifiers = "w360dp-h640dp") fun theSiteIsReadInFullOn360() = theSiteIsReadInFull(1f, inOneLine = false)
+    /** Over the row there is room for both on one line. */
+    @Test @Config(qualifiers = "w360dp-h640dp") fun theSiteIsReadInFullOn360() = theSiteIsReadInFull(1f, inOneLine = true)
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun theSiteIsReadInFullAtDoubleFontSizeOn360() = theSiteIsReadInFull(2f, inOneLine = false)
 
@@ -600,6 +601,43 @@ class CockpitFrameTest {
     @Test @Config(qualifiers = "w840dp-h1200dp") fun theFirstLineStaysOneLineOnATablet() = theSiteIsReadInFull(1f, inOneLine = true)
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun aShortSiteNameStaysBesideTheDateOn360() = theSiteIsReadInFull(1f, inOneLine = true, who = "Site A")
+
+    /** Ten long site names: every one is laid out, at the page's full width, and the round buttons stay whole at the top right beside the title. */
+    private fun tenSitesLeaveTheButtonsAtTheTop(scale: Float) {
+        val names = (1..10).map { "Long site name $it of the river works" }
+        val who = names.joinToString(", ")
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
+                    TodayScreen(who, TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                }
+            }
+        }
+        val dp = compose.density.density
+        val laid = layoutOf(who)
+        val last = laid.lineCount - 1
+        assertTrue((0..last).none { laid.isLineEllipsized(it) || laid.getLineRight(it) > laid.size.width + 1 } && laid.size.height >= laid.getLineBottom(last) - 1 && laid.getLineEnd(last) == who.length)
+        for (name in names) assertTrue(name, laid.getBoundingBox(who.indexOf(name) + name.length - 1).let { it.width > 0 && it.bottom <= laid.size.height + 1 })
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        // Where they are laid out, also past the screen's lower edge (the page scrolls).
+        fun laidOut(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().let { androidx.compose.ui.geometry.Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+        val site = laidOut(who)
+        val date = laidOut(unbrokenDate(java.time.LocalDate.of(2026, 12, 25)))
+        val title = compose.onNode(hasText("Cockpit")).fetchSemanticsNode().boundsInRoot
+        val qr = compose.onNodeWithContentDescription(COMPUTER_TITLE).fetchSemanticsNode().boundsInRoot
+        val account = compose.onNodeWithContentDescription("Your account, Vasu Dev").fetchSemanticsNode().boundsInRoot
+        for (button in listOf(qr, account)) {
+            assertTrue("$button", button.width >= 48 * dp - 1 && button.height >= 48 * dp - 1)
+            assertTrue("at the top: $button", button.top <= 40 * dp)
+        }
+        assertTrue("at the right: $account $root", account.right >= root.right - 16 * dp - 1 && account.right <= root.right && title.right <= qr.left && qr.right <= account.left)
+        assertTrue("the page's width: $site", site.width > 280 * dp && site.right <= root.right)
+        assertTrue("under the row: $site $date $title $qr", site.top >= maxOf(title.bottom, qr.bottom) - 1 && date.top >= site.bottom - 1)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun tenSitesLeaveTheButtonsAtTheTopOn360() = tenSitesLeaveTheButtonsAtTheTop(1f)
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun tenSitesLeaveTheButtonsAtTheTopAtDoubleFontSizeOn360() = tenSitesLeaveTheButtonsAtTheTop(2f)
 
     /** At double font size the round buttons stay 48 dp and nothing lies over anything; without a name: a person glyph, no letters. */
     @Test

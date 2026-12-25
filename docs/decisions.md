@@ -15861,3 +15861,39 @@ check themselves in keep their existing workflows.
   (`before_cancel_attendance`), `service.py`, `presence.py`, `presence_rules.py`, `api.py`, `API.md`, the two doctypes, `contract.py`;
   register HRMS-3; guide `docs/guides/field-attendance.md`; SOP `docs/sop/attendance-exception-review.md`; tests in
   `tests/test_custom_hr_exception.py` (`CancelDay`). AI-assisted by Claude Code.
+
+### The round scan and its voice at one's own check-in, on every phone, also on silent (P381, 24 December 2026)
+
+- **Why:** the ring of the face trial and the spoken steps came only with the face files (about 261 MB, for people who
+  register or mark faces). Everyone else saw a plain picture and heard nothing, and on a silent phone nobody heard a step.
+- **The round scan and its voice on every phone, at the own check-in:** agreed: owner, 24 December 2026 (#225, 8030777789).
+- **The voice speaks on silent and vibrate too, at the media volume:** agreed: owner, 24 December 2026 (#225,
+  8030777789). This changes point 4 of P318 (20 December 2026), which kept the voice quiet there.
+- **Raising a media volume of 0 for the check:** decided: no (owner, 24 December 2026, #225, 8030777789). The app never
+  changes the volume. At 0 the voice stays quiet and the line "Sound is off..." shows, for that case only.
+- **The words of that line:** "Sound is off. Turn up the media volume to hear the steps." (before: "Turn up the volume or
+  switch off silent", which no longer helps); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Other music gets quieter while the camera is open** and comes back when the page closes, the camera fails or the app
+  goes to the back (Android's audio focus); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Every other situation and text** as in the table posted before the build (#225, 8030842734); agreed: owner,
+  24 December 2026 (#225, 8031570681).
+- **How:** the ring is the trial's own drawing, fed by what the camera already measures; the head's turn comes from the
+  small face finder every app has. Fifteen fixed sentences, none with a name and none new, were made once with the voice
+  the app already uses (Kokoro-82M, voice Heart; Apache-2.0) and ship as sounds (213 kB). A test reads the sentences from
+  the code that shows them and fails when one has no sound of its own.
+- **On silent or vibrate only the steps and hints are spoken, never the result:** agreed: owner, 25 December 2026 (#225,
+  8054966366). With the face files the phone speaks the result of the own check too ("Recognised. Thank you."); there it is
+  not, so that people standing near do not hear it; the page goes on to the server's answer, which is shown, and a refusal
+  stays on the screen. With the sound on it is spoken as before. Do Not Disturb with the ringer on is not "silent" here. No name is spoken.
+- **Large text on a small phone:** the ring keeps 164 dp and Back stays whole; the words between them scroll.
+- **Not changed:** how the step is judged, the photo, the signature, the time limits, what is sent, the server's match;
+  a worker's photo, team marking, face registration and the new phone's step.
+- **Known limits:** without the face files the ring turns green while the photo is taken, so for a moment it can be green
+  over a photo that is then refused ("Once more."). In a "total silence" Do Not Disturb the phone itself blocks the sound
+  and no line says so. When the same step is due again within 8 seconds of its last speaking, the screen shows it at once
+  and the voice follows when the 8 seconds are over. When another app takes the camera while the page is open, other music
+  stays quieter until Back. Not tried on a real phone yet.
+- **Where:** `mobile-native` `CheckInScan.kt`, `CheckInVoice.kt` (`QuieterMusic`), `FaceCamera.kt` (`soundOff`), `Kokoro.kt`
+  (`Voice.say`), `FaceCheck.kt`, `core` `Attendance.kt` (`CueJudge.lean`), `tools/make_check_in_sounds.py`; guide
+  `docs/guides/phone-app.md`; tests `CheckInScanTest`, `CheckInVoiceTest`, `CalmCheckTest`, `VoiceStartTest`,
+  `AttendanceTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.

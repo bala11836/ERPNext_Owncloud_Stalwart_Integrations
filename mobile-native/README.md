@@ -357,11 +357,25 @@ tap leads to a finished screen. This folder currently holds the foundation every
   counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
   is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
   only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
-  slim line without a number shows under the camera. The face voice plays on the media volume and only when the phone
-  is not set quiet: on silent, vibrate or media volume 0 it says nothing, and one line, never spoken, says "Sound is
-  off. Turn up the volume or switch off silent to hear the steps." P318 (owner and MD, 20 Dec): the calm hints and this
-  voice rule are for the self check-in only (a flag from its caller); registration, team marking, the new phone's step
-  and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  slim line without a number shows under the camera. The face voice plays at the media
+  volume, also on silent and vibrate (P381; until then it said nothing there), but there only the steps and hints: the
+  result is not spoken (owner, 25 Dec), and the page goes on to the server's answer as before; at media volume 0 it says nothing, the app
+  never raises the volume, and one line, never spoken, says "Sound is off. Turn up the media volume to hear the
+  steps." Other music gets quieter while the camera is open (`QuieterMusic`, Android's audio focus) and comes back when the
+  page closes, the camera fails or the app goes to the back. P318 (owner and MD, 20 Dec): the
+  calm hints and this voice rule are for the self check-in only (a flag from its caller); registration, team marking, the
+  new phone's step and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  **The round scan and voice on every phone (P381, owner 24 Dec; `CheckInScan.kt`, `CheckInVoice.kt`):** a phone without
+  the face files shows the face trial's ring (`FaceGuide`) round the camera too: empty until a face came, a light running
+  round it before the step, the side to turn to filling with the turn `CueJudge` measures (`lean`, a picture only, never
+  judged on), its side green once the step is seen, the whole ring green while the photo is taken, never a tick (that
+  waits for the server's answer on the check-in page). Fifteen fixed sentences are spoken there: the three steps at once
+  and again after 8 s, the same three after "Once more.", and "Look at the camera." and the eight hints of `PhotoCheck`
+  once they have lasted 3 s. They are sounds in the app (`res/raw/check_in_*.ogg`, 213 kB together), made once by
+  `tools/make_check_in_sounds.py` with the voice Heart; a changed sentence fails a test until its sound is made again.
+  A frame still under way when the app goes to the back starts no sentence. At large text on a small phone the ring keeps
+  164 dp and Back stays whole; the words between them scroll. The judging, the photo and what is sent did not change. Not
+  tried on a real phone yet.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,

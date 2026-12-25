@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -2270,6 +2271,71 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
 
+    def test_every_result_of_the_own_check_says_it_is_one(self):
+        # Owner, 25 Dec 2026: on silent or vibrate a result is never spoken, so no place that speaks one may forget to say so.
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        said = [line for line in check.splitlines() if 'voice.say(' in line]
+        self.assertEqual(len(said), 2)
+        for line in said:
+            self.assertIn(', calm, result = true)', line)
+
+    def test_the_app_never_changes_the_phones_volume(self):
+        # P381 (owner, 24 Dec 2026): a media volume of 0 stays 0; the voice then says nothing.
+        for path in KOTLIN.parent.rglob('*.kt'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'setStreamVolume|adjust\w*Volume|setRingerMode|ringerMode = |setInterruptionFilter', path.name)
+
+    def test_other_music_gets_quieter_only_at_the_own_check_in(self):
+        # P381 (owner, 24 Dec 2026): both cameras, only at the own check-in (`calm`), and no longer after an error.
+        # The three ways it is given back are run in CheckInVoiceTest; the session with the face files cannot run there.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('if (calm && !broken) QuieterMusic()', camera)
+        self.assertEqual(camera.count('broken = true'), 4)
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!crashed) QuieterMusic()', check.split('below = if (!calm) null else { ink ->')[1].split('\n            },')[0])
+        uses = [p.name for p in KOTLIN.parent.rglob('*.kt') if re.search(r'QuieterMusic\(\)|requestAudioFocus', p.read_text(encoding='utf-8'))]
+        self.assertEqual(sorted(uses), ['CheckInVoice.kt', 'FaceCamera.kt', 'FaceCheck.kt'])
+
+    def test_the_ring_and_its_voice_are_wired_to_the_own_check_in_only(self):
+        # P381: the camera runs only on a phone, so its wiring is read here; the parts themselves are run in
+        # CheckInScanTest and CheckInVoiceTest.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        for line in (
+            'val voice = remember { if (calm) CheckInVoice(context, owner.lifecycle) else null }',
+            # Quiet at once when the page closes or the app goes to the back.
+            'LifecycleStartEffect(voice) { onStopOrDispose { voice?.stop() } }',
+            'if (calm) implementationMode = PreviewView.ImplementationMode.COMPATIBLE',
+            'scan = if (!calm) null else if (taking) GREEN_RING else scan,',
+            # Nothing is said over the photo being taken.
+            'if (!taking) voice?.shown(words, SystemClock.elapsedRealtime())',
+            'if (calm) SoundOff()',
+        ):
+            self.assertEqual(camera.count(line), 1, line)
+        self.assertRegex(camera, r'if \(calm\) \{\n[^}]*\}\n\s*scan = scanOf\(')
+        for once in ('CheckInVoice(', '.implementationMode', 'implementationMode =', 'scanOf(', '?.shown(', 'RoundScan('):
+            self.assertLessEqual(camera.count(once), 1, once)
+
+    def test_every_sentence_of_the_check_in_camera_has_its_sound(self):
+        # P381: the sentences are read from the code that shows them (the steps, the hints), so a new or changed one fails
+        # here until tools/make_check_in_sounds.py made its sound; each sound names its sentence in its TITLE.
+        spec = importlib.util.spec_from_file_location('make_check_in_sounds', NATIVE / 'tools/make_check_in_sounds.py')
+        sounds = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sounds)
+        said = sounds.sentences()
+        self.assertEqual(len(said), 15)
+        voice = (KOTLIN / 'CheckInVoice.kt').read_text(encoding='utf-8')
+        self.assertEqual(sorted(re.findall(r'^    "([^"]+)" to R\.raw\.(\w+),$', voice, re.M)),
+                         sorted((s, sounds.file_name(s).removesuffix('.ogg')) for s in said))
+        files = {p.name: p.read_bytes() for p in (APP / 'res/raw').glob('check_in_*')}
+        self.assertEqual(sorted(files), sorted(sounds.file_name(s) for s in said))
+        for sentence in said:
+            tag = f'TITLE={sentence}'.encode()
+            self.assertIn(len(tag).to_bytes(4, 'little') + tag, files[sounds.file_name(sentence)], sentence)
+        self.assertLess(sum(map(len, files.values())), 1_000_000)
+        # Made in the voice, at the speed, that a phone with the face files speaks with.
+        kokoro = (APP / 'kotlin/com/example/erp/face/Kokoro.kt').read_text(encoding='utf-8')
+        self.assertIn(f'const val SPEED = {sounds.SPEED}f', kokoro)
+        self.assertIn('HEART("Heart", "af_heart")', kokoro)
+
     def test_the_phones_face_model_is_the_servers(self):
         # P349: another `model_id` drops the hint without a word, so the two names move only together.
         pinned = json.loads((ROOT / 'deployment/face-models.json').read_text(encoding='utf-8'))['model_id']
@@ -2278,7 +2344,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
-        take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
+        take = camera.split('    fun take() {')[1].split('\n' + '    CameraPage(')[0]
         # Before the shot (SF2): the pass's token is kept, and without a holding pass the app refuses and takes nothing.
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)

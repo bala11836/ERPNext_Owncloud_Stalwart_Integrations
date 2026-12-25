@@ -101,6 +101,14 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shift and its margin; never a position or a route. Kept 45 days (`fence_keep_days`), then deleted. "I was at the site
   but missed my check-in" in HR sends an attendance request the approver decides with that day's times. Guide
   [site entry and exit times](fence-times.md); every text in [the texts](fence-times-texts.md).
+- **The round scan and its voice at one's own check-in, on every phone** (owner, 24 December 2026; P381): the camera
+  shows the ring of the face trial and speaks each step and hint, also on a phone without the face files. The side to
+  turn to lights up and fills with the turn; the ring turns green while the photo is taken; the tick comes only with the
+  server's answer. The voice uses the phone's media volume and speaks also on silent or vibrate, but there only the steps and hints, never the
+  result: the page goes on to the server's answer, which is shown; at media volume 0 it is
+  quiet and one line says so. The app never changes the volume or Do Not Disturb. Other music gets quieter while the
+  camera is open and comes back by itself. Marking a team, registering a face and
+  the new phone's step are as before.
 - **"Looks like you" at one's own check-in** (the owner and the MD, 19 and 21 December 2026; P349): only while the
   owner's switch `own_face_hint` is on. A one-time card on My attendance asks "A quick face hint at check-in?"; on a
   yes the phone downloads the face model once (Wi-Fi) and a sealed copy of the person's own confirmed face (never
@@ -113,7 +121,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   button and the next opening finishes it; until then the copy is not fetched again. It also goes, silently, when the server reads faces with another model than the app (numbers
   from two models are never compared): first because nobody is registered with the new model yet, and after the person
   is registered again there is no hint and no card until an app version that has the new model; then the card asks again.
-  A person without face work keeps the plain check-in camera. The server sends the copy only
+  A person without face work keeps the check-in camera without the face check (with the round scan, P381). The server sends the copy only
   to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
   record whose user link counts (#391's stamp). At most 30 asks an hour per person, fixed in code: a safety limit
   protecting the face service, not a setting.

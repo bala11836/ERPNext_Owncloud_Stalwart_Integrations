@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.erp.core.Access
+import com.example.erp.core.AccessWatch
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.Door
@@ -18,6 +19,7 @@ import com.example.erp.core.Earlier
 import com.example.erp.core.Grant
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.LockRules
+import com.example.erp.core.OpenWork
 import com.example.erp.core.Outbox
 import com.example.erp.core.Outcome
 import com.example.erp.core.RefusalCodes
@@ -45,6 +47,9 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+
+/** P396: what is finished before the pages follow a changed access: a fingerprint question, a face capture, a save on its way. */
+internal val OPEN_WORK = OpenWork(SystemClock::elapsedRealtime)
 
 /**
  * Who is signed in on this phone, and everything that follows from it: starting the sign-in, believing (or not)
@@ -101,6 +106,7 @@ class Account(
         http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }
         // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.
         http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id) ?: again[id]) }
+        http?.asksAccess = { access.asks(running()) } // P396
         // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
         // with the sign-out, another person, a key erase and `no_access` only (TeamMarks), never with a withdrawal.
         store.senders = store.senders + (com.example.erp.core.TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app))
@@ -190,6 +196,25 @@ class Account(
             // S6 (b88): what waits on a receiver phone follows every start answer, wipe and ending of the sign-in (ReceiverInbox).
             ReceiverInbox.follow(app, value)
         }
+
+    /** P396 (core [AccessWatch]): the number of what this person may do, of the last start answer. In memory only. */
+    private val access = AccessWatch()
+
+    /** P396: the start answer must be read again: an alert said so, or another answer's number did. */
+    val accessOwed: Boolean get() = access.owed
+
+    /** P396: told, from whichever thread, when [accessOwed] turned true; the open screen then reads the start answer. */
+    @Volatile
+    var onAccessOwed: () -> Unit = {}
+
+    /** P396: the app came to the front: its next call also asks for the number. */
+    fun accessFront() = access.front()
+
+    /** P396: the alert `access_changed` came. It says nothing and gives nothing; a start answer decides ([start]). */
+    fun accessAlert() {
+        access.alert()
+        onAccessOwed()
+    }
 
     /** Goes up with every start answer that set [granted]: a reading on an alert that began before one is dropped. */
     private var grantedBy = 0L
@@ -475,9 +500,16 @@ class Account(
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         // P319: the sign-in's number last, so a wipe between these reads leaves the others old and nothing is kept.
         val begun = Begun(PhoneLock.keyId(app), outbox.erasures, expect ?: generation)
-        val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)
-        if (read || !SignedDecision.resends(method, args)) return reply
-        return decided(method, args, trackingId, reply, begun)
+        // P396: a screen's own save (the outbox and the background sends name their sign-in, [expect]) ends before pages go.
+        val save = !read && expect == null
+        if (save) OPEN_WORK.begin()
+        try {
+            val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)
+            if (read || !SignedDecision.resends(method, args)) return reply
+            return decided(method, args, trackingId, reply, begun)
+        } finally {
+            if (save) OPEN_WORK.end()
+        }
     }
 
     /**
@@ -609,6 +641,7 @@ class Account(
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine, held) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read, start, stillGoes(held, mine))
+        if (!start) compared(method, reply, mine)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -626,6 +659,13 @@ class Account(
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
         return again
+    }
+
+    /** P396: the number that came with an answer the app read anyway; the start answer's own is read in [use]. */
+    private fun compared(method: String, reply: Reply, mine: Int) {
+        if (reply !is Reply.Answer || reply.status !in 200..299 || generation != mine) return
+        val number = reply.fields[AccessWatch.FIELD]?.takeIf { method == SignIn.BOOTSTRAP } ?: reply.access ?: return
+        if (access.heard(number, running())) onAccessOwed()
     }
 
     /**
@@ -968,6 +1008,7 @@ class Account(
         if (of != generation) return
         generation++
         granted = emptyList()
+        access.forget() // P396
         fresh = null
         freshStart = null
         freshOwner = null
@@ -1109,6 +1150,7 @@ class Account(
         // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
         val mine = generation
         if (tokens() == null) return
+        val begun = access.begin() // P396: an alert that comes from here on asks for a start answer of its own
         val callId = id()
         // P333 review: a step of the sign-in, so never behind four transfers (HttpTransport's lane of decisions).
         val codes = RefusalCodes(Transport { method, args, trackingId -> signedOnce(method, args, trackingId, read = true, start = true) })
@@ -1123,7 +1165,7 @@ class Account(
         when (if (result.outcome == Outcome.NOT_ALLOWED && !noAccess) Outcome.SERVER_FAILED else result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
-                if (!use(startText(result.fields), firstHand = true, mine = mine, byItself = byItself)) return
+                if (!use(startText(result.fields), firstHand = true, mine = mine, byItself = byItself, begun = begun)) return
                 tellAlerts()
                 // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
                 user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
@@ -1295,7 +1337,7 @@ class Account(
      * dropped or ended the sign-in (too long unused): nothing more follows from it.
      */
     @Synchronized
-    private fun use(text: String, firstHand: Boolean, mine: Int? = null, byItself: Boolean = false): Boolean {
+    private fun use(text: String, firstHand: Boolean, mine: Int? = null, byItself: Boolean = false, begun: Int = 0): Boolean {
         if (firstHand && (generation != mine || tokens() == null)) return false
         val answer = startMap(text)
         val who = SignIn.who(answer)
@@ -1369,7 +1411,10 @@ class Account(
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
                 if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
-                show(Door.In(start.person, start.newerServer, start.settings.problems, facts, start.contract))
+                // P396: only the server's own answer says what the person may do; the number says whether that changed.
+                val changed = firstHand && access.started(answer[AccessWatch.FIELD] as? String, begun, running())
+                if (!firstHand) access.kept(answer[AccessWatch.FIELD] as? String) else if (!access.owed) AlertCenter.accessShown(app)
+                show(Door.In(start.person, start.newerServer, start.settings.problems, facts, start.contract, accessChanged = changed))
                 // P370: the same person let in again (another's sign-in wiped it above) reads what went before; locked: at the next start answer.
                 if (firstHand && unsaid != 0 && outbox.tellErased(Outbox.erasedWords(unsaid))) unsaid = 0
             }
@@ -1583,6 +1628,7 @@ class Account(
             {
                 generation++
                 granted = emptyList()
+                access.forget() // P396
                 attempt = null
                 fresh = null
                 freshStart = null

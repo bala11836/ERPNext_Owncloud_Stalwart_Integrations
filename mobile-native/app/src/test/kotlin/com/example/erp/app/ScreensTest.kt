@@ -2455,7 +2455,9 @@ class ScreensTest {
     fun signedInTheCockpitAndTheInboxNumberAreTheServersAndStandInsSaySo() {
         val shift = """[{"name": "NIGHT", "label": "Night", "start": "19:00", "end": "07:00", "attendance_date": "2026-12-01"}]"""
         val workers = (1..10).joinToString(",", "[", "]") { """{"employee": "W$it", "employee_name": "fake-staff$it", "state": "Not recorded", "can_capture": true}""" }
+        val teamLateMs = java.util.concurrent.atomic.AtomicLong()
         val reader = com.example.erp.core.Transport { method, _, _ ->
+            if (method.endsWith(".team")) Thread.sleep(teamLateMs.get())
             when (method.substringAfterLast('.')) {
                 "bootstrap" -> com.example.erp.core.Reply.Answer(200, fields = mapOf(
                     "user" to "sup@example.com", "employee" to "ME",
@@ -2521,7 +2523,9 @@ class ScreensTest {
         // My sent records hold the team's rejected entry only, as information (walk R8, R9, b125).
         place(Place.COCKPIT).performClick()
         compose.waitUntil(30_000) { compose.onAllNodes(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() } // Cockpit reads its cards again
+        teamLateMs.set(500)
         reach(compose.onNode(hasText("Crew Attendance") and hasClickAction())).performClick()
+        compose.waitUntil(30_000) { compose.onAllNodes(hasText("My sent records") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() } // My team is read first, beside the screen
         tap("My sent records")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")

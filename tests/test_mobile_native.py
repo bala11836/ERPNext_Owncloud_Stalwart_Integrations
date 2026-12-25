@@ -1335,7 +1335,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
         # Design stage 2: the vault card counts the server's Inbox list (the bar's number) and the tasks card the server's tasks.
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
-        self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
+        # P396: read anew when the person's access changed (the key), never a screen opened over it.
+        self.assertIn('state.attendance != null -> androidx.compose.runtime.key(accessRound) { ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
                       '                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },\n'
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
@@ -1344,7 +1345,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('notice = {\n'
                       '                            if (cannotRing != null) AlertLine(cannotRing, state.alerts, alertActions)\n'
                       '                            else if (state.battery == BatteryStep.CARD) BatteryCard(state.alerts, alertActions)\n'
-                      '                            state.update?.let { UpdateNoticeCard(it) }\n                        },\n                    )', frame)
+                      '                            state.update?.let { UpdateNoticeCard(it) }\n                        },\n                    ) }', frame)
         self.assertIn('val cannotRing = alertLine(state.alerts)', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
@@ -1585,13 +1586,14 @@ class MobileNativeTests(unittest.TestCase):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         inbox = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
         center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
-        # The three bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open.
+        # The four bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open, and pages that
+        # follow a changed access (P396).
         self.assertIn('private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
         self.assertIn('private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }', main)
         self.assertIn('AlertCenter.inApp = inApp\n', main)
         self.assertIn('AlertCenter.inAppGone = inAppGone\n', main)
         self.assertIn('if (Session.isOpen) inboxChanged++', main)
-        self.assertEqual(main.count('inboxChanged++'), 3)
+        self.assertEqual(main.count('inboxChanged++'), 4)
         # Both hooks go when the app leaves the front, and the counter reaches the frame.
         # Only its own: an older activity instance stopping late cannot clear a newer one's hooks.
         self.assertIn('if (AlertCenter.inApp === inApp) AlertCenter.inApp = null', main)

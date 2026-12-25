@@ -45,6 +45,50 @@ discussion that led to a decision is not repeated here.
   `docs/sop/onboarding-identity-and-biometrics.md`; the approver's page: core `SignupCheck.kt` (SC7b), `SignupChecks.kt`. No
   server change here, no manual step. AI-assisted by Claude Code.
 
+### A new role shows while the app is open — P396 (25 December 2026)
+
+- **Decided:** the MD's wish of 24 December 2026 (the app should follow a new role by itself while it is open, and tell the
+  person); the plan's points 1 to 4 on #225 (comment 8022592288); the owner's yes, 25 December 2026 (comment 8062644230: "Yes:
+  P396"), with two sentences: "Your access in the app has changed." and "Your access has changed. The app is up to date."
+- **1. The server tells the person once.** After a role, a place in a site's team or an account changed, one alert
+  (`access_changed`) goes to that person's phone, whoever changed it and wherever: it follows the save of the User or the
+  Field Site. It carries nothing but its kind. An account that was just switched off gets one last alert; its phone's record
+  is switched off with the save itself, so no other alert reaches it, and is deleted right after.
+- **2. The open app follows.** The alert is only a hint: the app reads the start answer again, and that answer alone decides
+  what is shown. The page on screen stays with all that is typed on it; one the person may no longer use closes with a
+  sentence that stays until it is read. What waits to be sent stays in the outbox and goes; the server decides it, as always.
+  *Except in two cases, by the rules agreed before:* the account is switched off (`account_disabled`), or the person's last tie
+  to the app is gone (`no_access`). Then the phone erases the unsent work, the faces and the kept copies, and tells the person how
+  much went. New is only the time: an open app that nobody touched erased nothing until its next call; now it asks within
+  seconds. So a wrong switch-off, or a move done in two saves that leaves the person without any place in between, costs the
+  unsent work at once. *What to do:* give the new place or role first, then take the old one.
+  **A site switched off is the bigger case:** its whole team is told, and everybody whose only tie to the app was that site (no
+  active Employee record, no HR or admin role) meets this at the same moment. *What to do:* let the team send first (no phone
+  says "Saved on this phone, ... waiting to send." any more), then switch the site off.
+- **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
+  their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
+  every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
+  read again. No call is added. *So an open app that nobody touches may make no call and compare nothing:* there the alert does it, else
+  the next call. (On the key phone the heartbeats of the same-network rule, where it is on, ask for the number too.)
+- **4. What is open is finished first:** a fingerprint question, a face capture, a save on its way, and two seconds after.
+- **An older app** drops the alert it does not know and reads its access at the next opening, as before. An older server
+  sends no number, and the app then compares nothing. The contract's fingerprint does not change: no covered function did.
+- **Exception to P108** ("The notification service: one trigger, one record per person and thing"): `access_changed` does not go through
+  the service. It has no record, no mail and no Inbox entry; the number finds a lost one.
+- **A hint stops nothing:** an error while queueing the alert (the queue is down) is written to the server's log; the save goes through.
+- **Also told:** the person who made the change, when it is their own access; the whole team of a site that is new or switched
+  on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
+- **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
+  (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
+  (linked, unlinked, no longer Active); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
+- **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
+  something or took a photo and did not send it, it was not sent."
+- **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
+  `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,
+  `AccessFrameTest`; guides `docs/guides/notifications-and-phone-alerts.md`, `docs/guides/phone-app.md`,
+  `docs/guides/device-and-presence.md`; the pages `docs/architecture/modules/mobile-push.md` and `sign-in-and-keys.md`.
+  AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up
@@ -7747,6 +7791,7 @@ replaced by its default, so the service never stops over a setting.
   "inform" yet (admin alerts and document notices will); the portal's older opt-in browser alerts keep their own
   triggers for now.
 - **Where:** `erpnext_drive_integrations/notifications/`, `erpnext_drive_integrations/mobile_push/`.
+- **Exception, 25 December 2026:** the alert that a person's own access changed; P396, see there.
 - **Replaced in part on 29 November 2026** by "The phone app has five places" (three kinds of notice, only a decision rings) and "No personal Notices room in chat; notices are in the Inbox": inform no longer goes to a Notices room in chat. The rest of this entry stands.
 - **Where (SOP, guide):** `docs/guides/notifications-and-phone-alerts.md`; no manual step: the service runs by itself; its settings are on its admin page (P162).
 

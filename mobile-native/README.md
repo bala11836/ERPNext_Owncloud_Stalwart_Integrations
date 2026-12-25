@@ -84,6 +84,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
     while the network is known to be lost. From half of the hours on, with the network up and no answer, it asks every 5
     minutes while it is in front. A failed question changes nothing on the screen; an answer works as at an
     unlock, but is no use of the app (S34): it checks `key_unused_days` and does not renew them. An unlock's own question waits for one on its way and then goes (`OneAtATime`).
+  - `AccessWatch` and `OpenWork` (P396, 25 Dec 2026): a new role shows while the app is open. Two things only say "read the
+    start answer again" (`MainActivity.followAccess`): the alert `access_changed`, whose content is never read, and another number
+    in the header `X-Unformat-Access` than the start answer's `access_number`. The number is asked for with a call the app
+    makes anyway: the first after the return to the front, then one every 5 minutes; no call is added. The start answer alone decides
+    what is shown. The page on screen stays; one that is no longer the person's closes (`AccessWatch.PAGE_CLOSED`, until "OK"),
+    and one line says `AccessWatch.UP_TO_DATE`. An open fingerprint question, a face capture and a screen's save on its way
+    (`OPEN_WORK`), and 2 s after, come first: the question waits, and an answer that came meanwhile waits too (`followDoor`). Without
+    an answer it stays owed and goes at Recovery's passes. The outbox stays and goes on sending, except where the start answer itself ends the
+    access (`account_disabled`, `no_access`): the erase of the unsent work, the faces and the copies is the existing rule and is said with
+    its count, but an open app now meets it within seconds of the alert, not at its next call.
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

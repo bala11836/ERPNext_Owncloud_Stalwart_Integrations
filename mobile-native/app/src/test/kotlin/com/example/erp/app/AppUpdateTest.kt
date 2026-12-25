@@ -67,7 +67,7 @@ class AppUpdateTest {
                 }
             }
         }
-        val http get() = HttpTransport(URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()) { "token-abc" }
+        val http by lazy { HttpTransport(URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()) { "token-abc" } }
 
         override fun close() {
             socket.close()
@@ -131,10 +131,11 @@ class AppUpdateTest {
     fun u5_theFileIsAskedFromTheFixedPathWithNothingAboutThePerson() {
         val phone = Phone()
         Pretend(whole()).use { s ->
+            s.http.asksAccess = { true } // P396: the number of what the person may do is due with the next call; not with this one
             assertNull(run(s, phone))
             val asked = s.requests.single()
             assertTrue(asked, asked.startsWith("GET /app-download/app.apk HTTP/1.1"))
-            for (never in listOf("Authorization", "token-abc", "X-App-Version", "X-Request-ID", "Cookie", "Range")) assertFalse(never, asked.contains(never, ignoreCase = true))
+            for (never in listOf("Authorization", "token-abc", "X-Unformat-Access", "X-App-Version", "X-Request-ID", "Cookie", "Range")) assertFalse(never, asked.contains(never, ignoreCase = true))
         }
         assertArrayEquals(apk, phone.given)
         assertEquals(listOf("abandon", "stage", "commit 7"), phone.did)

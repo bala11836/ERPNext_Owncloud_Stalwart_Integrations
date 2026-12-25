@@ -104,7 +104,7 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
 
     /**
      * Chat: the library's own while someone is signed in ([FrameState.chat]); a test build without a server shows the
-     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; the owner is asked).
+     * stand-in. Test builds and the phone test's release only (P387), there never the stand-in ([shownIn]).
      */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 
@@ -112,8 +112,14 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
     MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),
 }
 
-/** Whether a build of this kind has the place at all (modules and roles aside). */
-fun Place.shownIn(testBuild: Boolean) = !testOnly || testBuild
+/**
+ * Whether this build has the place at all (modules and roles aside). The real Chat also shows without the test builds'
+ * stand-ins, in the phone test's release (P387): the activity hands it in only there ([FrameState.chat]).
+ */
+fun Place.shownIn(state: FrameState) = !testOnly || state.testBuild || (this == Place.CHAT && state.chat != null)
+
+/** The same for what More leads to: the real Mail ([FrameState.mail]), never its stand-in. */
+fun Tool.shownIn(state: FrameState) = !testOnly || state.testBuild || (this == Tool.MAIL && state.mail != null)
 
 /**
  * Where a tapped alert leads ([Lead] of its slot): the place and, for a screen behind More, that screen. Mail lives
@@ -211,8 +217,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
      */
     FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
 
-    /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
-    MAIL("Mail", "Your mail. Test builds for now.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
+    /** The person's own mail; a test build without a server shows the stand-in. Test builds and the phone test's release only (P387, [shownIn]). */
+    MAIL("Mail", "Your mail.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
@@ -410,9 +416,9 @@ class FrameState(
     val person: String? = null,
     /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
     val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
-    /** Chat against the library (P1b), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    /** Chat against the library (P1b), while someone is signed in and only in a build that shows it (P387); null otherwise (a test build then shows the stand-in). */
     val chat: ChatHere? = null,
-    /** b74: Mail with the person's own mailboxes, while someone is signed in in a build with the mail values; null: the stand-in (test builds). */
+    /** b74: Mail with the person's own mailboxes, while someone is signed in, in a build that shows it (P387) with the mail values; null: the stand-in (test builds). */
     val mail: MailHere? = null,
     /** b102: This phone holds the sign-in key the login service took (the sign-up's record, as the phone beat reads it). */
     val holdsKey: Boolean = false,
@@ -495,11 +501,11 @@ fun AppFrame(
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
     // A real build has Inbox, Tasks and Cockpit only with the server's: nobody signed in, nothing to show (never the stand-in).
     val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }
-    val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
+    val places = Place.entries.filter { it.shownIn(state) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     // Signing in on a computer: offered only where the route can run here (a phone with Bluetooth advertising, P82).
     val computerWhy = HybridRoute.why(LocalContext.current, state.signInScope)
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
+        it.shownIn(state) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
@@ -771,7 +777,7 @@ fun AppFrame(
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): said so, never the web (MD, 13
                 // Dec). Otherwise this person's roles or the modules hide it here.
-                val notBuilt = !goTo.shownIn(state.testBuild) || serverOnly(goTo) || goTool?.let { it.testOnly && !state.testBuild } == true
+                val notBuilt = !goTo.shownIn(state) || serverOnly(goTo) || goTool?.shownIn(state) == false
                 missing = if (notBuilt) NOT_IN_THIS_VERSION else NOT_FOR_YOU
                 missingTap++
             }

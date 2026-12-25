@@ -4,6 +4,36 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
+
+- **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up
+  sites instead of one, and nothing made-up stays open afterwards; run from another computer over the private network, on
+  the test server itself only as the second choice; a report that lists what was not measured; made-up face picture and
+  map; a stop rule; no alert or mail to a real person; a small run with 10 accounts first. The owner names the day.
+- **Why:** with every account at one site the start answer is heavier than in life, and a script on the measured server
+  takes processor time from it.
+- **Loopback only:** the script takes no public address. The test site's public address passes production's gateway, which
+  would then carry the load. An operator's SSH port forward reaches the test ERP's own web port, and nothing is opened.
+- **No real person is told:** the accounts are refused while mail is not muted, while a real person is at the QA site, or
+  while a Notification or Assignment Rule of the site watches a kind of record the load test makes. Frappe sends such a
+  rule's notices after the commit, so counting before the commit does not see them. The clean-up counts every notice to
+  a real person since the accounts were made; it cannot tell ours from others', so a number above 0 is looked at by hand.
+- **Clean-up:** the keys die first, by their own commit; then workers, teams, sites, map, alerts addresses, notices and the
+  contacts that are certainly ours. The disabled accounts, workers and sites stay as records for the next run.
+- **Not decided:** which times count as good.
+- **Where:** `tools/load_test_morning.py`, `custom_hr/load_test.py`, `custom_hr/load_test_map.py`; tests
+  `test_load_accounts`, `test_load_test_morning`; SOP `docs/sop/load-test.md`. AI-assisted by Claude Code.
+
+### The phone app's compiler gets 3 GB of memory (follow-up of P312, 25 December 2026)
+
+- **Decided:** `kotlin.daemon.jvmargs=-Xmx3g` in `mobile-native/gradle.properties`.
+- **Why:** the Kotlin compiler runs in a process of its own and took Gradle's 2 GB. Main still builds with that. With the open
+  pull requests #471, #542, #554, #558, #563, #565 and the large-text repairs joined, the check on GitHub failed in
+  `compileDebugKotlin` with "GC overhead limit exceeded", before any test. So main would likely stop
+  building once they are in. With 3 GB the same joined app compiled and 3,043 tests ran; two failed for another reason.
+- **Costs:** a build machine needs up to 1 GB more during a build. Nothing changes in the app.
+- **Where:** `mobile-native/gradle.properties`; no manual step: every build reads it.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,
@@ -39,6 +69,62 @@ discussion that led to a decision is not repeated here.
   `docs/guides/phone-app.md`; tests `StartAgainTest`, `aStartThatMustGo...` in `AutoRecoverTest`,
   `startAnswersWhileAFormIsOpen` and `...OpensWithTheOpenAppsOwnAnswer` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...`, `afterARestart...` in `AccountTest`, `...LooksAgainAtAPass`
   in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Test app: a red error sentence sends a phone report by itself (P388, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8034338645); the MD 24 December (#225, 8035912546). The proposal is
+  8034088441 (Proposal A).
+- **Now:** when the test app shows a red error sentence, it takes one report with its picture by itself and sends it the
+  way a requested one goes: the same fields, the same parts blacked out, the same consent (nothing before the sign-in or
+  before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
+- **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
+  closed. A request of the app team has its own 10 minutes, so neither of the two uses up the other's.
+- **A kind of its own on the server, `error`** (the owner's review of #562, 24 December 2026, 8042405582: "a kind or a count
+  of their own would do"): it is kept and counted apart from the kinds `request`, `crash`, `anr` and `native`, by the same
+  settings (`test_reports_per_hour`, 6; `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5, never more than 10). So
+  one taken by itself never pushes another report out nor uses up its hour or day; for the old kinds nothing changes.
+- **Storage:** a phone can have ten reports on the server instead of five (twenty instead of ten at the highest setting), at
+  about 2.8 MB each at most: 28 MB instead of 14 MB. The store's size on the site (`test_report_store_mb`, 1024) is not
+  raised. When it is full and another report comes, stored `error` ones give their place, the oldest first, of any phone.
+- **On the phone too it holds no other report up:** when more than 5 wait, one taken by itself goes first. It is sent after
+  the others, has its own pause after a failed sending, and another report does not wait for its upload.
+- **The server first, then the app.** A server without this change refuses the kind `error` for good (417,
+  `report_invalid`), and the phone then deletes that report; crash and requested reports still arrive, perhaps an
+  hour later (that server counts the refused ones too). An app without the change goes on
+  sending `request` to the new server. It needs no migration of its own, and the contract's fingerprint stays the same.
+- **Test versions only:** the version name has "-test" in it; a production release never does it.
+- **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
+  time and a keyed hash of the sentence; they go with the reports at every wipe.
+- **Which sentences:** every red notice, red message with its button and card of a part that could not be read (the shared
+  `Notice`, `ActionMessage`, `MissingRead`), and each red line or mark that says something could not be read, sent, saved or
+  checked, or was refused ("The team could not be loaded.", a chat message not sent, "Not read" on Cockpit and in the
+  admin's queues). Such a line is marked where it is written (`report = true`). Not a red line that is a state (a rejected
+  leave, an overdue approval, alerts blocked, no sign-in key on this phone), which would send a report for opening the
+  page; not why an item was rejected; not a check of words still being typed (a mail address, a reason too long).
+- **Only what is in view:** a sentence that is scrolled away sends its report when the person scrolls to it. The picture is
+  drawn within 3 seconds after the sentence showed, or there is no report and the limits are not used up. When the
+  sentence or its page has left the screen by then, the report goes without a picture (`screen_note` `not_open`).
+- **No picture where pay may show** (the owner's review of #562, 24 December 2026; the notice does not name pay): on the
+  payslips, on "Pay and bank details", on every approval and whole document, in a card's own list, in Inbox while a row
+  shows an amount, on Cockpit while a card shows any figure but a count (a sum of pay can have no currency), and on any
+  opened file. The log and the rest still go
+  (`screen_note` `private_screen`); the same when the app does not know which page is shown. Each such page carries the
+  mark `NoErrorPicture`; a new page with pay or a person's amounts needs it too. A requested report keeps its picture.
+- **What the picture shows elsewhere:** it is drawn from the app's own views, as for a requested report (P331), so other
+  pages that forbid screenshots (faces, mail) ARE in it; only the key fields are blacked out. The drawing map and the
+  in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
+- **Open, for the owner: words people write themselves.** A picture is still taken on an open mail, in a chat room, on a
+  task with its notes, and in Inbox on the rows "For my information"; each can name a person's pay. They are not marked,
+  because errors of Chat and Mail are what this test needs to see. It concerns test versions only, on a test site, with
+  testers who agreed to the notice; what they write in Chat and Mail is real.
+- **No limit, no report:** when the file with the two limits cannot be read or written, nothing is sent.
+- **Not changed:** the notice and every sentence of the app.
+- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`, `send`), `Parts.kt` (`reportError`,
+  `NoErrorPicture`); server `phone_app/test_report_rules.py` (`ERROR`, `over_kept`), `phone_app/test_reports.py`
+  (`count_phone`, `make_room`); guides
+  `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
+  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`, `test_reports_by_itself_...` in
+  `tests/test_phone_test_reports.py`. AI-assisted by Claude Code.
 
 ### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
 
@@ -184,6 +270,65 @@ discussion that led to a decision is not repeated here.
   `docs/sop/vendor-number-check.md`; `mobile-native`: `AndroidManifest.xml`, `app/build.gradle.kts`
   (`blockedByPlayProtect`), `ReceiverInbox.kt`, `ReceiverScreen.kt`, `ReceiversScreen.kt`, README; tests
   `ReceiverScreenTest`, `ReceiverInboxTest`, `AdminListsScreensTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### An update leaves no settings box empty (23 December 2026)
+
+- **Decision:** after every install and migrate, each settings page of ours gets a value stored in every empty box whose
+  setting has a default (`settings_fill.fill`). The value is the one that applies at that moment, asked from the page's own
+  reader, so nothing that applies changes, but for two numbers and one rare case (below). A box that holds anything
+  stays as it is, 0 and values out of range included. A setting without a default stays empty.
+- **Wider than the one page that was reported:** eleven further pages of ours can have the same fault, so the step covers
+  twelve: Phone App, Field Approval, Field Attendance Exception, Phone Sign-up, App Crash, File Link, Outside Chat,
+  Notification Service, Native Sign-in, Mail Check, Desk Web and Desk File Tab Settings.
+- **Two numbers get their default (owner, 24 December 2026, #225, 8016835840):** empty, `working_start_hour` and
+  `move_messages_max` of Outside Chat Settings apply as 0 (working hours from midnight, no messages moved), which nobody
+  chose. They get 9 and 10. A 0 that is stored stays, because it may be a choice. If the saved working hours end at 9 or
+  before, the start stays 0: with 9 the page would refuse every save.
+- **Three switches stay off (owner, the same answer):** `rekey_auto`, `erp_mail_print_as_link` and `notice_mail`, although
+  their default is on. `notice_mail` is decided later, with #512.
+- **The rare case:** a number of Notification Service Settings stored as empty text is read as 0, which is out of range,
+  and then the page's defaults apply instead of everything saved there. Once it is filled, the saved values apply again.
+- **Why:** Frappe writes a page's defaults only when the page is first made. A setting that comes with an update is stored
+  empty on a site that has the page. The server reads empty as the default, but the Desk sends an empty number box as 0,
+  and then the whole page is refused. It happened with 112 boxes, filled by hand, and again with `drawn_max_area_m2`.
+- **At every migrate, not a patch per setting:** a patch runs once, so each new setting would need its own, and the test
+  site showed that it is forgotten. Older patches of this kind (trace keep time, mail alerts, locale) stay as they are.
+- **What applies, not always the default:** an empty number that a page reads as 0 is 0 in force where 0 is allowed. The
+  automatic accept of a new phone (`rekey_auto`, default 1) is off then, and the default would switch it on. The box gets 0,
+  which the Desk showed already.
+- **The security settings:** Phone App Settings gets the plain defaults. Empty stands for them already, so the comparison
+  with the newest settings version, its alerts and the versions themselves come out the same. A security box that someone
+  emptied around the page stays held at the version's value and reported.
+- **A page never saved is left alone:** its form on the Desk shows all the defaults by itself; one written row would end
+  that, and its tick boxes with a default would come out unticked. (Code that reads one field with `get_single_value` sees
+  an empty number or tick box as 0 there too, before this change and after it.)
+- **What can be seen later:** one row in the version history of each page filled, in Frappe's own form: the settings by
+  their label, from empty to the value, "by an update", as the Administrator, who runs the update. The settings that did
+  not get their default are named there apart, because nobody may ever have chosen that 0. Row and values are written
+  together or not at all.
+- **Not the Error Log, and no numbered settings version:** nothing is wrong when a box is filled, a release is checked for
+  new Error Log rows, and Frappe deletes those after 14 days; it has no clearing by age for versions. A new number in Phone
+  App Settings Version would say that a rule changed, and none did. That comparison, and the check for values written
+  around the page, do not read Frappe's version rows.
+- **Who can read it:** whoever may open the page, as every earlier change of it. Its history already held the values of its
+  security settings, and a filled box holds only what the page shows.
+- **Safe beside other work:** a page is locked only when a box of it must be filled, and what is empty is read again under
+  the lock, so no save is overwritten. A save made after the page is locked waits. One made shortly before may stop the
+  migrate, as a deadlock does; run it again. This can happen only in a migrate that really fills a box. (MariaDB 11.6 and
+  later refuse to lock a row that changed after the transaction's first read.)
+- **A page that fails** is undone and logged, and the migrate goes on. After a deadlock it stops, because the database has
+  then undone the other steps' work too.
+- **Alternative (not taken):** letting a page take 0 from an empty box as "empty". The server cannot tell it from a 0 that
+  a person typed, and that mistake would be saved as the default without a word.
+- **Known effects:** the page's "last modified" moves when a box is filled, so a page left open during the update must be
+  loaded again. A change of such a box that a phone kept from before the update is answered `stale_decision` once.
+- **A default changed later in the code no longer reaches a filled box**, as after any save of the page. That needs a
+  patch, also when the default of a security setting is made stricter.
+- **Where:** SOP `docs/sop/phone-app-settings.md` ("After an update of the server");
+  `erpnext_drive_integrations/settings_fill.py`, `hooks.py`; tests `tests/test_settings_fill.py`. A new settings
+  page, or a new setting on one of the twelve, that is left out fails there. Field Face Settings and Thin Client Profile
+  Settings keep their own step, which goes through their own list of settings; a new one there is not looked at by these
+  tests. AI-assisted by Claude Code.
 
 ### Phone app: a clock that is ahead is said on every page that signs (P372, owner, 23 December 2026)
 
@@ -779,6 +924,65 @@ discussion that led to a decision is not repeated here.
   `hooks.py`, `mobile_push/rules.py`, `custom_hr/app_settings.py`, Phone App Settings; contract renewed (additive, no
   minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
   [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
+
+### A watch outside the scheduler for stuck phone alerts (P351, 21 December 2026)
+
+- **Decision (owner, 21 December 2026, issue #225: "go" for items A to C; the alert text agreed as written, at level
+  serious with the mail carrying the same text; the MD's "ok"):** a host timer runs every 5 minutes, outside the
+  Frappe scheduler, `bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.check` in the ERP
+  container, on test and production. It opens one critical admin alert, title "Phone alerts are stuck", text "Phone
+  alerts have not gone out for more than 2 minutes. The server's background work may have stopped. Please check the
+  server.", when the scheduler or a worker is stopped (the push sweep, due every minute, has not started for 3
+  minutes or is switched off; Frappe sets its `last_execution` when a worker starts it), a push job of the site
+  (`sender.deliver` or `sender.resend`, among the first 200 jobs of `short`, and of `push` when it is named under
+  `workers`) has waited more than 2 minutes on its queue, or a `Mobile Push Send` is more
+  than 2 minutes past its next try (our reading of "a row older than 2 minutes", for the owner to confirm). When that
+  clears it resolves the alert with "Phone alerts are going out again."
+- **Why:** retries, lost-job recovery, the mail record and the push watchdog (P299) all run from the scheduler. With
+  the scheduler stopped nothing retries and nobody is told; nothing watched it.
+- **How:** the inbox row is the state (one alert per problem, no mail on a repeat), so it survives restarts and needs
+  no scheduler job. `upsert(..., mail_now=True)` sends the mail at once (`frappe.sendmail(now=True)`, sent after the
+  commit), not through the mail queue, which needs the scheduler; nothing is queued, so it works with every worker
+  down. For this caller only: a reopening is always mailed (no hourly limit), the resolved mail carries "Phone alerts
+  are going out again.", and the check reads the mail's Email Queue row: a send that raised or a row not `Sent`
+  (muted, held, refused) marks that copy `Error` (Frappe's queue never sends it later), puts back
+  what the admin was last told, writes an Error Log entry and fails the run, so the next run mails again. The timer
+  runs the check through the alert sender (`alert-watch-run`, critical), so a run that cannot happen is reported too;
+  it prints only `stuck`, `ok`, `off` or one fixed ERROR line, never bench's output (it can name the site). While
+  the alert is open, the P299 watchdog's "Phone alerts are not going out" stays a warning, so one problem mails once.
+  Redis that cannot be read is logged and not counted (a real outage stops the sweep, which the heartbeat catches).
+  Without the inbox: one Error Log entry per problem. Owner's review of #470 (21 December 2026): a scheduler paused on
+  purpose (maintenance mode, `pause_scheduler`, `disable_scheduler`, System Settings; Frappe's `is_scheduler_inactive`)
+  is not judged; the host side (`tools/alert_watch_host.py`) asks the ERP stack's own `backend` service (compose
+  project and service labels, never a one-off; more than one is an error) and waits until it has been up 10 minutes
+  (after a reboot, restart or deploy); the timer starts 10 minutes after boot (no catch-up at boot); the inner command
+  runs under `timeout 90`; the sender is required (no `--if-configured`); the unit is hardened (`NoNewPrivileges`,
+  `ProtectSystem=strict`). `Partially Sent` counts as sent (one refused admin address must not re-mail everyone every
+  5 minutes). The sweep's job row missing while the feature is on is stuck too. Each run checks in (a stamp in the
+  cache, plus a one-time DB marker that the watch runs here: a global default clears the whole site cache whenever it
+  changes); the P299 watchdog raises "The phone alert check has stopped" (critical) when an installed watch has not
+  checked in for 30 minutes, counted from the newer of its stamp and the watchdog's own return after a gap (a reboot,
+  a deploy, a cache flush), so a reboot or deploy never raises it; that grace only delays opening it: once open it
+  stays open until a real check-in (owner's re-review of #470), never closed by a gap. Its text ends "Please check the
+  server." as the agreed alert does (for the owner to agree). A backend that keeps restarting or stays unhealthy is
+  `starting` for at most 25 minutes from first seen so (10 settle + 15), then the run fails ("could not run"); a
+  missing backend keeps that mark (a restart loop that drops out of `docker ps` stays caught), and a mark from the
+  future, without a zone or from before the last boot counts from now. A
+  scheduler paused on purpose for more than 2 hours raises one warning (not mailed), "The server's background work is
+  switched off" (`alert-watch-paused`), kept open through a cache flush while it is off, resolved when it is back on (our choice on the owner's agent's small point).
+  P299's backlog alert is quiet (a warning) only while
+  the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
+  works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is
+  `starting`; bench runs under `timeout 65` inside the container. `alert_watch.retire` forgets the watch on a site
+  that no longer runs it (a restored copy). No names, hosts or counts in the texts. On the test site only
+  the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
+- **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
+  `mobile_push/sender.py` (`watchdog`, `_watch_state`, `_open`, `_watch_quiet`), `tools/alert_watch_host.py`,
+  `deployment/alert-watch.service.example` and `.timer.example`,
+  tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_alert_watch_host.py`, `tests/test_send_alert.py`,
+  `tests/test_mobile_push_behaviour.py`; install steps and "what to do when it fires" in SOP
+  `docs/sop/admin-alerts-and-daily-checks.md`, pointer in `docs/production-moves.md`; guides
+  `docs/guides/notifications-and-phone-alerts.md` and `docs/guides/operations-monitoring-and-alerts.md`.
 
 ### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
 
@@ -4807,7 +5011,6 @@ office boot server": what runs there, how to stop it in one command, how a PC op
 *Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) (build,
 try, roll out, roll back, a PC that will not start); `integrations/thinclient/README.md`; register THINCLIENT-1 and
 THINCLIENT-2.
-
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)
 
@@ -11243,7 +11446,6 @@ check themselves in keep their existing workflows.
   SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-9. AI-assisted
   by Claude Code.
 
-
 ### Thin client: sway replaces cage; the Web app's workspaces, bar and security context (P219, 11 December 2026)
 
 - **Why (owner):** the Web app needs a second window beside the Desk, and cage shows one window only. The owner chose
@@ -13373,7 +13575,6 @@ check themselves in keep their existing workflows.
   `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
   `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
   AI-assisted by Claude Code.
-
 
 ### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
 
@@ -15665,6 +15866,38 @@ check themselves in keep their existing workflows.
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
 
+### The phone test gets a release build of its own, and no numbered test build goes out without chat and mail (P387, 24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225 (8034123876, 8034256006, 8034338645), with the MD's yes: the next app for
+  the phone test is built like the real one: R8, not debuggable, its own name and icon, a number of its own that rises.
+- **Before:** the test phones had a debug build. It was larger, held made-up practice mails, and had been built without the
+  chat and mail settings: neither page could open, and nothing had stopped it.
+- **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
+  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, when
+  that server is not the test site's, and when `erpTestServer`, `erpTestHosts`, the app's ID or a sign-in, chat, mail or
+  alert setting is empty.
+- **Every other address must be the test site's too** (the owner's agent, 24 December 2026, #225, 8041561218): the sign-in,
+  the return link, chat, its sign-in, its alerts and mail. A host that is neither the test site's own nor in the private
+  list `erpTestHosts` stops the build, which names the setting and never the value. One production address left in the
+  private values would else have opened production's chat or mail in an app called TEST.
+- **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
+  builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
+  the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production
+  release and a release without a number show neither, as before. The check of the finished file fails when one of the two
+  pages is missing from the phone test's release or is inside another release.
+- **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
+  release has another key, held by the owner's side alone, and the check of a signed production file now refuses "-test"
+  anywhere in the version, not only at its end.
+- **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
+  first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
+  before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
+  person without a chat name reads "Your chat name is not set yet. Ask the admin."; a debug build lets them go on.
+- **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
+  receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
+- **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
+  `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
+  "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
 
 - **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
@@ -15877,3 +16110,39 @@ check themselves in keep their existing workflows.
   (`before_cancel_attendance`), `service.py`, `presence.py`, `presence_rules.py`, `api.py`, `API.md`, the two doctypes, `contract.py`;
   register HRMS-3; guide `docs/guides/field-attendance.md`; SOP `docs/sop/attendance-exception-review.md`; tests in
   `tests/test_custom_hr_exception.py` (`CancelDay`). AI-assisted by Claude Code.
+
+### The round scan and its voice at one's own check-in, on every phone, also on silent (P381, 24 December 2026)
+
+- **Why:** the ring of the face trial and the spoken steps came only with the face files (about 261 MB, for people who
+  register or mark faces). Everyone else saw a plain picture and heard nothing, and on a silent phone nobody heard a step.
+- **The round scan and its voice on every phone, at the own check-in:** agreed: owner, 24 December 2026 (#225, 8030777789).
+- **The voice speaks on silent and vibrate too, at the media volume:** agreed: owner, 24 December 2026 (#225,
+  8030777789). This changes point 4 of P318 (20 December 2026), which kept the voice quiet there.
+- **Raising a media volume of 0 for the check:** decided: no (owner, 24 December 2026, #225, 8030777789). The app never
+  changes the volume. At 0 the voice stays quiet and the line "Sound is off..." shows, for that case only.
+- **The words of that line:** "Sound is off. Turn up the media volume to hear the steps." (before: "Turn up the volume or
+  switch off silent", which no longer helps); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Other music gets quieter while the camera is open** and comes back when the page closes, the camera fails or the app
+  goes to the back (Android's audio focus); agreed: owner, 24 December 2026 (#225, 8031570681).
+- **Every other situation and text** as in the table posted before the build (#225, 8030842734); agreed: owner,
+  24 December 2026 (#225, 8031570681).
+- **How:** the ring is the trial's own drawing, fed by what the camera already measures; the head's turn comes from the
+  small face finder every app has. Fifteen fixed sentences, none with a name and none new, were made once with the voice
+  the app already uses (Kokoro-82M, voice Heart; Apache-2.0) and ship as sounds (213 kB). A test reads the sentences from
+  the code that shows them and fails when one has no sound of its own.
+- **On silent or vibrate only the steps and hints are spoken, never the result:** agreed: owner, 25 December 2026 (#225,
+  8054966366). With the face files the phone speaks the result of the own check too ("Recognised. Thank you."); there it is
+  not, so that people standing near do not hear it; the page goes on to the server's answer, which is shown, and a refusal
+  stays on the screen. With the sound on it is spoken as before. Do Not Disturb with the ringer on is not "silent" here. No name is spoken.
+- **Large text on a small phone:** the ring keeps 164 dp and Back stays whole; the words between them scroll.
+- **Not changed:** how the step is judged, the photo, the signature, the time limits, what is sent, the server's match;
+  a worker's photo, team marking, face registration and the new phone's step.
+- **Known limits:** without the face files the ring turns green while the photo is taken, so for a moment it can be green
+  over a photo that is then refused ("Once more."). In a "total silence" Do Not Disturb the phone itself blocks the sound
+  and no line says so. When the same step is due again within 8 seconds of its last speaking, the screen shows it at once
+  and the voice follows when the 8 seconds are over. When another app takes the camera while the page is open, other music
+  stays quieter until Back. Not tried on a real phone yet.
+- **Where:** `mobile-native` `CheckInScan.kt`, `CheckInVoice.kt` (`QuieterMusic`), `FaceCamera.kt` (`soundOff`), `Kokoro.kt`
+  (`Voice.say`), `FaceCheck.kt`, `core` `Attendance.kt` (`CueJudge.lean`), `tools/make_check_in_sounds.py`; guide
+  `docs/guides/phone-app.md`; tests `CheckInScanTest`, `CheckInVoiceTest`, `CalmCheckTest`, `VoiceStartTest`,
+  `AttendanceTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.

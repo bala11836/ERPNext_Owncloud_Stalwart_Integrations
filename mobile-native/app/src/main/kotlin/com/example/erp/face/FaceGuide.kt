@@ -43,9 +43,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 private const val STROKES = 60
-private val NOW = Color(0xFF137461) // the step to do now
-private val DONE = Color(0xFF16A34A)
-private val FIX = Color(0xFFD97706)
+internal val NOW = Color(0xFF137461) // the step to do now
+internal val DONE = Color(0xFF16A34A)
+internal val FIX = Color(0xFFD97706)
 
 /**
  * The face guide (MD, 30 November 2026; our own design, not Apple's): a round camera window, a ring of 60 strokes in

@@ -84,9 +84,9 @@ key attestation sample library by The Android Open Source Project (Apache-2.0), 
 (native app), CameraX (native app), Firebase Cloud Messaging for Android, Google Play services location
 (play-services-location), Gradle, Synapse, Matrix Authentication Service, matrix-rust-sdk, Sygnal, Firebase
 Cloud Messaging (Google service), Element Web, LiveKit server, lk-jwt-service, Element Call, Kokoro-82M by
-hexgrad (Apache-2.0), ONNX by onnx-community, misaki by hexgrad (Apache-2.0), ICT FaceKit by the USC Institute
-for Creative Technologies (MIT), Chromium (FIDO hybrid test vectors), sway, UltraVNC Viewer, QEMU,
-StevenBlack/hosts, ClamAV, Eclipse Temurin (OpenJDK builds by Adoptium), Podman, rasterio, GDAL, NumPy,
+hexgrad (Apache-2.0), ONNX by onnx-community, misaki by hexgrad (Apache-2.0), python-soundfile, ICT FaceKit by
+the USC Institute for Creative Technologies (MIT), Chromium (FIDO hybrid test vectors), sway, UltraVNC Viewer,
+QEMU, StevenBlack/hosts, ClamAV, Eclipse Temurin (OpenJDK builds by Adoptium), Podman, rasterio, GDAL, NumPy,
 Pillow, PMTiles (format specification v3), Sentinel-2 Level-2A (Copernicus), through Earth Search, Copernicus
 DEM GLO-30, Microsoft Global ML Building Footprints, OpenStreetMap, Protomaps basemap (daily vector file),
 go-pmtiles (the pmtiles program) and LocalSend (its open file-sharing protocol). Used before: Raven (removed

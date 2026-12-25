@@ -93,6 +93,7 @@ internal fun PagedRows(paged: Paged, icon: Int, empty: String, onOpen: ((ListRow
 internal fun CardListScreen(
     server: ServerCockpit, card: NumberCard, documents: ServerApprovals?, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit,
 ) {
+    NoErrorPicture() // any kind of document, a payslip too
     val list = remember(card) { DocLists.card(card) }
     val paged = rememberPaged(card) { start -> list?.let { server.list(it, start) } ?: Part.Missing(Why.NOT_THERE) }
     var opened by remember(card) { mutableStateOf<ListRow?>(null) }

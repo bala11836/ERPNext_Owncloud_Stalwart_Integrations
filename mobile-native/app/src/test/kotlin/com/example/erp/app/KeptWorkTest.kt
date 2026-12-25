@@ -132,7 +132,8 @@ class KeptWorkTest {
         Pending(
             id, method, mapOf("doctype" to "Leave Application", "name" to "LA-$i", "names" to "[\"LA-$i\"]", "remarks" to null, "request_id" to id),
             // P24 (CD9): a cancel is told by its own name. In words here, so another name on the phone fails too.
-            if (method == ApprovedDays.CANCEL) "Cancel a day" else SignedDecision.WHAT, "decision|$id", "decision|$id", ME, T0 + 100 + i, SignedDecision.RESEND_MS,
+            if (method == ApprovedDays.CANCEL) "Cancel a day" else SignedDecision.WHAT, "decision|$id", "decision|$id", ME, T0 + 100 + i,
+            if (method in SignedDecision.NO_LATE) 120_000 else SignedDecision.RESEND_MS, // SD20: only the signature's own seconds
             tried = true, offsetS = OFFSET_S, decision = "eyJ1Ijoi$i.MEUCIQ$i", mark = CLOCK,
         )
     }

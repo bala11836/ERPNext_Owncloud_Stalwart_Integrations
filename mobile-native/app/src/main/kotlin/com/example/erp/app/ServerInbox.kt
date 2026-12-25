@@ -308,6 +308,12 @@ internal object InboxIds {
         intents.remove(key)
     }
 
+    /** N5: the outbox settled the request [id]: the same step done again is a new request. */
+    @Synchronized
+    fun forgetId(id: String) {
+        ids.filterValues { it == id }.keys.toList().forEach(::forget)
+    }
+
     /** b129: what was decided on this phone today, for Inbox's "Done today"; in memory only, gone at sign-out. */
     private var done = emptyList<DoneHere>()
 

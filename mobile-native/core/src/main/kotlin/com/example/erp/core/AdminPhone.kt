@@ -174,12 +174,6 @@ object AdminPhone {
     /** Under [OWNER_ONLY] on the setting's own page. */
     const val OWNER_ONLY_READ = "You can read it here."
 
-    /**
-     * SD6 for a setting, a person's roles and account, and a block (owner, 22 December 2026): no promise that it is sent by
-     * itself, because the server takes a late one only within `decision_signature_seconds` (120 by default); it may also be
-     * done already, only its answer lost.
-     */
-    const val KEPT = "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again."
     const val OWN_ACCOUNT = "You cannot change your own account. Another admin must do it."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 

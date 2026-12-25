@@ -3515,11 +3515,25 @@ names another document or field than the table says.
 | `custom_hr.hr_writes.attendance_correct` | Attendance | `modified` | `modified` (as the attendance list gives it) |
 | `custom_hr.hr_writes.contact_save` | Employee | `modified` | `modified` (as `hr_employee_contact` gives it) |
 
-No late resend (`decision_too_old`): `custom_hr.service.review_many`, `custom_hr.pay_privacy.review_document`, the face
-lift and unblock, `block_person`, `allow_tablet`, `verify_in_person`, the private-network calls and bulk pay.
+No late resend (`decision_too_old`; these name no document; a test finds them in the code and compares this list, and
+the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
+`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
+`custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
+`custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.pay_privacy.review_document`,
+`custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
+`custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
+`phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
+`private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
+`private_network.api.remove`, `private_network.waiting.approve`, `private_network.waiting.refuse`; and bulk pay.
+
+For these the app promises nothing after a lost answer. It sends the change again only within
+`decision_signature_seconds` of the fingerprint (`bootstrap`'s `decision_windows.signal_seconds`); after that it asks
+`request_status` only, and says "not made" only when it is certain.
 
 The site walk's close is not a decision: `site_boundary_service.close` (BoundaryWalk.CLOSE) carries its own boundary
 signature by the phone key over the walked points (`signed`, `signature`) and is never asked for `X-Signed-Decision`.
+A zone drawn on the map (`site_zones.propose_drawn`) carries its own signature over the corners too; the app sends no such
+header with it, so it is not in the list above and the app may send it again by itself.
 
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for

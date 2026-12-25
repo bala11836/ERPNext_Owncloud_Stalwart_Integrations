@@ -366,7 +366,7 @@ private fun UpdateApp(desk: UpdateDesk?) {
             TopBar()
             Eyebrow("This app")
             Title("Update the app")
-            if (said != null) UpdateWordsOf(now.step, said) else Notice(StatusKind.BAD, desk?.news?.line ?: UpdateWords.NOT_READY)
+            if (said != null) UpdateWordsOf(desk.stepOf(now.step), said) else Notice(StatusKind.BAD, desk?.news?.line ?: UpdateWords.NOT_READY)
         },
         buttons = { if (said != null) UpdateButtons(said, desk) },
     )

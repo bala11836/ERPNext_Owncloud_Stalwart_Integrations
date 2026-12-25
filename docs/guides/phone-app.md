@@ -133,8 +133,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   `/app-download` page and installs it only when the SHA-256, the signing certificate, the package and a higher versionCode
   are right. The person taps "Update now", and Android asks them each time; the first time they also switch on "Allow from
   this source" for the app. Mobile data only after a yes. Nothing on the phone is erased. Without a SHA-256 the app only
-  shows the page's address. The page counts each resumed download (300 an hour from one internet address): with many phones
-  on one connection some try again later by themselves. An older release never goes over a newer one.
+  shows the page's address. A release this phone refused for good is not loaded again. The page counts each resumed
+  download (300 an hour from one internet address): with many phones on one connection some try again later by themselves.
+  An older release never goes over a newer one.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
   every write, a resend gets the first answer, the same ID with other content is refused.
 - **First-release server points** (owner, 1 December 2026; P158): codes on every refusal, the app version on every

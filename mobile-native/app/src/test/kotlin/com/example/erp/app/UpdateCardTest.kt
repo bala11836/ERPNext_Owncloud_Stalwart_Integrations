@@ -33,6 +33,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.UpdateNews
 import com.example.erp.core.UpdateOffer
+import com.example.erp.core.UpdateSaid
 import com.example.erp.core.UpdateStep
 import com.example.erp.core.UpdateTap
 import com.example.erp.core.UpdateWords
@@ -68,9 +69,14 @@ class UpdateCardTest {
 
     /** What was begun ("mobile", "anyway"), and what the phone was asked to open. */
     private val begun = mutableListOf<String>()
+    private var beganWith: UpdateOffer? = null
     private val opened = mutableListOf<Intent>()
 
-    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { metered }) { _, mobile, anyway ->
+    /** The questions to the company system on their way (U40): called with its answer. */
+    private val asked = mutableListOf<(Boolean) -> Unit>()
+
+    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { metered }, ask = { then -> asked += then }) { given, mobile, anyway ->
+        beganWith = given
         begun += listOfNotNull("begun", "mobile".takeIf { mobile }, "anyway".takeIf { anyway }).joinToString(" ")
     }.also { it.news = news }
 
@@ -327,9 +333,85 @@ class UpdateCardTest {
         step(UpdateStep.CANCELLED)
         compose.waitForIdle()
         assertEquals(1, count("The update was not installed."))
-        tap("Later")
+        // A required update is never put off: "Later" stands nowhere on this page.
+        for (step in UpdateStep.entries) {
+            step(step, 45_000_000, 162_000_000, 2)
+            compose.waitForIdle()
+            assertEquals("$step", 0, count("Later"))
+        }
+    }
+
+    @Test
+    fun u40_tryAgainAfterAnotherFileAsksForTheReleaseFirst() {
+        val desk = desk()
+        val replaced = UpdateOffer("1.0.3", "b".repeat(64))
+        step(UpdateStep.NOT_THE_RELEASE)
+        desk.tap(UpdateTap.AGAIN)
+        assertTrue("nothing is loaded before the answer", begun.isEmpty())
+        assertEquals(UpdateStep.CHECKING, AppUpdate.now.value.step)
+        // No answer: nothing is loaded, the row is there for another tap.
+        asked.removeAt(0)(false)
+        assertTrue(begun.isEmpty())
+        assertEquals(UpdateStep.NOT_THE_RELEASE, AppUpdate.now.value.step)
+        // The answer names the release that took its place.
+        desk.tap(UpdateTap.AGAIN)
+        desk.news = UpdateNews(replaced, line, page)
+        asked.removeAt(0)(true)
+        assertEquals(listOf("begun"), begun)
+        assertEquals(replaced, beganWith)
+        // It names none any more: the card goes.
+        step(UpdateStep.NOT_THE_RELEASE)
+        desk.tap(UpdateTap.AGAIN)
+        desk.news = UpdateNews(null, null, page)
+        asked.removeAt(0)(true)
+        assertEquals(1, begun.size)
+        assertFalse(desk.shown)
+        // A sign-out meanwhile: a late answer begins nothing.
+        desk.news = UpdateNews(offer, line, page)
+        step(UpdateStep.NOT_THE_RELEASE)
+        desk.tap(UpdateTap.AGAIN)
+        AppUpdate.wipe(app)
+        asked.removeAt(0)(true)
+        assertEquals(1, begun.size)
+        // Every other "Try again" goes at once.
+        step(UpdateStep.DAMAGED)
+        desk.tap(UpdateTap.AGAIN)
+        assertTrue(asked.isEmpty())
+        assertEquals(2, begun.size)
+    }
+
+    /** U41: [step] kept as refused for [sha256], as the app keeps it. */
+    private fun refused(step: UpdateStep, sha256: String = offer.sha256) = displaySettings(app).edit(commit = true) { putString("update-refused", "$sha256 $step 35") }
+
+    @Test
+    fun u41_aRefusedReleaseComesBackAsItsSentenceOnly() {
+        val words = "The file is not our app, so it was deleted. Nothing was changed. Please tell your admin."
+        val desk = desk()
+        step(UpdateStep.OTHER_KEY)
+        refused(UpdateStep.OTHER_KEY)
+        assertTrue("said on the first page until OK", desk.onFirstPage(UpdateStep.OTHER_KEY))
+        desk.tap(UpdateTap.OK)
+        for (later in 0..1) {
+            day += later
+            assertFalse("day $later", desk.onFirstPage(AppUpdate.now.value.step))
+            assertEquals("day $later", UpdateSaid(words), desk.said(AppUpdate.now.value))
+        }
+        cockpit(desk, goTool = Tool.PHONE, updateNotice = line)
+        compose.onNodeWithText(words).performScrollTo().assertIsDisplayed()
+        assertEquals(0, count("Update now"))
+        // Another release is offered as ever.
+        compose.runOnIdle { desk.news = UpdateNews(UpdateOffer("1.0.3", "b".repeat(64)), line, page) }
         compose.waitForIdle()
-        assertEquals("the page stays", 1, count("Update now"))
+        assertEquals(1, count("Update now"))
+        assertTrue(desk.onFirstPage(UpdateStep.OFFER))
+    }
+
+    @Test
+    fun u41_onTheRequiredPageARefusedReleaseHasNoButton() {
+        refused(UpdateStep.NOT_FOR_PHONE)
+        required(desk(UpdateNews(offer.copy(required = true), line, page)))
+        assertEquals(1, count("The new version does not work on this phone. Please tell your admin."))
+        assertEquals(0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
     }
 
     @Test

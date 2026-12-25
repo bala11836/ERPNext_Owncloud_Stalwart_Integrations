@@ -606,8 +606,21 @@ class MainActivity : FragmentActivity() {
 
     /** P384: the update's card and page. */
     private val updates by lazy {
-        val waiting = UnsentWork(::unsentNow, { runOnUiThread { sendWaiting(); drawnPass() } }, { outbox.sending })
-        UpdateDesk(this, { pages -> AlertCenter.openFirst(pages, ::startActivity) }) { offer, mobileData, anyway -> account.updateApp(offer, waiting, mobileData, anyway) }
+        val waiting = UnsentWork(::unsentNow, { runOnUiThread { sendWaiting(); drawnPass() } }, { outbox.sending }, { Session.isOpen })
+        UpdateDesk(this, { pages -> AlertCenter.openFirst(pages, ::startActivity) }, ask = ::askUpdate) { offer, mobileData, anyway -> account.updateApp(offer, waiting, mobileData, anyway) }
+    }
+
+    /** P384 (U40); another start on its way: as no answer, the person taps again. */
+    private fun askUpdate(then: (Boolean) -> Unit) {
+        val goes = starting {
+            var fresh = false
+            try {
+                fresh = account.askUpdate()
+            } finally {
+                runOnUiThread { updates.news = account.update; then(fresh) }
+            }
+        }
+        if (!goes) then(false)
     }
 
     /** P384: how much waits to be sent. A locked outbox cannot be read: then what was last seen, or the send copies if they are more. */

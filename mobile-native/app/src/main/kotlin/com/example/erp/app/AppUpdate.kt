@@ -36,8 +36,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 data class UpdateNow(val step: UpdateStep, val done: Long = 0, val total: Long = 0, val waiting: Int = 0, val confirm: Intent? = null)
 
-/** The person's work on this phone that is not sent yet: how much, start sending it, and whether it is being sent now. */
-class UnsentWork(val count: () -> Int, val send: () -> Unit, val sending: () -> Boolean)
+/** The person's work on this phone that is not sent yet: how much, start sending it, whether it is being sent now, and whether it can be sent at all ([open]: not while the app is locked). */
+class UnsentWork(val count: () -> Int, val send: () -> Unit, val sending: () -> Boolean, val open: () -> Boolean = { true })
 
 /** What the self-update needs from Android besides the space and the connection. The tests give their own. */
 internal interface UpdatePhone : FilesEnv {
@@ -75,6 +75,7 @@ internal object AppUpdate {
     private const val WANTED = "update-wanted"
     private const val SIZE = "update-size"
     const val DONE = "update-done"
+    private const val REFUSED = "update-refused"
 
     /** No session is waited for: every answer is an earlier one's (U26). */
     private const val NO_SESSION = -1
@@ -119,6 +120,19 @@ internal object AppUpdate {
         if (!busy && now.value.step == UpdateStep.OFFER && wanted(context, offer)) now.value = UpdateNow(UpdateStep.LOST, file(context, offer).length(), size(context))
     }
 
+    /**
+     * U41: why this phone refused exactly this release for good, or null. Kept as its SHA-256, the reason and the phone's
+     * Android version: a newer Android may take what this one could not. Nothing about a person; gone with a wipe.
+     */
+    fun refused(context: Context, offer: UpdateOffer): UpdateStep? {
+        val (sha256, step, android) = displaySettings(context).getString(REFUSED, null)?.split(' ')?.takeIf { it.size == 3 } ?: return null
+        return SelfUpdate.FOR_GOOD.firstOrNull { it.name == step && sha256 == offer.sha256 && android == "${Build.VERSION.SDK_INT}" }
+    }
+
+    private fun refuse(context: Context, sha256: String, step: UpdateStep) {
+        if (step in SelfUpdate.FOR_GOOD) displaySettings(context).edit { putString(REFUSED, "$sha256 ${step.name} ${Build.VERSION.SDK_INT}") }
+    }
+
     private fun size(context: Context) = displaySettings(context).getLong(SIZE, 0)
 
     /**
@@ -139,6 +153,7 @@ internal object AppUpdate {
                 synchronized(this) {
                     if (wiped) {
                         forget(app)
+                        displaySettings(app).edit { remove(REFUSED) }
                         session = NO_SESSION
                     }
                     running.set(false)
@@ -168,7 +183,7 @@ internal object AppUpdate {
 
     /** U27: installed. Said once, when the update was this one's; then the folder goes, and nothing else. */
     fun installed(context: Context) {
-        if (dir(context).exists()) displaySettings(context).edit { putBoolean(DONE, true) }
+        displaySettings(context).edit { remove(REFUSED); if (dir(context).exists()) putBoolean(DONE, true) }
         forget(context)
     }
 
@@ -185,7 +200,7 @@ internal object AppUpdate {
         stopped = true
         session = NO_SESSION
         forget(context)
-        return displaySettings(context).edit().remove(WANTED).remove(SIZE).remove(DONE).remove(UpdateDesk.LATER).commit() && (busy || !dir(context).exists())
+        return displaySettings(context).edit().remove(WANTED).remove(SIZE).remove(DONE).remove(REFUSED).remove(UpdateDesk.LATER).commit() && (busy || !dir(context).exists())
     }
 
     /** U37: a start answer offers nothing: a part left over goes, unless a run or Android's question is still on. */
@@ -214,6 +229,7 @@ internal object AppUpdate {
         } catch (e: RuntimeException) {
             failed(app, phone, e) // Android's installer refusing the session, on some phones with an unchecked error
         }
+        end?.let { refuse(app, offer.sha256, it.step) }
         if (end?.step?.keeps == false) dir(app).deleteRecursively()
         return end
     }
@@ -226,6 +242,7 @@ internal object AppUpdate {
     }
 
     private fun steps(app: Context, http: HttpTransport, offer: UpdateOffer, work: UnsentWork, mobileData: Boolean, anyway: Boolean, phone: UpdatePhone, pause: (Long) -> Unit): UpdateNow? {
+        refused(app, offer)?.let { return UpdateNow(it) } // U41
         // U6: asked before the download, so nobody waits for a file their phone will not install.
         if (!phone.mayInstall(app)) return UpdateNow(UpdateStep.ALLOW)
         now.value = UpdateNow(UpdateStep.CHECKING)
@@ -305,6 +322,7 @@ internal object AppUpdate {
                 is Fetched.Refused -> return UpdateNow(SelfUpdate.refused(got.status))
                 is Fetched.Unsafe -> return UpdateNow(if (got.clock) UpdateStep.CLOCK else UpdateStep.UNSAFE)
                 is Fetched.Lost -> {
+                    if (got.reason == Fetched.Lost.HELD) return UpdateNow(UpdateStep.SERVER) // U39
                     if (file.length() - from >= SelfUpdate.PROGRESS) tries = 0
                     if (tries == SelfUpdate.RETRY_MS.size) return UpdateNow(UpdateStep.LOST, file.length(), size)
                     now.value = UpdateNow(UpdateStep.WAITING, file.length(), size)
@@ -318,9 +336,10 @@ internal object AppUpdate {
     /** U20: null when nothing waits any more. */
     private fun unsent(work: UnsentWork, pause: (Long) -> Unit): UpdateNow? {
         if (work.count() == 0) return null
+        if (!work.open()) return UpdateNow(UpdateStep.UNSENT, waiting = work.count())
         now.value = UpdateNow(UpdateStep.SENDING, waiting = work.count())
         work.send()
-        wait(SelfUpdate.SEND_WAIT_MS, pause) { !stopped && work.count() > 0 }
+        wait(SelfUpdate.SEND_WAIT_MS, pause) { !stopped && work.open() && work.count() > 0 }
         return work.count().takeIf { it > 0 && !stopped }?.let { UpdateNow(UpdateStep.UNSENT, waiting = it) }
     }
 
@@ -346,6 +365,7 @@ internal object AppUpdate {
         }
         if (step == UpdateStep.FAILED) failures++
         val need = if (step == UpdateStep.NO_ROOM) SelfUpdate.spaceNeeded(0, dir(context).listFiles()?.maxOfOrNull { it.length() } ?: 0) else 0
+        dir(context).list()?.singleOrNull()?.let { refuse(context, it.removeSuffix(".apk"), step) } // U41: the file is named by its SHA-256
         if (!step.keeps) dir(context).deleteRecursively()
         ended(context, UpdateNow(step, total = need, confirm = confirm.takeIf { step == UpdateStep.ASKED }))
     }

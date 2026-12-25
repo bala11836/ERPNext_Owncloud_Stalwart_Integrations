@@ -391,7 +391,54 @@ class AppUpdateTest {
             assertEquals(UpdateNow(step), run(null, phone))
             assertFalse("$step", file.exists())
             assertEquals("$step", listOf("abandon"), phone.did)
+            // U41: refused for good: the next day nothing is asked, loaded or given to Android, whatever the phone says now.
+            val later = Phone()
+            Pretend(whole()).use { s ->
+                assertEquals(UpdateNow(step), run(s, later))
+                assertEquals("$step", 0, s.requests.size)
+            }
+            assertEquals("$step", emptyList<String>(), later.did)
+            assertTrue(AppUpdate.wipe(app))
+            assertNull("$step: a wipe forgets it", AppUpdate.refused(app, offer))
+            AppUpdate.stopped = false
         }
+    }
+
+    @Test
+    fun u41_aRefusedReleaseNeverHoldsUpAnotherOneNorANewerAndroid() {
+        part(apk.size)
+        assertEquals(UpdateNow(UpdateStep.OTHER_KEY), run(null, Phone(read = newer.copy(signers = setOf("d".repeat(64))))))
+        assertEquals(UpdateStep.OTHER_KEY, AppUpdate.refused(app, offer))
+        // Another release, also one of the same version: loaded.
+        val other = apk.copyOf().also { it[0]++ }
+        val phone = Phone()
+        Pretend(whole(other)).use { s -> assertNull(AppUpdate.run(app, s.http, offer.copy(sha256 = sha(other)), none, phone = phone, pause = {})) }
+        assertArrayEquals(other, phone.given)
+        // Refused under an older Android than the phone has now: tried again.
+        val kept = displaySettings(app).getString("update-refused", null)!!
+        displaySettings(app).edit().putString("update-refused", kept.replace(Regex(" \\d+$"), " 28")).commit()
+        assertNull(AppUpdate.refused(app, offer))
+        // Not readable as one: as nothing.
+        displaySettings(app).edit().putString("update-refused", "${offer.sha256} LOST").commit()
+        assertNull(AppUpdate.refused(app, offer))
+    }
+
+    @Test
+    fun u41_aFileThatWasNotTheOwnersSaysNothingAboutTheRelease() {
+        Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(s, Phone())) }
+        assertNull(AppUpdate.refused(app, offer))
+        val phone = Phone()
+        Pretend(whole()).use { s -> assertNull(run(s, phone)) }
+        assertTrue(phone.installed)
+    }
+
+    /** The app replaced by hand meanwhile: what the older one refused is asked anew. */
+    @Test
+    fun u41_aReplacedAppForgetsWhatTheOlderOneRefused() {
+        part(apk.size)
+        run(null, Phone(read = null))
+        UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertNull(AppUpdate.refused(app, offer))
     }
 
     @Test
@@ -413,6 +460,24 @@ class AppUpdateTest {
         // "Update now" all the same: the person's choice.
         assertNull(run(null, stuck, UnsentWork({ 3 }, {}, { false }), anyway = true))
         assertTrue(stuck.installed)
+    }
+
+    /** A locked app sends nothing: the question comes at once, not after a minute of "First sending your saved work". */
+    @Test
+    fun u20_aLockedAppAsksAtOnce() {
+        part(apk.size)
+        var sent = 0
+        val steps = mutableListOf<UpdateStep>()
+        val locked = UnsentWork({ 2.also { steps += AppUpdate.now.value.step } }, { sent++ }, { false }, open = { false })
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 2), run(null, Phone(), locked))
+        assertTrue("no wait: $waits", waits.isEmpty())
+        assertEquals(0, sent)
+        assertFalse("never said to be sending", UpdateStep.SENDING in steps)
+        // Locked in the middle of the minute: the same.
+        var open = true
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 2), run(null, Phone(), UnsentWork({ 2 }, { sent++ }, { false }, open = { open })) { waits += it; open = false })
+        assertEquals(listOf(SelfUpdate.SEND_LOOK_MS), waits)
+        assertEquals(1, sent)
     }
 
     @Test
@@ -446,6 +511,7 @@ class AppUpdateTest {
             val need = if (step == UpdateStep.NO_ROOM) SelfUpdate.spaceNeeded(0, 10) else 0
             assertEquals("$status", UpdateNow(step, total = need), AppUpdate.now.value)
             assertEquals("$status", step != UpdateStep.NOT_FOR_PHONE, file.exists())
+            assertEquals("$status: U41", step.takeIf { it == UpdateStep.NOT_FOR_PHONE }, AppUpdate.refused(app, offer))
         }
     }
 
@@ -486,9 +552,9 @@ class AppUpdateTest {
         assertTrue("${file.length()}", file.length() in 1_000_000 until size)
     }
 
-    private val entries = listOf("update-wanted", "update-size", AppUpdate.DONE, UpdateDesk.LATER)
+    private val entries = listOf("update-wanted", "update-size", AppUpdate.DONE, UpdateDesk.LATER, "update-refused")
 
-    private fun leave() = displaySettings(app).edit().putString("update-wanted", offer.sha256).putLong("update-size", 9).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).commit()
+    private fun leave() = displaySettings(app).edit().putString("update-refused", "${offer.sha256} OTHER_KEY 35").putString("update-wanted", offer.sha256).putLong("update-size", 9).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).commit()
 
     @Test
     fun u36_aWipeStopsTheDownloadAndLeavesNothingOfIt() {
@@ -563,6 +629,24 @@ class AppUpdateTest {
         assertFalse(AppUpdate.wipe(full))
         assertTrue(AppUpdate.wipe(app))
         for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
+    /** The run refuses the release just as the wipe comes: that word goes too. */
+    @Test
+    fun u36_aRefusalWrittenAfterTheWipeGoesWhenTheRunEnds() {
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        val http = object : HttpTransport("https" + "://erp.example.com") {
+            override fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
+                AppUpdate.wipe(app)
+                part.parentFile!!.mkdirs()
+                part.writeBytes(apk)
+                return Fetched.Whole // the file is no app: Android's own reader refuses it (U16)
+            }
+        }
+        AppUpdate.start(app, http, offer, none, mobileData = true)
+        until { !AppUpdate.busy }
+        for (entry in entries) assertFalse(entry, displaySettings(app).contains(entry))
+        assertFalse(file.parentFile!!.exists())
     }
 
     @Test

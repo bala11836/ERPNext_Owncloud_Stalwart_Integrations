@@ -127,15 +127,23 @@ discussion that led to a decision is not repeated here.
   also switch it on once in the phone's settings. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` is not used (the owner's answer to
   question 2: A), so Android asks at every update.
 - **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how many
-  entries wait and decides.
+  entries wait and decides. A locked app sends nothing, so there the question comes at once.
+- **Three points from the review by the owner's agent** (#225, 25 December 2026, 8066173693):
+  - *The release was replaced on the server:* when a file was not the one the owner entered, "Try again" asks for the start
+    answer first and loads the release it names; without an answer nothing is loaded.
+  - *A release this phone refused for good* (not our app, another key, not newer, unreadable, or it does not work on the
+    phone) is remembered by its SHA-256, with the reason and the phone's Android version. It is not loaded again; its
+    sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever.
+  - *"Later"* is not offered for a required update.
 - **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
   of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.
 - **A test build and a release** never offer each other, and no phone goes back to an older release.
-- **Open, for the owner, before `private_network` is switched on together with `private_network_fallback` "no":** a phone
-  that has not joined then has every other address of the server held, `/app-download/app.apk` too, so the update cannot be
-  downloaded; where the update is required, that person is locked out of the app. That hold is a security rule and is not
-  changed here. Proposal: exempt exactly that one path; the file is public and the request carries no sign-in token. Until
-  it is decided, the two settings are not used together.
+- **The private network** (`private_network` on with `private_network_fallback` "no"): the hold counts for a signed-in phone
+  that has not joined. There the *optional* update is not loaded until the phone has joined, and the app says that it cannot be
+  downloaded right now and tries again by itself. A *required* update is not held: on the page "Update the app" nobody counts
+  as signed in, so nobody is locked out (corrected on 25 December 2026; the first text said the opposite).
+  **Open, for the owner:** exempt exactly GET `/app-download/app.apk` from the hold. The file is public and the request
+  carries no sign-in token. Not built before a yes.
 - **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
 - **Where:** `mobile-native` `core` `SelfUpdate.kt`, `app` `AppUpdate.kt` and `UpdateCard.kt`; no server change;
   guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.

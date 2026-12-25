@@ -2642,10 +2642,71 @@ class AccountTest {
         val account = signedInAndOpen(server)
         until("the left-over is gone") { account.door is Door.In && !left.parentFile!!.exists() }
         leave()
-        displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).commit()
+        displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).putString("update-refused", "${"a".repeat(64)} OTHER_KEY 35").commit()
         account.signOut()
         assertFalse(left.parentFile!!.exists())
-        for (entry in listOf("update-wanted", AppUpdate.DONE, UpdateDesk.LATER)) assertFalse(entry, displaySettings(app).contains(entry))
+        for (entry in listOf("update-wanted", AppUpdate.DONE, UpdateDesk.LATER, "update-refused")) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
+    /** U40: what the company system names now; without an answer the last one stays, and it is said that none came. */
+    @Test
+    fun updateTheReleaseIsAskedForAgain() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        fun names(sum: String) { server.boot = """{"user": "a@example.com", "minimum_app_version": "0.0.0", "latest_app_version": "0.2.0", "latest_app_sha256": "$sum"}""" }
+        names("a".repeat(64))
+        // The pretend server is not encrypted, so no release is offered from it (U4): only that there is a new answer is looked at.
+        val before = account.update
+        assertTrue(account.askUpdate())
+        assertTrue("a new answer, though it says the same", before !== account.update)
+        val last = account.update
+        server.boot = null
+        server.bootstrapStatus = 503
+        assertFalse("no answer", account.askUpdate())
+        assertTrue(last === account.update)
+        server.bootstrapStatus = 200
+        val asked = server.asked.size
+        Session.lock()
+        assertTrue("locked: the last one is all there is", account.askUpdate())
+        assertEquals("and nothing is asked", asked, server.asked.size)
+    }
+
+    /**
+     * U39: the private network's hold (PN20) and the update. A signed-in phone that has not joined: held, so nothing is
+     * sent, and it is not called a lost signal. On the page "Update the app" nobody counts as signed in: not held.
+     */
+    @Test
+    fun updateTheHoldOfThePrivateNetworkIsForASignedInPhoneOnly() = Pretend().use { server ->
+        val phone = object : UpdatePhone by RealPhone {
+            override fun mayInstall(app: Context) = true
+            override fun abandon(app: Context) = Unit
+            override fun free(dir: File) = Long.MAX_VALUE
+            override fun metered(context: Context) = false
+        }
+        val waits = mutableListOf<Long>()
+        fun load() = AppUpdate.run(app, HttpTransport(server.base, route = { null }), com.example.erp.core.UpdateOffer("0.2.0", "a".repeat(64)), UnsentWork({ 0 }, {}, { false }), phone = phone, pause = { waits += it })
+        fun loads() = server.requests.count { it.path == com.example.erp.core.SelfUpdate.PATH }
+        server.settings = """{"private_network": "yes", "private_network_fallback": "no"}"""
+        val account = signedInAndOpen(server)
+        AppUpdate.stopped = false
+        PrivateLink.server = "127.0.0.1"
+        PrivateLink.signedIn = { account.signedIn }
+        try {
+            account.start()
+            assertTrue("${account.door}", account.door is Door.In)
+            assertEquals(UpdateNow(com.example.erp.core.UpdateStep.SERVER), load())
+            assertEquals("held: nothing was sent", 0, loads())
+            assertTrue("and no waiting for a signal: $waits", waits.isEmpty())
+            server.minimum = "0.2.0"
+            account.start()
+            assertTrue("${account.door}", account.door is Door.Update)
+            load()
+            assertEquals("a required update is asked for", 1, loads())
+        } finally {
+            PrivateLink.server = null
+            PrivateLink.signedIn = { true }
+            PrivateLink.keep(app, false)
+            AppUpdate.forget(app)
+        }
     }
 
     /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */
@@ -4687,7 +4748,7 @@ class AccountTest {
     private fun begunUpdate() {
         updateFolder.mkdirs()
         File(updateFolder, "${"a".repeat(64)}.apk").writeText("part")
-        assertTrue(displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).commit())
+        assertTrue(displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putString("update-refused", "${"b".repeat(64)} OTHER_KEY 35").commit())
     }
 
     /** P349: where the person's own face is kept; beside it the plain files with its times and with the role answer. */
@@ -4830,6 +4891,7 @@ class AccountTest {
         assertNoOwnFace(why)
         assertFalse("$why: the update's folder is gone (P384)", updateFolder.exists())
         assertFalse("$why: no update is asked for (P384)", displaySettings(app).contains("update-wanted"))
+        assertFalse("$why: nor one called refused (P384)", displaySettings(app).contains("update-refused"))
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)

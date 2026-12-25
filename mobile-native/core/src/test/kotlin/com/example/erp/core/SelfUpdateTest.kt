@@ -115,6 +115,13 @@ class SelfUpdateTest {
         for (step in listOf(UpdateStep.LOST, UpdateStep.CANCELLED, UpdateStep.BLOCKED, UpdateStep.NO_ROOM, UpdateStep.ALLOW, UpdateStep.UNSENT)) assertTrue("$step", step.keeps)
     }
 
+    /** U41: only what the same file would meet again; a file that was not the owner's says nothing about the release. */
+    @Test
+    fun u41_onlyWhatTheSameFileWouldMeetAgainIsForGood() {
+        assertEquals(setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE), SelfUpdate.FOR_GOOD)
+        assertTrue("nothing to go on with", SelfUpdate.FOR_GOOD.none { it.keeps || it in SelfUpdate.BY_ITSELF })
+    }
+
     @Test
     fun theStartAnswersNews() {
         val page = "$server/app-download"
@@ -171,7 +178,9 @@ class SelfUpdateTest {
         assertEquals("The update needs 424 MB of free space. Delete old videos, photos or apps, then tap Try again." to listOf("Try again"), row(UpdateWords.said(UpdateStep.NO_ROOM, total = SelfUpdate.spaceNeeded(162 * mb, 162 * mb))))
         // Required: no "Later" at first, and never "The app works as before".
         assertEquals("This version of the app is too old. Update it to go on. Your sign-in and your work stay on this phone." to listOf("Update now"), row(UpdateStep.OFFER, required = true))
-        assertEquals("The update was not installed.", row(UpdateStep.CANCELLED, required = true).first)
+        assertEquals("The update was not installed." to listOf("Try again"), row(UpdateStep.CANCELLED, required = true))
+        for (step in UpdateStep.entries) assertFalse("$step: a required update is not put off", "Later" in row(step, required = true).second)
+        assertEquals(listOf("Open the phone's setting"), row(UpdateStep.ALLOW, required = true).second)
         assertEquals("This phone does not allow the update. Please tell your admin.", row(UpdateStep.BLOCKED, required = true).first)
         assertEquals("This version of the app is too old, and the new one is not ready yet. Please ask your admin.", UpdateWords.NOT_READY)
         assertEquals("The app is updated. Your sign-in and your work are still here.", UpdateWords.UPDATED)

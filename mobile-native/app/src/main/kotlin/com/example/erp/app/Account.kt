@@ -442,6 +442,17 @@ class Account(
         http?.let { AppUpdate.start(app, it, offer, work, mobileData, anyway) }
     }
 
+    /**
+     * P384 (U40): the start answer asked for again, for what it says about updates. True: there is one now, in [update]; also
+     * while the app is locked, where nothing can be asked and the last one is all there is.
+     */
+    internal fun askUpdate(): Boolean {
+        if (!Session.isOpen) return true
+        val before = update
+        start(byItself = true)
+        return update !== before // every start answer makes its own, also when it says the same
+    }
+
     /** The same for calls that only read: sent as GET (see [HttpTransport.callAs]). */
     val reader = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true) }
 
@@ -1405,7 +1416,8 @@ class Account(
  * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
  *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
      * 18. the app's own update (P384, `AppUpdate.wipe`): a download on its way stops; its folder (`noBackupFilesDir/update`)
-     *     goes, and its entries beside the display settings: the release asked for, its size, the day of "Later", "updated".
+     *     goes, and its entries beside the display settings: the release asked for, its size, the day of "Later", "updated",
+     *     and the release this phone refused.
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
      * answered (P334, [BatteryAsk]), and the page about alerts (P382, [AlertAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.

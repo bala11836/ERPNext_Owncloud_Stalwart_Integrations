@@ -39,7 +39,8 @@ package com.example.erp.core
  * |     | fewer, none read                                           |                                                             |
  * | U19 | a versionCode not higher than the installed one            | NOT_NEWER; deleted                                          |
  * | U20 | work on this phone not sent yet                            | sending starts and is waited for ([SEND_WAIT_MS]); what     |
- * |     |                                                            | still waits is said (UNSENT) and the person decides         |
+ * |     |                                                            | still waits is said (UNSENT) and the person decides; a      |
+ * |     |                                                            | locked app sends nothing: said at once                      |
  * | U21 | the bytes given to Android are not the checked ones        | the session is abandoned; NOT_THE_RELEASE; deleted          |
  * | U22 | Android asks the person                                    | ASKED, with Android's own window                            |
  * | U23 | the person says no, or Play Protect stops it (Android uses | CANCELLED or BLOCKED; the checked file kept                 |
@@ -63,6 +64,15 @@ package com.example.erp.core
  * | U36 | sign-out, another person, every other wipe                 | the download stops; the folder and what is kept of it go    |
  * | U37 | a start answer that offers nothing, no run on its way      | a left-over folder is deleted                               |
  * | U38 | a test build named to a release, or the other way round    | nothing offered                                             |
+ * | U39 | the private network holds the app's calls until the phone  | SERVER, asked once and nothing sent; tried again later by   |
+ * |     | has joined (PrivateNetwork PN20; signed in only, so never  | itself. Never "Waiting for signal"                          |
+ * |     | on the page "Update the app")                              |                                                             |
+ * | U40 | "Try again" after NOT_THE_RELEASE (the release may have    | the start answer is asked for first, then the release it    |
+ * |     | been replaced since the last start answer)                 | names is loaded; no answer: nothing is loaded. A locked app |
+ * |     |                                                            | cannot ask: loaded as before (UpdateCardTest)               |
+ * | U41 | a release this phone refused for good ([FOR_GOOD]), named  | not loaded again: its sentence stays on This phone and on   |
+ * |     | again by its SHA-256                                       | "Update the app", without a button, off the first page.     |
+ * |     |                                                            | Another SHA-256, another Android version or a wipe: anew    |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */
@@ -106,6 +116,12 @@ object SelfUpdate {
         UpdateStep.OFFER, UpdateStep.ALLOW, UpdateStep.ASK_DATA, UpdateStep.LOST, UpdateStep.SERVER, UpdateStep.TOO_MANY,
         UpdateStep.REDIRECTED, UpdateStep.TOO_BIG,
     )
+
+    /**
+     * U41: what the same file would meet again, whoever asks and whenever. Not NOT_THE_RELEASE or DAMAGED: there the file that
+     * came was not the one the owner entered.
+     */
+    val FOR_GOOD = setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE)
 
     /** How long the app rests before it asks again by itself: the page allows one address 300 requests an hour. */
     fun restMs(step: UpdateStep): Long = when (step) {
@@ -214,7 +230,7 @@ object UpdateWords {
                 "Your phone must allow this app to install its own updates. You do this once. In the page that opens, switch on \"Allow from this source\". Then come back here.",
                 CANNOT_SWITCH.takeIf { settingOpened },
             ),
-            listOf(UpdateTap.SETTING, UpdateTap.LATER),
+            listOfNotNull(UpdateTap.SETTING, UpdateTap.LATER.takeUnless { required }),
         )
         UpdateStep.DOWNLOADING -> UpdateSaid("Downloading the new version: ${mb(done)} of ${mbUp(total)} MB. You can go on working. Keep the app open.", UpdateTap.STOP)
         UpdateStep.ASK_DATA -> UpdateSaid("You are on mobile data. The update still needs ${mbUp(total - done)} MB. Wait for Wi-Fi, or download it now.", UpdateTap.WIFI, UpdateTap.MOBILE)
@@ -237,7 +253,7 @@ object UpdateWords {
             UpdateTap.NOW, UpdateTap.WAIT,
         )
         UpdateStep.ASKED -> UpdateSaid("Android asks you now. Tap Update (or Install). The app closes for a moment: open it again and use your fingerprint.", UpdateTap.ANDROID)
-        UpdateStep.CANCELLED -> UpdateSaid("The update was not installed." + if (required) "" else WORKS, UpdateTap.AGAIN, UpdateTap.LATER)
+        UpdateStep.CANCELLED -> UpdateSaid(listOf("The update was not installed." + if (required) "" else WORKS), listOfNotNull(UpdateTap.AGAIN, UpdateTap.LATER.takeUnless { required }))
         UpdateStep.BLOCKED -> UpdateSaid("This phone does not allow the update. Please tell your admin." + if (required) "" else WORKS, UpdateTap.AGAIN)
         UpdateStep.FAILED -> UpdateSaid(
             listOf("Android could not install the update. Nothing was changed.") + if (again && address != null) listOf(BROWSER, address) else emptyList(),

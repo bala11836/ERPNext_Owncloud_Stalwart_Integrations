@@ -467,6 +467,8 @@ open class HttpTransport(
     open fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
         val connection = try {
             open(root.resolve(SelfUpdate.PATH))
+        } catch (e: PrivateLink.NotJoined) {
+            return Fetched.Lost(Fetched.Lost.HELD)
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
@@ -1096,7 +1098,12 @@ sealed interface Fetched {
     data object Whole : Fetched
 
     /** The connection was lost or the file was cut short: what arrived is kept, the next try asks for the rest. */
-    data class Lost(val reason: String) : Fetched
+    data class Lost(val reason: String) : Fetched {
+        companion object {
+            /** P384: nothing was sent, as the private network is not joined; no lost signal. */
+            const val HELD = "held for the company network"
+        }
+    }
 
     /** Not the asked bytes (another range, more than the size): the part file is deleted. */
     data object Damaged : Fetched

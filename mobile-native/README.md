@@ -637,13 +637,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - **Before Android gets it:** the owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a
     file that fails one is deleted. The bytes given to Android's installer are hashed once more while they are given.
   - **Work not sent yet** goes first; after a minute the person is told how many wait, and decides. While the app is locked
-    the outbox cannot be read: then the last count seen, or the number of send copies if that is more.
+    the outbox cannot be read: then the last count seen, or the number of send copies if that is more; nothing can be sent
+    either, so the question comes at once.
+  - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
+    beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. After a file
+    that was not the owner's, "Try again" asks for the start answer first (`Account.askUpdate`).
   - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
     nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.
   - **One big file at a time** (lane 4): the update gives the place up at the next megabyte when another file waits, and goes
     on from there; while it waits itself, its row and "Stop" stay. A sign-out or another wipe ends it and deletes its folder.
-  - **Limits:** `private_network` on without its fallback also holds this download until the phone has joined (open for the
-    owner, decision P384); with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
+  - **Limits:** `private_network` on without its fallback also holds an optional update until the phone has joined (never a
+    required one: there nobody counts as signed in; decision P384); a locked app cannot ask for the start answer again; with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
     release to offer asks the server again only after it was closed and unlocked.
   - **Never tried on a phone:** the install itself, Android 9 to 12 reading the file's certificates, the makers' own
     installers, a phone that closes the app when "Allow from this source" is switched on.

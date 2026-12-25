@@ -40,6 +40,8 @@ class UpdateDesk(
     private val open: (List<Intent>) -> Boolean,
     private val today: () -> Long = { LocalDate.now().toEpochDay() },
     private val metered: () -> Boolean = { PhoneEnv.metered(context) },
+    /** U40: asks the company system which release it names now; then, on the main thread, whether to go on with [news]. */
+    private val ask: (then: (goOn: Boolean) -> Unit) -> Unit,
     private val begin: (UpdateOffer, mobileData: Boolean, anyway: Boolean) -> Unit,
 ) {
     private val prefs = displaySettings(context)
@@ -60,20 +62,25 @@ class UpdateDesk(
     /** There is something to say at all: a release this app can install, or one just installed. */
     val shown: Boolean get() = updated || news?.offer != null
 
-    /** Something to draw on the first page: not what the person put off until tomorrow. */
-    fun onFirstPage(step: UpdateStep) = updated || (shown && !(aside && step in PUT_OFF))
+    /** Something to draw on the first page: not what the person put off until tomorrow, nor a release refused before. */
+    fun onFirstPage(step: UpdateStep) = updated || (shown && stepOf(step) == step && !(aside && step in PUT_OFF))
+
+    /** U41: in place of the offer of a release this phone refused before: why. */
+    fun stepOf(step: UpdateStep): UpdateStep = if (step != UpdateStep.OFFER) step else news?.offer?.let { AppUpdate.refused(context, it) } ?: step
 
     fun said(now: UpdateNow): UpdateSaid? {
         if (updated) return UpdateSaid(UpdateWords.UPDATED, UpdateTap.OK)
         val offer = news?.offer ?: return null
-        val all = UpdateWords.said(now.step, now.done, now.total, now.waiting, offer.required, settingOpened, AppUpdate.failures > 1, news?.address)
-        return if (aside && !offer.required) all.copy(taps = all.taps - UpdateTap.LATER) else all
+        val step = stepOf(now.step)
+        val all = UpdateWords.said(step, now.done, now.total, now.waiting, offer.required, settingOpened, AppUpdate.failures > 1, news?.address)
+        return if (step != now.step) all.copy(taps = emptyList()) else if (aside) all.copy(taps = all.taps - UpdateTap.LATER) else all
     }
 
     fun tap(tap: UpdateTap) {
         when (tap) {
             UpdateTap.NOW -> go(anyway = AppUpdate.now.value.step == UpdateStep.UNSENT)
-            UpdateTap.GO_ON, UpdateTap.AGAIN, UpdateTap.WAIT -> go()
+            UpdateTap.AGAIN -> if (AppUpdate.now.value.step == UpdateStep.NOT_THE_RELEASE) askFirst() else go()
+            UpdateTap.GO_ON, UpdateTap.WAIT -> go()
             UpdateTap.MOBILE -> {
                 AppUpdate.mobileFor = news?.offer?.sha256
                 go()
@@ -97,6 +104,19 @@ class UpdateDesk(
                 open(listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()), Intent(Settings.ACTION_SECURITY_SETTINGS)))
             }
             UpdateTap.ANDROID -> AppUpdate.now.value.confirm?.let { if (!open(listOf(it))) AppUpdate.notOpened(context) }
+        }
+    }
+
+    /** U40. Without an answer the row stays as it was, for another tap; a sign-out meanwhile ends it. */
+    private fun askFirst() {
+        val before = AppUpdate.now.value
+        val asking = UpdateNow(UpdateStep.CHECKING)
+        AppUpdate.now.value = asking
+        ask { goOn ->
+            if (AppUpdate.now.value === asking) {
+                AppUpdate.now.value = if (goOn) UpdateNow(UpdateStep.OFFER) else before
+                if (goOn) go()
+            }
         }
     }
 
@@ -143,7 +163,7 @@ class UpdateDesk(
 @Composable
 fun UpdateCard(desk: UpdateDesk) {
     val now by AppUpdate.now.collectAsState()
-    desk.said(now)?.let { Panel { UpdateWordsOf(now.step, it, desk.updated); UpdateButtons(it, desk) } }
+    desk.said(now)?.let { Panel { UpdateWordsOf(desk.stepOf(now.step), it, desk.updated); UpdateButtons(it, desk) } }
 }
 
 /** The same card among Cockpit's cards, gone until tomorrow after "Later". */

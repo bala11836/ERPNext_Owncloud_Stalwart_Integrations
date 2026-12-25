@@ -324,6 +324,10 @@ phone's screens are a later pull request of P364, and until then nothing can be 
   using the open sign-in). It keeps nothing in the browser's storage, writes what the server sends as text, shows the QR
   code as a picture, and may be framed only by the ERP itself. Anybody but the admin gets one sentence and no data. There
   is no menu entry yet: open the address.
+- **"No answer. Nothing was changed. Try again."** stands where a list could not be read or a change could not be started:
+  neither saves anything, and the code of a start whose answer was lost was never seen. After a code was shown the page says
+  instead "The company system could not answer just now. Try again later.", because the phone may have saved the change.
+  With JavaScript switched off the page says so.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
   everyone, the owner included; the owner changes them on the key phone.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in

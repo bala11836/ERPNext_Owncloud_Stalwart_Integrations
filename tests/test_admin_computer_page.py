@@ -36,6 +36,9 @@ OFFLINE = 'No connection. Look on your phone to see if it was saved. This page l
 STALE = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
 OPENED = 'You can read the settings here. To change one, you confirm it with your key phone.'
 SIGN_IN = 'You signed in a long time ago. Sign in again to go on.'
+NO_ANSWER = 'No answer. Nothing was changed. Try again.'
+MAY_BE_SAVED = 'The company system could not answer just now. Try again later.'
+NO_SCRIPT = 'This page needs JavaScript. Switch it on in the browser.'
 HIDDEN = 'Hidden, because nobody used this page for 5 minutes.'
 OWNER_ONLY = 'Only the owner can change this security setting.'
 NOT_HERE = 'Security settings cannot be changed from a computer. Change it on your key phone.'
@@ -78,7 +81,7 @@ class ThePage(unittest.TestCase):
             r'\{% if not refusal %\}(.*?)\{% endif %\}', lambda m: '' if n == 1 else m.group(1), HTML, flags=re.S),
             flags=re.S) for n in (1, 2)]
         self.assertNotIn('{%', refused + admin)
-        for word in ('admin-computer.js', 'csrf', OPENED, 'Settings', 'People'):
+        for word in ('admin-computer.js', 'csrf', OPENED, f'<span>{NO_SCRIPT}</span></p></noscript>', 'Settings', 'People'):
             self.assertIn(word, admin)
             self.assertNotIn(word, refused)
         self.assertIn('{{ refusal|e }}', refused)
@@ -107,13 +110,13 @@ class TheFiles(unittest.TestCase):
         self.assertNotIn('@import', CSS)
 
     def test_the_agreed_sentences_word_for_word(self):
-        """Section 7 of the design, "On the computer" (owner, 22 December 2026), and the owner-only refusal agreed after it.
-        The value's own refusal is the server's."""
-        for sentence in (OPENED,):
+        """Section 7 of the design, "On the computer" (owner, 22 December 2026), and the owner-only refusal agreed after it;
+        NO_ANSWER and NO_SCRIPT: 25 December 2026. The value's own refusal is the server's."""
+        for sentence in (OPENED, NO_SCRIPT):
             self.assertIn(sentence, HTML)
         for sentence in (OWNER_ONLY, NOT_HERE, 'This is the value now. Change it first.', 'Write why, in at least 5 characters.',
                          'Show the code', CODE.removesuffix(' Time left: '), 'Time left: ', 'Cancelled. Nothing was changed.',
-                         'The time is over. Nothing was changed.', 'Show a new code', STALE, 'Read again', OFFLINE, HIDDEN,
+                         'The time is over. Nothing was changed.', 'Show a new code', STALE, 'Read again', OFFLINE, HIDDEN, NO_ANSWER,
                          'You started another change, so this one was cancelled. Nothing was changed here.',
                          'This change was stopped on your phone. Nothing was changed.', 'Sign in', 'Show again'):
             self.assertIn(f"'{sentence}'", JS)
@@ -160,7 +163,7 @@ class TheFiles(unittest.TestCase):
 HARNESS = r"""
 const vm = require('vm'), fs = require('fs');
 const [script, given] = process.argv.slice(1);
-const {answers, steps, hash} = JSON.parse(given);
+const {answers, steps, hash, opened} = JSON.parse(given);
 class Text { constructor(text) { this.text = String(text); } get textContent() { return this.text; } }
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.hidden = false; this.value = ''; }
@@ -183,6 +186,7 @@ const context = {
   document: {documentElement: root, createElement: (t) => new Node(t), createElementNS: (n, t) => new Node(t),
     getElementById: (id) => fixed[id] || find((n) => n.id === id), querySelector: () => ({content: 'csrf-1'}), addEventListener() {}},
   window: {scrollTo() {}}, location, history, Date: {now: () => now}, AbortSignal: {timeout: () => null}, URLSearchParams,
+  performance: {getEntriesByType: () => [{type: opened}]},
   addEventListener: (kind, fn) => { heard[kind] = fn; }, setInterval: (fn) => { ticker = fn; },
   fetch: async (url, options) => {
     const method = url.split('api.computer_')[1].split('?')[0];
@@ -193,7 +197,7 @@ const context = {
     if (answer === 'never') return new Promise(() => {});
     if (answer.late) { const at = now + answer.late * 1000; while (now < at) await new Promise(setImmediate); answer = answer.then; }
     return {ok: !answer.code, json: async () => (answer.code ? {code: answer.code,
-      _server_messages: JSON.stringify([JSON.stringify({message: answer.says})])} : {message: answer})};
+      _server_messages: answer.says && JSON.stringify([JSON.stringify({message: answer.says})])} : {message: answer})};
   }};
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
 (async () => {
@@ -243,10 +247,11 @@ SHOWN = TYPED + [('send',)]
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class TheScript(unittest.TestCase):
-    def run_page(self, steps, listed=(LISTED,), hash='', **answers):
+    def run_page(self, steps, listed=(LISTED,), hash='', opened='navigate', **answers):
         answers = {'list': list(listed), 'change_start': [STARTED], 'change_status': [state('waiting')],
                    'change_cancel': [state('cancelled', 'cancelled')], **answers}
-        done = subprocess.run(['node', '-e', HARNESS, str(SCRIPT), json.dumps({'answers': answers, 'steps': steps, 'hash': hash})],
+        done = subprocess.run(['node', '-e', HARNESS, str(SCRIPT), json.dumps({
+            'answers': answers, 'steps': steps, 'hash': hash, 'opened': opened})],
                               capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[:1500])
         out = json.loads(done.stdout)
@@ -387,7 +392,28 @@ class TheScript(unittest.TestCase):
         for code, says in (('setting_invalid', 'The minutes must lie between 1 and 60.'), ('owner_only', NOT_HERE)):
             seen = self.last(SHOWN, change_start=[{'code': code, 'says': says}])
             self.assertEqual((seen['say'], seen['buttons']), (says, ['Show the code', 'Back']))
-        self.assertIn('try again later', self.last(SHOWN, change_start=['down'])['say'].lower())
+        lost = self.last(SHOWN, change_start=['down'])
+        self.assertEqual((lost['say'], lost['buttons']), (NO_ANSWER, ['Show the code', 'Back']))
+
+    def test_nothing_was_changed_is_said_only_where_it_is_true(self):
+        """Reading and starting save nothing. After a code was shown the phone may have saved the change, whatever answer is
+        lost then; the server's word that it ended otherwise, or a list read after its time, makes it true again."""
+        end = SHOWN + [('wait', 5)]
+        again = lambda name: [('press', name)]  # noqa: E731
+        for steps, listed, more, says in (
+                ([('wait', 1)], ['down'], {}, NO_ANSWER),
+                ([('wait', 1)], ['down'], {'opened': 'reload'}, MAY_BE_SAVED),
+                ([('tab', 'people'), ('send',)], [LISTED, PEOPLE, 'down'], {}, NO_ANSWER),
+                (end, [LISTED], {'change_status': [{'code': 'limit_reached'}]}, MAY_BE_SAVED),
+                (end + again('Read again'), [LISTED, 'down'], {'change_status': [{'code': 'limit_reached', 'says': 'Wait.'}]},
+                 MAY_BE_SAVED),
+                (end + again('Back'), [LISTED, 'down'], {'change_status': [state('done', 'saved')]}, MAY_BE_SAVED),
+                (end + again('Back') + TYPED + [('send',)], [LISTED], {
+                    'change_status': [state('done', 'saved')], 'change_start': [STARTED, 'down']}, NO_ANSWER),
+                (end + again('Back'), [LISTED, 'down'], {'change_status': [state('cancelled', 'not_me')]}, NO_ANSWER),
+                (end + again('Show a new code'), [LISTED], {
+                    'change_status': [state('expired')], 'change_start': [STARTED, 'down']}, NO_ANSWER)):
+            self.assertEqual(self.last(steps, listed=listed, **more)['say'], says, (steps[-1], more))
 
     def test_two_presses_start_one_change(self):
         self.run_page(TYPED + [('send',), ('send',)], change_start=['never'])

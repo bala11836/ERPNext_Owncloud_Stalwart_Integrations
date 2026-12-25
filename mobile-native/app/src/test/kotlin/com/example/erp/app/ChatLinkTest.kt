@@ -818,6 +818,7 @@ class ChatLinkTest {
         val chat = roundLink(Round(address = ""))
         signsIn(chat, walk())
         assertEquals(ChatSignInFailure.NOT_OPENED.sentence, chat.signInNote)
+        assertEquals("the library was asked", 1, begun.get())
         assertTrue(walked.isEmpty())
         nothingLeft()
     }
@@ -1002,6 +1003,7 @@ class ChatLinkTest {
         val locked = roundLink(Round())
         signsIn(locked, walk())
         assertEquals("locked: not begun", 0, begun.get())
+        assertEquals(ChatSignInFailure.NOT_OPENED.sentence, locked.signInNote)
         assertTrue("locked: nothing deleted", storeFile.exists())
         unlock()
         var there = true

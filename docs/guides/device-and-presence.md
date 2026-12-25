@@ -285,8 +285,8 @@ phone key and checks in. (3) At least two enabled admins, so neither is the last
 **Workflow.** An admin at their own signed-in computer reads the admin lists there and may **start** the change of one
 setting: the new value and a reason. The computer then shows a QR code. The admin scans it with the app on their key
 phone, sees the setting, "now" and "after", the reason and where it was started, and confirms with the fingerprint or
-taps "Not me". Only then is the setting saved. This page describes the server part; the computer's page and the
-phone's screens are later pull requests of P364; until then there is no screen for it.
+taps "Not me". Only then is the setting saved. The server part and the computer's page are built; the
+phone's screens are a later pull request of P364, and until then nothing can be saved from the computer's page.
 
 **Logic.**
 - **These calls save no setting from the computer.** The Desk's own settings pages are another way: an admin's computer
@@ -317,6 +317,17 @@ phone's screens are later pull requests of P364; until then there is no screen f
   the new value set on each site. A tick box is different: one added to a page that was saved before has no stored
   value until the next save, Frappe reads it as off, and that save stores off, whatever its default is. A new tick box
   that should be on needs a patch too.
+- **The computer's page** (`/admin-computer`) reads the settings and the people and starts one change at a time. It asks
+  for the state every 4 seconds until the server says how the change ended, also after a lost connection. When the
+  setting holds another value than the page had read, it takes the change back at once and says so. Its values leave the
+  screen after 5 minutes without use (fixed in the page; it protects against somebody looking, not against somebody
+  using the open sign-in). It keeps nothing in the browser's storage, writes what the server sends as text, shows the QR
+  code as a picture, and may be framed only by the ERP itself. Anybody but the admin gets one sentence and no data. There
+  is no menu entry yet: open the address.
+- **"No answer. Nothing was changed. Try again."** stands where a list could not be read or a change could not be started:
+  neither saves anything, and the code of a start whose answer was lost was never seen. After a code was shown the page says
+  instead "The company system could not answer just now. Try again later.", because the phone may have saved the change.
+  With JavaScript switched off the page says so.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
   everyone, the owner included; the owner changes them on the key phone.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in
@@ -335,8 +346,9 @@ phone's screens are later pull requests of P364; until then there is no screen f
 computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`
 (`computer_list`, `computer_change_start`, `computer_change_status`, `computer_change_cancel`; for the phone
 `computer_change`, `computer_change_stop` and `admin_setting_set`), the settings `computer_change_minutes` and
-`computer_change_keep_days` in `custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
-Tests: `tests/test_computer_changes.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
+`computer_change_keep_days` in `custom_hr/app_settings.py`; the page: `www/admin-computer.html`, `www/admin_computer.py`,
+`public/custom_hr/admin-computer.js` and `.css`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+Tests: `tests/test_computer_changes.py`, `tests/test_admin_computer_page.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
 
 **Setup checklist.** (1) The owner checks `computer_change_minutes` (Phone App Settings; 5, 2 to 10). (2)
 `decision_signature` is on: without signatures no change can be started on the computer or confirmed; the lists can

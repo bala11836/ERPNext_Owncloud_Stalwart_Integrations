@@ -18,6 +18,8 @@ a photo and location inside the site’s fence. The module also provides HR func
 - `erpnext_drive_integrations/custom_hr/**` (code, DocTypes, the desk page `field-attendance`, the rename patch)
 - `erpnext_drive_integrations/public/custom_hr/**` (the field team web page's script and style)
 - `erpnext_drive_integrations/www/field_team.*` (the web page at `/field-team`)
+- `erpnext_drive_integrations/www/admin-computer.html` and `admin_computer.py`, `public/custom_hr/admin-computer.*` (the
+  admin's page on a computer at `/admin-computer`, P364)
 - `tests/test_custom_hr.py`
 
 Open the field team web page at `/field-team` or the Desk page at `field-attendance`.

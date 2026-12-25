@@ -208,9 +208,19 @@ class SignupDesk internal constructor(
     var words by mutableStateOf<String?>(null)
         private set
 
-    /** Something is on its way: its words ("Sending…"); the buttons wait. */
-    var busy by mutableStateOf<String?>(null)
-        private set
+    private var busyNow by mutableStateOf<String?>(null)
+
+    /**
+     * Something is on its way: its words ("Sending…"); the buttons wait. Every end of a wait and every new one comes through
+     * here, so the second line of a long wait ([longWait]) never stands under the next one.
+     */
+    var busy: String?
+        get() = busyNow
+        private set(value) {
+            busyNow = value
+            longWait = false
+            longWaits.removeCallbacksAndMessages(null)
+        }
 
     /** P395: the app has waited [LONG_WAIT_MS] for an answer about the key it sent, and goes on by itself. */
     private var longWait by mutableStateOf(false)
@@ -809,10 +819,8 @@ class SignupDesk internal constructor(
         // P395: it reads again by itself only while it is the session in use and no wipe began.
         val at = wipes
         session.go = { flow === session && at == wipes && !Account.wipeDue(app) }
-        // The wait starts here: the line comes after its first minute, never for a step without a key on its way.
-        longWait = false
-        longWaits.removeCallbacksAndMessages(null)
-        longWaits.postDelayed({ longWait = flow === session && busy == WORKING && session.keySent }, LONG_WAIT_MS)
+        // The wait started with [busy]: the line comes after its first minute, never for a step without a key on its way.
+        longWaits.postDelayed({ longWait = flow === session && session.keySent }, LONG_WAIT_MS)
         later {
             val next = work(session)
             main { if (flow === session) handle(next, keys) else KeyFlow.note("answer-dropped") }

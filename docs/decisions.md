@@ -10,8 +10,9 @@ discussion that led to a decision is not repeated here.
   with a security review of its own; the MD, 25 December 2026 (#225, 8062444766: "sign-up repair yes").
 - **Why:** on 24 December an invitation was started twice on a phone. The second start deleted the phone's unconfirmed key,
   although the sign-in service had accepted it and only its answer was lost. The person could not go on without an admin.
-- **1. A new start keeps an unconfirmed key.** It is deleted only when the service asks for a new one (just before that one is
-  made), or says that it does not hold this one: at the sign-in it names other keys, or refuses this key by its own code.
+- **1. A new start keeps an unconfirmed key.** The app deletes it when the service asks for a new one (just before that one is
+  made), or says that it does not hold this one: at the sign-in it names other keys, or refuses this key by its own code. The
+  person's own "Request access", "I had the app before", "Ask again" and "Start again" delete it too, as before.
   This replaces the owner's earlier rule (b1b67a5) that a new start deletes the unfinished key.
   The test that held the old rule, `aNewInvitationDeletesTheKeyOfTheUnfinishedAttempt`, is changed openly: it is now
   `aNewInvitationDeletesTheOldKeyWhenTheServiceAsksForANewOne`, and `p395_aSecondStartKeepsTheKeyTheServiceMayHold` holds the new one.
@@ -34,8 +35,8 @@ discussion that led to a decision is not repeated here.
   already. Nothing more to do." A server without that change answers as before, and the app says what it said before.
 - **Not changed:** the key stays in the phone's chip behind the fingerprint; one key at a time; the wipe of an earlier person's
   data (a key is never offered while the phone holds another person's data; otherwise the page names its account, and only a
-  tap and a fingerprint use it); an unconfirmed key signs no document; a refused key is deleted at once; "Ask again" and "Request access" give up a key
-  nobody confirmed ("Start again" on an open request asks `status` first).
+  tap and a fingerprint use it); an unconfirmed key signs no document; a refused key is deleted at once; "Ask again", "Request access" and "I had the
+  app before" give up a key nobody confirmed ("Start again" on an open request asks `status` first).
 - **Left out:** the offer after the service's other refusal of an invitation (`APP_KEY_INVITATION_REFUSED`): the agreed text
   names "Invalid invite" only. The key is kept there too.
 - **Where:** `mobile-native` `SignUp.kt` (`start`, `make`, `stopped`, `tryKey`), `KeyFlow.kt` (`readAgain`), `HttpTransport.kt`

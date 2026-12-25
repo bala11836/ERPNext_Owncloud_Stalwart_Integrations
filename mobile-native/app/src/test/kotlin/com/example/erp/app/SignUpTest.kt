@@ -1255,6 +1255,36 @@ class SignUpTest {
         assertNull(desk.busyWords)
     }
 
+    /** However a long wait ended, the next wait of another kind is said by its own words only. */
+    @Test
+    fun p395_theSecondLineNeverStandsUnderTheNextWait() {
+        for (end in listOf("refused", "the key lost")) {
+            var hold = false
+            desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid",
+                main = { it() }, worker = { if (hold) jobs += it else it() }, rest = { atPause() })
+            sentKey = null
+            var long: String? = null
+            atPause = {
+                later(61)
+                long = desk.busyWords
+                if (end == "the key lost") desk.keyLost()
+            }
+            enrolRefusal = "APP_KEY_REFUSED"
+            var lose = true
+            sso.route = { request -> signInService(request).let { if (request.path == flowPath && request.method == "POST" && lose) NO_ANSWER.also { lose = false } else it } }
+            approve()
+            assertEquals(end, SignupDesk.WORKING + "\n" + SignupDesk.STILL_TRYING, long)
+            assertFalse(end, desk.enrolling)
+            assertNull(end, desk.busyWords)
+            hold = true
+            desk.send(form, keys, size = 640 to 480)
+            assertEquals(end, SignupDesk.SENDING, desk.busyWords)
+            later(61)
+            assertEquals(end, SignupDesk.SENDING, desk.busyWords)
+            jobs.clear()
+        }
+    }
+
     /** The line speaks of a key on its way: a long wait of the sign-in, or before a key was made, does not say it. */
     @Test
     fun p395_aLongWaitWithoutAKeyOnItsWayHasNoSecondLine() {

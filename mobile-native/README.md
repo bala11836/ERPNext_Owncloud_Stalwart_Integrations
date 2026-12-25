@@ -1466,7 +1466,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   attestation again in the prompt step, then `xak-flow-redirect`: the key is confirmed. `APP_KEY_REFUSED` deletes
   the key; every refusal has its sentence. **A lost answer or a second start (P395, FL20, SU18, SU19):** after the key was
   sent, a step without an answer is read again by the app itself (a GET, three times), and nothing is sent twice by
-  itself. A new start keeps a key nobody confirmed until the service asks for a new one or says it does not hold it. After
+  itself. A new start keeps a key nobody confirmed until the service asks for a new one or says it does not hold it, or the
+  person asks for access again ("Request access", "I had the app before", "Ask again", "Start again"). After
   "Invalid invite" the page names that key's account and offers "Sign in with fingerprint" with it (`SignupDesk.tryKey`):
   only the person's tap and fingerprint start it. **The app's own sign-in (3a):** PKCE S256 as before, each redirect taken
   by the app itself on the ERP or the sign-in host only, the flow API at `/if/flow/<slug>/` (identification with the

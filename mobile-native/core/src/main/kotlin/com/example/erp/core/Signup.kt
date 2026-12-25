@@ -55,7 +55,8 @@ import java.util.Base64
  * |      |                                                           | again                                                           |
  * | SU18 | a new start (a link opened again, a second approval) while| the key stays: the service may hold it. It is deleted when the  |
  * |      | the phone holds a key nobody confirmed (P395)             | service asks for a new one, names other keys at the sign-in, or |
- * |      |                                                           | refuses it; "Ask again" after a refused or expired request too  |
+ * |      |                                                           | refuses it; the person's own "Request access", "I had the app   |
+ * |      |                                                           | before", "Ask again" and "Start again" delete it too            |
  * | SU19 | "Invalid invite" while the phone holds such a key (P395)  | `status` for an own request; the sign-in with that key is       |
  * |      |                                                           | offered by its account's name: the person's tap, then the       |
  * |      |                                                           | fingerprint, never by itself; not over another person's data    |

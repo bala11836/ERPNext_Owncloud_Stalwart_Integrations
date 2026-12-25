@@ -1,8 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 
 /*
  * Spread and slow-down of the automatic tries (b56): when signal returns at a site, about 200 phones must not all ask
@@ -32,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 
 /** S1 to S5: spreads the app's own waits. [random] gives numbers in [0, 1); null: no spread (S5). */
-class Spread(private val random: (() -> Double)? = SecureRandom()::nextDouble) {
+class Spread(private val random: (() -> Double)? = secureDoubles()) {
     /** S1, S2, S5: an automatic wait of [ms], spread between [low] and [high] times (b133's gate: 0.8 to 1.2). */
     fun wait(ms: Long, low: Double = LOW, high: Double = HIGH): Long {
         val next = random ?: return ms

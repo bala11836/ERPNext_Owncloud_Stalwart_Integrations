@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /**
  * P336, step 1 (owner and MD, 22 Dec 2026): how fast the app works, as rows of **times, sizes, counts and fixed code
  * words only**. One row per server call ([CallTimes]) and one per wait of the offline send queue ([wait]). A word that is
@@ -104,7 +106,7 @@ object SpeedRecord {
  */
 class CallTimes(
     name: String, requestId: String?, val startedIn: Int,
-    private val at: Long = System.currentTimeMillis(), private val nano: () -> Long = System::nanoTime,
+    private val at: Long = wallMs(), private val nano: () -> Long = ::steadyNanos,
 ) {
     private val call = SpeedRecord.call(name)
     private val id = SpeedRecord.id(requestId)

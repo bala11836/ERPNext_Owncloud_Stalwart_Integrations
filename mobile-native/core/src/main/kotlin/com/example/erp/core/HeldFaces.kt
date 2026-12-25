@@ -1,12 +1,6 @@
 package com.example.erp.core
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import com.example.erp.core.platform.*
 
 /*
  * The faces this phone holds ([FaceSet], P19) as the bytes that are sealed on the phone (cleanup 2.65 c, h): the face
@@ -36,7 +30,7 @@ object HeldFaces {
         val templates = set.workers.values.sumOf { it.registration.size + it.adaptive.size }
         val out = ByteArrayOutputStream(templates * FacePhone.TEMPLATE_BYTES + set.workers.size * 64 + set.standing.size * 160 + 256)
         val data = DataOutputStream(out)
-        val one = ByteBuffer.allocate(FacePhone.TEMPLATE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        val one = ByteArray(FacePhone.TEMPLATE_BYTES)
         data.word(FORMAT)
         data.writeLong(set.version)
         data.word(set.modelId)
@@ -48,9 +42,8 @@ object HeldFaces {
             data.writeInt(w.adaptive.size)
             for (t in w.registration + w.adaptive) {
                 require(t.size == FLOATS) { "a template is $FLOATS numbers" }
-                one.clear()
-                one.asFloatBuffer().put(t)
-                data.write(one.array())
+                putLittleEndian(t, one)
+                data.write(one)
             }
         }
         data.writeInt(set.standing.size)
@@ -81,8 +74,7 @@ object HeldFaces {
         val raw = ByteArray(FacePhone.TEMPLATE_BYTES)
         fun template(): FloatArray {
             data.readFully(raw)
-            val t = FloatArray(FLOATS)
-            ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(t)
+            val t = littleEndianFloats(raw)
             if (!t.all { it.isFinite() }) throw IOException("a number that is not finite")
             return t
         }

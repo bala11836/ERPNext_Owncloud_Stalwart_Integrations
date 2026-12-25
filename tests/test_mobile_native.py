@@ -2861,7 +2861,9 @@ class MobileNativeTests(unittest.TestCase):
         # b56: the app's own waits are spread (SecureRandom), a tap never; a 429 or 503 with Retry-After holds that call
         # (read in HttpTransport after the answer, never sent while held); a "slow down" never drops unsent work.
         spread = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Spread.kt').read_text(encoding='utf-8')
-        self.assertIn('SecureRandom()::nextDouble', spread)
+        self.assertIn('class Spread(private val random: (() -> Double)? = secureDoubles()) {', spread)
+        threads = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/platform/Threads.kt').read_text(encoding='utf-8')
+        self.assertIn('fun secureDoubles(): () -> Double = SecureRandom()::nextDouble\n', threads)
         self.assertIn('const val CAP_MS = 30 * 60_000L', spread)
         self.assertIn('const val MIN_MS = 1_000L', spread)
         self.assertIn('if (status != 429 && status != 503) return', spread)

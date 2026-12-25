@@ -1,7 +1,6 @@
 package com.example.erp.core
 
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
+import com.example.erp.core.platform.*
 
 /*
  * The four lanes and the busy hold (b58; peak design of 8 Dec, sections 2, 2-new and 2a): one app with attendance,
@@ -35,7 +34,7 @@ import java.util.concurrent.Semaphore
  * | L11 | a background read of several calls with its own answer      | the same cap and hold as L3 and L4 ([slot]); never     |
  * |     | (Mail's repeat every minute, b80)                           | handed out again (no L5)                               |
  */
-class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { steadyNanos() / 1_000_000 }) {
     private val reads = Semaphore(READS, true)
     private val big = Semaphore(1, true)
 
@@ -96,7 +95,7 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
      * ponytail: the pause ends after [PAUSE_MAX_MS] whatever [marks] says, so a stuck run never stops the face files for
      * good.
      */
-    fun <T> big(marks: () -> Boolean, pause: (Long) -> Unit = { Thread.sleep(it) }, send: () -> T): T {
+    fun <T> big(marks: () -> Boolean, pause: (Long) -> Unit = ::sleepMs, send: () -> T): T {
         big.acquireUninterruptibly()
         try {
             val from = clock()

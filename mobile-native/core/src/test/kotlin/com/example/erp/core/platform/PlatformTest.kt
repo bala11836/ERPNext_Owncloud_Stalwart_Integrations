@@ -140,4 +140,17 @@ class PlatformTest {
             java.util.Locale.setDefault(before)
         }
     }
+
+    @Test
+    fun numbersAreKeptAsTheSameBytes() {
+        val floats = floatArrayOf(1f, -0f, Float.MIN_VALUE, 0.1f)
+        val bytes = ByteArray(16)
+        putLittleEndian(floats, bytes)
+        assertEquals(listOf(0, 0, 0x80, 0x3f, 0, 0, 0, 0x80, 1, 0, 0, 0, 0xcd, 0xcc, 0xcc, 0x3d), bytes.map { it.toInt() and 0xff })
+        assertEquals(floats.map { it.toRawBits() }, littleEndianFloats(bytes).map { it.toRawBits() })
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use { it.writeInt(258); it.writeLong(-2); it.writeBoolean(true); it.writeUTF("a\u0915") }
+        assertEquals(listOf(0, 0, 1, 2, 255, 255, 255, 255, 255, 255, 255, 254, 1, 0, 4, 97, 0xe0, 0xa4, 0x95), out.toByteArray().map { it.toInt() and 0xff })
+        assertThrows(IOException::class.java) { DataInputStream(ByteArrayInputStream(ByteArray(3))).readInt() }
+    }
 }

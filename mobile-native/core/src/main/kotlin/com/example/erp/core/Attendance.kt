@@ -228,7 +228,7 @@ enum class Cue(val server: String, val say: String) {
         fun of(word: String?): Cue? = entries.firstOrNull { it.server == word }
 
         /** O33: offline, the app's own step. [random]: the phone's secure source. */
-        fun random(random: java.util.Random): Cue = entries[random.nextInt(entries.size)]
+        fun random(random: RandomSource): Cue = entries[random.nextInt(entries.size)]
     }
 }
 

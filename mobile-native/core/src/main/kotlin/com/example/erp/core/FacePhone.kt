@@ -440,7 +440,7 @@ object FacePhone {
         mac.init(SecretKeySpec(if (salt.isEmpty()) ByteArray(32) else salt, "HmacSHA256"))
         val prk = mac.doFinal(secret)
         mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         var t = ByteArray(0)
         var i = 1
         while (out.size() < length) {
@@ -480,9 +480,7 @@ object FacePhone {
     /** P14: one template: Base64 of 512 little-endian float32 numbers, every one finite. */
     fun template(value: Any?): FloatArray? {
         val raw = (value as? String)?.let(::bytes)?.takeIf { it.size == TEMPLATE_BYTES } ?: return null
-        val floats = FloatArray(TEMPLATE_BYTES / 4)
-        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
-        return floats.takeIf { f -> f.all { it.isFinite() } }
+        return littleEndianFloats(raw).takeIf { f -> f.all { it.isFinite() } }
     }
 
     private fun templates(value: Any?): List<FloatArray>? = (value as? List<*>)?.map { template(it) ?: return null }

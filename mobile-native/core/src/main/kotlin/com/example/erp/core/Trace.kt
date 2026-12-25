@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /**
  * The data-flow tracker. Every action (a check-in, an approval) gets one tracking number at the first tap; each
  * point its data passes writes one mark against that number. A red mark names where it went wrong.
@@ -54,7 +56,7 @@ data class Trace(val id: String, val action: String, val startedAt: Long, val ma
  * Keeps the last [limit] traces. In Phase 0 they live in memory; they move into the encrypted store with it.
  * Safe to call from any thread.
  */
-class Tracer(private val limit: Int = 200, private val clock: () -> Long = System::currentTimeMillis) {
+class Tracer(private val limit: Int = 200, private val clock: () -> Long = ::wallMs) {
     private val traces = LinkedHashMap<String, Trace>()
 
     init {

@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /**
  * P349: the signed-in person's own registered face on their own phone, for an instant hint during their own check-in
  * only ("Looks like you", or nothing). The server's match stays the final and only decision (K6, D3): the hint never
@@ -149,8 +151,8 @@ object OwnFace {
     // ---------- OF15: the kept bytes (sealed by the app) ----------
 
     fun encode(d: Data): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        java.io.DataOutputStream(out).use { o ->
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use { o ->
             o.writeInt(1)
             for (s in listOf(d.user, d.employee, d.version, d.modelId)) o.writeUTF(s)
             o.writeDouble(d.matchLine)
@@ -162,7 +164,7 @@ object OwnFace {
     }
 
     fun decode(bytes: ByteArray): Data? = try {
-        java.io.DataInputStream(bytes.inputStream()).use { i ->
+        DataInputStream(ByteArrayInputStream(bytes)).use { i ->
             if (i.readInt() != 1) return null
             val user = i.readUTF(); val employee = i.readUTF(); val version = i.readUTF(); val model = i.readUTF()
             val line = i.readDouble(); val days = i.readInt()
@@ -171,7 +173,7 @@ object OwnFace {
             if (i.read() != -1) return null
             Data(user, employee, version, model, templates, line, days)
         }
-    } catch (e: java.io.IOException) {
+    } catch (e: IOException) {
         null
     }
 }

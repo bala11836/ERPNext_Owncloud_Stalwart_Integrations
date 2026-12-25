@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 
 /*
  * Site zones on the phone (P215, our server PR S8, API.md "Site zones"; b86). A site may have several zones, each a
@@ -150,7 +149,7 @@ object Zones {
     /** The server's limits (API.md; site_zones.py). */
     const val LABEL_MAX = 60
     const val QUERY_MIN = 2
-    val KM_MIN = BigDecimal.ONE
+    val KM_MIN = DECIMAL_ONE
     val KM_MAX = BigDecimal(200)
 
     const val NOT_KNOWN = "Not known"
@@ -175,8 +174,8 @@ object Zones {
         }
         fun number(key: String): BigDecimal? = when (val v = row[key]) {
             null -> null
-            is Number -> v.toString().toBigDecimalOrNull().also { if (it == null) bad = true }
-            is String -> v.trim().takeIf { it.isNotEmpty() }?.let { s -> s.toBigDecimalOrNull().also { if (it == null) bad = true } }
+            is Number -> v.toString().decimalOrNull().also { if (it == null) bad = true }
+            is String -> v.trim().takeIf { it.isNotEmpty() }?.let { s -> s.decimalOrNull().also { if (it == null) bad = true } }
             else -> null.also { bad = true }
         }
         fun time(key: String): LocalDateTime? = text(key)?.let { Attendance.time(it) ?: null.also { bad = true } }
@@ -210,8 +209,8 @@ object Zones {
             if (row.bad) return null
             zone
         } ?: return null
-        val km = fields["zone_max_distance_km"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return null }
-        val max = fields["max_zones"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull()?.toInt() ?: return null }
+        val km = fields["zone_max_distance_km"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.decimalOrNull() ?: return null }
+        val max = fields["max_zones"]?.trim()?.takeIf { it.isNotEmpty() }?.let { it.decimalOrNull()?.toInt() ?: return null }
         val decide = flag(fields["may_decide"]) ?: return null
         return SiteZones(site, rows, ZoneSettings(ZoneApprover.of(fields["zone_approver"]), OutsideRule.of(fields["outside_zones"]), km), decide, max, (main as? List<*>).orEmpty().isNotEmpty(), flag(fields["approve_signed"]) == true)
     }
@@ -227,7 +226,7 @@ object Zones {
         zone.decidedBy?.let { who -> "Decided by $who" + zone.decidedOn?.let { ", ${Format.dateTime(it, now)}" }.orEmpty() },
     ).joinToString("\n")
 
-    private fun whole(value: BigDecimal): String = value.setScale(0, java.math.RoundingMode.HALF_UP).toPlainString()
+    private fun whole(value: BigDecimal): String = value.setScale(0, RoundingMode.HALF_UP).toPlainString()
 
     /** Z3: the steps the server lets this person take on [zone]; never for a state this app does not know. */
     fun steps(zone: Zone, mayDecide: Boolean): List<ZoneStep> = when {
@@ -252,7 +251,7 @@ object Zones {
     fun km(value: BigDecimal): String = value.stripTrailingZeros().toPlainString() + " km"
 
     /** Z5: the km typed, or null when it is no number from 1 to 200 (a point for decimals, no thousands mark). */
-    fun kmTyped(text: String): BigDecimal? = text.trim().takeIf { Regex("[0-9]{1,3}(\\.[0-9]{1,2})?").matches(it) }?.toBigDecimal()?.takeIf { it in KM_MIN..KM_MAX }
+    fun kmTyped(text: String): BigDecimal? = text.trim().takeIf { Regex("[0-9]{1,3}(\\.[0-9]{1,2})?").matches(it) }?.let(::BigDecimal)?.takeIf { it in KM_MIN..KM_MAX }
 
     const val KM_PROBLEM = "Type a distance from 1 to 200 km."
 
@@ -282,7 +281,7 @@ object Zones {
     fun label(text: String): String = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun coordinate(text: String, limit: Int): BigDecimal? =
-        text.trim().takeIf { Regex("-?[0-9]{1,3}(\\.[0-9]{1,8})?").matches(it) }?.toBigDecimal()?.takeIf { it.abs() <= BigDecimal(limit) }
+        text.trim().takeIf { Regex("-?[0-9]{1,3}(\\.[0-9]{1,8})?").matches(it) }?.let(::BigDecimal)?.takeIf { it.abs() <= BigDecimal(limit) }
 
     /** Z13: the words beside a reason box (approve, decline, stop using, settings). */
     const val REASON_LABEL = "Why? (at least 5 letters)"
@@ -322,7 +321,7 @@ object Zones {
     }
 
     /** Z6: the phone's place as the circle's centre (6 decimals, about 10 cm). */
-    fun typed(value: Double): String = BigDecimal(value.toString()).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    fun typed(value: Double): String = BigDecimal(value.toString()).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
     fun circleQuestion(siteLabel: String, args: Map<String, String?>): String = "Add the circle zone \"${args["label"]}\" at $siteLabel, ${args["radius_m"]} m around ${args["latitude"]}, ${args["longitude"]}"
 

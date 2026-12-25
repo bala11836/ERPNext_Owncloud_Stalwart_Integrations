@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 import java.util.Locale
 
 /*
@@ -157,7 +156,7 @@ object MyHr {
     /** "1 day", "1.5 days", "0.5 days". */
     fun days(count: BigDecimal): String {
         val plain = count.stripTrailingZeros().toPlainString()
-        return if (count.compareTo(BigDecimal.ONE) == 0) "1 day" else "$plain days"
+        return if (count.compareTo(DECIMAL_ONE) == 0) "1 day" else "$plain days"
     }
 
     fun month(day: LocalDate): String = MONTH.format(day)
@@ -172,14 +171,14 @@ object MyHr {
      * kind counts them), half a day less for a half day that is not a holiday. The server counts again.
      */
     fun count(form: LeaveForm, type: LeaveType?, holidays: Set<LocalDate>): BigDecimal {
-        val from = form.from ?: return BigDecimal.ZERO
-        val to = form.to ?: return BigDecimal.ZERO
-        if (to.isBefore(from)) return BigDecimal.ZERO
+        val from = form.from ?: return DECIMAL_ZERO
+        val to = form.to ?: return DECIMAL_ZERO
+        if (to.isBefore(from)) return DECIMAL_ZERO
         val counts = type?.includeHolidays == true
         val whole = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.count { counts || it !in holidays }
         val half = halfDayOf(form)
         val less = form.halfDay && half != null && (counts || half !in holidays) && whole > 0
-        return BigDecimal(whole).let { if (less) it - HALF else it }
+        return BigDecimal(whole).let { if (less) it.subtract(HALF) else it }
     }
 
     private fun overlaps(a: LeaveRequest, from: LocalDate, to: LocalDate) = !a.to.isBefore(from) && !a.from.isAfter(to)

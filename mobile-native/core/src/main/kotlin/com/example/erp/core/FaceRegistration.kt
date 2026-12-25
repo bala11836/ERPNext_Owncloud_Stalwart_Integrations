@@ -139,7 +139,7 @@ object FaceRegistration {
     const val ID_TICK = "I checked the original ID document."
 
     private fun quote(text: String) = Attendance.json(mapOf("x" to text)).removePrefix("{\"x\":").removeSuffix("}")
-    private fun number(v: Double) = java.math.BigDecimal.valueOf(v).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString()
+    private fun number(v: Double) = decimalOf(v).setScale(1, RoundingMode.HALF_UP).toPlainString()
 
     /**
      * R1, R10: `face_enrol`'s arguments, or null when they may not be sent: fewer than [FEWEST_SHOTS] frames, a frame
@@ -406,7 +406,7 @@ object NewFaces {
     /** N4: the closest score in words; null when the value is damaged. */
     fun scoreWords(score: Any?): String? = when (score) {
         null -> "No other face to compare"
-        is Number, is String -> score.toString().toBigDecimalOrNull()?.let { "Closest other face: " + it.setScale(4, java.math.RoundingMode.HALF_UP).toPlainString() }
+        is Number, is String -> score.toString().decimalOrNull()?.let { "Closest other face: " + it.setScale(4, RoundingMode.HALF_UP).toPlainString() }
         else -> null
     }
 

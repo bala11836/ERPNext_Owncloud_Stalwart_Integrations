@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.math.BigDecimal
+import com.example.erp.core.platform.*
 
 /**
  * R11, R13, R15 (P-B1, MD 13 Dec: everything in the app): the whole document behind one approval, read before

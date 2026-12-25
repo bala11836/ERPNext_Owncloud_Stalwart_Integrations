@@ -98,8 +98,8 @@ object FaceAddon {
         is Int -> value.toLong()
         is Long -> value
         is Short -> value.toLong()
-        is Double -> value.takeIf { it.isFinite() && it == Math.floor(it) && kotlin.math.abs(it) < 9.0e15 }?.toLong()
-        is Float -> value.toDouble().takeIf { it.isFinite() && it == Math.floor(it) && kotlin.math.abs(it) < 1.6e7 }?.toLong()
+        is Double -> value.takeIf { it.isFinite() && it == kotlin.math.floor(it) && kotlin.math.abs(it) < 9.0e15 }?.toLong()
+        is Float -> value.toDouble().takeIf { it.isFinite() && it == kotlin.math.floor(it) && kotlin.math.abs(it) < 1.6e7 }?.toLong()
         else -> null
     }
 

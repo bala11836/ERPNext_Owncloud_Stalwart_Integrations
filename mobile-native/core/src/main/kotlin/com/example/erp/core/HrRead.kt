@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 
 /*
  * My HR against the real server, the reading part (asking for and cancelling leave, R1 and P145 of 13 December 2026,
@@ -196,7 +195,7 @@ object HrRead {
 
     /** P1: the Salary Slip rows, only [me]'s and only submitted ones (P144: anything else makes the list unreadable), newest first. */
     fun slips(value: Any?, me: String): List<Slip>? = rows(value)?.map {
-        if (it.text("employee") != me || (it["docstatus"] as? Number)?.let(::decimal)?.compareTo(BigDecimal.ONE) != 0) return null
+        if (it.text("employee") != me || (it["docstatus"] as? Number)?.let(::decimal)?.compareTo(DECIMAL_ONE) != 0) return null
         val (fine, currency) = it.optional("currency")
         if (!fine) return null
         Slip(

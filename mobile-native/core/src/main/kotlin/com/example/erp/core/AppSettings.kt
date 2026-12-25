@@ -164,7 +164,7 @@ class Whole(key: String, register: String, title: String, default: Int, val min:
             is Int, is Long, is Short, is Byte -> (raw as Number).toLong()
             is Double, is Float -> {
                 val d = (raw as Number).toDouble()
-                if (!d.isFinite() || d != Math.floor(d) || Math.abs(d) > 1e9) return null
+                if (!d.isFinite() || d != kotlin.math.floor(d) || kotlin.math.abs(d) > 1e9) return null
                 d.toLong()
             }
             else -> null

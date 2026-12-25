@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 
 /**
  * Read-back: after a save, the app reads the record again and compares it field by field with what it sent.

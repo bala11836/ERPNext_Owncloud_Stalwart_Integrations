@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 
 /*
  * Lists of documents in the app (R20, R29 of the web-only gaps plan; MD, 13 December 2026: everything in the app, no
@@ -115,7 +114,7 @@ object DocLists {
             val cancelled = state == 2
             ListRow(
                 row.text("name") ?: return@DocList null, Inbox.short(kind),
-                listOfNotNull(span(from, to), days?.let { "${it.stripTrailingZeros().toPlainString()} ${if (it.compareTo(BigDecimal.ONE) == 0) "day" else "days"}" }, if (cancelled) "Cancelled" else (status as String?)?.let(Inbox::short)).joinToString(" · "),
+                listOfNotNull(span(from, to), days?.let { "${it.stripTrailingZeros().toPlainString()} ${if (it.compareTo(DECIMAL_ONE) == 0) "day" else "days"}" }, if (cancelled) "Cancelled" else (status as String?)?.let(Inbox::short)).joinToString(" · "),
                 facts(row, state, status as String?),
             )
         },

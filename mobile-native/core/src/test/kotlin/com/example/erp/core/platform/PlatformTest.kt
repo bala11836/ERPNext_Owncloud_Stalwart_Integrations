@@ -62,4 +62,30 @@ class PlatformTest {
         assertEquals(2, daysBetween(dateOf(2028, 2, 28), dateOf(2028, 3, 1)))
         assertEquals(-366, daysBetween(dateOf(2029, 1, 1), dateOf(2028, 1, 1)))
     }
+
+    @Test
+    fun aDecimalIsReadWrittenAndRoundedDigitForDigit() {
+        for ((text, shown) in listOf("12.50" to "12.50", "1e3" to "1000", "-0.00" to "0.00", "+7" to "7", ".5" to "0.5", "99999999999999999999999999999999999999999.99" to "99999999999999999999999999999999999999999.99")) {
+            assertEquals(text, shown, text.decimalOrNull()!!.toPlainString())
+        }
+        for (bad in listOf("", " 1", "1 ", "1,000", "12.5.0", "NaN", "0x10", "-", "five")) assertEquals(bad, null, bad.decimalOrNull())
+        for ((text, places, shown) in listOf(Triple("0.125", 2, "0.13"), Triple("-0.125", 2, "-0.13"), Triple("2.5", 0, "3"), Triple("-2.5", 0, "-3"), Triple("0.045", 2, "0.05"), Triple("9.995", 2, "10.00"))) {
+            assertEquals(text, shown, BigDecimal(text).setScale(places, RoundingMode.HALF_UP).toPlainString())
+        }
+        assertEquals("100", BigDecimal("100.00").stripTrailingZeros().toPlainString())
+        assertEquals("0.1", decimalOf(0.1).toPlainString())
+        assertEquals("1.0", decimalOf(1.0).toPlainString())
+        assertEquals("0.3", (BigDecimal("0.1").add(BigDecimal("0.2"))).toPlainString())
+        assertEquals(0, DECIMAL_ONE.compareTo(BigDecimal("1.000")))
+        assertEquals(0, DECIMAL_ZERO.signum())
+    }
+
+    @Test
+    fun aHalfGoesUpwardsAndAnglesAreJavas() {
+        for ((value, whole) in listOf(2.5 to 3L, -2.5 to -2L, 0.49999999999999994 to 0L, -0.5 to 0L, 359.5 to 360L, Double.NaN to 0L)) assertEquals("$value", whole, nearest(value))
+        for (step in -3600..3600) {
+            assertEquals(Math.toRadians(step / 10.0), radians(step / 10.0), 0.0)
+            assertEquals(Math.toDegrees(step / 1000.0), degrees(step / 1000.0), 0.0)
+        }
+    }
 }

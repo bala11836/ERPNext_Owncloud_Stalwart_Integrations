@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * The admin's jobs on the key phone (needs 8, 9, 10 on the project thread; MD, 8 December 2026: every admin action on
  * the phone too; MD, 13 December 2026: everything in the app). The owner's API.md "The admin's jobs from the key phone":
@@ -78,7 +80,7 @@ data class AdminSetting(
             if (mine.isEmpty() || mine == usual) return false
             val (from, to) = seconds(mine) to seconds(usual)
             if (from != null && to != null) return from != to
-            val (a, b) = mine.toBigDecimalOrNull() to usual.toBigDecimalOrNull()
+            val (a, b) = mine.decimalOrNull() to usual.decimalOrNull()
             return a == null || b == null || a.compareTo(b) != 0
         }
 

@@ -216,7 +216,7 @@ object FaceQueue {
     }
 
     /** Q5: the place's accuracy in words, or null when none was sent. */
-    fun placeWords(capture: QueuedCapture): String? = capture.accuracyM?.let { "Place measured to within about ${Math.round(it)} m." }
+    fun placeWords(capture: QueuedCapture): String? = capture.accuracyM?.let { "Place measured to within about ${nearest(it)} m." }
 
     /** Q5: the server's face match. */
     fun matchWords(capture: QueuedCapture): String = capture.suggested?.let { "Face match: ${capture.suggestedName ?: it}." } ?: NO_MATCH

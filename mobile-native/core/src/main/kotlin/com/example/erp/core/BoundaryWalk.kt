@@ -1,7 +1,6 @@
 package com.example.erp.core
 
-import java.math.BigDecimal
-import java.math.RoundingMode
+import com.example.erp.core.platform.*
 
 /*
  * The site boundary walk's sending (P177; the owner's API.md "Site boundary", our server PR S5: NP-1, NP-2). The walk's
@@ -472,10 +471,10 @@ object BoundaryWalk {
 
     /** W23: metres between two points (the great circle on the mean earth). */
     fun metres(a: Point, b: Point): Double {
-        val p1 = Math.toRadians(a.latitude)
-        val p2 = Math.toRadians(b.latitude)
+        val p1 = radians(a.latitude)
+        val p2 = radians(b.latitude)
         val sinLat = kotlin.math.sin((p2 - p1) / 2)
-        val sinLon = kotlin.math.sin(Math.toRadians(b.longitude - a.longitude) / 2)
+        val sinLon = kotlin.math.sin(radians(b.longitude - a.longitude) / 2)
         val h = sinLat * sinLat + kotlin.math.cos(p1) * kotlin.math.cos(p2) * sinLon * sinLon
         return 2 * 6_371_008.8 * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
     }
@@ -489,7 +488,7 @@ object BoundaryWalk {
     /** W24: `start`'s `settings` (plain values); null when either limit is missing or not a number above 0. */
     fun limits(settings: Any?): Limits? {
         val map = settings as? Map<*, *> ?: return null
-        fun number(key: String): BigDecimal? = map[key]?.toString()?.trim()?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+        fun number(key: String): BigDecimal? = map[key]?.toString()?.trim()?.decimalOrNull()?.takeIf { it.signum() > 0 }
         val accuracy = number("point_accuracy_m") ?: return null
         val max = number("max_points")?.toInt() ?: return null
         return Limits(accuracy.toDouble(), max)
@@ -563,7 +562,7 @@ object BoundaryWalk {
     fun direction(bearing: Double): String = DIRECTIONS[(((bearing % 360 + 360) % 360 + 22.5) / 45).toInt() % 8].first.lowercase()
 
     /** W30: a compass heading from magnetic north plus the place's declination (east positive), in whole degrees 0..359. */
-    fun trueBearing(magnetic: Double, declination: Double): Double = Math.round(((magnetic + declination) % 360 + 360) % 360).toDouble() % 360
+    fun trueBearing(magnetic: Double, declination: Double): Double = nearest(((magnetic + declination) % 360 + 360) % 360).toDouble() % 360
 
     fun compassLine(bearing: Double): String = "Direction: ${bearing.toInt()}°, ${direction(bearing)}, from the phone's compass."
 
@@ -579,11 +578,11 @@ object BoundaryWalk {
 
     /** W29: the typed distance in metres (to 0.1 m), or null when it is not a number from 1 to the limit. */
     fun typedDistance(text: String, limits: CornerLimits, byHand: Boolean): Double? =
-        text.trim().replace(',', '.').toBigDecimalOrNull()?.setScale(1, RoundingMode.HALF_UP)?.toDouble()?.takeIf { it >= 1.0 && it <= longest(limits, byHand) }
+        text.trim().replace(',', '.').decimalOrNull()?.setScale(1, RoundingMode.HALF_UP)?.toDouble()?.takeIf { it >= 1.0 && it <= longest(limits, byHand) }
 
     /** W29: what is wrong with the typed distance, or null when it can be used. [byHand]: no steady compass, or picked. */
     fun distanceProblem(text: String, limits: CornerLimits, byHand: Boolean): String? {
-        val metres = text.trim().replace(',', '.').toBigDecimalOrNull()
+        val metres = text.trim().replace(',', '.').decimalOrNull()
         return when {
             metres != null && metres > BigDecimal(limits.maxM) -> "A corner may be at most ${limits.maxM} m from where you stand. Go nearer and try again."
             metres != null && byHand && metres > BigDecimal(limits.handMaxM) -> "Without the compass, a corner may be at most ${limits.handMaxM} m away. Go nearer and try again."

@@ -1,8 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -91,10 +89,10 @@ object FenceShape {
     private fun flat(corners: List<Corner>): List<Pair<Double, Double>> {
         val lat0 = corners.sumOf { it.latitude } / corners.size
         val lon0 = corners.sumOf { it.longitude } / corners.size
-        val k = cos(Math.toRadians(lat0))
+        val k = cos(radians(lat0))
         return corners.map { c ->
             val dLon = ((c.longitude - lon0 + 540) % 360) - 180
-            Math.toRadians(dLon) * EARTH_M * k to Math.toRadians(c.latitude - lat0) * EARTH_M
+            radians(dLon) * EARTH_M * k to radians(c.latitude - lat0) * EARTH_M
         }
     }
 
@@ -147,13 +145,13 @@ object FenceShape {
         if (corners.size < 3) return corners
         val lat0 = corners.sumOf { it.latitude } / corners.size
         val lon0 = corners.sumOf { it.longitude } / corners.size
-        val k = cos(Math.toRadians(lat0))
+        val k = cos(radians(lat0))
         return corners.map { c ->
             val dx = (c.longitude - lon0) * k
             val dy = c.latitude - lat0
             val d = kotlin.math.sqrt(dx * dx + dy * dy)
             if (d == 0.0) c else {
-                val add = Math.toDegrees(metres / EARTH_M)
+                val add = degrees(metres / EARTH_M)
                 Corner(c.latitude + dy / d * add, c.longitude + dx / d * add / k)
             }
         }
@@ -243,7 +241,7 @@ object DrawnFence {
     /** F10: `bootstrap`'s `drawn_zones` (plain values): the limits, or null (the server takes no drawn fence). */
     fun limits(capability: Any?): FenceShape.Limits? {
         val map = capability as? Map<*, *> ?: return null
-        fun number(key: String): BigDecimal? = map[key]?.toString()?.trim()?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+        fun number(key: String): BigDecimal? = map[key]?.toString()?.trim()?.decimalOrNull()?.takeIf { it.signum() > 0 }
         val min = number("min_area_m2") ?: return null
         val max = number("max_area_m2")?.takeIf { it > min } ?: return null
         val points = number("max_points")?.toInt()?.takeIf { it >= 3 } ?: return null
@@ -299,7 +297,7 @@ object DrawnFence {
         val box = (fields["bounds"] as? List<*>)?.map { it?.toString()?.toDoubleOrNull() ?: return null }?.takeIf { it.size == 4 } ?: return null
         val (west, south, east, north) = box
         if (!(south in -90.0..90.0 && north in -90.0..90.0 && south < north && west in -180.0..180.0 && east in -180.0..180.0 && west < east)) return null
-        val size = text("size_bytes")?.toBigDecimalOrNull()?.toLong()?.takeIf { it in 1..MAP_MAX_BYTES } ?: return null
+        val size = text("size_bytes")?.decimalOrNull()?.toLong()?.takeIf { it in 1..MAP_MAX_BYTES } ?: return null
         val sha = text("sha256")?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) } ?: return null
         val day = text("scene_date") ?: text("made_at")
         return SiteMap(method, args, version, south, west, north, east, size, sha, credit(text("credit"), day), Attendance.time(day)?.toLocalDate() ?: Attendance.day(day))

@@ -1,8 +1,13 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /*
  * Own attendance and team attendance by hand (plan of 30 November 2026, parts 3.1, 3.2 without the face parts, 4
@@ -1020,13 +1025,13 @@ object Attendance {
 
     /** Metres between two places (the server's own formula). */
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val a = Math.toRadians(lat1)
-        val b = Math.toRadians(lat2)
-        val h = Math.pow(Math.sin((b - a) / 2), 2.0) + Math.cos(a) * Math.cos(b) * Math.pow(Math.sin(Math.toRadians(lon2 - lon1) / 2), 2.0)
-        return 6371000 * 2 * Math.asin(Math.min(1.0, Math.sqrt(h)))
+        val a = radians(lat1)
+        val b = radians(lat2)
+        val h = sin((b - a) / 2).pow(2.0) + cos(a) * cos(b) * sin(radians(lon2 - lon1) / 2).pow(2.0)
+        return 6371000 * 2 * asin(minOf(1.0, sqrt(h)))
     }
 
-    private fun metres(value: Double): Int = Math.round(value).toInt()
+    private fun metres(value: Double): Int = nearest(value).toInt()
 
     /**
      * The place as the person reads it before sending. "Inside" and "outside" are said only for a site that has a
@@ -1047,7 +1052,7 @@ object Attendance {
                 else -> {
                     val outside = distanceM(place.latitude, place.longitude, fence.latitude, fence.longitude) - radius
                     if (outside <= 0) PlaceLine(PlaceKind.INSIDE, "Inside the site.")
-                    else metres(Math.ceil(outside)).let { PlaceLine(PlaceKind.OUTSIDE, "About $it m outside $siteLabel.", it) }
+                    else metres(ceil(outside)).let { PlaceLine(PlaceKind.OUTSIDE, "About $it m outside $siteLabel.", it) }
                 }
             }
         }
@@ -1405,7 +1410,7 @@ object Attendance {
     private fun value(value: Any?): String = when (value) {
         null -> "null"
         is Boolean, is Int, is Long -> value.toString()
-        is Double -> BigDecimal.valueOf(value).toPlainString()
+        is Double -> decimalOf(value).toPlainString()
         is List<*> -> value.joinToString(",", "[", "]", transform = ::value)
         is Map<*, *> -> json(value.entries.associate { it.key.toString() to it.value })
         else -> quote(value.toString())

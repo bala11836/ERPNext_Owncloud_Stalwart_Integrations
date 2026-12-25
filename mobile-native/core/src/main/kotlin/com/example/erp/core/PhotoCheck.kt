@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * The good-photo rule of the in-app camera (face plan of 30 November 2026, piece F-1; the trial's limits of version
  * 5.13, seen on the Samsung): a photo can be taken only when the frame holds one face, at a good size, in the middle,
@@ -44,7 +46,7 @@ object PhotoCheck {
      */
     fun fit(width: Int, height: Int, maxSide: Int): Pair<Int, Int> {
         val scale = minOf(1.0, maxSide.toDouble() / maxOf(width, height, 1))
-        return if (scale >= 1.0) width to height else Math.round(width * scale).toInt() to Math.round(height * scale).toInt()
+        return if (scale >= 1.0) width to height else nearest(width * scale).toInt() to nearest(height * scale).toInt()
     }
 
     const val SIZE_MIN = 0.10

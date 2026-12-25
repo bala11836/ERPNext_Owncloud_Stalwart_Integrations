@@ -1,7 +1,6 @@
 package com.example.erp.core
 
-import java.math.BigDecimal
-import java.math.RoundingMode
+import com.example.erp.core.platform.*
 
 /** Money is always exact decimals, never floating point, and is shown the Indian way: 1,50,000.00. */
 object Money {
@@ -48,5 +47,5 @@ object Money {
     fun rupeesExact(amount: BigDecimal): String = rupees(amount, maxOf(2, amount.scale().coerceIn(0, MOST_DECIMALS)))
 
     /** Adds amounts exactly. */
-    fun total(amounts: Iterable<BigDecimal>): BigDecimal = amounts.fold(BigDecimal.ZERO, BigDecimal::add)
+    fun total(amounts: Iterable<BigDecimal>): BigDecimal = amounts.fold(DECIMAL_ZERO, BigDecimal::add)
 }

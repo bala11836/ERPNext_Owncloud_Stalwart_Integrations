@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.math.BigDecimal
 
 /*
  * HR's work for other people on the key phone (R29 writes, builder P-G; MD, 13 December 2026: everything in the app).
@@ -308,7 +307,7 @@ object HrWrites {
     // ---------- leave days (HW14) ----------
 
     /** HW14: the days as typed, or null: more than 0, at most [MAX_DAYS], whole or half days. */
-    fun days(typed: String): BigDecimal? = typed.trim().toBigDecimalOrNull()?.takeIf {
+    fun days(typed: String): BigDecimal? = typed.trim().decimalOrNull()?.takeIf {
         it.signum() > 0 && it <= MAX_DAYS && it.multiply(BigDecimal(2)).stripTrailingZeros().scale() <= 0
     }
 

@@ -167,7 +167,7 @@ object HrRequests {
 
     private fun Map<String, Any?>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun docstatus(value: Any?): Int? = HrRead.decimal(value)?.let { d -> listOf(0, 1, 2).firstOrNull { java.math.BigDecimal(it).compareTo(d) == 0 } }
+    private fun docstatus(value: Any?): Int? = HrRead.decimal(value)?.let { d -> listOf(0, 1, 2).firstOrNull { BigDecimal(it).compareTo(d) == 0 } }
 
     /** HQ6: where a row stands from its `docstatus`. */
     fun state(row: ListRow): HrRequestState? = when (row.facts["docstatus"]) {

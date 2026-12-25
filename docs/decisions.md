@@ -903,6 +903,65 @@ discussion that led to a decision is not repeated here.
   minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
   [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
 
+### A watch outside the scheduler for stuck phone alerts (P351, 21 December 2026)
+
+- **Decision (owner, 21 December 2026, issue #225: "go" for items A to C; the alert text agreed as written, at level
+  serious with the mail carrying the same text; the MD's "ok"):** a host timer runs every 5 minutes, outside the
+  Frappe scheduler, `bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.check` in the ERP
+  container, on test and production. It opens one critical admin alert, title "Phone alerts are stuck", text "Phone
+  alerts have not gone out for more than 2 minutes. The server's background work may have stopped. Please check the
+  server.", when the scheduler or a worker is stopped (the push sweep, due every minute, has not started for 3
+  minutes or is switched off; Frappe sets its `last_execution` when a worker starts it), a push job of the site
+  (`sender.deliver` or `sender.resend`, among the first 200 jobs of `short`, and of `push` when it is named under
+  `workers`) has waited more than 2 minutes on its queue, or a `Mobile Push Send` is more
+  than 2 minutes past its next try (our reading of "a row older than 2 minutes", for the owner to confirm). When that
+  clears it resolves the alert with "Phone alerts are going out again."
+- **Why:** retries, lost-job recovery, the mail record and the push watchdog (P299) all run from the scheduler. With
+  the scheduler stopped nothing retries and nobody is told; nothing watched it.
+- **How:** the inbox row is the state (one alert per problem, no mail on a repeat), so it survives restarts and needs
+  no scheduler job. `upsert(..., mail_now=True)` sends the mail at once (`frappe.sendmail(now=True)`, sent after the
+  commit), not through the mail queue, which needs the scheduler; nothing is queued, so it works with every worker
+  down. For this caller only: a reopening is always mailed (no hourly limit), the resolved mail carries "Phone alerts
+  are going out again.", and the check reads the mail's Email Queue row: a send that raised or a row not `Sent`
+  (muted, held, refused) marks that copy `Error` (Frappe's queue never sends it later), puts back
+  what the admin was last told, writes an Error Log entry and fails the run, so the next run mails again. The timer
+  runs the check through the alert sender (`alert-watch-run`, critical), so a run that cannot happen is reported too;
+  it prints only `stuck`, `ok`, `off` or one fixed ERROR line, never bench's output (it can name the site). While
+  the alert is open, the P299 watchdog's "Phone alerts are not going out" stays a warning, so one problem mails once.
+  Redis that cannot be read is logged and not counted (a real outage stops the sweep, which the heartbeat catches).
+  Without the inbox: one Error Log entry per problem. Owner's review of #470 (21 December 2026): a scheduler paused on
+  purpose (maintenance mode, `pause_scheduler`, `disable_scheduler`, System Settings; Frappe's `is_scheduler_inactive`)
+  is not judged; the host side (`tools/alert_watch_host.py`) asks the ERP stack's own `backend` service (compose
+  project and service labels, never a one-off; more than one is an error) and waits until it has been up 10 minutes
+  (after a reboot, restart or deploy); the timer starts 10 minutes after boot (no catch-up at boot); the inner command
+  runs under `timeout 90`; the sender is required (no `--if-configured`); the unit is hardened (`NoNewPrivileges`,
+  `ProtectSystem=strict`). `Partially Sent` counts as sent (one refused admin address must not re-mail everyone every
+  5 minutes). The sweep's job row missing while the feature is on is stuck too. Each run checks in (a stamp in the
+  cache, plus a one-time DB marker that the watch runs here: a global default clears the whole site cache whenever it
+  changes); the P299 watchdog raises "The phone alert check has stopped" (critical) when an installed watch has not
+  checked in for 30 minutes, counted from the newer of its stamp and the watchdog's own return after a gap (a reboot,
+  a deploy, a cache flush), so a reboot or deploy never raises it; that grace only delays opening it: once open it
+  stays open until a real check-in (owner's re-review of #470), never closed by a gap. Its text ends "Please check the
+  server." as the agreed alert does (for the owner to agree). A backend that keeps restarting or stays unhealthy is
+  `starting` for at most 25 minutes from first seen so (10 settle + 15), then the run fails ("could not run"); a
+  missing backend keeps that mark (a restart loop that drops out of `docker ps` stays caught), and a mark from the
+  future, without a zone or from before the last boot counts from now. A
+  scheduler paused on purpose for more than 2 hours raises one warning (not mailed), "The server's background work is
+  switched off" (`alert-watch-paused`), kept open through a cache flush while it is off, resolved when it is back on (our choice on the owner's agent's small point).
+  P299's backlog alert is quiet (a warning) only while
+  the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
+  works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is
+  `starting`; bench runs under `timeout 65` inside the container. `alert_watch.retire` forgets the watch on a site
+  that no longer runs it (a restored copy). No names, hosts or counts in the texts. On the test site only
+  the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
+- **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
+  `mobile_push/sender.py` (`watchdog`, `_watch_state`, `_open`, `_watch_quiet`), `tools/alert_watch_host.py`,
+  `deployment/alert-watch.service.example` and `.timer.example`,
+  tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_alert_watch_host.py`, `tests/test_send_alert.py`,
+  `tests/test_mobile_push_behaviour.py`; install steps and "what to do when it fires" in SOP
+  `docs/sop/admin-alerts-and-daily-checks.md`, pointer in `docs/production-moves.md`; guides
+  `docs/guides/notifications-and-phone-alerts.md` and `docs/guides/operations-monitoring-and-alerts.md`.
+
 ### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
 
 - **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
@@ -4930,7 +4989,6 @@ office boot server": what runs there, how to stop it in one command, how a PC op
 *Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) (build,
 try, roll out, roll back, a PC that will not start); `integrations/thinclient/README.md`; register THINCLIENT-1 and
 THINCLIENT-2.
-
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)
 
@@ -11366,7 +11424,6 @@ check themselves in keep their existing workflows.
   SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-9. AI-assisted
   by Claude Code.
 
-
 ### Thin client: sway replaces cage; the Web app's workspaces, bar and security context (P219, 11 December 2026)
 
 - **Why (owner):** the Web app needs a second window beside the Desk, and cage shows one window only. The owner chose
@@ -13496,7 +13553,6 @@ check themselves in keep their existing workflows.
   `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
   `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
   AI-assisted by Claude Code.
-
 
 ### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
 

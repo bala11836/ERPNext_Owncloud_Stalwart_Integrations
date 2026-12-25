@@ -16159,7 +16159,7 @@ check themselves in keep their existing workflows.
     again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
     puts it right. A chat that closes (the app locks) while a message is handed over counts that message too: the library may
     have stored it. Only a message the library refused is taken off the number. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
-    opened since this update or since its sign-in) or cannot be read or written. The number goes with the folder, so with
+    opened since this update; a sign-in on a new store notes 0, P392) or cannot be read or written. The number goes with the folder, so with
     every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
     It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
@@ -16250,6 +16250,10 @@ check themselves in keep their existing workflows.
 - **Known limits:** a chat or mail sign-in that needs a page the app does not know stops with the sentence above. A person
   whose phone has no sign-in key of the app's own signs in to the ERP as before and reads that sentence for Chat and Mail.
   When the chat service fails at a person's first chat sign-in, the app does not try again by itself: the same sentence.
+- **Unsent chat messages before Chat is opened once** (agreed: owner, 25 December 2026): a chat sign-in that made a new,
+  empty store notes 0 unsent messages. So the sign-out question no longer says that they could not be counted, and the
+  sentence after "account disabled" or "no access" names how many things went. A store that was there already keeps its
+  number, and one without a number stays "not known". Before, the number of P370 was missing until Chat was opened once.
 - **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
   `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
   `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.

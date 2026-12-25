@@ -1013,6 +1013,58 @@ class ChatLinkTest {
         assertEquals(session, kept())
     }
 
+    /** What a store left behind keeps when its folder cannot be emptied (Linux, not as root: the build machines); writable again once the library has it. */
+    private fun signsInOverAStoreThatStays(unsent: Int?) {
+        assertNotNull(link().storeKey())
+        storeFile.writeText("an earlier store")
+        if (unsent != null) assertTrue(ChatStore.note(folder, unsent))
+        folder.setWritable(false)
+        try {
+            signsIn(roundLink(Round()) { folder.setWritable(true) }, walk())
+        } finally {
+            folder.setWritable(true)
+        }
+        assertTrue("the earlier store is still there", File(folder, "store.sqlite3").exists())
+        assertEquals(session, kept())
+    }
+
+    /** P392 with P370: a sign-in that made a new, empty store: nothing waits, known before Chat is opened once. */
+    @Test
+    fun aSignInOnANewStoreSaysThatNothingWaits() {
+        // An earlier store without a session, and its number, go first (C4).
+        assertNotNull(link().storeKey())
+        storeFile.writeText("another device's store")
+        assertTrue(ChatStore.note(folder, 5))
+        signsIn(roundLink(Round()) { storeFile.writeText("made by the library") }, walk())
+        assertEquals(session, kept())
+        assertEquals(0, ChatStore.unsentCount(app))
+        assertTrue("Chat was never opened", made.isEmpty())
+    }
+
+    /** A store that was there already keeps its number: a sign-in never says 0 over messages that wait. */
+    @Test
+    fun aSignInOnAStoreThatWasThereKeepsItsNumber() {
+        signsInOverAStoreThatStays(2)
+        assertEquals("signed in over it", 2, ChatStore.unsentCount(app))
+        val chat = roundLink(Round())
+        signsIn(chat, walk())
+        assertEquals("signed in already: a tap changes nothing", 2, ChatStore.unsentCount(app))
+        assertTrue(chat.signedIn(session.copy(access = "access-2")))
+        assertEquals("the session kept again", 2, ChatStore.unsentCount(app))
+    }
+
+    /** A store that was there already without a number: still not known, never 0. */
+    @Test
+    fun aSignInOnAStoreWithoutANumberLeavesItNotKnown() {
+        signsInOverAStoreThatStays(null)
+        assertNull("signed in over it", ChatStore.unsentCount(app))
+        val chat = roundLink(Round())
+        signsIn(chat, walk())
+        assertNull("signed in already: a tap changes nothing", ChatStore.unsentCount(app))
+        assertTrue(chat.signedIn(session.copy(access = "access-2")))
+        assertNull("the session kept again", ChatStore.unsentCount(app))
+    }
+
     /** P392: one round at a time in the whole app: a tap while the round by itself runs, also from another screen's link. */
     @Test
     fun aTapDuringTheAutomaticRoundStartsNoSecond() {

@@ -3928,6 +3928,50 @@ class AccountTest {
         }
     }
 
+    /** P392: chat signed in by itself and was never opened: its count is 0, not "not known", so the sentence names how many things went. */
+    @Test
+    fun p392_theErasedCountIsNamedWhenChatWasNeverOpened() {
+        val (signInHost, appHost, chatHost) = listOf("chat-signin.example.com", "app.example.com", "chat.example.com")
+        val config = com.example.erp.core.ChatSignInConfig("https://$signInHost", "chat-app-client", "https://$appHost/chat-signed-in")
+        val address = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
+            java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" +
+            "&scope=urn%3Amatrix%3Aclient%3Aapi%3A*+urn%3Amatrix%3Aclient%3Adevice%3AAbCdEf1234"
+        for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            for (n in 1..3) assertTrue(OutboxStore.of(app).keep(waitingCheckIn().copy(id = "req-000000000000000$n", doc = "own|SITE-$n|2026-12-06", key = "in|SITE-$n|2026-12-06")))
+            val chat = ChatLink(
+                app, config, who = { ChatWho(1, "a") }, connect = { error("Chat is never opened") },
+                round = { dir, _, _ ->
+                    object : ChatSignInRound {
+                        override suspend fun address() = address.also { File(dir, "data").mkdirs() }
+                        override suspend fun finish(link: String) = com.example.erp.core.ChatSession("@a:chat.example.com", "DEVICE1", "access-1", "refresh-1", "https://$chatHost", null)
+                        override fun close() = Unit
+                    }
+                },
+            )
+            val signedIn = java.util.concurrent.CountDownLatch(1)
+            chat.signIn({ 1_000L }, { _, back -> back(config.returnLink + "?code=code-1&state=state-1#") }) { signedIn.countDown() }
+            assertTrue(signedIn.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("chat signed in by itself", ChatStore.SESSION in Safe(app).names())
+            val says = SignInFailure.NOT_ALLOWED.sentence + " 3 things saved on this phone and not sent were erased."
+            if (code == "no_access") {
+                server.bootstrapStatus = 403
+                server.bootstrapCode = code
+                account.start()
+                assertEquals(code, Door.Stuck(says, retry = false), account.door)
+            } else {
+                server.valid.clear()
+                server.tokenCode = code
+                account.reader.call(ping, emptyMap(), callId)
+                assertEquals(code, Door.Out(says), account.door)
+            }
+            assertFalse("chat goes as before", ChatStore.dir(app).exists())
+            assertFalse(ChatStore.SESSION in Safe(app).names())
+        }
+    }
+
     /** Locked: the site times and chat go at once and the rest at the next unlock, also in a restarted app: all of it is counted there, once. */
     @Test
     fun p370_c3_whatWentWhileLockedIsCountedAtTheNextUnlock() = Pretend().use { server ->
@@ -7815,38 +7859,61 @@ class AccountTest {
         }
     }
 
+    /** The calls at the server that asked for the number, whoever made them. */
+    private fun OpenScreen.asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
+
     /** Point 3: the alert was lost: at the return to the front the next call asks for the number; no call is added for it. */
     @Test
-    fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = onTheOpenScreenWithAccess { shown ->
+    fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = aLostAlertIsFound(screenFirst = false)
+
+    /** The same when a reading of the open screen leaves before the test's own call: that one asks, and no other while its answer is late. */
+    @Test
+    fun p396_aLostAlertIsFoundAlsoWhenAReadingOfTheScreenLeavesFirst() = aLostAlertIsFound(screenFirst = true)
+
+    private fun aLostAlertIsFound(screenFirst: Boolean) = onTheOpenScreenWithAccess { shown ->
         val first = asked()
         server.boot = bootWith(8, hr = true)
         server.access = "8"
         account.transport.call(ping, emptyMap(), callId)
         assertFalse("not asked for within the few minutes", "X-Unformat-Access" in server.requests.last { it.path.endsWith(ping) }.head)
         assertFalse(account.accessOwed)
+        val before = asks()
         account.accessFront()
-        account.transport.call(ping, emptyMap(), callId)
-        assertTrue("X-Unformat-Access: 1" in server.requests.last { it.path.endsWith(ping) }.head)
+        val late = java.util.concurrent.CountDownLatch(1)
+        val reading = if (!screenFirst) null else {
+            val waited = server.gateWaits.get()
+            server.gate = "frappe.screen_reading" to late
+            thread { account.reader.call("frappe.screen_reading", emptyMap(), callId) }.also { until("the screen's reading is at the server") { server.gateWaits.get() > waited } }
+        }
+        repeat(2) { account.transport.call(ping, emptyMap(), callId) }
+        // Whichever signed-in call left first has it: the screen reads by itself too, so it need not be the test's own.
+        until("the question went after the return to the front") { asks() > before }
+        assertEquals("with one call only", before + 1, asks())
+        late.countDown()
+        reading?.join()
         went(first + 1, "another number: the start answer is read again")
         later(5_000)
         assertTrue(shown().facts!!.hr)
         assertEquals(1, rounds(this))
         assertFalse(account.accessOwed)
+        assertEquals("and not asked again", before + 1, asks())
     }
 
     /** Point 3: every few minutes while the app is open, with a call it makes anyway; the same number is nothing. */
     @Test
     fun p396_everyFewMinutesACallAsksForTheNumber() = onTheOpenScreenWithAccess { _ ->
         server.access = "7"
-        fun asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
+        val earlier = asks()
         account.accessFront()
         account.transport.call(ping, emptyMap(), callId)
+        until("asked at the front, by this call or one of the screen's") { asks() > earlier }
         val before = asks()
         val first = asked()
         repeat(3) { account.transport.call(ping, emptyMap(), callId) }
         assertEquals(before, asks())
         running += 5 * minute
         repeat(3) { account.transport.call(ping, emptyMap(), callId) }
+        until("asked again") { asks() > before }
         assertEquals("one of the calls", before + 1, asks())
         later(3_000)
         assertEquals("the same access: nothing is read again", first, asked())

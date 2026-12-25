@@ -157,7 +157,7 @@ object ChatStore {
     /**
      * P370 (the owner's C3 of 23 Dec 2026): how many chat messages a sign-out would erase unsent: typed ones the library has
      * not queued, and its own queue, or while chat is closed the number it left ([note]). Null: chat is signed in here and
-     * that number is missing (chat not opened since an update or its sign-in) or cannot be read. The safe is asked before
+     * that number is missing (chat not opened since an update) or cannot be read; a sign-in on a new store leaves 0 ([ChatLink.signedIn]). The safe is asked before
      * this store's lock is taken (as [goodbye]).
      */
     fun unsentCount(context: Context): Int? {
@@ -519,6 +519,8 @@ class ChatLink(
         fun mine() = who() == me && ChatStore.wipes == seen
         val roots = roots() ?: return ChatSignInFailure.NOT_OPENED.sentence
         val key = cleanStoreKey(seen) ?: return ChatSignInFailure.NOT_OPENED.sentence
+        // Looked at before the library makes the folder: false when an earlier store could not be deleted whole.
+        val newStore = !ChatStore.dir(app).exists()
         val back = CompletableDeferred<String?>()
         val library = round(ChatStore.dir(app), key, roots)
         // Closed by the lock or a wipe too ([ChatAttempt.drop]): the walk is then not waited for.
@@ -555,7 +557,7 @@ class ChatLink(
                 return ChatConnect.trouble(e.message) ?: ChatSignInFailure.NOT_OPENED.sentence
             }
             val own = ChatConnect.isChatUser(me.chatName, session.user)
-            signed = own && mine() && signedIn(session, seen)
+            signed = own && mine() && signedIn(session, seen, newStore)
             if (signed) return null
             ChatStore.end(session)
             return if (own) NOT_KEPT else ChatSignInFailure.NOT_OPENED.sentence
@@ -604,12 +606,18 @@ class ChatLink(
      * C20: after a chat sign-in, the session into the safe. S4: the store's key was made before the sign-in opened
      * the store ([storeKey]); without it nothing is kept. False when nothing was kept (the app locked, storage full,
      * no key), or a wipe came since [seen] (B3: the store is the next person's): chat is not signed in then.
+     * [newStore]: this sign-in made the store, so nothing can wait in it: 0 is noted ([ChatStore.note]), before any client
+     * can open it. Else the number there, or that there is none, stays as it is.
      */
     @Synchronized
-    fun signedIn(session: ChatSession, seen: Int = ChatStore.wipes): Boolean {
+    fun signedIn(session: ChatSession, seen: Int = ChatStore.wipes, newStore: Boolean = false): Boolean {
         if (!Session.isOpen || safe.get(ChatStore.STORE_KEY) == null) return false
         // One lock with every wipe, taken after the key's, as [Session.lock] does.
-        val kept = Session.withKey { synchronized(ChatStore) { ChatStore.wipes == seen && safe.put(ChatStore.SESSION, session.sealed()) } }
+        val kept = Session.withKey {
+            synchronized(ChatStore) {
+                (ChatStore.wipes == seen && safe.put(ChatStore.SESSION, session.sealed())).also { if (it && newStore) ChatStore.note(ChatStore.dir(app), 0) }
+            }
+        }
         if (kept != true) return false
         ended = false
         storageFull = false

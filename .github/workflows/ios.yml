@@ -1,0 +1,71 @@
+name: iPhone app shell
+# The empty iPhone app (mobile-native/ios/README.md) must build with the runner's own stable Xcode. No signing, no
+# certificate, no secret, no download. It starts only when the shell or this file changes, or by hand; the server and
+# Android checks (check.yml) are not touched by it.
+on:
+  push:
+    paths:
+      - 'mobile-native/ios/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'mobile-native/ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      shared_core:
+        description: 'Also build the shared Kotlin core for iPhone (fails until core has iPhone targets)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  shell:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Which Xcode
+        run: xcodebuild -version && xcodebuild -showsdks
+      - name: Build the empty app for the iPhone Simulator, unsigned
+        # -target, not -scheme: no scheme file to keep, no simulator device to name.
+        run: >-
+          xcodebuild -project mobile-native/ios/ErpShell.xcodeproj -target ErpShell -configuration Debug
+          -sdk iphonesimulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          SYMROOT="$RUNNER_TEMP/ios-build" OBJROOT="$RUNNER_TEMP/ios-obj" build
+      - name: The app is there, for the simulator's processor, without a signing profile
+        run: |
+          app="$RUNNER_TEMP/ios-build/Debug-iphonesimulator/ErpShell.app"
+          lipo "$app/ErpShell" -verify_arch arm64
+          plutil -lint "$app/Info.plist"
+          test ! -e "$app/embedded.mobileprovision"
+
+  # SWITCHED OFF. mobile-native/core is a plain JVM module today: it has no iosArm64 and no iosSimulatorArm64 target,
+  # so there is nothing to compile here and this job FAILS if it is switched on now ("task not found"). It never
+  # reports a pass for work that was not done: without the switch GitHub shows it as skipped.
+  # When core has both targets: 1. run it by hand with `shared_core` ticked until it is green; 2. delete the `if:` line
+  # and the `shared_core` input; 3. add 'mobile-native/core/**' and 'mobile-native/**/*.gradle.kts' to both lists of paths above.
+  shared-core:
+    if: ${{ inputs.shared_core == true }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: JDK 17 (installed on the runner)
+        run: echo "JAVA_HOME=$JAVA_HOME_17_arm64" >> "$GITHUB_ENV"
+      - name: Gradle 9.9.2, checksum checked (the version and checksum of check.yml)
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-max-time 600 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-9.9.2-bin.zip
+          echo "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b  $RUNNER_TEMP/gradle.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.9.2/bin" >> "$GITHUB_PATH"
+      - name: Compile the shared core for iPhone and simulator, run its tests on the simulator
+        working-directory: mobile-native
+        run: gradle :core:compileKotlinIosArm64 :core:compileKotlinIosSimulatorArm64 :core:iosSimulatorArm64Test --no-daemon --stacktrace

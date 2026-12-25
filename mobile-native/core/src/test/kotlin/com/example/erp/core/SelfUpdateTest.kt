@@ -120,6 +120,8 @@ class SelfUpdateTest {
     fun u41_onlyWhatTheSameFileWouldMeetAgainIsForGood() {
         assertEquals(setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE), SelfUpdate.FOR_GOOD)
         assertTrue("nothing to go on with", SelfUpdate.FOR_GOOD.none { it.keeps || it in SelfUpdate.BY_ITSELF })
+        assertEquals("not required", SelfUpdate.FOR_GOOD, SelfUpdate.forGood(required = false))
+        assertEquals("required: only what follows from the file", setOf(UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER), SelfUpdate.forGood(required = true))
     }
 
     @Test

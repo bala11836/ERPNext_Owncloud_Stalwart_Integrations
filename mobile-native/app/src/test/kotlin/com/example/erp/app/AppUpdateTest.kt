@@ -423,6 +423,38 @@ class AppUpdateTest {
         assertNull(AppUpdate.refused(app, offer))
     }
 
+    /** On a required release a reason that may have been a passing problem is no end; every check counts again. */
+    @Test
+    fun u41_aRequiredReleaseIsLoadedAgainAfterAReasonThatMayPass() {
+        val required = offer.copy(required = true)
+        fun run(server: Pretend?, phone: Phone) = AppUpdate.run(app, server?.http ?: nowhere(), required, none, phone = phone, pause = {})
+        part(apk.size)
+        assertEquals(UpdateNow(UpdateStep.UNREADABLE), run(null, Phone(read = null)))
+        assertFalse(file.exists())
+        assertNull(AppUpdate.refused(app, required))
+        assertEquals("not required: as before", UpdateStep.UNREADABLE, AppUpdate.refused(app, offer))
+        val phone = Phone()
+        Pretend(whole()).use { s -> assertNull(run(s, phone)) }
+        assertArrayEquals(apk, phone.given)
+        AppUpdate.answered(app, 7, PackageInstaller.STATUS_FAILURE_INVALID, null)
+        assertEquals(UpdateNow(UpdateStep.NOT_FOR_PHONE), AppUpdate.now.value)
+        assertNull(AppUpdate.refused(app, required))
+        assertEquals("not required: as before", UpdateStep.NOT_FOR_PHONE, AppUpdate.refused(app, offer))
+        // Loaded again, and refused for what follows from the file: that stays.
+        for ((read, step) in listOf(
+            newer.copy(packageName = "com.example.other") to UpdateStep.OTHER_APP, newer.copy(signers = setOf("d".repeat(64))) to UpdateStep.OTHER_KEY, ours to UpdateStep.NOT_NEWER,
+        )) {
+            displaySettings(app).edit().remove("update-refused").commit()
+            Pretend(whole()).use { s -> assertEquals(UpdateNow(step), run(s, Phone(read = read))) }
+            val later = Phone()
+            Pretend(whole()).use { s ->
+                assertEquals(UpdateNow(step), run(s, later))
+                assertEquals("$step", 0, s.requests.size)
+            }
+            assertEquals("$step", emptyList<String>(), later.did)
+        }
+    }
+
     @Test
     fun u41_aFileThatWasNotTheOwnersSaysNothingAboutTheRelease() {
         Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(s, Phone())) }

@@ -126,7 +126,7 @@ internal object AppUpdate {
      */
     fun refused(context: Context, offer: UpdateOffer): UpdateStep? {
         val (sha256, step, android) = displaySettings(context).getString(REFUSED, null)?.split(' ')?.takeIf { it.size == 3 } ?: return null
-        return SelfUpdate.FOR_GOOD.firstOrNull { it.name == step && sha256 == offer.sha256 && android == "${Build.VERSION.SDK_INT}" }
+        return SelfUpdate.forGood(offer.required).firstOrNull { it.name == step && sha256 == offer.sha256 && android == "${Build.VERSION.SDK_INT}" }
     }
 
     private fun refuse(context: Context, sha256: String, step: UpdateStep) {

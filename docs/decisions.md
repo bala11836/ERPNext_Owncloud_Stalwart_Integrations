@@ -133,7 +133,9 @@ discussion that led to a decision is not repeated here.
     answer first and loads the release it names; without an answer nothing is loaded.
   - *A release this phone refused for good* (not our app, another key, not newer, unreadable, or it does not work on the
     phone) is remembered by its SHA-256, with the reason and the phone's Android version. It is not loaded again; its
-    sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever.
+    sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever. A *required*
+    release that was unreadable or did not work on the phone is offered again after OK, and loaded only after a tap: a passing
+    problem of the phone may be behind it, and "Update the app" has no other way on (security review, 25 December 2026).
   - *"Later"* is not offered for a required update.
 - **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
   of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.

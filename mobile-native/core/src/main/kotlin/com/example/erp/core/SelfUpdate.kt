@@ -70,9 +70,11 @@ package com.example.erp.core
  * | U40 | "Try again" after NOT_THE_RELEASE (the release may have    | the start answer is asked for first, then the release it    |
  * |     | been replaced since the last start answer)                 | names is loaded; no answer: nothing is loaded. A locked app |
  * |     |                                                            | cannot ask: loaded as before (UpdateCardTest)               |
- * | U41 | a release this phone refused for good ([FOR_GOOD]), named  | not loaded again: its sentence stays on This phone and on   |
+ * | U41 | a release this phone refused for good ([forGood]), named   | not loaded again: its sentence stays on This phone and on   |
  * |     | again by its SHA-256                                       | "Update the app", without a button, off the first page.     |
- * |     |                                                            | Another SHA-256, another Android version or a wipe: anew    |
+ * |     |                                                            | Another SHA-256, another Android version or a wipe: anew.   |
+ * |     |                                                            | A required one after UNREADABLE or NOT_FOR_PHONE: offered   |
+ * |     |                                                            | again after OK, loaded only after a tap                     |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */
@@ -118,10 +120,14 @@ object SelfUpdate {
     )
 
     /**
-     * U41: what the same file would meet again, whoever asks and whenever. Not NOT_THE_RELEASE or DAMAGED: there the file that
-     * came was not the one the owner entered.
+     * U41: the refusals that are remembered. OTHER_APP, OTHER_KEY and NOT_NEWER follow from the file itself; behind UNREADABLE
+     * and NOT_FOR_PHONE there may also be a passing problem of the phone ([forGood]). Not NOT_THE_RELEASE or DAMAGED: there
+     * the file that came was not the one the owner entered.
      */
     val FOR_GOOD = setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE)
+
+    /** U41: what keeps a release from being offered again. The page of a [required] one has no other way on: there only what follows from the file. */
+    fun forGood(required: Boolean): Set<UpdateStep> = if (required) FOR_GOOD - setOf(UpdateStep.UNREADABLE, UpdateStep.NOT_FOR_PHONE) else FOR_GOOD
 
     /** How long the app rests before it asks again by itself: the page allows one address 300 requests an hour. */
     fun restMs(step: UpdateStep): Long = when (step) {

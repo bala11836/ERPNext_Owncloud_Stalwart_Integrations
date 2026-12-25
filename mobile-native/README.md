@@ -640,8 +640,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     the outbox cannot be read: then the last count seen, or the number of send copies if that is more; nothing can be sent
     either, so the question comes at once.
   - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
-    beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. After a file
-    that was not the owner's, "Try again" asks for the start answer first (`Account.askUpdate`).
+    beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
+    release that was unreadable or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
+    been a passing problem, and the page "Update the app" has no other way on. After a file that was not the owner's,
+    "Try again" asks for the start answer first (`Account.askUpdate`).
   - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
     nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.
   - **One big file at a time** (lane 4): the update gives the place up at the next megabyte when another file waits, and goes

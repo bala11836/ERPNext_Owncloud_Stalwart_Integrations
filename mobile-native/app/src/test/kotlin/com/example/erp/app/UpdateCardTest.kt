@@ -408,10 +408,42 @@ class UpdateCardTest {
 
     @Test
     fun u41_onTheRequiredPageARefusedReleaseHasNoButton() {
-        refused(UpdateStep.NOT_FOR_PHONE)
-        required(desk(UpdateNews(offer.copy(required = true), line, page)))
-        assertEquals(1, count("The new version does not work on this phone. Please tell your admin."))
-        assertEquals(0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+        val desk = desk(UpdateNews(offer.copy(required = true), line, page))
+        required(desk)
+        for (step in listOf(UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER)) {
+            refusedThenOk(step)
+            assertEquals("$step", 1, count(UpdateWords.said(step).lines.single()))
+            assertEquals("$step", 0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+        }
+        desk.goOn()
+        assertTrue(begun.isEmpty())
+    }
+
+    /** Refused now, as the app says and keeps it, and the person's OK. */
+    private fun refusedThenOk(step: UpdateStep) {
+        refused(step)
+        compose.runOnIdle { step(step) }
+        compose.waitForIdle()
+        assertEquals("$step", 0, count("Update now"))
+        tap("OK")
+        compose.waitForIdle()
+    }
+
+    /** Behind these two there may be a passing problem of the phone, and the page has no other way on. */
+    @Test
+    fun u41_onTheRequiredPageAReasonThatMayPassGivesTheButtonBack() {
+        val desk = desk(UpdateNews(offer.copy(required = true), line, page))
+        required(desk)
+        for (step in listOf(UpdateStep.UNREADABLE, UpdateStep.NOT_FOR_PHONE)) {
+            begun.clear()
+            refusedThenOk(step)
+            assertEquals("$step", 1, count("Update now"))
+            desk.goOn()
+            assertTrue("$step: nothing loads without a tap", begun.isEmpty())
+            tap("Update now")
+            assertEquals("$step", listOf("begun"), begun)
+            assertEquals("$step, not required: as before", UpdateWords.said(step).copy(taps = emptyList()), desk(UpdateNews(offer, line, page)).said(AppUpdate.now.value))
+        }
     }
 
     @Test

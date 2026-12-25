@@ -186,7 +186,7 @@ internal fun ChangePage(
     AdminPage(back, title) {
         answer?.let { (kind, words) -> Notice(kind, words) }
         notSigned?.let { Notice(StatusKind.NONE, it) }
-        for (line in lines) Status(if (line.ok) StatusKind.OK else StatusKind.BAD, line.words)
+        for (line in lines) Status(if (line.ok) StatusKind.OK else StatusKind.BAD, line.words, report = true)
         if (showId && done) sentId?.let { SelectionContainer { Text("Request ID: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) } }
         val again = kept
         val rest = partly

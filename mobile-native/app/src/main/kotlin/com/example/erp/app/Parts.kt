@@ -45,14 +45,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -62,6 +69,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.job
 
 /** The shared building blocks. Screens are made only from these, so every screen keeps the same rules. */
 
@@ -94,14 +103,43 @@ private fun StatusKind.tint(): Color = when (this) {
 
 /**
  * A plain status line: a mark, the text, and colour. It is never tappable, so its text must never name an
- * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage].
+ * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage]. [report] true: a red one is
+ * an error the person got (P388, [reportError]), not a state such as "Rejected".
  */
 @Composable
-fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold, report: Boolean = false) {
+    Row(if (report) modifier.reportError(kind, text) else modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = style)
         Text(text, color = kind.color(), fontWeight = weight, style = style)
     }
+}
+
+/**
+ * P388: a red error sentence the person got ([Notice], [ActionMessage], [MissingRead], a [Status] that says so): a test
+ * version reports it by itself ([PhoneReports.onError]), once it was drawn with at least half of it in view: one scrolled
+ * away is not in the picture, so it waits until the person scrolls to it. The effect lives as long as the sentence is in
+ * view, so the report knows whether it still is when its picture is drawn.
+ */
+internal fun Modifier.reportError(kind: StatusKind, text: String): Modifier = if (kind != StatusKind.BAD) this else composed {
+    val context = LocalContext.current
+    var inView by remember { mutableStateOf(false) }
+    if (inView) LaunchedEffect(text) {
+        repeat(2) { withFrameNanos {} } // the second frame begins after the first was drawn
+        val shown = coroutineContext.job
+        PhoneReports.onError(context, text) { shown.isActive }
+        awaitCancellation()
+    }
+    onGloballyPositioned { inView = it.boundsInWindow().height >= it.size.height / 2f }
+}
+
+/**
+ * P388 (the owner's review of #562): stands in every page or part that shows pay, bank details or a document's amounts, or
+ * may do so: while it is on the screen, a report the app takes by itself goes without a picture. One asked for is as before.
+ */
+@Composable
+internal fun NoErrorPicture() = DisposableEffect(Unit) {
+    PhoneReports.payShown.incrementAndGet()
+    onDispose { PhoneReports.payShown.decrementAndGet() }
 }
 
 /** The tinted square an icon sits in at the left of a row or a card (the design's 44 dp tile, its glyph 22 dp). */
@@ -127,11 +165,12 @@ fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier, icon: In
 
 /**
  * A tinted card that tells the person something: amber for "do this first", blue for "good to know", red for a
- * fault. Like [Status] it is never tappable, so its text must never name a tap.
+ * fault. Like [Status] it is never tappable, so its text must never name a tap. [report] false: a red one that is no
+ * error the person got, so no report of it (P388).
  */
 @Composable
-fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
+fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier, report: Boolean = true) {
+    Surface((if (report) modifier.reportError(kind, text) else modifier).fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
         Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
             Text(text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
@@ -181,9 +220,9 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
  * Use it wherever the server, the fingerprint or a check refused something the person did.
  */
 @Composable
-fun RefusalNotice(text: String, modifier: Modifier = Modifier) {
+fun RefusalNotice(text: String, modifier: Modifier = Modifier, report: Boolean = true) {
     RefusalBuzz(text)
-    Notice(StatusKind.BAD, text, modifier)
+    Notice(StatusKind.BAD, text, modifier, report)
 }
 
 /**
@@ -268,9 +307,9 @@ fun RowCard(
  * that says "open" always opens something (the "no dead ends" rule).
  */
 @Composable
-fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier) {
+fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier, report: Boolean = true) {
     Panel(modifier) {
-        Status(kind, text)
+        Status(kind, text, report = report)
         MainButton(actionLabel, onAct)
     }
 }
@@ -531,7 +570,7 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
  * list on a large screen: the soft ground and a bar at the left. [onClick] null: a row that leads nowhere, no chevron.
  */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, onClick: (() -> Unit)?) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill: Pair<StatusKind, String>? = null, selected: Boolean = false, report: Boolean = false, onClick: (() -> Unit)?) {
     val countBelow = LocalDensity.current.fontScale >= 1.5f
     val bar = Look.Accent
     Row(
@@ -544,7 +583,7 @@ fun GroupRow(icon: Int, title: String, text: String, count: String? = null, pill
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            if (pill != null) Pill(pill.first, pill.second, Modifier.padding(top = 4.dp))
+            if (pill != null) Pill(pill.first, pill.second, (if (report) Modifier.reportError(pill.first, pill.second) else Modifier).padding(top = 4.dp))
             if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
         if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)

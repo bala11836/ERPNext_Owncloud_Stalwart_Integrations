@@ -70,6 +70,62 @@ discussion that led to a decision is not repeated here.
   `startAnswersWhileAFormIsOpen` and `...OpensWithTheOpenAppsOwnAnswer` in `SigningOutTest`, `theOpen...`, `aRefusal...`, `aReturn...`, `aNetwork...`, `anUnlocks...`, `afterARestart...` in `AccountTest`, `...LooksAgainAtAPass`
   in `ChatLinkTest` and `ServerMailScreenTest`. AI-assisted by Claude Code.
 
+### Test app: a red error sentence sends a phone report by itself (P388, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8034338645); the MD 24 December (#225, 8035912546). The proposal is
+  8034088441 (Proposal A).
+- **Now:** when the test app shows a red error sentence, it takes one report with its picture by itself and sends it the
+  way a requested one goes: the same fields, the same parts blacked out, the same consent (nothing before the sign-in or
+  before the OK on the reports' notice, nothing while a wipe is due or after the person changed).
+- **Limits:** at most one such report in 10 minutes, and the same sentence not twice in an hour, also after the app was
+  closed. A request of the app team has its own 10 minutes, so neither of the two uses up the other's.
+- **A kind of its own on the server, `error`** (the owner's review of #562, 24 December 2026, 8042405582: "a kind or a count
+  of their own would do"): it is kept and counted apart from the kinds `request`, `crash`, `anr` and `native`, by the same
+  settings (`test_reports_per_hour`, 6; `test_reports_per_day`, 20; `test_reports_kept_per_phone`, 5, never more than 10). So
+  one taken by itself never pushes another report out nor uses up its hour or day; for the old kinds nothing changes.
+- **Storage:** a phone can have ten reports on the server instead of five (twenty instead of ten at the highest setting), at
+  about 2.8 MB each at most: 28 MB instead of 14 MB. The store's size on the site (`test_report_store_mb`, 1024) is not
+  raised. When it is full and another report comes, stored `error` ones give their place, the oldest first, of any phone.
+- **On the phone too it holds no other report up:** when more than 5 wait, one taken by itself goes first. It is sent after
+  the others, has its own pause after a failed sending, and another report does not wait for its upload.
+- **The server first, then the app.** A server without this change refuses the kind `error` for good (417,
+  `report_invalid`), and the phone then deletes that report; crash and requested reports still arrive, perhaps an
+  hour later (that server counts the refused ones too). An app without the change goes on
+  sending `request` to the new server. It needs no migration of its own, and the contract's fingerprint stays the same.
+- **Test versions only:** the version name has "-test" in it; a production release never does it.
+- **The sentence is nowhere but in the picture:** not in the log, not in a field. For the second limit the phone keeps the
+  time and a keyed hash of the sentence; they go with the reports at every wipe.
+- **Which sentences:** every red notice, red message with its button and card of a part that could not be read (the shared
+  `Notice`, `ActionMessage`, `MissingRead`), and each red line or mark that says something could not be read, sent, saved or
+  checked, or was refused ("The team could not be loaded.", a chat message not sent, "Not read" on Cockpit and in the
+  admin's queues). Such a line is marked where it is written (`report = true`). Not a red line that is a state (a rejected
+  leave, an overdue approval, alerts blocked, no sign-in key on this phone), which would send a report for opening the
+  page; not why an item was rejected; not a check of words still being typed (a mail address, a reason too long).
+- **Only what is in view:** a sentence that is scrolled away sends its report when the person scrolls to it. The picture is
+  drawn within 3 seconds after the sentence showed, or there is no report and the limits are not used up. When the
+  sentence or its page has left the screen by then, the report goes without a picture (`screen_note` `not_open`).
+- **No picture where pay may show** (the owner's review of #562, 24 December 2026; the notice does not name pay): on the
+  payslips, on "Pay and bank details", on every approval and whole document, in a card's own list, in Inbox while a row
+  shows an amount, on Cockpit while a card shows any figure but a count (a sum of pay can have no currency), and on any
+  opened file. The log and the rest still go
+  (`screen_note` `private_screen`); the same when the app does not know which page is shown. Each such page carries the
+  mark `NoErrorPicture`; a new page with pay or a person's amounts needs it too. A requested report keeps its picture.
+- **What the picture shows elsewhere:** it is drawn from the app's own views, as for a requested report (P331), so other
+  pages that forbid screenshots (faces, mail) ARE in it; only the key fields are blacked out. The drawing map and the
+  in-app camera are black in it, and an error inside a dialog or a sheet is not in it (the picture is of the page under it).
+- **Open, for the owner: words people write themselves.** A picture is still taken on an open mail, in a chat room, on a
+  task with its notes, and in Inbox on the rows "For my information"; each can name a person's pay. They are not marked,
+  because errors of Chat and Mail are what this test needs to see. It concerns test versions only, on a test site, with
+  testers who agreed to the notice; what they write in Chat and Mail is real.
+- **No limit, no report:** when the file with the two limits cannot be read or written, nothing is sent.
+- **Not changed:** the notice and every sentence of the app.
+- **Where:** `mobile-native` `PhoneReports.kt` (`onError`, `errorShot`, `send`), `Parts.kt` (`reportError`,
+  `NoErrorPicture`); server `phone_app/test_report_rules.py` (`ERROR`, `over_kept`), `phone_app/test_reports.py`
+  (`count_phone`, `make_room`); guides
+  `docs/guides/phone-app.md` ("Test reports from the phone") and `docs/guides/test-phone-reports.md`; tests
+  `ErrorReportTest`, `p388_...` in `PhoneReportsTest` and `AccountTest`, `test_reports_by_itself_...` in
+  `tests/test_phone_test_reports.py`. AI-assisted by Claude Code.
+
 ### One fingerprint for a new zone and its approval (owner, 24 December 2026, #225)
 
 - **Decided (owner):** when a person who may approve zones draws or walks a new zone in the phone app and types a

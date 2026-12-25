@@ -422,7 +422,7 @@ private fun Answer(
                 r.told && !r.opens -> StatusKind.BAD
                 else -> StatusKind.WARN
             }
-            Status(kind, r.sentence)
+            Status(kind, r.sentence, report = !r.done)
             // S13 (P215), S19: kept in the list with its own page, where it is decided alone.
             if (r.opens) OutlineButton("Open $who", { onOne(r.name) })
         }

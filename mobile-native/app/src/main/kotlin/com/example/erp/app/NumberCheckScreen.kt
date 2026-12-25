@@ -272,7 +272,7 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
                         Pill(toneKind(state.state.tone), state.state.word)
                         NumberCheck.tries(state.triesLeft)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Look.Muted) }
                     }
-                    Status(toneKind(tone), sentence)
+                    Status(toneKind(tone), sentence, report = true)
                     NumberCheck.howWords(state.how)?.let { Muted(it) }
                 }
                 if (live != null) {

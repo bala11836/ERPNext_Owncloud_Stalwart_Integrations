@@ -210,6 +210,7 @@ internal fun ApprovalPage(
     /** b129: an action went through (the server's action name and its `intents` word, if any), for "Done today". */
     onDone: (String, String?) -> Unit = { _, _ -> },
 ) {
+    NoErrorPicture() // any kind of document with its amount: a claim, an advance, a salary
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // P24, P25: the way on after the last refusal.

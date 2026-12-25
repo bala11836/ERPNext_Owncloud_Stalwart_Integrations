@@ -214,13 +214,15 @@ object PhoneReports {
      * plain sign-out kept them (the MD, 21 Dec 2026, 18:22 IST: "i said no for this").
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
      * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
-     * meanwhile, so a report, mark, time or key being made while this runs never survives it.
+     * meanwhile, so a report, mark, time or key being made while this runs does not survive it. Except when the app is killed
+     * between that late write and its own clean-up: then a file nobody can open, or a mark or time without a name, is left.
      * P323: false when a file or the key stayed; each is tried all the same, and a sign-out's wipe then runs again.
+     * A file is tried twice: one still being written meanwhile (a speed record, a report) keeps its folder from going the first time.
      */
     fun forget(context: Context): Boolean {
         epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
-        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it).deleteRecursively() }
+        val files = listOf(DIR, SEEN, NAME_KEY, LAST_PUSH, REST).map { File(dir, it) }.map { it.deleteRecursively() || it.deleteRecursively() }
         return lock.forget() && files.all { it }
     }
 
@@ -345,8 +347,8 @@ object PhoneReports {
     @Composable
     fun ReportingNote() = Text(reportingOn(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
-    /** P336: the line names the speed records only to a person whose speed is recorded ([Account.speedAllowed]). */
-    internal fun reportingOn(context: Context) = if (Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
+    /** P336: the line names the speed records only to a person whose speed is recorded: their OK ([Account.speedAllowed]) and the server's yes. */
+    internal fun reportingOn(context: Context) = if (SettingsInUse.now.speedRecord && Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
 
     const val REPORTING_ON = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
     const val REPORTING_ON_SPEED = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps."

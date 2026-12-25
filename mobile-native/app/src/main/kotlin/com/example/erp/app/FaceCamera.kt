@@ -484,11 +484,15 @@ internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
 
 /**
  * P381 (owner, 24 Dec 2026): only the media volume at 0 keeps the own check-in's voice quiet (`Voice.say`,
- * [CheckInVoice]: nothing at all is said then). On silent or vibrate it speaks: the person started the check. The app
- * never changes the volume.
+ * [CheckInVoice]: nothing at all is said then). On silent or vibrate it speaks the steps and hints: the person started
+ * the check; the result is only shown there ([onSilent]). The app never changes the volume.
  */
 internal fun soundOff(context: Context): Boolean =
     context.getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
+
+/** The phone is on silent or vibrate: people near must not hear how the own check ended (owner, 25 Dec 2026, #225). */
+internal fun onSilent(context: Context): Boolean =
+    context.getSystemService(android.media.AudioManager::class.java)?.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
 
 /**
  * b136 (O47, O48): a photo taken at [shotAt] goes to [onStepped] with the held step only when that step was answered

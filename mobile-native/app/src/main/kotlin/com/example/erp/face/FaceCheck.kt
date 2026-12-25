@@ -327,7 +327,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             FaceOutcome.TAKE_AGAIN -> "Take it again"
         }
         // Said aloud: a name only from the list; never an ID or another person's name.
-        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words, calm)
+        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words, calm, result = true)
     }
 
     /** The phone's own bands against [target] (a hand mark of the worker opened, and one's own check-in). */
@@ -363,7 +363,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             check.good = false
             check.headline = "Take it again"
             // The trial's spoken result, except a title that carries a label (second review, 1 Dec).
-            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title, calm)
+            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title, calm, result = true)
             return@LaunchedEffect
         }
         if (!face) {

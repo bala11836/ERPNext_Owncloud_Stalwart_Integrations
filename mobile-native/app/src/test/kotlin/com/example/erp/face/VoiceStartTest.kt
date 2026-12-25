@@ -55,11 +55,23 @@ class VoiceStartTest {
             audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
             voice.say("Look at the phone again.", checkIn = true)
             org.junit.Assert.assertEquals("vibrate: spoken", "Look at the phone again.", tts.lastSpokenText)
+            // Owner, 25 Dec 2026: how the check ended is not heard there, and an earlier sentence stops; with the sound on it is.
+            for (mode in listOf(android.media.AudioManager.RINGER_MODE_VIBRATE, android.media.AudioManager.RINGER_MODE_SILENT)) {
+                audio.ringerMode = mode
+                voice.say("Recognised. Thank you.", checkIn = true, result = true)
+                org.junit.Assert.assertEquals("a result on silent: only shown", "Look at the phone again.", tts.lastSpokenText)
+                assertTrue(tts.isStopped)
+            }
+            audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+            voice.say("Recognised. Thank you.", checkIn = true, result = true)
+            org.junit.Assert.assertEquals("sound on: spoken", "Recognised. Thank you.", tts.lastSpokenText)
             // P318 (owner and MD 20 Dec): registration, team marking and the trial keep the old voice path: on vibrate
             // it still speaks, as before.
             audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
             voice.say("Look straight at the phone.")
             org.junit.Assert.assertEquals("Look straight at the phone.", tts.lastSpokenText)
+            voice.say("Registration complete.", result = true)
+            org.junit.Assert.assertEquals("elsewhere a result is spoken as before", "Registration complete.", tts.lastSpokenText)
         } finally {
             voice.close()
         }

@@ -1335,7 +1335,7 @@ class Session(
             Log.e(TAG, "the results line could not be saved: ${t.javaClass.simpleName}")
             Result(result.title, result.ok, result.lines + "The numbers of this attempt could not be saved (${t.message}).", result.failedFace)
         }
-        if (speakResult) voice.say(shown.title, checkInVoice)
+        if (speakResult) voice.say(shown.title, checkInVoice, result = true)
         ui.value = Ui(shown.title, plan.size, plan.size, shown.ok, shown)
     }
 

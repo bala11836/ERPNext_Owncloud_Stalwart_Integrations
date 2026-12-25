@@ -382,15 +382,16 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
 
     /**
      * [checkIn] (P318, P381: self check-in only): at the media volume, also on silent and vibrate; nothing at media
-     * volume 0. Without it (registration, team marking, the trial page) the voice is as before.
+     * volume 0. Without it (registration, team marking, the trial page) the voice is as before. [result]: the outcome of
+     * the check, not a step; at the self check-in it is only shown on silent and vibrate (owner, 25 Dec 2026).
      */
-    fun say(text: String, checkIn: Boolean = false) {
+    fun say(text: String, checkIn: Boolean = false, result: Boolean = false) {
         val line = line(text)
         val turn = latest.incrementAndGet()
         val file = kind.file
         if (closed) return
         // b136 (owner's review): at media volume 0 nothing at all: no step, no worker's name, no fallback voice.
-        if (checkIn && com.example.erp.app.soundOff(app)) {
+        if (checkIn && (com.example.erp.app.soundOff(app) || result && com.example.erp.app.onSilent(app))) {
             stop()
             return
         }

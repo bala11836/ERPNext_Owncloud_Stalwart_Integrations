@@ -358,7 +358,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
   only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
   slim line without a number shows under the camera. The face voice plays at the media
-  volume, also on silent and vibrate (P381; until then it said nothing there); at media volume 0 it says nothing, the app
+  volume, also on silent and vibrate (P381; until then it said nothing there), but there only the steps and hints: the
+  result is only shown (owner, 25 Dec); at media volume 0 it says nothing, the app
   never raises the volume, and one line, never spoken, says "Sound is off. Turn up the media volume to hear the
   steps." Other music gets quieter while the camera is open (`QuieterMusic`, Android's audio focus) and comes back when the
   page closes, the camera fails or the app goes to the back. P318 (owner and MD, 20 Dec): the

@@ -682,14 +682,14 @@ class ChatLinkTest {
         java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" +
         "&scope=urn%3Amatrix%3Aclient%3Aapi%3A*+urn%3Amatrix%3Aclient%3Adevice%3AAbCdEf1234"
 
-    /** The library's half of a sign-in, as the stand-in: [address] made, [gives] given back (or [fails]) after [hold], its closings counted. */
+    /** The library's half of a sign-in, as the stand-in: [address] made (empty: no answer), [gives] given back (or [fails]) after [hold], its closings counted. */
     private inner class Round(val address: String = roundAddress, val fails: Boolean = false, val gives: ChatSession = session, val hold: () -> Unit = {}) : ChatSignInRound {
         @Volatile var closed = 0
 
         /** The returns the library was given. */
         val finished = java.util.concurrent.CopyOnWriteArrayList<String>()
 
-        override suspend fun address() = address
+        override suspend fun address() = address.ifEmpty { throw IllegalStateException("no answer") }
 
         override suspend fun finish(link: String): ChatSession {
             finished += link
@@ -810,6 +810,16 @@ class ChatLinkTest {
         val chat = roundLink(Round())
         signsIn(chat) { _, _ -> Session.lock() }
         assertFalse(chat.signingIn)
+    }
+
+    /** P392: chat's server gives no answer at the start: the agreed sentence, and nobody is sent to a page. */
+    @Test
+    fun aSignInThatCannotStartSaysTheAgreedSentence() {
+        val chat = roundLink(Round(address = ""))
+        signsIn(chat, walk())
+        assertEquals(ChatSignInFailure.NOT_OPENED.sentence, chat.signInNote)
+        assertTrue(walked.isEmpty())
+        nothingLeft()
     }
 
     /** Review SF1: a finish that failed wipes what it made, so the next try starts on a clean store. */
@@ -1045,7 +1055,7 @@ class ChatLinkTest {
         compose.waitUntil(5_000) { !chat.signingIn }
         compose.onNodeWithText(SIGN_IN_TO_CHAT).performClick()
         compose.waitUntil(5_000) { walked.size == 2 }
-        for (text in listOf(ChatLink.NOT_STARTED, ChatLink.NOT_KEPT)) assertFalse(text, text.contains("browser", ignoreCase = true))
+        for (text in listOf(ChatSignInFailure.NOT_OPENED.sentence, ChatLink.NOT_KEPT)) assertFalse(text, text.contains("browser", ignoreCase = true))
     }
 
     /** Review SF1: the lock closes chat's client and a chat sign-in under way; its return is then not expected. */

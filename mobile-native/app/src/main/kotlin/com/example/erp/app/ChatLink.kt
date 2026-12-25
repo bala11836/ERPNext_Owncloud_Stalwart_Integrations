@@ -481,8 +481,8 @@ class ChatLink(
     /** [signIn]'s round for [me], begun when the wipes were at [seen]: null when chat is signed in, else what to say. */
     private suspend fun signInRound(now: () -> Long, walk: Walk, me: ChatWho, seen: Int): String? {
         fun mine() = who() == me && ChatStore.wipes == seen
-        val roots = roots() ?: return NOT_STARTED
-        val key = cleanStoreKey(seen) ?: return NOT_STARTED
+        val roots = roots() ?: return ChatSignInFailure.NOT_OPENED.sentence
+        val key = cleanStoreKey(seen) ?: return ChatSignInFailure.NOT_OPENED.sentence
         val back = CompletableDeferred<String?>()
         val library = round(ChatStore.dir(app), key, roots)
         // Closed by the lock or a wipe too ([ChatAttempt.drop]): the walk is then not waited for.
@@ -497,7 +497,7 @@ class ChatLink(
             val address = try {
                 attempt.address()
             } catch (e: Exception) {
-                return ChatConnect.trouble(e.message) ?: NOT_STARTED
+                return ChatConnect.trouble(e.message) ?: ChatSignInFailure.NOT_OPENED.sentence
             }
             if (ChatAttempt.begin(address, now(), config, attempt) == null) return ChatSignInFailure.BAD_ADDRESS.sentence
             if (!Session.isOpen || !mine()) return ChatSignInFailure.NOT_OPENED.sentence
@@ -599,9 +599,6 @@ class ChatLink(
     }
 
     companion object {
-        /** The chat sign-in could not begin here (the app locked meanwhile, the store still shutting, no answer). */
-        const val NOT_STARTED = "Chat sign-in could not start. Try again."
-
         /** Signed in at the chat sign-in service, but the phone could not keep it (locked meanwhile, or storage full). */
         const val NOT_KEPT = "Chat sign-in could not be kept on this phone. Sign in to chat again."
 

@@ -117,7 +117,7 @@ class AccessWatch {
         const val UP_TO_DATE = "Your access has changed. The app is up to date."
 
         /** The page on screen was closed. Always true: what waits to be sent was sent by a tap and is said on its own line. */
-        const val PAGE_CLOSED = "You can no longer use this page, so it was closed. If you typed something and did not send it, it was not sent."
+        const val PAGE_CLOSED = "You can no longer use this page, so it was closed. If you typed something or took a photo and did not send it, it was not sent."
 
         private fun number(text: String?): Long? = text?.trim()?.takeIf { it.length in 1..18 && it.all { c -> c in '0'..'9' } }?.toLong()
     }

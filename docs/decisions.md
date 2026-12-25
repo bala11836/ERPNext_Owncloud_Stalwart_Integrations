@@ -16,18 +16,26 @@ discussion that led to a decision is not repeated here.
 - **2. The open app follows.** The alert is only a hint: the app reads the start answer again, and that answer alone decides
   what is shown. The page on screen stays with all that is typed on it; one the person may no longer use closes with a
   sentence that stays until it is read. What waits to be sent stays in the outbox and goes; the server decides it, as always.
+  *Except in two cases, by the rules agreed before:* the account is switched off (`account_disabled`), or the person's last tie
+  to the app is gone (`no_access`). Then the phone erases the unsent work, the faces and the kept copies, and tells the person how
+  much went. New is only the time: an open app that nobody touched erased nothing until its next call; now it asks within
+  seconds. So a wrong switch-off, or a move done in two saves that leaves the person without any place in between, costs the
+  unsent work at once. *What to do:* give the new place or role first, then take the old one.
 - **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
   their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
   every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
-  read again. No call is added. *So an open app that nobody touches makes no call and compares nothing:* there the alert does it, else
-  the next call.
+  read again. No call is added. *So an open app that nobody touches may make no call and compare nothing:* there the alert does it, else
+  the next call. (On the key phone the heartbeats of the same-network rule, where it is on, ask for the number too.)
 - **4. What is open is finished first:** a fingerprint question, a face capture, a save on its way, and two seconds after.
 - **An older app** drops the alert it does not know and reads its access at the next opening, as before. An older server
   sends no number, and the app then compares nothing. The contract's fingerprint does not change: no covered function did.
-- **Not told by an alert:** the role Request Approver, which the system gives and takes by itself (P291), and an engineer's
-  first own team; the number finds both. A module or a setting switched for everybody is not a person's access.
+- **Also told:** the person who made the change, when it is their own access; the whole team of a site that is new or switched
+  on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
+- **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
+  (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
+  (linked, unlinked, no longer Active); their own worker assignment. A module or a setting switched for everybody is not a person's access.
 - **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
-  something and did not send it, it was not sent."
+  something or took a photo and did not send it, it was not sent."
 - **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
   `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,
   `AccessFrameTest`; guides `docs/guides/notifications-and-phone-alerts.md`, `docs/guides/phone-app.md`,

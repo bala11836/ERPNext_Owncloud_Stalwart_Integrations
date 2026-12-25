@@ -6702,6 +6702,25 @@ class AccountTest {
         assertEquals(first + 2, asked())
     }
 
+    /** Two changes in a row that look the same on the screen: each is said once, whatever else tells the screen meanwhile. */
+    @Test
+    fun p396_twoChangesThatLookTheSameAreSaidOnceEach() = onTheOpenScreenWithAccess { shown ->
+        for ((round, number) in listOf(8, 9).withIndex()) {
+            val before = asked()
+            server.boot = bootWith(number, hr = true)
+            accessPush()
+            went(before + 1, "change ${round + 1}")
+            later(5_000)
+            assertTrue(shown().facts!!.hr)
+            assertEquals(round + 1, rounds(this))
+            repeat(3) {
+                account.onChange()
+                later(3_000)
+            }
+            assertEquals("nothing new: not said again", round + 1, rounds(this))
+        }
+    }
+
     /** Point 3: the alert was lost: at the return to the front the next call asks for the number; no call is added for it. */
     @Test
     fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = onTheOpenScreenWithAccess { shown ->

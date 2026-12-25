@@ -230,6 +230,8 @@ value, default and range; change one) and **Sites** (make or change a site, the 
 the day's check-in, the fingerprint (the phone key signs the request), a reason and is written in the Activity Log
 (subject `admin-phone: ...`). The computer's Desk pages stay as they are. The person whose role, account or place in a site's
 team changed is told on their phone, and their open app follows at once (P396); nobody has to close and open the app.
+**Switching an account off, or taking a person's last place and role, erases the unsent work on their phone within seconds when
+the app is open** (before, at the app's next call). To move someone, give the new place or role first, then take the old one.
 
 **Logic.** Only roles on the owner's list `phone_admin_roles` (Phone App Settings, owner only; System Manager only if
 the owner adds it; Frappe's own roles never) are given or taken. Nobody changes their own account; Administrator and

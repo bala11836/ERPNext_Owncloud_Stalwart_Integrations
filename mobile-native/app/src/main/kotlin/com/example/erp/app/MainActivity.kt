@@ -388,6 +388,9 @@ class MainActivity : FragmentActivity() {
 
     /** P396: a start answer with a changed access waits here until what is open is finished. */
     private var accessWaits = false
+
+    /** P396: the start answer whose change was said last, by identity (as [startSeen]): [door] keeps the earlier one of two that look the same. */
+    private var accessSaid: Door.In? = null
     private val doorLater = Runnable { followDoor() }
 
     /** The screen follows [Account.door], at once; only a changed access waits for what is open ([OPEN_WORK]). */
@@ -396,7 +399,7 @@ class MainActivity : FragmentActivity() {
         val next = account.door as? Door.In
         val shown = door as? Door.In
         val stays = next != null && next.person.user == shown?.person?.user
-        accessWaits = next != null && ((stays && accessWaits) || (next !== shown && next.accessChanged))
+        accessWaits = next != null && ((stays && accessWaits) || (next !== accessSaid && next.accessChanged))
         if (stays && accessWaits && OPEN_WORK.busy) {
             mainHandler.postDelayed(doorLater, HOLD_LOOK_MS)
             return
@@ -404,6 +407,7 @@ class MainActivity : FragmentActivity() {
         door = account.door
         if (!accessWaits) return
         accessWaits = false
+        accessSaid = next
         // What was just read was read with the earlier access: nothing of it is handed out again (core `Lanes` L5).
         APP_LANES.tap()
         inboxChanged++
@@ -977,6 +981,7 @@ class MainActivity : FragmentActivity() {
         PrivateLink.signedIn = { account.signedIn }
         companyNetwork = PrivateLink.shown()
         door = account.door
+        accessSaid = door as? Door.In
         noticeDue = account.reportsNoticeDue()
         planStartAgain(door) // P308: a stuck start from before this screen is tried at its front (StartTimer)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)

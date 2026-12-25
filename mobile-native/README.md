@@ -91,7 +91,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     what is shown. The page on screen stays; one that is no longer the person's closes (`AccessWatch.PAGE_CLOSED`, until "OK"),
     and one line says `AccessWatch.UP_TO_DATE`. An open fingerprint question, a face capture and a screen's save on its way
     (`OPEN_WORK`), and 2 s after, come first: the question waits, and an answer that came meanwhile waits too (`followDoor`). Without
-    an answer it stays owed and goes at Recovery's passes. Nothing of the outbox is touched.
+    an answer it stays owed and goes at Recovery's passes. The outbox stays and goes on sending, except where the start answer itself ends the
+    access (`account_disabled`, `no_access`): the erase of the unsent work, the faces and the copies is the existing rule and is said with
+    its count, but an open app now meets it within seconds of the alert, not at its next call.
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

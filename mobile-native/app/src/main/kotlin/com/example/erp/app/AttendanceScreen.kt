@@ -1224,6 +1224,7 @@ private fun OwnHome(
                     "sent later".takeIf { entry.capturedOffline },
                 ).joinToString(" · ")
                 RowCard(R.drawable.ic_today, Format.date(entry.attendanceDate), line, pill = attendanceKind(tone) to word)
+                com.example.erp.core.ApprovedDays.ownLine(entry)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 // O43 (S3, AT-1): the automatic check-out, only when the server sends it.
                 Attendance.autoCheckOut(entry)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             }

@@ -2288,7 +2288,7 @@ class OutboxStoreTest {
         val box = store()
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
         flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to results, "request_id" to ID))))
-        assertEquals(listOf(com.example.erp.core.Told(ID, words, ok = false)), box.told)
+        assertEquals("with the Open button", listOf(com.example.erp.core.Told(ID, words, ok = false, sheet)), box.told)
         assertTrue(box.waiting.isEmpty())
         box.dismiss(ID)
         // It had arrived: its first answer, from `request_status`; nothing is sent.
@@ -2303,7 +2303,7 @@ class OutboxStoreTest {
         assertTrue(box.keepDecision(sheet, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
         val all = """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}, {"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}]"""
         flush(box, Server(Requests.STATUS to notReceived, sheet to Reply.Answer(200, fields = mapOf("results" to all, "request_id" to ID))))
-        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true)), box.told)
+        assertEquals(listOf(com.example.erp.core.Told(ID, com.example.erp.core.SignedDecision.SENT, ok = true, sheet)), box.told)
     }
 
     /** S16 (P315): a kept step with a Reject is told by each entry's own decision, sent now or found to have arrived. */
@@ -2313,9 +2313,9 @@ class OutboxStoreTest {
         val args = mapOf("names" to """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"}]""", "site" to "SITE-A", "request_id" to ID)
         val approved = """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}"""
         val cases = mapOf(
-            """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}, $approved]""" to com.example.erp.core.Told(ID, "Done: 1 approved, 1 rejected.", ok = true),
-            """[{"name": "FAE-1", "ok": false, "code": "refused", "rule": "not_ready"}, $approved]""" to com.example.erp.core.Told(ID, "Sent. 1 worker was not changed. Read the sheet again.", ok = false),
-            "not a list" to com.example.erp.core.Told(ID, com.example.erp.core.SheetReview.SENT_NOT_KNOWN_REJECTS, ok = false),
+            """[{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}, $approved]""" to com.example.erp.core.Told(ID, "Done: 1 approved, 1 rejected.", ok = true, sheet),
+            """[{"name": "FAE-1", "ok": false, "code": "refused", "rule": "not_ready"}, $approved]""" to com.example.erp.core.Told(ID, "Sent. 1 worker was not changed. Read the sheet again.", ok = false, sheet),
+            "not a list" to com.example.erp.core.Told(ID, com.example.erp.core.SheetReview.SENT_NOT_KNOWN_REJECTS, ok = false, sheet),
         )
         val box = store()
         for ((results, told) in cases) {

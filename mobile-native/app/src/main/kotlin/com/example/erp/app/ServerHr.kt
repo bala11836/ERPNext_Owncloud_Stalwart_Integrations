@@ -438,7 +438,7 @@ private fun Muted(text: String) = Text(text, style = MaterialTheme.typography.bo
 @Composable
 private fun <T> Shown(part: Part<T>, content: @Composable (T) -> Unit) = when (part) {
     is Part.Shown -> content(part.value)
-    is Part.Missing -> Status(if (part.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, part.why.sentence)
+    is Part.Missing -> Status(if (part.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, part.why.sentence, report = true)
 }
 
 /**
@@ -702,7 +702,7 @@ private fun HomeParts(
             RowCard(R.drawable.ic_today, "${row.type}, ${MyHr.days(row.days)}", MyHr.span(row.from, row.to) + "." + half, pill = toneKind(row.state.tone) to row.state.word, onClick = { onOpen(row.id) })
         }
         // R5 (LS6): the server says older ones exist: the next page is read and added below.
-        olderTrouble?.let { Status(StatusKind.BAD, it) }
+        olderTrouble?.let { Status(StatusKind.BAD, it, report = true) }
         if (!kept && onOlder != null) OutlineButton("Show older requests", onOlder)
     }
 
@@ -761,7 +761,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
     val month = if (!byMonth) HrRead.month(entries, shownMonth) else when (val got = read?.takeIf { it.first == shownMonth }?.second) {
         null -> return Status(StatusKind.WAIT, "Reading ${MyHr.month(shownMonth)}.")
         // A server without `month` (before P237): the newest 100 only, said as such.
-        is Part.Missing -> if (got.why == Why.NOT_THERE) HrRead.month(entries, shownMonth) else return Status(if (got.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, got.why.sentence)
+        is Part.Missing -> if (got.why == Why.NOT_THERE) HrRead.month(entries, shownMonth) else return Status(if (got.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, got.why.sentence, report = true)
         is Part.Shown -> HrRead.month(got.value, shownMonth).copy(partial = false)
     }
     Panel {
@@ -789,6 +789,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
 @Composable
 private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(onBack, "Payslips") {
     KeepOffScreenshots()
+    NoErrorPicture()
     var version by remember { mutableIntStateOf(0) }
     var slips by remember { mutableStateOf<Part<List<Slip>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }
@@ -806,7 +807,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
                     Text(month, style = MaterialTheme.typography.titleMedium)
                     val net = slip.net
                     when {
-                        net == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.")
+                        net == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.", report = true)
                         slip.id in shown -> {
                             Text("Net pay ${HrRead.money(net, slip.currency)}", style = MaterialTheme.typography.titleMedium)
                             SmallAction("Hide", { shown = shown - slip.id }, says = "Hide the net pay for $month")
@@ -826,6 +827,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
 @Composable
 private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay and bank details") {
     KeepOffScreenshots()
+    NoErrorPicture()
     var version by remember { mutableIntStateOf(0) }
     var pay by remember { mutableStateOf<Part<List<PayRecord>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }

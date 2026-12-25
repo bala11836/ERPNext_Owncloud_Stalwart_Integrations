@@ -389,7 +389,7 @@ private fun ItemView(
     val rejection = item.rejection
     when {
         rejection != null -> {
-            Notice(StatusKind.BAD, Inbox.rejectionLine(rejection, now))
+            Notice(StatusKind.BAD, Inbox.rejectionLine(rejection, now), report = false)
             Text(REJECTED_NEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         }
         item.sentByMe -> Notice(StatusKind.INFO, "You sent this. Someone else must decide it.")

@@ -130,6 +130,7 @@ private val AdminJob.tool: Tool?
         AdminJob.FACES -> Tool.FACES
         AdminJob.FACE_CHECKS -> Tool.FACE_CHECKS
         AdminJob.SETTINGS -> Tool.ADMIN_SETTINGS
+        AdminJob.COMPUTER_CHANGE -> Tool.COMPUTER_CHANGE
         AdminJob.ALERTS -> Tool.ALERTS
         AdminJob.TRACE -> Tool.TRACE
         AdminJob.APPROVAL_RULES, AdminJob.FACE_SETTINGS, AdminJob.DELEGATION -> null
@@ -349,7 +350,7 @@ private fun NeedsYou(rows: List<QueueRow>, again: () -> Unit, onOpen: (QueueRow)
                 QueueState.READING -> StatusKind.WAIT to row.words
                 QueueState.NONE -> null
             }
-            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill) { onOpen(row) }
+            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill, report = true) { onOpen(row) }
         }
     })
     ReadAgain(AdminConsole.NOT_COUNTED, again)

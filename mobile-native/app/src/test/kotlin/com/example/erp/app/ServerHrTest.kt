@@ -281,6 +281,22 @@ class ServerHrTest {
         assertEquals(false, secure())
     }
 
+    /** P388 (the owner's review of #562): a report the app takes by itself has no picture of the two pay pages; HR's others may be in one. */
+    @Test
+    fun p388_thePayPagesAreInNoPictureTakenByItself() {
+        show()
+        for ((page, words) in listOf("Payslips" to "Net pay hidden", "Pay and bank details" to "•••• 7890")) {
+            shown("4.5 days left of 12 days.")
+            assertEquals(0, PhoneReports.payShown.get())
+            tap(page)
+            shown(words)
+            assertEquals(page, 1, PhoneReports.payShown.get())
+            back()
+        }
+        shown("4.5 days left of 12 days.")
+        assertEquals(0, PhoneReports.payShown.get())
+    }
+
     @Test
     fun aWindowSecureBeforeStaysSecureAfterThePayPages() {
         show()

@@ -251,7 +251,7 @@ class ServerApprovalsTest {
         }
         compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach(::walk)
         // GitHub's log prints one line number and no message: the caller's, not this helper's.
-        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap") }.toTypedArray() }
+        throw AssertionError("not shown: $what; shown: $said", e).apply { stackTrace = stackTrace.dropWhile { it.methodName in setOf("until", "waitFor", "tap", "shownInListReadAgain") }.toTypedArray() }
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -262,7 +262,14 @@ class ServerApprovalsTest {
         reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     }
 
-    private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    /** Waited for first, as in [tap]: on a busy machine the page is still being drawn. */
+    private fun shown(text: String) {
+        until("$text, to read") { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    }
+
+    /** [text] in Inbox's list just after a decision: the list is read again beside it, and its new rows push [text] out of view between the scroll and the look; so both again until then. */
+    private fun shownInListReadAgain(text: String) = until("$text, in view") { runCatching { shown(text) }.isSuccess }
 
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
@@ -280,7 +287,12 @@ class ServerApprovalsTest {
         waitFor("Title of")
     }
 
-    private fun look() = reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+    /** Waited for first: Inbox's own row says "Title of" too, so [openItem] can be back before the item is drawn. */
+    private fun look() {
+        val tick = hasText("I have looked at everything above", substring = true) and hasClickAction()
+        until("the tick of \"I have looked\"") { compose.onAllNodes(tick).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(tick)).performClick()
+    }
 
     private fun approve() {
         look()
@@ -528,6 +540,21 @@ class ServerApprovalsTest {
                 DocumentPage(server, "Payment Entry", "DOC-payment", "Payment to approve", { what, done -> signed += what; done(true, null) }, onBack = {}, metered = { metered })
             }
         }
+    }
+
+    /** P388 (the owner's review of #562): an approval, its whole document and a list row with an amount are in no picture the app takes by itself. */
+    @Test
+    fun p388_approvalsWithAmountsAreInNoPictureTakenByItself() {
+        openItem()
+        assertEquals("the approval", 1, PhoneReports.payShown.get())
+        tap("Show the whole document")
+        waitFor("Back to the approval")
+        assertEquals("its document, over it", 2, PhoneReports.payShown.get())
+        tap("Back to the approval")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        waitFor("Title of payment · From A. Example")
+        compose.waitForIdle()
+        assertEquals("the two rows with an amount", 2, PhoneReports.payShown.get())
     }
 
     /** R11, D7 (DF19, Opus recheck): a large attachment on mobile data is asked about first; Cancel fetches nothing. */
@@ -1368,7 +1395,7 @@ class ServerApprovalsTest {
         tap("Back to the list")
         waitFor("Done today")
         // No `intents` from the server: the action's own name and a neutral mark, never a tick read from the label.
-        shown("Approve: done ")
+        shownInListReadAgain("Approve: done ")
         absent("Reject with your fingerprint")
     }
 
@@ -1383,7 +1410,7 @@ class ServerApprovalsTest {
         waitSent(1)
         tap("Back to the list")
         waitFor("Done today")
-        shown("Decline: done ")
+        shownInListReadAgain("Decline: done ")
         assertEquals(false, InboxIds.doneToday(java.time.LocalDateTime.now()).single().ok)
     }
 

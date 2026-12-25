@@ -668,7 +668,7 @@ object Tasks {
     /** R91: a chosen file as the data URL `photo` carries; an unknown type is sent as plain bytes for the server to judge. */
     fun fileUrl(type: String?, bytes: ByteArray): String =
         "data:${type?.trim()?.lowercase()?.takeIf { it.matches(Regex("[a-z0-9.+-]+/[a-z0-9.+-]+")) } ?: "application/octet-stream"};base64," +
-            java.util.Base64.getEncoder().encodeToString(bytes)
+            base64(bytes)
 
     /** R91, R92: the proof is a picture the server takes today (a photo taken here always is). */
     fun picture(dataUrl: String): Boolean = PICTURES.any { dataUrl.startsWith("data:$it;base64,") }
@@ -680,7 +680,7 @@ object Tasks {
 
     /** A photo's fingerprint, standing for it wherever the photo itself must not be written (R90). */
     fun fingerprint(photo: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(photo.toByteArray()).joinToString("") { "%02x".format(it) }
+        java.security.MessageDigest.getInstance("SHA-256").digest(photo.encodeToByteArray()).joinToString("") { "%02x".format(it) }
 
     /** One action is one request: the same task, version, action and input is the same request (and keeps its ID). */
     fun actKey(name: String, revision: Int, action: TaskAction, input: TaskInput): String = listOf(name, revision, action.wire, input).joinToString("|")

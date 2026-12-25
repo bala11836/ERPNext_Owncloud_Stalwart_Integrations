@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * The private network on the phone (b94, stage 1; our questions to the owner #225 3a-3g, not answered yet). The node itself is a
  * userspace node inside the app (no VPN, nothing changed for other apps); the app's own HTTPS goes through it to the
@@ -66,7 +68,7 @@ object PrivateNetwork {
     /** PN15: one pin, the base64 SHA-256 of a public key (SubjectPublicKeyInfo), as `network_security.xml` writes them. */
     fun pinOk(pin: String): Boolean =
         pin.length == 44 && try {
-            java.util.Base64.getDecoder().decode(pin).size == 32
+            fromBase64(pin).size == 32
         } catch (e: IllegalArgumentException) {
             false
         }
@@ -79,7 +81,7 @@ object PrivateNetwork {
     fun pinned(pins: List<String>, chain: List<ByteArray>): Boolean {
         if (pins.isEmpty()) return false
         val sha = java.security.MessageDigest.getInstance("SHA-256")
-        return chain.any { java.util.Base64.getEncoder().encodeToString(sha.digest(it)) in pins }
+        return chain.any { base64(sha.digest(it)) in pins }
     }
 
     /**
@@ -195,7 +197,7 @@ object PrivateNetwork {
     }
 
     private fun controlOk(url: String): Boolean {
-        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
         return uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null && uri.rawQuery == null &&
             uri.rawFragment == null && uri.rawPath.orEmpty().trim('/').isEmpty()
     }

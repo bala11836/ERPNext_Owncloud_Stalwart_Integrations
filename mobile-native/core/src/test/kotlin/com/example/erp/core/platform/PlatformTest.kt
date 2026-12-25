@@ -88,4 +88,56 @@ class PlatformTest {
             assertEquals(Math.toDegrees(step / 1000.0), degrees(step / 1000.0), 0.0)
         }
     }
+
+    @Test
+    fun aTextBecomesBytesAndBackAndDamagedOnesAreRefused() {
+        assertEquals("_-8", base64Url(byteArrayOf(-1, -17)))
+        assertEquals("/+8=", base64(byteArrayOf(-1, -17)))
+        for (size in 0..100) {
+            val bytes = ByteArray(size) { (it * 37 + size).toByte() }
+            assertEquals(bytes.toList(), fromBase64(base64(bytes)).toList())
+            assertEquals(bytes.toList(), fromBase64Url(base64Url(bytes)).toList())
+        }
+        assertEquals(listOf<Byte>(-1, -17), fromBase64("/+8").toList()) // the padding may be missing
+        for (bad in listOf("/+8=\n", "_-8=", "/", "/+8==", "a b=")) assertThrows(bad, IllegalArgumentException::class.java) { fromBase64(bad) }
+        for (bad in listOf("/+8", "_-8\n", "_", "_-8==")) assertThrows(bad, IllegalArgumentException::class.java) { fromBase64Url(bad) }
+        assertEquals("a?", "a\u0915".asciiBytes().decodeToString())
+        // A half letter pair and bytes that are no UTF-8, as Java's own calls give them.
+        for (text in listOf("", "plain", "\u0c05\u0915 \uD83D\uDE00", "\uD83D", "\u0000")) assertEquals(text.toByteArray(Charsets.UTF_8).toList(), text.encodeToByteArray().toList())
+        for (bytes in listOf(byteArrayOf(-1), byteArrayOf(-61), byteArrayOf(-32, -128, 65))) assertEquals(String(bytes, Charsets.UTF_8), bytes.decodeToString())
+    }
+
+    @Test
+    fun aFormsValueIsWrittenAsJavaWritesIt() {
+        assertEquals("a+b%2Bc%26d%3D%2F%7E*-._%E0%A4%95", formEncoded("a b+c&d=/~*-._\u0915"))
+        assertEquals("a b+c&d=/~*-._\u0915", formDecoded("a+b%2Bc%26d%3D%2F%7E*-._%E0%A4%95"))
+        for (bad in listOf("%", "%4", "%zz")) assertThrows(bad, IllegalArgumentException::class.java) { formDecoded(bad) }
+    }
+
+    @Test
+    fun aWebAddressIsTakenApartStrictly() {
+        val web = "https:"
+        val uri = URI("$web//user@host.example.net:8443/a%20b?q=1#f")
+        assertEquals(listOf("https", "user", "host.example.net", "host.example.net", "/a%20b"), listOf(uri.scheme, uri.rawUserInfo, uri.host, uri.rawAuthority.substringAfter('@').substringBefore(':'), uri.rawPath))
+        for (noHost in listOf("$web//a_b.example.net/", "$web//a@b@c/", "$web/x")) assertEquals(noHost, null, runCatching { URI(noHost).host }.getOrNull())
+        for (bad in listOf("$web//a b/", "$web//host/<", "$web//[::1/", "$web//host/\\")) assertThrows(bad, URISyntaxException::class.java) { URI(bad) }
+    }
+
+    @Test
+    fun aNumberIsShownTheSameInEveryPhoneLanguage() {
+        val before = java.util.Locale.getDefault()
+        try {
+            for (language in listOf("en-IN", "ar-EG", "de-DE", "tr-TR", "hi-IN-u-nu-deva")) {
+                java.util.Locale.setDefault(java.util.Locale.forLanguageTag(language))
+                assertEquals(language, "1.3", oneDecimal(1.25))
+                assertEquals(language, String.format(java.util.Locale.ROOT, "%.1f", 1234.56), oneDecimal(1234.56))
+                assertEquals(language, "1,234.50", twoDecimals(BigDecimal("1234.5")))
+                assertEquals(language, "title", "TITLE".lowercase())
+                assertEquals(language, "2026-12-05T10:00:00Z", isoUtc(1_796_464_800_000L))
+                assertEquals(language, "05 09:07", timeForm("dd HH:mm").format(parseDateTime("2026-12-05T09:07:00")))
+            }
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
 }

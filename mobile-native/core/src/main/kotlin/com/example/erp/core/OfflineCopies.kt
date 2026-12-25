@@ -106,7 +106,7 @@ object OfflineCopies {
             append(user.trim().lowercase()).append('\n').append(method)
             for ((key, value) in args.toSortedMap()) append('\n').append(key).append('=').append(value ?: "\u0000")
         }
-        return "copy-" + MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        return "copy-" + MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     /** OC1, OC2, OC10: the fields to keep from [reply]: a 2xx answer without a secret-like field; else null. */

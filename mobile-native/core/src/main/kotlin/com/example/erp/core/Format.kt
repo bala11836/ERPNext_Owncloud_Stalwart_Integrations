@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.util.Locale
 
 /**
  * The app's fixed ways of writing dates and waiting times, the same on every phone whatever its language or
@@ -23,7 +22,7 @@ object Format {
     private const val TWO_DIGITS = "dd-MMM-yy"
     private val WHOLE_YEAR = pattern("dd-MMM-yyyy")
 
-    internal fun pattern(text: String, locale: Locale = Locale.ENGLISH): DateTimeFormatter = timeForm(text, MONTHS, locale)
+    internal fun pattern(text: String, locale: Locale = ENGLISH): DateTimeFormatter = timeForm(text, MONTHS, locale)
 
     private fun ways(date: String, time: String): Ways? {
         val short = SHORT[date] ?: return null
@@ -57,7 +56,7 @@ object Format {
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 
     /** 18:04, or 6:04 pm with `time_format` 12h. */
-    fun time(moment: TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase(Locale.ENGLISH) else it } }
+    fun time(moment: TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase() else it } }
 
     /** [dateTime] inside a sentence: "as of today, 20:30" (walk F9). */
     fun inSentence(moment: LocalDateTime, now: LocalDateTime): String = dateTime(moment, now).replaceFirstChar { it.lowercaseChar() }

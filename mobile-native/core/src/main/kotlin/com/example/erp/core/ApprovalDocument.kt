@@ -263,7 +263,7 @@ object ApprovalDocument {
     }
 
     /** D8: how an attachment opens, by its name's ending (its first bytes are checked again once fetched). */
-    fun view(name: String): DriveView = when (name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) {
+    fun view(name: String): DriveView = when (name.substringAfterLast('.', "").lowercase()) {
         "pdf" -> DriveView.PDF
         "png", "jpg", "jpeg", "gif", "webp" -> DriveView.PICTURE
         else -> DriveView.NOT_SHOWN

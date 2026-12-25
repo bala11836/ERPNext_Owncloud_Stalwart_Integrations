@@ -1,11 +1,7 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
 import java.security.MessageDigest
-import java.util.Base64
 
 /*
  * Sign-in: the rules, free of Android. The person signs in with their passkey in the phone's own browser; the
@@ -535,18 +531,16 @@ object SignIn {
         "2e05b45a4edb",
     )
 
-    private val encoder = Base64.getUrlEncoder().withoutPadding()
-
     /** 32 random bytes as 43 letters: the PKCE verifier, and the `state`. [random] comes from the phone's secure source. */
     fun secret(random: ByteArray): String {
         require(random.size == 32) { "32 random bytes" }
-        return encoder.encodeToString(random)
+        return base64Url(random)
     }
 
     /** The S256 challenge of a verifier (RFC 7636): the server refuses any other method. */
-    fun challenge(verifier: String): String = encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
+    fun challenge(verifier: String): String = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.asciiBytes()))
 
-    private fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
+    private fun enc(value: String) = formEncoded(value)
 
     /** `name=value&...` for an address or a form body. */
     fun form(fields: Map<String, String>): String = fields.entries.joinToString("&") { enc(it.key) + "=" + enc(it.value) }
@@ -563,7 +557,7 @@ object SignIn {
     }
 
     /** Compared in full whatever the first difference, so the time taken says nothing about the expected text. */
-    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.encodeToByteArray(), b.encodeToByteArray())
 
     /**
      * Whether a link that opened the app is the return of the sign-in this phone started.
@@ -575,7 +569,7 @@ object SignIn {
         val wrong = Returned.Refused(SignInFailure.WRONG_LINK)
         val uri = try {
             URI(link)
-        } catch (e: java.net.URISyntaxException) {
+        } catch (e: URISyntaxException) {
             return wrong
         }
         if (uri.scheme != "https" || uri.rawAuthority != config.linkHost || uri.rawPath != config.linkPath || uri.rawFragment != null) return wrong
@@ -583,12 +577,12 @@ object SignIn {
         for (part in uri.rawQuery.orEmpty().split("&")) {
             if (part.isEmpty()) continue
             val name = try {
-                URLDecoder.decode(part.substringBefore("="), "UTF-8")
+                formDecoded(part.substringBefore("="))
             } catch (e: IllegalArgumentException) {
                 return wrong
             }
             val value = try {
-                URLDecoder.decode(part.substringAfter("=", ""), "UTF-8")
+                formDecoded(part.substringAfter("=", ""))
             } catch (e: IllegalArgumentException) {
                 return wrong
             }
@@ -699,7 +693,7 @@ object SignIn {
         // Only an https address on the app's own server (second review of 04187cb), never another host.
         fun authority(address: String): String? = try {
             URI(address).takeIf { it.scheme == "https" && it.rawUserInfo == null }?.rawAuthority
-        } catch (e: java.net.URISyntaxException) {
+        } catch (e: URISyntaxException) {
             null
         }
         val own = authority(server)

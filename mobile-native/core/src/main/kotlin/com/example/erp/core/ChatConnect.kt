@@ -1,9 +1,7 @@
 package com.example.erp.core
 
-import java.net.URI
-import java.net.URLDecoder
+import com.example.erp.core.platform.*
 import java.security.MessageDigest
-import java.util.Base64
 
 /*
  * The real chat's connection, free of Android and of the chat library (plan of 6 Dec 2026): whom the chat connection
@@ -139,17 +137,15 @@ sealed interface ChatReturned {
  */
 data class ChatSession(val user: String, val device: String, val access: String, val refresh: String?, val homeserver: String, val oauth: String?) {
     /** One text for one write into the safe, so a renewed session can never be half stored. */
-    fun sealed(): String = listOf(user, device, access, refresh.orEmpty(), homeserver, oauth.orEmpty()).joinToString(".") { enc.encodeToString(it.toByteArray()) }
+    fun sealed(): String = listOf(user, device, access, refresh.orEmpty(), homeserver, oauth.orEmpty()).joinToString(".") { base64Url(it.encodeToByteArray()) }
 
     companion object {
-        private val enc = Base64.getUrlEncoder().withoutPadding()
-
         /** Every part or nothing (C16). */
         fun parse(text: String?): ChatSession? {
             val parts = text?.split(".") ?: return null
             if (parts.size != 6) return null
             val values = try {
-                parts.map { String(Base64.getUrlDecoder().decode(it), Charsets.UTF_8) }
+                parts.map { fromBase64Url(it).decodeToString() }
             } catch (e: IllegalArgumentException) {
                 return null
             }
@@ -226,7 +222,7 @@ object ChatConnect {
         val uri = URI(link)
         uri.scheme == "https" && uri.rawUserInfo == null && uri.port == -1 && !uri.host.isNullOrEmpty() &&
             uri.rawPath.orEmpty().startsWith("/") && uri.rawQuery == null && uri.rawFragment == null
-    } catch (e: java.net.URISyntaxException) {
+    } catch (e: URISyntaxException) {
         false
     }
 
@@ -244,8 +240,8 @@ object ChatConnect {
             val name: String
             val value: String
             try {
-                name = URLDecoder.decode(part.substringBefore("="), "UTF-8")
-                value = URLDecoder.decode(part.substringAfter("=", ""), "UTF-8")
+                name = formDecoded(part.substringBefore("="))
+                value = formDecoded(part.substringAfter("=", ""))
             } catch (e: IllegalArgumentException) {
                 return null
             }
@@ -264,12 +260,12 @@ object ChatConnect {
     fun checkAddress(config: ChatSignInConfig, address: String): String? {
         val uri = try {
             URI(address)
-        } catch (e: java.net.URISyntaxException) {
+        } catch (e: URISyntaxException) {
             return null
         }
         val issuer = try {
             URI(config.issuer)
-        } catch (e: java.net.URISyntaxException) {
+        } catch (e: URISyntaxException) {
             return null
         }
         if (uri.scheme != "https" || uri.rawUserInfo != null || uri.rawAuthority != issuer.rawAuthority || uri.rawFragment != null) return null
@@ -281,7 +277,7 @@ object ChatConnect {
         return if (fits) state else null
     }
 
-    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.encodeToByteArray(), b.encodeToByteArray())
 
     /**
      * C13-C15: whether a link that opened the app is the return of the chat sign-in this phone started.
@@ -293,7 +289,7 @@ object ChatConnect {
         val wrong = ChatReturned.Refused(ChatSignInFailure.WRONG_LINK)
         val (uri, expected) = try {
             URI(link) to URI(config.returnLink)
-        } catch (e: java.net.URISyntaxException) {
+        } catch (e: URISyntaxException) {
             return wrong
         }
         if (uri.scheme != expected.scheme || uri.rawAuthority != expected.rawAuthority || uri.rawPath != expected.rawPath || uri.rawFragment != null) return wrong

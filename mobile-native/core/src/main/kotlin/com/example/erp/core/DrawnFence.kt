@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 
@@ -77,7 +76,7 @@ object FenceShape {
     /** A limit in whole hectares, else with at most two decimals, rounded down (the server's site_boundary.hectares). */
     fun hectares(m2: Double): String {
         val value = BigDecimal(m2.toString()).movePointLeft(4).setScale(2, RoundingMode.DOWN)
-        val text = String.format(Locale.US, "%,.2f", value).trimEnd('0').trimEnd('.')
+        val text = twoDecimals(value).trimEnd('0').trimEnd('.')
         return if (text == "1") "1 hectare" else "$text hectares"
     }
 
@@ -287,7 +286,7 @@ object DrawnFence {
         val args = mutableMapOf<String, String>()
         for (pair in url.substringAfter('?', "").split('&').filter { it.isNotEmpty() }) {
             try {
-                args[java.net.URLDecoder.decode(pair.substringBefore('='), "UTF-8")] = java.net.URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                args[formDecoded(pair.substringBefore('='))] = formDecoded(pair.substringAfter('=', ""))
             } catch (e: IllegalArgumentException) {
                 return null
             }
@@ -322,7 +321,7 @@ object DrawnFence {
     fun signed(user: String, site: String, drawing: String, label: String, corners: List<FenceShape.Corner>, drawnAt: String, approval: ZoneApproval? = null): String {
         val rows = corners.mapIndexed { i, c -> listOf(i + 1, c.latitude, c.longitude) }
         val json = Attendance.json(mapOf("user" to user, "site" to site, "request_id" to drawing, "label" to label, "source" to "drawn", "points" to rows, "drawn_at" to drawnAt) + approval?.fields.orEmpty())
-        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
+        return base64Url(json.encodeToByteArray())
     }
 
     /** F12: the proposal's arguments (the server's names); the reason is signed only in an approval (Z14). */

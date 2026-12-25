@@ -1,8 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.net.URI
-import java.net.URLEncoder
 
 /*
  * Mail through the app's own small JMAP client (RFC 8620 core, RFC 8621 mail), phase 1: reading only. Free of Android
@@ -231,7 +229,7 @@ object Jmap {
 
     private fun uri(text: String): URI? = try {
         URI(text)
-    } catch (e: java.net.URISyntaxException) {
+    } catch (e: URISyntaxException) {
         null
     }
 
@@ -335,7 +333,7 @@ object Jmap {
     /** J17: where an attachment is fetched; null when the filled-in address is not on the session's own host. */
     fun download(session: MailSession, account: String, attachment: MailAttachment): String? {
         // A value of only dots would walk up the address: "." and ".." are written out as %2E.
-        fun enc(value: String) = if (value == "." || value == "..") value.replace(".", "%2E") else URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+        fun enc(value: String) = if (value == "." || value == "..") value.replace(".", "%2E") else formEncoded(value).replace("+", "%20")
         val address = session.downloadUrl.replace("{accountId}", enc(account)).replace("{blobId}", enc(attachment.blobId))
             .replace("{name}", enc(attachment.name)).replace("{type}", enc(attachment.type))
         val home = uri(session.apiUrl) ?: return null
@@ -589,8 +587,8 @@ object Jmap {
      * is never handed to another app (it may come from anyone); the kind it says and its name's ending must agree.
      */
     fun view(attachment: MailAttachment): DriveView {
-        val type = attachment.type.trim().lowercase(java.util.Locale.ENGLISH)
-        val ending = attachment.name.substringAfterLast('.', "").lowercase(java.util.Locale.ENGLISH)
+        val type = attachment.type.trim().lowercase()
+        val ending = attachment.name.substringAfterLast('.', "").lowercase()
         return when {
             type in PICTURES && ending in PICTURE_ENDINGS -> DriveView.PICTURE
             type == "application/pdf" && ending == "pdf" -> DriveView.PDF
@@ -621,10 +619,10 @@ object Jmap {
     fun textFile(part: TextPart): MailAttachment = MailAttachment(part.blobId, "text", if (part.html) "text/html" else "text/plain", part.size)
 
     /** J36: a text's charset by its name; none, unknown or badly written: UTF-8 (the text still shows, perhaps with odd letters). */
-    fun charset(name: String?): java.nio.charset.Charset = try {
-        name?.trim()?.takeIf { it.isNotEmpty() }?.let { java.nio.charset.Charset.forName(it) } ?: Charsets.UTF_8
+    fun charset(name: String?): Charset = try {
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let { charsetNamed(it) } ?: UTF_8
     } catch (e: IllegalArgumentException) {
-        Charsets.UTF_8
+        UTF_8
     }
 
     /**
@@ -634,7 +632,7 @@ object Jmap {
     const val HTML_CAP = 2_000_000
     const val HTML_CUT = "This mail's formatted text is longer than the phone shows as plain text. Its first 2 MB are shown above."
 
-    fun htmlText(bytes: ByteArray, charset: String?): String = plainText(String(bytes, charset(charset)))
+    fun htmlText(bytes: ByteArray, charset: String?): String = plainText(textOf(bytes, charset(charset)))
 
     /** J36: what "Show the rest" downloads: the parts' own files together (asked first on mobile data, DF19). */
     fun restBytes(parts: List<TextPart>): Long = parts.filter { it.blobId.isNotEmpty() }.sumOf { it.size }
@@ -695,7 +693,7 @@ data class MailSignInConfig(val signIn: String, val clientId: String, val linkHo
         val uri = URI(address)
         uri.scheme == "https" && uri.rawUserInfo == null && !uri.host.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null &&
             (path || uri.rawPath.isNullOrEmpty())
-    } catch (e: java.net.URISyntaxException) {
+    } catch (e: URISyntaxException) {
         false
     }
 

@@ -131,7 +131,7 @@ object Alerts {
 
     /** A fingerprint of a chat's number, so the number itself is not kept. */
     private fun fingerprint(room: String): String =
-        MessageDigest.getInstance("SHA-256").digest("room\n$room".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        MessageDigest.getInstance("SHA-256").digest("room\n$room".encodeToByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     /**
      * The order of a message for its mark (the owner's S5, 2 Dec 2026): digits, the moment its waiting record was made in

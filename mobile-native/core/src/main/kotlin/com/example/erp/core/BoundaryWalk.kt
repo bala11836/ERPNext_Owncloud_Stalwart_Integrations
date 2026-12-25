@@ -504,7 +504,7 @@ object BoundaryWalk {
         // W29: a typed corner's row carries its distance and direction too, as `add_points` sent them.
         val rows = points.mapIndexed { i, p -> listOf(i + 1, p.latitude, p.longitude, p.accuracyM, p.capturedAt) + if (p.typed) listOf(p.offsetM!!, p.bearing!!, p.by!!) else emptyList() }
         val json = Attendance.json(mapOf("user" to user, "site" to site, "session" to session, "points" to rows, "closed_at" to closedAt) + approval?.fields.orEmpty())
-        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
+        return base64Url(json.encodeToByteArray())
     }
 
     // ---- Corner points (P302; W27-W31).

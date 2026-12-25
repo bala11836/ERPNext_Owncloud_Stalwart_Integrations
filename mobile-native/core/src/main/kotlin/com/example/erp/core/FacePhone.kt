@@ -1,7 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
 import java.security.GeneralSecurityException
-import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -223,7 +223,7 @@ object FacePhone {
     const val FORMAT = "custom_hr.face-download.v1"
     const val EC = "ECDH-ES-P256+HKDF-SHA256+A256GCM"
     const val RSA = "RSA-OAEP-256+A256GCM"
-    private val HKDF_INFO = "custom_hr face download v1".toByteArray(Charsets.US_ASCII)
+    private val HKDF_INFO = "custom_hr face download v1".asciiBytes()
     const val TEMPLATE_BYTES = 2048
 
     /** The longest employee ID and name a held face may carry (ERPNext's own field length). */
@@ -349,7 +349,7 @@ object FacePhone {
     /** `face_phone_register`'s arguments: the chain leaf first, each certificate Base64 DER; null for a chain out of range. */
     fun registerArgs(deviceId: String, chain: List<ByteArray>, requestId: String): Map<String, String?>? {
         if (chain.isEmpty() || chain.size > MOST_CERTIFICATES || chain.any { it.isEmpty() } || !Requests.valid(requestId) || !Requests.valid(deviceId)) return null
-        val list = chain.joinToString(",", "[", "]") { "\"" + Base64.getEncoder().encodeToString(it) + "\"" }
+        val list = chain.joinToString(",", "[", "]") { "\"" + base64(it) + "\"" }
         return mapOf("device_id" to deviceId, "chain" to list, "request_id" to requestId)
     }
 
@@ -391,7 +391,7 @@ object FacePhone {
 
     /** Standard Base64 with padding; null for anything else. */
     fun bytes(text: String): ByteArray? = try {
-        Base64.getDecoder().decode(text).takeIf { text.length % 4 == 0 }
+        fromBase64(text).takeIf { text.length % 4 == 0 }
     } catch (e: IllegalArgumentException) {
         null
     }
@@ -432,7 +432,7 @@ object FacePhone {
     }
 
     /** P11: what `aad` must say for this phone's page: the format, the phone's record, the version and the page. */
-    fun aad(phone: String, version: Long, after: String?): ByteArray = "$FORMAT|$phone|$version|${after.orEmpty()}".toByteArray()
+    fun aad(phone: String, version: Long, after: String?): ByteArray = "$FORMAT|$phone|$version|${after.orEmpty()}".encodeToByteArray()
 
     /** HKDF-SHA256 (RFC 5869) to [length] bytes; an empty [salt] is 32 zero bytes. */
     fun hkdf(secret: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {

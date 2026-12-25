@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.util.Locale
 
 /*
  * Project files through the ERP (Drive plan of 6 December 2026, door A; the owner's `file_links/README.md` at ad5f1c32, the
@@ -342,7 +341,7 @@ object DriveFiles {
 
     /** DF24: plain text or CSV, by its kind and its name's ending together. */
     fun isText(type: String, name: String): Boolean =
-        type.trim().lowercase(Locale.ENGLISH).substringBefore(';').trim() in TEXT_TYPES && name.substringAfterLast('.', "").lowercase(Locale.ENGLISH) in TEXT_ENDINGS
+        type.trim().lowercase().substringBefore(';').trim() in TEXT_TYPES && name.substringAfterLast('.', "").lowercase() in TEXT_ENDINGS
 
     /** DF24: text is shown only when its first bytes hold no NUL (a binary file calling itself text). */
     fun looksLikeText(head: ByteArray): Boolean = head.none { it == 0.toByte() }
@@ -383,7 +382,7 @@ object DriveFiles {
             got.sha256 != null && SHA.matches(got.sha256) && got.sha256.equals(sha, ignoreCase = true)
 
     /** Drive's SHA1 of the whole file from `X-File-Checksum` (`SHA1:... MD5:...`); null when it gave none. */
-    fun sha1(checksum: String?): String? = checksum?.let { SHA1.find(it)?.groupValues?.get(1)?.lowercase(Locale.ENGLISH) }
+    fun sha1(checksum: String?): String? = checksum?.let { SHA1.find(it)?.groupValues?.get(1)?.lowercase() }
     private val SHA1 = Regex("(?i)\\bSHA1:([0-9a-f]{40})\\b")
 
     /** What follows a part's refusal. */
@@ -399,7 +398,7 @@ object DriveFiles {
 
     /** DF22: a file another app would install or run: never handed to one from here. */
     fun installable(file: DriveDetails): Boolean =
-        file.type.trim().lowercase(Locale.ENGLISH) in INSTALL_TYPES || file.name.substringAfterLast('.', "").lowercase(Locale.ENGLISH) in INSTALL_ENDINGS
+        file.type.trim().lowercase() in INSTALL_TYPES || file.name.substringAfterLast('.', "").lowercase() in INSTALL_ENDINGS
     private val INSTALL_TYPES = setOf("application/vnd.android.package-archive", "application/x-msdownload", "application/x-msdos-program", "application/java-archive", "application/x-sh")
     private val INSTALL_ENDINGS = setOf("apk", "apks", "apkm", "xapk", "aab", "exe", "msi", "bat", "cmd", "jar", "sh", "ps1", "vbs")
 
@@ -409,7 +408,7 @@ object DriveFiles {
     fun dataQuestion(size: Long): String = "This file is about ${size(size)} and this phone is on mobile data. Open it now?"
 
     /** The kind another app is told: Drive's own when it is a plain `type/subtype`, else "any file". */
-    fun viewType(type: String): String = type.trim().lowercase(Locale.ENGLISH).takeIf { KIND.matches(it) } ?: "application/octet-stream"
+    fun viewType(type: String): String = type.trim().lowercase().takeIf { KIND.matches(it) } ?: "application/octet-stream"
     private val KIND = Regex("[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
     /** Characters that turn text around on screen ("invoice‮fdp.exe" shows as "invoiceexe.pdf"). */
@@ -435,7 +434,7 @@ object DriveFiles {
     private val SHA = Regex("[0-9a-fA-F]{64}")
 
     /** "840 KB", "2.4 MB" (1 MB = 1,000,000 bytes). */
-    fun size(bytes: Long): String = if (bytes < 1_000_000) "${(bytes + 999) / 1000} KB" else String.format(Locale.ENGLISH, "%.1f MB", bytes / 1_000_000.0)
+    fun size(bytes: Long): String = if (bytes < 1_000_000) "${(bytes + 999) / 1000} KB" else "${oneDecimal(bytes / 1_000_000.0)} MB"
 
     // ---------- links ----------
 

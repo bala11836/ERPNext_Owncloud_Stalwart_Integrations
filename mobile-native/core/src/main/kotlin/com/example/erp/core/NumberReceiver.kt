@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.util.Base64
 
 /*
  * The number-check receiver phone (S6 / P213, option A: MD, 10 December 2026; API.md "number_check_receive and
@@ -113,7 +112,7 @@ object NumberReceiver {
                 else -> return null
             }
         }
-        return out.append('}').toString().toByteArray(Charsets.UTF_8)
+        return out.append('}').toString().encodeToByteArray()
     }
 
     /** One JSON text, escaped as Python's `json` does with `ensure_ascii=False`; false for a lone surrogate. */
@@ -147,7 +146,7 @@ object NumberReceiver {
 
     private const val HEX = "0123456789abcdef"
 
-    private fun prefixed(prefix: String, document: ByteArray?): ByteArray? = document?.let { prefix.toByteArray(Charsets.UTF_8) + it }
+    private fun prefixed(prefix: String, document: ByteArray?): ByteArray? = document?.let { prefix.encodeToByteArray() + it }
 
     /** NR2: what the receiver key signs for one hand-over; null when it cannot be signed. */
     fun receiveBytes(sender: String, text: String, receivedAt: String?, requestId: String): ByteArray? =
@@ -164,7 +163,7 @@ object NumberReceiver {
     fun utc(epochMs: Long): String = isoUtc(epochMs)
 
     /** The signature as the server reads it: base64url without padding. */
-    fun signature(der: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(der)
+    fun signature(der: ByteArray): String = base64Url(der)
 
     /** NR4: one check-in's fields, exactly as signed. Null when the request ID is not one the server takes. */
     fun beatArgs(batteryPct: String?, charging: String?, requestId: String, sentAt: String, signature: String): Map<String, String?>? {
@@ -181,7 +180,7 @@ object NumberReceiver {
     /** NR5: the challenge answer, read strictly. */
     fun challenge(fields: Map<String, String?>): ReceiverChallenge? {
         val bytes = try {
-            Base64.getDecoder().decode(fields["challenge"] ?: return null)
+            fromBase64(fields["challenge"] ?: return null)
         } catch (e: IllegalArgumentException) {
             return null // not base64: nothing is made
         }
@@ -192,7 +191,7 @@ object NumberReceiver {
     /** NR6: `number_check_receiver_key_register`'s `chain`: a JSON list, leaf first, standard base64 DER each. */
     fun registerArgs(chain: List<ByteArray>): Map<String, String?>? {
         if (chain.isEmpty() || chain.size > CHAIN_MAX || chain.any { it.isEmpty() }) return null
-        return mapOf("chain" to chain.joinToString(",", "[", "]") { "\"" + Base64.getEncoder().encodeToString(it) + "\"" })
+        return mapOf("chain" to chain.joinToString(",", "[", "]") { "\"" + base64(it) + "\"" })
     }
 
     /** NR7: the check-in answer, read strictly; null when any part cannot be read. */

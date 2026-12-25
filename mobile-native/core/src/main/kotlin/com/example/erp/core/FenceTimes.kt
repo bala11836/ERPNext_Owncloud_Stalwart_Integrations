@@ -136,7 +136,7 @@ object FenceTimes {
         "kind" to if (event.entered) "entered" else "left",
         "at" to event.at,
         "clock_offset_s" to event.offsetS.toString(),
-        "accuracy_m" to event.accuracyM?.let { "%.1f".format(java.util.Locale.ROOT, it) },
+        "accuracy_m" to event.accuracyM?.let { oneDecimal(it) },
         "request_id" to event.id,
         // A made-up location never becomes an event (F3); the server refuses a 1 as well.
         "mock" to "0",

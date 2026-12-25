@@ -115,7 +115,7 @@ object HeldFaces {
 
     /** A text as its length and UTF-8 bytes: any length, so writing never fails on a long one. */
     private fun DataOutputStream.word(value: String) {
-        val b = value.toByteArray(Charsets.UTF_8)
+        val b = value.encodeToByteArray()
         writeInt(b.size)
         write(b)
     }
@@ -124,7 +124,7 @@ object HeldFaces {
     private fun DataInputStream.word(most: Int): String {
         val n = readInt()
         if (n < 0 || n > most) throw IOException("a length that does not fit")
-        return String(ByteArray(n).also { readFully(it) }, Charsets.UTF_8)
+        return ByteArray(n).also { readFully(it) }.decodeToString()
     }
 
     private fun DataOutputStream.text(value: String?) {

@@ -1,9 +1,6 @@
 package com.example.erp.core
 
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URLEncoder
-import java.util.Base64
+import com.example.erp.core.platform.*
 
 /*
  * The sign-in service's flow API as the app uses it itself, with no browser (P82, the owner's contract d6097fb, sections 2
@@ -181,7 +178,7 @@ object AuthFlow {
     /** FL1. Null for a slug that is not a plain flow name. */
     fun executor(signInBase: String, slug: String, query: String): String? {
         if (slug.length !in 1..100 || !slug.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }) return null
-        return signInBase + "/api/v3/flows/executor/" + slug + "/?query=" + URLEncoder.encode(query, "UTF-8")
+        return signInBase + "/api/v3/flows/executor/" + slug + "/?query=" + formEncoded(query)
     }
 
     /** FL1: the enrolment's query. */
@@ -201,7 +198,7 @@ object AuthFlow {
         val pad = text.length - body.length
         if (pad > 0 && (pad > 2 || text.length % 4 != 0)) return null
         return try {
-            Base64.getUrlDecoder().decode(body.replace('+', '-').replace('/', '_'))
+            fromBase64Url(body.replace('+', '-').replace('/', '_'))
         } catch (e: IllegalArgumentException) {
             null
         }

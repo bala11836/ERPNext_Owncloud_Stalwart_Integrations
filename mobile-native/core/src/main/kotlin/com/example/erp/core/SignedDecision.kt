@@ -127,7 +127,7 @@ object SignedDecision {
 
     /** SD2: SHA-256 hex of the body's UTF-8 bytes, as the server hashes the raw body. */
     fun digest(body: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        java.security.MessageDigest.getInstance("SHA-256").digest(body.encodeToByteArray()).joinToString("") { "%02x".format(it) }
 
     /** SD2: the phone's clock at [atMs], ISO 8601 with [zone]'s offset, to the second. */
     fun signedAt(atMs: Long, zone: ZoneId): String = isoWithOffset(atMs, zone)
@@ -136,13 +136,11 @@ object SignedDecision {
     fun document(user: String, method: String, requestId: String, body: String, signedAt: String, clockOffsetS: Long?): String {
         val fields = linkedMapOf<String, Any?>("user" to user, "method" to method, "request_id" to requestId, "body_sha256" to digest(body), "signed_at" to signedAt)
         if (clockOffsetS != null) fields["clock_offset_s"] = clockOffsetS
-        return B64URL.encodeToString(Attendance.json(fields).toByteArray(Charsets.UTF_8))
+        return base64Url(Attendance.json(fields).encodeToByteArray())
     }
 
     /** SD2: the header's value, only base64url and the dot between them. */
-    fun header(document: String, signature: ByteArray): String = "$document.${B64URL.encodeToString(signature)}"
-
-    private val B64URL = java.util.Base64.getUrlEncoder().withoutPadding()
+    fun header(document: String, signature: ByteArray): String = "$document.${base64Url(signature)}"
 
     /** SD6: an answer after which the decision is kept and sent again by itself. Not a refusal the server named, not "not safe". */
     fun keeps(reply: Reply): Boolean = when (reply) {

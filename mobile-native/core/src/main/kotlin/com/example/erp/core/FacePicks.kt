@@ -1,6 +1,6 @@
 package com.example.erp.core
 
-import java.util.Locale
+import com.example.erp.core.platform.*
 
 /*
  * Face attendance: a name picked by the supervisor, and one's own check-in (the face SOP of 30 November 2026, step 8;
@@ -123,7 +123,7 @@ object FacePicks {
     const val WATCH_DAYS = 7
 
     /** One spelling of a name for every comparison, as the app's face rules (`Rules.key`) have it. */
-    private fun key(name: String) = name.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }.joinToString(" ").lowercase(Locale.ROOT)
+    private fun key(name: String) = name.trim().split(' ', '\t', '\n').filter { it.isNotEmpty() }.joinToString(" ").lowercase()
 
     /**
      * One capture. [live]: the capture was live and valid. [recognised]: whom the phone recognised (match line and

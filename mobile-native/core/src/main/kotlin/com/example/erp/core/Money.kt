@@ -39,7 +39,7 @@ object Money {
      */
     fun shown(amount: BigDecimal, currency: String): String {
         val decimals = amount.scale().coerceIn(0, MOST_DECIMALS)
-        val code = Inbox.short(currency).uppercase(java.util.Locale.ROOT)
+        val code = Inbox.short(currency).uppercase()
         return if (code == "INR") rupees(amount, maxOf(2, decimals)) else "$code ${indian(amount, decimals)}"
     }
 

@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import com.example.erp.core.platform.*
+
 /*
  * Sending finished entries while the phone is locked or the app is closed (BG-1; owner, 6 December 2026, #225; the owner's
  * contract 4aec240c266b, API.md "Sending while
@@ -127,16 +129,15 @@ object BackgroundSend {
         val photo = sent["photo"]
         val hash = if (photo == null) null else (photo as? String)?.let(Attendance::photoSha256) ?: return null
         val document = sent.filterKeys { it !in UNSIGNED } + mapOf("photo_sha256" to hash, "user" to user)
-        val bytes = Attendance.json(document).toByteArray(Charsets.UTF_8)
+        val bytes = Attendance.json(document).encodeToByteArray()
         if (bytes.size > MOST_LATE_BYTES) return null
-        return B64URL.encodeToString(bytes)
+        return base64Url(bytes)
     }
 
     /** L2: the two fields that go with the call (in the payload for the attendance calls, as arguments for the task calls). */
-    fun lateFields(signed: String, signature: ByteArray): Map<String, String> = mapOf(LATE_SIGNED to signed, LATE_SIGNATURE to B64URL.encodeToString(signature))
+    fun lateFields(signed: String, signature: ByteArray): Map<String, String> = mapOf(LATE_SIGNED to signed, LATE_SIGNATURE to base64Url(signature))
 
     private val UNSIGNED = setOf("signed", "signature", LATE_SIGNED, LATE_SIGNATURE, "photo")
-    private val B64URL = java.util.Base64.getUrlEncoder().withoutPadding()
 
     /** J2, J3, J18, L3: the job may send [item] with [user]'s token. */
     fun may(item: Pending, user: String): Boolean {
@@ -235,7 +236,7 @@ object BackgroundSend {
             if (item.tried) {
                 // A read: never through a task's `ok` reading (its answer has no `ok`).
                 val statusCodes = RefusalCodes(transport)
-                val asked = java.util.UUID.randomUUID().toString()
+                val asked = newUuid()
                 val reply = statusCodes.call(Requests.STATUS, Requests.statusArgs(item.id), asked)
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe) return PassEnd.AGAIN
                 if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) return PassEnd.TOKEN_ENDED

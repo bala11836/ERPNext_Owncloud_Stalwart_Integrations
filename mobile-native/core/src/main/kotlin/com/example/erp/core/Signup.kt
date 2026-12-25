@@ -1,10 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URLDecoder
-import java.util.Base64
 
 /*
  * The phone's own sign-up (P82, the owner's contract of 2 Dec 2026: `custom_hr/API.md` "Phone sign-up" at 06100d2,
@@ -343,14 +339,12 @@ object Signup {
     const val PHOTO_MIN_SIDE = 100
     private const val JPEG = "data:image/jpeg;base64,"
 
-    private val encoder = Base64.getUrlEncoder().withoutPadding()
-
     private fun idChar(c: Char) = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '_' || c == '-'
 
     /** SU1: made once from 32 random bytes of the phone's secure source. */
     fun installId(random: ByteArray): String {
         require(random.size == 32) { "32 random bytes" }
-        return encoder.encodeToString(random)
+        return base64Url(random)
     }
 
     /** SU1. Plain steps, no regex (E20). */
@@ -625,7 +619,7 @@ object Signup {
         for (part in uri.rawFragment.orEmpty().split('&')) {
             if (part.isEmpty()) continue
             val (name, value) = try {
-                URLDecoder.decode(part.substringBefore('='), "UTF-8") to URLDecoder.decode(part.substringAfter('=', ""), "UTF-8")
+                formDecoded(part.substringBefore('=')) to formDecoded(part.substringAfter('=', ""))
             } catch (e: IllegalArgumentException) {
                 return null
             }

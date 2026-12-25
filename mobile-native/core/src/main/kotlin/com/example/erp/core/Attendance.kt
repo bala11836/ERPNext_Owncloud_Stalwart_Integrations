@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -1327,7 +1326,7 @@ object Attendance {
         val comma = photo.indexOf(',')
         if (comma < 0 || !photo.startsWith("data:image/") || !photo.substring(0, comma).endsWith(";base64")) return null
         val bytes = try {
-            java.util.Base64.getDecoder().decode(photo.substring(comma + 1))
+            fromBase64(photo.substring(comma + 1))
         } catch (e: IllegalArgumentException) {
             return null
         }
@@ -1343,7 +1342,7 @@ object Attendance {
         val hash = (fields["photo"] as? String)?.let(::photoSha256) ?: return null
         val all = fields + ("user" to user) + ("photo_sha256" to hash)
         val json = json(SIGNED_KEYS.filter { all[it] != null }.associateWith { all[it] })
-        return B64URL.encodeToString(json.toByteArray(Charsets.UTF_8))
+        return base64Url(json.encodeToByteArray())
     }
 
     /**
@@ -1353,20 +1352,18 @@ object Attendance {
      */
     fun signatureInput(signed: String, prefix: String = CHECK_IN_PREFIX): ByteArray? {
         val json = try {
-            java.util.Base64.getUrlDecoder().decode(signed)
+            fromBase64Url(signed)
         } catch (e: IllegalArgumentException) {
             return null
         }
         // Only the one way of writing those bytes (no padding, no stray bits): anything else was not made here.
-        if (B64URL.encodeToString(json) != signed) return null
-        return prefix.toByteArray(Charsets.UTF_8) + json
+        if (base64Url(json) != signed) return null
+        return prefix.encodeToByteArray() + json
     }
 
     /** O31: the payload as sent: [fields] with `signed` and the key's [signature] (DER, base64url without padding). */
     fun signedFields(fields: Map<String, Any?>, signed: String, signature: ByteArray): Map<String, Any?> =
-        fields + mapOf("signed" to signed, "signature" to B64URL.encodeToString(signature))
-
-    private val B64URL = java.util.Base64.getUrlEncoder().withoutPadding()
+        fields + mapOf("signed" to signed, "signature" to base64Url(signature))
 
     /** `self_check_out`. */
     fun checkOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long): Map<String, Any?> =

@@ -130,7 +130,7 @@ private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS }
  */
 private const val REJECTED_LINE = com.example.erp.core.Approvals.REJECTED
 
-private fun stateLine(state: EntryState) = when (state) {
+private fun stateLine(state: EntryState, halfDay: Boolean?) = when (state) {
     EntryState.NOT_RECORDED -> "Not marked yet."
     EntryState.DRAFT -> "Saved as a draft. Not sent yet."
     EntryState.WITH_ENGINEER -> "With the engineer, who checks it first."
@@ -138,6 +138,7 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
     EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
+    EntryState.CANCELLED -> com.example.erp.core.ApprovedDays.teamLine(halfDay)
     EntryState.UNKNOWN -> "The answer has a state this app does not know. Nothing can be done with it here."
 }
 
@@ -733,7 +734,7 @@ private fun MarkView(
     if (note != null) Notice(noteKind, note)
     Text(worker.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(listOfNotNull(worker.designation, worker.department?.takeIf { it != worker.designation }, site.label).joinToString(", "), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state))
+    if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state, worker.halfDay))
 
     Eyebrow("Today")
     // Absent stays as before (MD, 1 Dec); Present only where the face allows it (P155).
@@ -887,7 +888,7 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
             Text(entry.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("${Format.date(entry.attendanceDate)}, ${sites.firstOrNull { it.name == entry.site }?.label ?: entry.site}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
             val rejected = state == EntryState.REJECTED || state == EntryState.RETURNED
-            Status(attendanceKind(state.tone), stateLine(state))
+            Status(attendanceKind(state.tone), stateLine(state, entry.halfDay))
             Panel {
                 for (line in listOfNotNull(
                     entry.status?.let { "Marked: ${it.lowercase()}" },

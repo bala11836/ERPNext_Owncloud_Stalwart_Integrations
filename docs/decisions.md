@@ -15734,7 +15734,8 @@ check themselves in keep their existing workflows.
   the code that shows them and fails when one has no sound of its own.
 - **On silent or vibrate only the steps and hints are spoken, never the result:** agreed: owner, 25 December 2026 (#225,
   8054966366). With the face files the phone speaks the result of the own check too ("Recognised. Thank you."); there it is
-  only shown, so that people standing near do not hear it. With the sound on it is spoken as before. No name is spoken.
+  not, so that people standing near do not hear it; the page goes on to the server's answer, which is shown, and a refusal
+  stays on the screen. With the sound on it is spoken as before. Do Not Disturb with the ringer on is not "silent" here. No name is spoken.
 - **Large text on a small phone:** the ring keeps 164 dp and Back stays whole; the words between them scroll.
 - **Not changed:** how the step is judged, the photo, the signature, the time limits, what is sent, the server's match;
   a worker's photo, team marking, face registration and the new phone's step.

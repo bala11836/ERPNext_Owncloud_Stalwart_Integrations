@@ -2266,6 +2266,14 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
         self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
 
+    def test_every_result_of_the_own_check_says_it_is_one(self):
+        # Owner, 25 Dec 2026: on silent or vibrate a result is never spoken, so no place that speaks one may forget to say so.
+        check = (KOTLIN.parent / 'face/FaceCheck.kt').read_text(encoding='utf-8')
+        said = [line for line in check.splitlines() if 'voice.say(' in line]
+        self.assertEqual(len(said), 2)
+        for line in said:
+            self.assertIn(', calm, result = true)', line)
+
     def test_the_app_never_changes_the_phones_volume(self):
         # P381 (owner, 24 Dec 2026): a media volume of 0 stays 0; the voice then says nothing.
         for path in KOTLIN.parent.rglob('*.kt'):

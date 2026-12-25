@@ -102,7 +102,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   shows the ring of the face trial and speaks each step and hint, also on a phone without the face files. The side to
   turn to lights up and fills with the turn; the ring turns green while the photo is taken; the tick comes only with the
   server's answer. The voice uses the phone's media volume and speaks also on silent or vibrate, but there only the steps and hints, never the
-  result, which is shown; at media volume 0 it is
+  result: the page goes on to the server's answer, which is shown; at media volume 0 it is
   quiet and one line says so. The app never changes the volume or Do Not Disturb. Other music gets quieter while the
   camera is open and comes back by itself. Marking a team, registering a face and
   the new phone's step are as before.

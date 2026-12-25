@@ -383,7 +383,7 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     /**
      * [checkIn] (P318, P381: self check-in only): at the media volume, also on silent and vibrate; nothing at media
      * volume 0. Without it (registration, team marking, the trial page) the voice is as before. [result]: the outcome of
-     * the check, not a step; at the self check-in it is only shown on silent and vibrate (owner, 25 Dec 2026).
+     * the check, not a step; at the self check-in it is never spoken on silent and vibrate (owner, 25 Dec 2026).
      */
     fun say(text: String, checkIn: Boolean = false, result: Boolean = false) {
         val line = line(text)
@@ -403,6 +403,7 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         run(worker) {
             val audio = runCatching { kokoro.audio(line, file) }.onFailure { android.util.Log.e("Kokoro", "say failed", it) }.getOrNull()
             if (turn != latest.get() || closed) return@run // a newer sentence came meanwhile, or the app closed
+            if (checkIn && result && com.example.erp.app.onSilent(app)) return@run // put on silent while it was made
             // An error while playing must never stop the app (audit T-C5): the phone's voice says it instead.
             val played = audio != null && runCatching { play(audio, checkIn) }.onFailure { android.util.Log.e("Kokoro", "play failed", it) }.isSuccess
             if (!played && ttsReady && !closed) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)

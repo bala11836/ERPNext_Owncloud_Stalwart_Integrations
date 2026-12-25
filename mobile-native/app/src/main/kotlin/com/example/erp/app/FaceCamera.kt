@@ -485,7 +485,7 @@ internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
 /**
  * P381 (owner, 24 Dec 2026): only the media volume at 0 keeps the own check-in's voice quiet (`Voice.say`,
  * [CheckInVoice]: nothing at all is said then). On silent or vibrate it speaks the steps and hints: the person started
- * the check; the result is only shown there ([onSilent]). The app never changes the volume.
+ * the check; the result is not spoken there ([onSilent]). The app never changes the volume.
  */
 internal fun soundOff(context: Context): Boolean =
     context.getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0

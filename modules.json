@@ -309,12 +309,12 @@
         "tests/test_custom_hr_app_settings.py",
         "tests/test_custom_hr_app_settings_site.py",
         "tests/test_custom_hr_face_recheck.py",
-        "tests/test_custom_hr_load_and_payslips.py",
+        "tests/test_custom_hr_load_and_payslips.py", "tests/test_load_accounts.py", "tests/test_load_test_morning.py",
         "tests/test_test_account_domain.py",
         "tests/test_custom_hr_no_location.py",
         "tests/test_work_from_home.py",
         "tests/test_custom_hr_leave.py",
-        "tools/load_test_field.py",
+        "tools/load_test_field.py", "tools/load_test_morning.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**",
         "tests/test_presence_rules.py",
@@ -579,8 +579,10 @@
         "erpnext_drive_integrations/www/admin_alerts.*",
         "erpnext_drive_integrations/public/app-logos/alerts.svg",
         "tools/send_alert.py",
+        "tools/alert_watch_host.py",
         "tests/admin_alerts/**",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -590,7 +592,8 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "upstream": [
         {

@@ -33,6 +33,7 @@ import com.example.erp.app.Look
 import com.example.erp.app.FaceShot
 import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
+import com.example.erp.app.QuieterMusic
 import com.example.erp.app.SettingsInUse
 import com.example.erp.app.SoundOff
 import com.example.erp.app.StepAsk
@@ -155,6 +156,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         val s = session
         val check = rememberCheck(s, selfie, who, people, face, run, calm)
         val shownCue = cue ?: stepCue
+        val crashed = s.ui.collectAsState().value.result != null && s.crashed
         // b136 (O48): an accepted capture of the online check-in goes on at once (the fingerprint follows), with the step
         // answered before its first reading; a step run out meanwhile: a new step and a new capture by themselves.
         if (step != null) LaunchedEffect(check.good) {
@@ -171,10 +173,12 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
             card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null, calm = calm) },
             // b136: a capture to take again is no refusal: no red ring and no buzz (P318: self check-in only).
             outcome = ringOutcome(check.good, check.live, calm), outcomeText = check.headline,
-            below = if (step == null) null else { ink ->
+            // P381: the sound-off line at every own check-in, also without signal; the slim line only with an online step.
+            below = if (!calm) null else { ink ->
                 // O49: little time left: a slim line, no number, no alarm colour.
                 slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
                 SoundOff(ink)
+                if (!crashed) QuieterMusic()
             },
         )
     }
@@ -324,7 +328,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             FaceOutcome.TAKE_AGAIN -> "Take it again"
         }
         // Said aloud: a name only from the list; never an ID or another person's name.
-        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words, calm)
+        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words, calm, result = true)
     }
 
     /** The phone's own bands against [target] (a hand mark of the worker opened, and one's own check-in). */
@@ -360,7 +364,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             check.good = false
             check.headline = "Take it again"
             // The trial's spoken result, except a title that carries a label (second review, 1 Dec).
-            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title, calm)
+            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title, calm, result = true)
             return@LaunchedEffect
         }
         if (!face) {

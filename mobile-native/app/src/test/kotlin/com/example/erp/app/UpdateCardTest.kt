@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -494,4 +496,54 @@ class UpdateCardTest {
     @Test fun everyStepInTheDarkLook() = walk(Palettes.DARK)
 
     @Test @Config(qualifiers = "w1100dp-h800dp") fun everyStepOnATablet() = walk(Palettes.LIGHT)
+
+    /** One of the three sentences of 25 December 2026 with its buttons, 12 as a long number, at a phone's largest text. */
+    private fun longSentences(where: String) {
+        for ((now, words, taps) in listOf(
+            Triple(UpdateNow(UpdateStep.UNSAFE), "The new version was not downloaded, because the connection is not safe. Try again later, or tell your admin.", listOf("Try again")),
+            Triple(UpdateNow(UpdateStep.UNSENT, waiting = 1), "At least 1 thing on this phone is not sent yet. It stays on this phone after the update.", listOf("Update now", "Wait")),
+            Triple(UpdateNow(UpdateStep.UNSENT, waiting = 12), "At least 12 things on this phone are not sent yet. They stay on this phone after the update.", listOf("Update now", "Wait")),
+        )) {
+            compose.runOnIdle { AppUpdate.now.value = now }
+            compose.waitForIdle()
+            checkLayout("$where: $words", listOf(words) + taps)
+            for (text in listOf(words) + taps) wholeOnTheScreen(where, text)
+            for (tap in taps) compose.onNode(hasText(tap) and hasClickAction()).assertIsEnabled()
+        }
+    }
+
+    /** Every line of [text] is laid out, none shortened or parted inside a word, and after scrolling to it all of it is on the screen at once. */
+    private fun wholeOnTheScreen(where: String, text: String) {
+        val node = compose.onNodeWithText(text).performScrollTo().fetchSemanticsNode()
+        val words = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+        val laid = mutableListOf<TextLayoutResult>().also { words.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+        val lines = (0 until laid.lineCount).map { text.substring(laid.getLineStart(it), laid.getLineEnd(it)) }
+        assertEquals("$where: the phone's largest text", 2f, laid.layoutInput.density.fontScale)
+        assertEquals("$where: all of it in $lines", text, lines.joinToString(""))
+        // The layout asked for here is laid out at the full width it may take, so the lines themselves are compared, not its width.
+        assertFalse("$where: cut: $lines", laid.didOverflowHeight || (0 until laid.lineCount).any { laid.isLineEllipsized(it) || laid.getLineRight(it) > words.size.width + 1 || laid.getLineBottom(it) > words.size.height + 1 })
+        assertTrue("$where: parted inside a word: $lines", lines.dropLast(1).all { it.last().isWhitespace() })
+        for (part in listOf(node, words)) assertTrue(
+            "$where: \"$text\" is ${part.size} px, on the screen are ${part.boundsInRoot}",
+            part.boundsInRoot.height >= part.size.height - 1 && part.boundsInRoot.width >= part.size.width - 1,
+        )
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun theLongSentencesAreWholeInCockpitAtDoubleText() {
+        cockpit(desk())
+        longSentences("Cockpit")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun theLongSentencesAreWholeOnThisPhoneAtDoubleText() {
+        cockpit(desk(), goTool = Tool.PHONE)
+        longSentences("This phone")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 2f)
+    fun theLongSentencesAreWholeOnTheRequiredPageAtDoubleText() {
+        required(desk(UpdateNews(offer.copy(required = true), line, page)))
+        longSentences("Update the app")
+    }
 }

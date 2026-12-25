@@ -184,7 +184,8 @@ class KeyFlow(
             }
             Stage.Prompt -> {
                 val key = made ?: return unknown("prompt-before-key")
-                if (reading && prompted) return noAnswer(lost)
+                // Also when the key was lost or a wipe began while the answer was on its way: nothing more is sent.
+                if (reading && (prompted || !go())) return noAnswer(lost)
                 prompted = true
                 post(AuthFlow.prompt(key) ?: return unknown("prompt-body"), lost, "prompt")
             }

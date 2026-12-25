@@ -421,10 +421,12 @@ private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: 
         },
         buttons = {
             if (facts.tryKey) MainButton("Sign in with fingerprint", actions.signIn, forward = true, enabled = facts.busy == null)
-            if (facts.canSignIn && facts.tryKey) OutlineButton("Request access", actions.requestAccess)
-            else if (facts.canSignIn) MainButton("Request access", actions.requestAccess, forward = true)
+            // While the offered key signs in, the ways that would start something else are away (as "Ask for a new key").
+            val ways = facts.canSignIn && facts.busy == null
+            if (ways && facts.tryKey) OutlineButton("Request access", actions.requestAccess)
+            else if (ways) MainButton("Request access", actions.requestAccess, forward = true)
             // RK-S3 (the owner, 6 Dec): the full sign-up stays open to people who had a key (the stricter way); the re-key beside it.
-            if (facts.canSignIn) OutlineButton("I had the app before", { actions.rekey(null) })
+            if (ways) OutlineButton("I had the app before", { actions.rekey(null) })
             Small(HAD_THE_APP, centre = true)
             actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
         },

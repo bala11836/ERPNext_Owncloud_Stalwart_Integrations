@@ -655,6 +655,13 @@ class ScreensTest {
             compose.onNode(hasText("Sign in with fingerprint") and hasClickAction()).performScrollTo().performClick()
             assertEquals("the person's tap", before + 1, signIns)
         }
+        // While it signs in, "Request access" and the new-phone check, which would do nothing, are not drawn.
+        front = com.example.erp.core.Welcome.RequestAccess
+        facts = none.copy(tryKey = true, busy = SignupDesk.WORKING)
+        compose.waitForIdle()
+        shown(SignupDesk.WORKING)
+        absent("Request access")
+        absent("I had the app before")
     }
 
     /** P331: the reports' notice, word for word as the owner agreed on 22 Dec 2026; its second sentence (P336): docs/decisions.md, 23 Dec 2026; only the title differs between builds. */

@@ -150,9 +150,13 @@ class SignUpTest {
         var cancelMaking = false
         var signTrouble: String? = null
         var notNamed = false
+        var gone = false
         var asked = 0
 
-        /** P395: the fingerprint question of a sign-in stays open; its answer comes when the test runs this. */
+        /** P395: the ID the assertion carries instead of the key's own. */
+        var signsAs: ByteArray? = null
+
+        /** P395: the fingerprint question of a sign-in stays open; its answer, already signed, comes when the test runs this. */
         var heldSign: (() -> Unit)? = null
         var holdSign = false
 
@@ -179,12 +183,12 @@ class SignUpTest {
         }
 
         override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) {
-            asked++
             if (holdSign) {
                 holdSign = false
-                heldSign = { sign(request, done) }
-                return
+                return sign(request) { outcome -> heldSign = { done(outcome) } }
             }
+            asked++
+            if (gone) return done(KeyOutcome.Gone)
             signTrouble?.let { return done(KeyOutcome.Trouble(it)) }
             if (notNamed) return done(KeyOutcome.NotNamed)
             val (name, pair) = pairs.entries.single().toPair()
@@ -192,7 +196,7 @@ class SignUpTest {
             if (!request.allows(id)) return done(KeyOutcome.Gone)
             val auth = WebAuthn.assertionData(request.rpId, 1)
             val sig = Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private); update(WebAuthn.signedBytes(auth, request.clientData.hash)) }.sign()
-            done(KeyOutcome.Done(Asserted(id, request.clientData.json, auth, sig, handle)))
+            done(KeyOutcome.Done(Asserted(signsAs ?: id, request.clientData.json, auth, sig, handle)))
         }
 
         override fun confirmed(credentialId: ByteArray): Boolean = pairs.containsKey(WebAuthn.b64url(credentialId)).also { if (it) confirmedIds += WebAuthn.b64url(credentialId) }
@@ -981,8 +985,15 @@ class SignUpTest {
     fun p395_aKeyTheServiceDoesNotHoldIsDeleted() {
         val key = linkOpenedAgain()
         keys.notNamed = true
+        // It could not be removed this time: never said to be deleted, its name stays, and the next tap tries again.
+        keys.giveUpFails = true
         desk.signIn(keys)
-        assertEquals(listOf(key), keys.discarded)
+        assertEquals(SignupDesk.NOT_GIVEN_UP, desk.trouble)
+        assertEquals(key, SignupStore(app).keyId?.let { WebAuthn.b64url(it) })
+        assertTrue(desk.tryKey)
+        keys.giveUpFails = false
+        desk.signIn(keys)
+        assertEquals(listOf(key), keys.givenUp)
         assertNull(SignupStore(app).keyId)
         assertEquals(SignupDesk.NOT_HELD, desk.trouble)
         assertFalse(desk.tryKey)
@@ -1112,7 +1123,7 @@ class SignUpTest {
         assertFalse(desk.tryKey)
     }
 
-    /** A fingerprint answer that comes after a new invitation started goes nowhere. */
+    /** A fingerprint answer that comes after a new invitation started goes nowhere, also while that new session lives. */
     @Test
     fun p395_aSignatureNeverGoesIntoAnotherSession() {
         takenWithoutAnswer { approve() }
@@ -1120,12 +1131,73 @@ class SignUpTest {
         desk.makeAgain(keys)
         keys.holdSign = true
         desk.signIn(keys)
-        handLink = true // approved once more: the next status starts a new session while the question is open
+        // Approved once more: the next status starts a new session while the question is open, and it stays at the key's step.
+        sentKey = null
+        sso.route = ::signInService
+        keys.cancelMaking = true
+        handLink = true
         desk.poll(keys)
-        val posts = sso.requests.count { it.method == "POST" }
+        assertTrue("the new session lives", desk.enrolling)
+        assertEquals(SignupDesk.NOT_MADE, desk.trouble)
+        val posts = flowSent("POST").size
         keys.heldSign!!()
-        assertEquals("the late signature is not sent", posts, sso.requests.count { it.method == "POST" })
+        assertEquals("the late signature is not sent to the enrolment", posts, flowSent("POST").size)
+        assertTrue("and the new session is as it was", desk.enrolling)
         assertFalse(account.door is Door.In)
+    }
+
+    /** Only the key that signed is confirmed: a sign-in made with another key says nothing about this one. */
+    @Test
+    fun p395_aSignInWithAnotherKeyConfirmsNothing() {
+        val key = linkOpenedAgain()
+        keys.signsAs = ByteArray(32) { 9 }
+        desk.signIn(keys)
+        assertTrue(account.door is Door.In)
+        assertTrue("nothing confirmed", keys.confirmedIds.isEmpty())
+        assertFalse(desk.hasKey)
+        assertNull(SignupStore.enrolledKey(app))
+        assertEquals("the key stays unconfirmed", key, SignupStore(app).keyId?.let { WebAuthn.b64url(it) })
+    }
+
+    /** The service's word on an earlier key says nothing about the next one; without an offer the refusal's own sentence is said. */
+    @Test
+    fun p395_aNewKeyIsOfferedAgainAfterAnEarlierOneWasNot() {
+        linkOpenedAgain()
+        signInRefusal = "No (allowed) MFA authenticator configured."
+        desk.signIn(keys)
+        assertTrue(desk.newKey)
+        desk.testInvitation(invite, keys)
+        assertFalse(desk.tryKey)
+        assertEquals("never silent", com.example.erp.core.FlowRefusal.INVITE_UNKNOWN.sentence, desk.words)
+        sentKey = null
+        takenWithoutAnswer { desk.testInvitation(invite, keys) }
+        flowRefuses("Invalid invite/invite not found")
+        desk.makeAgain(keys)
+        assertTrue(desk.tryKey)
+    }
+
+    /** The phone no longer has the unconfirmed key: said without naming the new-phone check, which is for a key that was in use. */
+    @Test
+    fun p395_anOfferedKeyThatIsGoneSaysWhoHelps() {
+        linkOpenedAgain()
+        keys.gone = true
+        desk.signIn(keys)
+        assertEquals("The key on this phone is gone. Ask your admin to approve your request again.", desk.trouble)
+        assertNull(SignupStore(app).keyId)
+        assertFalse(desk.tryKey)
+    }
+
+    /** The company system no longer knows the request: its key is not offered any more. */
+    @Test
+    fun p395_aForgottenRequestEndsTheOffer() {
+        takenWithoutAnswer { approve() }
+        flowRefuses("Invalid invite/invite not found")
+        desk.makeAgain(keys)
+        assertTrue(desk.tryKey)
+        server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(404, """{"exc_type": "DoesNotExistError", "code": "not_found"}""") else erp(it) }
+        desk.poll(keys)
+        assertNull(desk.record)
+        assertFalse(desk.tryKey)
     }
 
     /** The service took the key's sign-in and only the start answer was lost: the phone knows it holds the key. */
@@ -1208,6 +1280,25 @@ class SignUpTest {
         handLink = true
         desk.poll(keys)
         assertEquals("nor once a wipe is due", 2, flowSent("GET").size)
+    }
+
+    /** Point 3: the key lost, or a wipe begun, while a read is on its way: its answer sends no next step. */
+    @Test
+    fun p395_nothingIsSentAfterAKeyLostOrAWipeInsideARead() {
+        val wipe = { app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit() }
+        for ((what, inside) in listOf<Pair<String, () -> Unit>>("lost" to { desk.keyLost() }, "wipe" to { wipe() })) {
+            desk = opened()
+            sentKey = null
+            val before = components().size
+            sso.route = { request ->
+                when {
+                    request.path != flowPath || sentKey == null -> signInService(request).let { if (sentKey != null && request.method == "POST") NO_ANSWER else it }
+                    else -> signInService(request).also { if (request.method == "GET") inside() } // the read says: the next step
+                }
+            }
+            approve()
+            assertEquals(what, listOf("ak-stage-authenticator-webauthn"), components().drop(before))
+        }
     }
 
     /** Point 4: why no answer came is one line with the error's class name, never its words. */

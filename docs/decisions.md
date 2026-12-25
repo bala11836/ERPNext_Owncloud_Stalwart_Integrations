@@ -20,15 +20,19 @@ discussion that led to a decision is not repeated here.
   asked as before, and the offer stands beside it. No offer after a refused or expired request, after a wipe, or while the phone
   holds another person's data. The key counts as the person's own once a sign-in made with exactly this key succeeded.
 - **3. After a lost answer** to the key, the app reads the session's step again by itself (a GET, nothing sent), after 2, 5 and 10
-  seconds. It goes on when the service has finished, refuses, or waits for a step that was not sent yet. It never sends the
-  key or its second step twice by itself and makes no new key by itself: when the service still waits for one of them, the
-  person is told and taps Make my key, as before. A wipe or a lost key ends the reading.
+  seconds. It goes on when the service has finished, refuses, or waits for the second step and that was never sent: then the app
+  sends the second step by itself, once. It never sends the key or its second step twice by itself and makes no new key by
+  itself: when the service still waits for one of them, the person is told and taps Make my key, as before. A wipe or a lost
+  key ends the reading. **The price is time:** each read may itself wait 60 seconds. With a silent service that is about 4
+  minutes 20 seconds at worst (about 5 minutes 20 if the second step also goes out and is lost). The page then shows "Talking
+  to the login service…" and its main buttons are off.
 - **4. The app's own log** gets the class name of the connection error ("no answer: SocketTimeoutException"), never its message.
-- **The approver's page (agreed: owner, 25 December 2026):** when an admin approves again although the person's phone already
+- **The approver's page (agreed by the owner on 25 December 2026, relayed by his agent):** when an admin approves again although the person's phone already
   has its key, a later server answers `enrolled` and makes no new link. The app then says "This person's phone is set up
   already. Nothing more to do." A server without that change answers as before, and the app says what it said before.
 - **Not changed:** the key stays in the phone's chip behind the fingerprint; one key at a time; the wipe of an earlier person's
-  data; an unconfirmed key signs no document; a refused key is deleted at once; "Ask again" and "Request access" give up a key
+  data (a key is never offered while the phone holds another person's data; otherwise the page names its account, and only a
+  tap and a fingerprint use it); an unconfirmed key signs no document; a refused key is deleted at once; "Ask again" and "Request access" give up a key
   nobody confirmed ("Start again" on an open request asks `status` first).
 - **Left out:** the offer after the service's other refusal of an invitation (`APP_KEY_INVITATION_REFUSED`): the agreed text
   names "Invalid invite" only. The key is kept there too.

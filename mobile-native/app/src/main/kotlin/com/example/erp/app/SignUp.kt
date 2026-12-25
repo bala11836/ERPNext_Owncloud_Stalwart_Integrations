@@ -837,20 +837,26 @@ class SignupDesk internal constructor(
                     }
                     KeyOutcome.Gone -> {
                         KeyFlow.note("sign-in key: gone")
+                        // P395: the new-phone check is only for a person whose key was in use.
+                        val why = if (store.enrolled) KEY_GONE else KEY_LOST
                         store.forgetKey()
                         keyChanged++
-                        stopSignIn(KEY_GONE)
+                        stopSignIn(why)
                     }
                     // The service named other keys, not this one: as its "no key" refusal, the key is kept and giving
                     // it up is the person's own, confirmed choice ("Ask for a new key").
-                    // P395, point 1: an unconfirmed key goes: the service names the account's keys, and this is none of them.
+                    // P395, point 1: an unconfirmed key goes: the service names the account's keys, and this is none of them. Its
+                    // name is forgotten, and "deleted" said, only once its record is gone: else the offer stays for another try.
                     KeyOutcome.NotNamed -> {
                         KeyFlow.note("sign-in key: not named")
                         if (store.enrolled) {
                             newKey = true
                             stopSignIn(NOT_NAMED)
+                        } else if (store.keyId?.let { keys.giveUp(it) } == false) {
+                            stopSignIn(NOT_GIVEN_UP)
                         } else {
-                            dropUnsent(keys)
+                            store.forgetKey()
+                            keyChanged++
                             stopSignIn(NOT_HELD)
                         }
                     }
@@ -929,6 +935,7 @@ class SignupDesk internal constructor(
                     KeyFlow.note("make-key: done")
                     store.making(next.userName, outcome.value.credentialId)
                     keyChanged++
+                    newKey = false // P395: the service's word was on an earlier key
                     KeyFlow.note("send-key")
                     run(keys) { it.sendKey(outcome.value) }
                 }
@@ -981,8 +988,8 @@ class SignupDesk internal constructor(
             // The invitation is spent, and this phone holds a key nobody confirmed: the service may have taken it, and only
             // the answer was lost. `status` of an own request says so (enrolled), and the key is confirmed there. P395, point 2:
             // the sign-in with it is offered as well ([tryKey]): without an own request nothing else can tell.
-            endEnrolment(if (record?.state?.closed == false) CHECKING else null)
             spent = true
+            endEnrolment(if (record?.state?.closed == false) CHECKING else if (tryKey) null else stop.sentence)
             poll(keys)
             return
         }
@@ -1092,7 +1099,10 @@ class SignupDesk internal constructor(
         const val NOT_SUPPORTED = "The login service does not take the kind of key this phone makes. Ask your admin."
         const val NOT_SIGNED = "The phone's key could not sign this. Try again; if it stays, ask your admin."
         const val NOT_NAMED = "The login service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
-        /** P395: an unconfirmed key the service does not name ([dropUnsent]). */
+        /** P395: an unconfirmed key that the phone's chip no longer has (a fingerprint was added). */
+        const val KEY_LOST = "The key on this phone is gone. Ask your admin to approve your request again."
+
+        /** P395: an unconfirmed key the service does not name. */
         const val NOT_HELD = "The login service does not have this phone's key, so the key was deleted from this phone. Ask your admin to approve your request again."
         const val KEY_GONE = "This phone has no sign-in key that the login service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
         const val ASKING_CUE = "Getting the face check…"

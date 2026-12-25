@@ -39,8 +39,9 @@
   let sending = false, asking = false, askAt = 0, used = Date.now();
   // Not 0: a change whose code was shown may be saved by the phone until this time, or was saved. Without an answer the page
   // must not say "Nothing was changed" then. Reading and starting save nothing: a start whose answer is lost has a code nobody
-  // saw. A reload forgets the change it left, so it counts for the longest time a code can work (10 minutes).
-  let unsure = performance.getEntriesByType('navigation')[0]?.type === 'reload' ? Date.now() + 10 * 60 * 1000 : 0;
+  // saw. A page that was loaded again, came back or cannot tell forgets the change it left, so it counts for the longest time a
+  // code can work (10 minutes). Only a new visit starts without a doubt: another visit's change is not known to it.
+  let unsure = performance.getEntriesByType('navigation')[0]?.type !== 'navigate' ? Date.now() + 10 * 60 * 1000 : 0;
 
   // ---------- small helpers ----------
   /** '#page/key/value/look' of the address (admin console), each part encoded; no value: the present one; an empty one: the
@@ -129,12 +130,12 @@
   async function load() {
     change = null;
     for (const name of ['settings', 'people']) document.getElementById('ac-' + name).setAttribute('aria-pressed', String(name === tab));
-    const now = draw('list', '');
+    const now = draw('list', ''), asked = Date.now();
     say(tab === 'settings' ? 'Reading the settings.' : 'Reading the people.', 'wait');
     try {
       const found = await call('list', {list_name: tab});
       if (now !== turn) return;
-      if (Date.now() >= unsure) unsure = 0; // over, and its end is in what was just read
+      if (tab === 'settings' && asked >= unsure) unsure = 0; // over, and its end is in what was just read
       say('');
       if (tab === 'settings') settings(found.pages);
       else people(found);
@@ -296,7 +297,8 @@
 
   function ended(why, old) {
     change = null;
-    unsure = why === 'done' ? Date.now() : 0; // every other end is the server's word that nothing was saved
+    // Refused or cancelled is the server's word that nothing was saved. One that ran out may still be saved by the phone's last second.
+    unsure = why === 'done' ? Date.now() : why === 'expired' ? Date.now() + 60 * 1000 : 0;
     const back = button(why === 'stale' ? 'Read again' : 'Back', load, why === 'expired' ? '' : 'ac-main');
     draw('ended', old.item.label, el('div', {className: 'ac-row'},
       why === 'expired' ? button('Show a new code', () => start(old), 'ac-main') : null, back));

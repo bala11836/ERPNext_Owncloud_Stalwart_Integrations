@@ -56,8 +56,13 @@ import java.util.Base64
  * | FL18 | the enrolment's connection lost after step 1 (the owner,        | the executor asked again in the same session: the prompt is     |
  * |      | b1b67a5)                                                  | resent with the same bytes; a new registration makes a new key  |
  * |      |                                                           | (the unsent one deleted); `xak-flow-redirect` after the key was |
- * |      |                                                           | sent is enrolled; without the session: a new approval           |
- * | FL20 | the chat sign-in's consent page (P392)                    | its csrf value, only when every check of [AuthFlow.consentCsrf] |
+ * |      |                                                           | sent is enrolled; without the session: a new approval, and the  |
+ * |      |                                                           | key stays until the service asks for a new one (P395, SU18)     |
+ * | FL20 | no answer after the key was sent (P395)                   | the executor read again by the app itself (a GET, nothing sent) |
+ * |      |                                                           | three times, 2, 5 and 10 s apart: it goes on at the end, a      |
+ * |      |                                                           | refusal or a step not sent yet; a step that was sent already,   |
+ * |      |                                                           | or a new registration, waits for the person's tap (FL18)        |
+ * | FL21 | the chat sign-in's consent page (P392)                    | its csrf value, only when every check of [AuthFlow.consentCsrf] |
  * |      |                                                           | holds; anything else: nothing is agreed to                      |
  */
 
@@ -103,7 +108,7 @@ enum class FlowRefusal(val sentence: String) {
     val signUpAgain: Boolean get() = this == SIGN_IN || this == NO_KEY
 }
 
-/** P392, FL20: whose consent the page must show: this attempt's own [state], and the signed-in person's [chatName] (without `@` and server). */
+/** P392, FL21: whose consent the page must show: this attempt's own [state], and the signed-in person's [chatName] (without `@` and server). */
 class ConsentFor(val state: String, val chatName: String) {
     override fun toString(): String = "ConsentFor(…)" // never printed
 }
@@ -424,7 +429,7 @@ object AuthFlow {
     private fun attributes(tag: String): Map<String, String> = ATTRIBUTE.findAll(tag).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
 
     /**
-     * FL20 (P392): the csrf value to post back to [at], or null: not the consent page of this very attempt, so nothing is
+     * FL21 (P392): the csrf value to post back to [at], or null: not the consent page of this very attempt, so nothing is
      * agreed to. Every check must hold: a 200 page at exactly [base] + `/consent/<its 26-letter id>`; this attempt's state
      * (the page's cancel link carries it) and this person's chat name on it; exactly one form `cloud-continue`, a POST with
      * no address of its own, holding one hidden `csrf` and no other field. The page's logout form carries a csrf too, and so

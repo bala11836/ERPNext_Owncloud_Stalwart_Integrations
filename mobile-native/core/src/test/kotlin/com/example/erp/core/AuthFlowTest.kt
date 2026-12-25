@@ -338,7 +338,7 @@ class AuthFlowTest {
     }
 
     @Test
-    fun fl20_theConsentValueIsReadOnlyFromThisAttemptsOwnPage() {
+    fun fl21_theConsentValueIsReadOnlyFromThisAttemptsOwnPage() {
         // The page as the pinned template writes it (tests/test_chat_mas_templates.py holds the two together).
         val sample = java.io.File("src/test/resources/consent-page.html").readText(Charsets.UTF_8)
         val base = "${WEB}chat-auth.example.invalid"

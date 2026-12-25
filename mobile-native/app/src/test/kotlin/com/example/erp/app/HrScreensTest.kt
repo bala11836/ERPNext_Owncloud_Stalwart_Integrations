@@ -142,11 +142,13 @@ class HrScreensTest {
 
         tap("Payslips")
         heading("Payslips")
+        assertEquals("P388: in no picture the app takes by itself", 1, PhoneReports.payShown.get())
         checkLayout("$name / payslips")
         reach(compose.onNodeWithContentDescription("Show the net pay for October 2026")).performClick()
         checkLayout("$name / payslip shown")
         back()
         heading("HR")
+        assertEquals(0, PhoneReports.payShown.get())
 
         val before = left
         back()

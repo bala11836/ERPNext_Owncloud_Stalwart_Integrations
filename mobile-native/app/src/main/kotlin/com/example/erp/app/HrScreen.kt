@@ -454,6 +454,7 @@ internal fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?
 
 @Composable
 private fun PayslipsView(facts: HrFacts, onBack: () -> Unit) = HrPage {
+    NoErrorPicture()
     TopBar(onBack = onBack)
     Text("Payslips", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     // Shown amounts live only while this page is open.
@@ -468,7 +469,7 @@ private fun PayslipsView(facts: HrFacts, onBack: () -> Unit) = HrPage {
             Panel {
                 Text(month, style = MaterialTheme.typography.titleMedium)
                 when {
-                    pay == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.")
+                    pay == null -> Status(StatusKind.BAD, "The amount cannot be read on this phone.", report = true)
                     slip.id in shown -> {
                         Text("Net pay $pay", style = MaterialTheme.typography.titleMedium)
                         SmallAction("Hide", { shown = shown - slip.id }, says = "Hide the net pay for $month")

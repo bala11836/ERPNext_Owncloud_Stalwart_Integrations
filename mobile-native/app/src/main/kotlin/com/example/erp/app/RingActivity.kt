@@ -110,10 +110,10 @@ class RingActivity : ComponentActivity() {
         private const val CONFIRM_MS = 3_000L
         private var showing = WeakReference<RingActivity>(null)
 
-        /** The alert of [slot] is gone (decided elsewhere; null: every alert, as after a lost key): its page goes too. */
+        /** The alert of [slot] is gone (decided elsewhere; null: every alert, as after a lost key): its page goes too, but not the phone's own test's (P382). */
         fun close(slot: Slot?) {
             val page = showing.get() ?: return
-            page.runOnUiThread { if (slot == null || page.slot == slot) page.finish() }
+            page.runOnUiThread { if (slot == null || !page.test && page.slot == slot) page.finish() }
         }
     }
 
@@ -149,14 +149,19 @@ class RingActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // P382: a real approval's page stays in front of the phone's own test, which rings on in its own entry.
+        if (!test && intent.getBooleanExtra(AlertCenter.TEST, false)) return
         setIntent(intent)
         read() // a newer alert replaces the page
     }
 
     private fun stop() {
-        AlertCenter.stopRing(this, slot)
+        silence()
         finish()
     }
+
+    /** P382: the phone's own test stops only its own ring, never a real approval's. */
+    private fun silence() = if (test) AlertCenter.stopTest(this) else AlertCenter.stopRing(this, slot)
 
     private fun remind() {
         // A test is not something to be reminded of; where reminders are switched off the button only stops the ringing.
@@ -177,7 +182,7 @@ class RingActivity : ComponentActivity() {
     internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)
 
     private fun open(start: InboxJump.Start) {
-        AlertCenter.stopRing(this, slot)
+        silence()
         val keyguard = getSystemService(KeyguardManager::class.java)
         val go = {
             startActivity(openIntent(start))

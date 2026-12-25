@@ -66,6 +66,8 @@ class AlertActions(
     val askBattery: () -> Unit = {},
     /** P334: the battery card's two buttons: true opens this app's settings, false is "Not now". */
     val batteryCard: (settings: Boolean) -> Unit = {},
+    /** P382: the app's own page about alerts was answered: true leads to the phone's question, false is "Not now". */
+    val askAlerts: (allow: Boolean) -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -86,7 +88,7 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
             Text("Alerts", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val fix = view.fix
             if (view.blocked != null && fix != null) {
-                ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) })
+                ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) }, report = false)
                 NoPage(view, fix)
             } else Notice(StatusKind.OK, "Alerts can show on this phone.")
             if (view.blocked == null && !view.fullPage) {
@@ -159,7 +161,7 @@ const val NO_ADDRESS = "This phone gets no alert address from Google. Alerts can
 
 /** Under the part whose button opened no settings page ([AlertsView.noPage]); any later button clears it. */
 @Composable
-private fun NoPage(view: AlertsView, part: Fix) {
+internal fun NoPage(view: AlertsView, part: Fix) {
     if (view.noPage == part) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
 }
 

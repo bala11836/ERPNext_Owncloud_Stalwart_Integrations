@@ -192,6 +192,7 @@ class CockpitCardsTest {
         assertEquals("""[["Payment Entry","posting_date","Timespan","this month",false]]""", asked["filters"])
         assertEquals("0", asked["limit_start"])
         absent("LA-0021")
+        assertEquals("P388: any kind of document: in no picture the app takes by itself", 1, PhoneReports.payShown.get())
         reach(compose.onNode(hasText("Show more") and hasClickAction())).performClick()
         shown("LA-0021")
         assertEquals("20", calls.last { it.first == DocLists.LIST }.second["limit_start"])

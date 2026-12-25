@@ -120,6 +120,7 @@
         "erpnext_drive_integrations/__init__.py",
         "erpnext_drive_integrations/hooks.py",
         "erpnext_drive_integrations/bootstrap.py",
+        "erpnext_drive_integrations/settings_fill.py",
         "erpnext_drive_integrations/migration.py",
         "erpnext_drive_integrations/modules.txt",
         "erpnext_drive_integrations/patches.txt",
@@ -130,6 +131,7 @@
         "erpnext_drive_integrations/public/company-favicon*",
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
+        "tests/test_settings_fill.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"
@@ -137,6 +139,7 @@
       "depends_on": [],
       "tests": [
         "tests/test_hook_composition.py",
+        "tests/test_settings_fill.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"
@@ -308,12 +311,12 @@
         "tests/test_custom_hr_app_settings.py",
         "tests/test_custom_hr_app_settings_site.py",
         "tests/test_custom_hr_face_recheck.py",
-        "tests/test_custom_hr_load_and_payslips.py",
+        "tests/test_custom_hr_load_and_payslips.py", "tests/test_load_accounts.py", "tests/test_load_test_morning.py",
         "tests/test_test_account_domain.py",
         "tests/test_custom_hr_no_location.py",
         "tests/test_work_from_home.py",
         "tests/test_custom_hr_leave.py",
-        "tools/load_test_field.py",
+        "tools/load_test_field.py", "tools/load_test_morning.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**",
         "tests/test_presence_rules.py",
@@ -580,8 +583,10 @@
         "erpnext_drive_integrations/www/admin_alerts.*",
         "erpnext_drive_integrations/public/app-logos/alerts.svg",
         "tools/send_alert.py",
+        "tools/alert_watch_host.py",
         "tests/admin_alerts/**",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -591,7 +596,8 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "upstream": [
         {
@@ -1080,7 +1086,11 @@
         "tools/migrate_asset_references.py",
         "tools/verify_erp_assets.py",
         "tools/check_repository.py",
+        "tools/build_code_atlas.py",
         "tools/check_client_identity.py",
+        "tools/code_atlas_requirements.txt",
+        "tests/test_atlas_parity.py",
+        "tests/endpoint_classes.txt",
         "tests/test_client_identity.py",
         "tools/check_foreign_commits.py",
         "tests/test_foreign_commits.py",
@@ -1156,7 +1166,8 @@
         "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
         "tests/test_upstream_posts.py",
-        "tests/test_decisions_documented.py"
+        "tests/test_decisions_documented.py",
+        "tests/test_atlas_parity.py"
       ],
       "upstream": [
         {

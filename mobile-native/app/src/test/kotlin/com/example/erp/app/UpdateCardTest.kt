@@ -411,12 +411,13 @@ class UpdateCardTest {
         val desk = desk(UpdateNews(offer.copy(required = true), line, page))
         required(desk)
         for (step in listOf(UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER)) {
+            wanted() // the person asked for it: OK ends that too
             refusedThenOk(step)
             assertEquals("$step", 1, count(UpdateWords.said(step).lines.single()))
             assertEquals("$step", 0, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+            desk.goOn()
+            assertTrue("$step", begun.isEmpty())
         }
-        desk.goOn()
-        assertTrue(begun.isEmpty())
     }
 
     /** Refused now, as the app says and keeps it, and the person's OK. */
@@ -436,6 +437,7 @@ class UpdateCardTest {
         required(desk)
         for (step in listOf(UpdateStep.UNREADABLE, UpdateStep.NOT_FOR_PHONE)) {
             begun.clear()
+            wanted() // the person asked for it: OK ends that too
             refusedThenOk(step)
             assertEquals("$step", 1, count("Update now"))
             desk.goOn()

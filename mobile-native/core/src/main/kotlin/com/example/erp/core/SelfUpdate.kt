@@ -74,7 +74,8 @@ package com.example.erp.core
  * |     | again by its SHA-256                                       | "Update the app", without a button, off the first page.     |
  * |     |                                                            | Another SHA-256, another Android version or a wipe: anew.   |
  * |     |                                                            | A required one after UNREADABLE or NOT_FOR_PHONE: offered   |
- * |     |                                                            | again after OK, loaded only after a tap                     |
+ * |     |                                                            | again after OK, loaded only after a tap. A file that passes |
+ * |     |                                                            | every check after all: the refusal is forgotten             |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */
@@ -121,8 +122,9 @@ object SelfUpdate {
 
     /**
      * U41: the refusals that are remembered. OTHER_APP, OTHER_KEY and NOT_NEWER follow from the file itself; behind UNREADABLE
-     * and NOT_FOR_PHONE there may also be a passing problem of the phone ([forGood]). Not NOT_THE_RELEASE or DAMAGED: there
-     * the file that came was not the one the owner entered.
+     * and NOT_FOR_PHONE there may also be a passing problem of the phone ([forGood]). OTHER_KEY is also said when Android read
+     * the file but no certificates of it ([problem]); it counts as following from the file all the same. Not NOT_THE_RELEASE
+     * or DAMAGED: there the file that came was not the one the owner entered.
      */
     val FOR_GOOD = setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE)
 

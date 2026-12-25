@@ -257,6 +257,8 @@ internal object AppUpdate {
             now.value = UpdateNow(UpdateStep.CHECKING)
         }
         SelfUpdate.problem(sum(), offer, phone.installed(app)) { phone.read(app, file) }?.let { return UpdateNow(it) }
+        // U41: it passed every check after all: an earlier refusal of this release holds no longer.
+        if (displaySettings(app).getString(REFUSED, null)?.startsWith(offer.sha256) == true) displaySettings(app).edit { remove(REFUSED) }
         if (!anyway) unsent(work, pause)?.let { return it }
         if (stopped) return UpdateNow(UpdateStep.OFFER)
         if (!phone.mayInstall(app)) return UpdateNow(UpdateStep.ALLOW)

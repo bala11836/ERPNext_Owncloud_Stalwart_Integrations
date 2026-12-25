@@ -455,6 +455,32 @@ class AppUpdateTest {
         }
     }
 
+    /** Refused once while required, then every check passed and the person said no: once no longer required, it is offered as ever. */
+    @Test
+    fun u41_aReleaseThatPassesEveryCheckAfterAllIsNotCalledRefusedAnyMore() {
+        val required = offer.copy(required = true)
+        part(apk.size)
+        assertEquals(UpdateNow(UpdateStep.UNREADABLE), AppUpdate.run(app, nowhere(), required, none, phone = Phone(read = null), pause = {}))
+        assertEquals(UpdateStep.UNREADABLE, AppUpdate.refused(app, offer))
+        part(apk.size)
+        assertNull(AppUpdate.run(app, nowhere(), required, none, phone = Phone(), pause = {}))
+        AppUpdate.answered(app, 7, PackageInstaller.STATUS_FAILURE_ABORTED, null)
+        assertEquals(UpdateNow(UpdateStep.CANCELLED), AppUpdate.now.value)
+        assertNull(AppUpdate.refused(app, offer))
+    }
+
+    /** Android's "it does not work on this phone" ends what the person asked for: nothing goes on by itself after it. */
+    @Test
+    fun u41_afterAndroidsRefusalNothingGoesOnByItself() {
+        part(apk.size)
+        assertNull(run(null, Phone()))
+        displaySettings(app).edit().putString("update-wanted", offer.sha256).commit()
+        assertTrue(AppUpdate.wanted(app, offer))
+        AppUpdate.answered(app, 7, PackageInstaller.STATUS_FAILURE_INVALID, null)
+        assertEquals(UpdateNow(UpdateStep.NOT_FOR_PHONE), AppUpdate.now.value)
+        assertFalse(AppUpdate.wanted(app, offer))
+    }
+
     @Test
     fun u41_aFileThatWasNotTheOwnersSaysNothingAboutTheRelease() {
         Pretend(whole(apk.copyOf().also { it[100]++ })).use { s -> assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), run(s, Phone())) }

@@ -644,7 +644,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
     beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
     release that was unreadable or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
-    been a passing problem, and the page "Update the app" has no other way on. After a file that was not the owner's,
+    been a passing problem, and the page "Update the app" has no other way on. A release that passes every check after all is no
+    longer called refused. After a file that was not the owner's,
     "Try again" asks for the start answer first (`Account.askUpdate`).
   - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
     nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.

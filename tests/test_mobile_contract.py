@@ -5,6 +5,7 @@ recorded fingerprint being renewed; when `bootstrap` stops telling the apps the 
 oldest accepted app version; or when a mistyped setting could turn every phone away. No live site.
 """
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -48,8 +49,9 @@ class Fingerprint(unittest.TestCase):
         self.assertEqual([], sorted(name for name in calls if name in server and name.rpartition('.')[0] not in covered))
         app = '\n'.join(p.read_text(encoding='utf-8') for p in (ROOT / 'mobile-native').glob('*/src/main/**/*.kt'))
         named = [p.relative_to(APP).as_posix() for p in APP.glob('*/doctype/*/*.json') if p.stem == p.parent.name
-                 and f'= "{json.loads(p.read_text(encoding="utf-8"))["name"]}"' in app]
+                 and f'"{json.loads(p.read_text(encoding="utf-8"))["name"]}"' in app]
         self.assertGreater(len(named), 5)
+        # Only a record the app names is found here. One whose rows a call gives on unnamed is added to RECORDS by hand.
         # The app knows this one by its name only: number_check.py turns every field into an answer of its own.
         by_name_only = {'phone_app/doctype/phone_number_check/phone_number_check.json'}
         self.assertEqual(by_name_only, set(named) - set(contract.RECORDS))
@@ -59,6 +61,9 @@ class Fingerprint(unittest.TestCase):
         for expected in ('custom_hr/admin_phone.py:write_site', 'custom_hr/app_settings.py:phone_values',
                          'portal/hooks.py:auth_hooks', 'custom_hr/presence_hooks.py:auth_hooks', 'hooks.py:_ALWAYS'):
             self.assertIn(expected, names)
+        lists = {f'{p.relative_to(APP).as_posix()}:{name}' for p in APP.glob('*/*hooks.py')
+                 for name in re.findall(r'^(auth_hooks|before_request)\b', p.read_text(encoding='utf-8'), re.M)}
+        self.assertEqual(set(), lists - set(names), 'a list of checks before a request is not covered')
         folder = self.copy()
         before = contract.compute(folder)
         self.change(folder, 'custom_hr/presence_hooks.py', 'auth_hooks = [S + "authenticate", P + "check_request"]',

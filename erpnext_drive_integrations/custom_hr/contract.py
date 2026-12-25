@@ -39,14 +39,17 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 # P390 (24 December 2026): also what the admin's calls answer and take (admin_phone.py holds no call itself: the
 # calls are in api.py), the settings part of the start answer, and the lists of checks that run before the app's
-# requests or switch a part of it on or off (constants of a hooks file, by name).
+# requests or switch a part of it on or off (constants of a hooks file, by name; only a plain `name = [...]` is read, so
+# such a list is never added to further down in its file).
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),
           ('custom_hr/admin_phone.py', ('read_users', 'read_settings', 'set_role', 'set_enabled', 'change_setting', 'write_site')),
           ('custom_hr/app_settings.py', ('for_phone', 'phone_values')),
           ('hooks.py', ('_ALWAYS', '_OFF_UNLESS_ON')),
           ('portal/hooks.py', ('before_request', 'auth_hooks')),
           ('custom_hr/presence_hooks.py', ('auth_hooks',)),
-          ('phone_app/hooks.py', ('before_request', 'website_route_rules')))
+          ('phone_app/hooks.py', ('before_request', 'website_route_rules')),
+          ('notifications/hooks.py', ('auth_hooks',)),
+          ('onboarding/hooks.py', ('before_request',)))
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json',
@@ -55,15 +58,17 @@ RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json
            'custom_hr/doctype/field_site/field_site.json',
            'custom_hr/doctype/field_site_member/field_site_member.json',
            'custom_hr/doctype/field_site_asset/field_site_asset.json',
-           # ... and those whose rows a call gives on under the fields' own names, or with the words of a Select.
+           # ... and those whose rows a call gives on under the fields' own names.
            'custom_hr/doctype/field_site_zone/field_site_zone.json',
            'custom_hr/doctype/field_attendance_exception/field_attendance_exception.json',
            'custom_hr/doctype/field_face_enrolment/field_face_enrolment.json',
            'custom_hr/doctype/field_team_request/field_team_request.json',
            'custom_hr/doctype/presence_incident/presence_incident.json',
            'phone_app/doctype/phone_sign_up_request/phone_sign_up_request.json',
-           'phone_app/doctype/number_check_receiver/number_check_receiver.json')
-FINGERPRINT = '36aed95ff968'  # renewed 25 December 2026: P390, more modules, hooks and records are covered, on '2e05b45a4edb' (P24 merged with #225); no call, field or answer changed, no minimum raised.
+           'phone_app/doctype/number_check_receiver/number_check_receiver.json',
+           'team_tasks/doctype/team_task/team_task.json',
+           'team_tasks/doctype/team_task_step/team_task_step.json')
+FINGERPRINT = '0782269b987a'  # renewed 25 December 2026: P390, more modules, hooks and records are covered, on '2e05b45a4edb' (P24 merged with #225); no call, field or answer changed, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

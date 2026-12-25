@@ -12,15 +12,17 @@ discussion that led to a decision is not repeated here.
 - **Before:** the fingerprint covered the calls of 12 modules, the shape of a phone alert and the fields of three records.
 - **Now also:** the app's calls in `file_links/api.py` and `custom_hr/pay_privacy.py`; what the admin's calls answer and take
   (`admin_phone.py`); the settings part of the start answer (`app_settings.py`); the lists of checks that run before the app's
-  requests; and the 10 more records whose own fields the app reads: Field Site with its members and assets, Field Site Zone,
+  requests; and 12 more records whose own fields the app reads: Field Site with its members and assets, Field Site Zone,
   Field Attendance Exception, Field Face Enrolment, Field Team Request, Presence Incident, Phone Sign-up Request, Number Check
-  Receiver.
+  Receiver, Team Task with its steps.
 - **Left out, with the reason:** `phone_app/vendor_check.py` (only the open web page `/verify-my-number` calls it); the whole
   list of settings (it is changed often, and an app leaves a setting it does not know aside); Phone Number Check (the app knows
   its name, and `number_check.py` turns every field into an answer of its own); Phone App Module Rule and Phone Send Token (no
   field of theirs reaches the app).
-- **Kept so by a test:** it reads the app's source, and fails when the app names a call of ours, or a record, that is not covered.
-- **No call, field or answer changed.** The value is new (`36aed95ff968`, on `2e05b45a4edb`), the new app knows it, no minimum app
+- **Kept so by a test:** it reads the app's source, and fails when the app names a call of ours, or a record, that is not covered,
+  and when a module's list of checks before a request is not. A record whose rows a call gives on without the app naming it is
+  added by hand.
+- **No call, field or answer changed.** The value is new (`0782269b987a`, on `2e05b45a4edb`), the new app knows it, no minimum app
   version is raised.
 - **What an installed app does with a value it does not know:** it works on. This phone says: "The company system is newer
   than this app. If something looks wrong, ask for the new version of the app." Until the new app is installed **and opened**

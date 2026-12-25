@@ -87,17 +87,17 @@ class UpdateCardTest {
     private fun count(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
     private fun tap(label: String) = compose.onNode(hasText(label) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
 
-    private fun cockpit(desk: UpdateDesk, palette: Palette = Palettes.LIGHT, goTool: Tool? = null, updateNotice: String? = null, maker: Maker = Maker.SAMSUNG) {
+    private fun cockpit(desk: UpdateDesk, palette: Palette = Palettes.LIGHT, goTool: Tool? = null, updateNotice: String? = null, maker: Maker = Maker.SAMSUNG, silent: Boolean = false) {
         val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
         val none = Transport { _, _, _ -> Reply.NoConnection("test") }
         val attendance = ServerAttendance(none, none, Tracer())
-        val alerts = AlertsView(connected = true, maker = maker, batteryFree = true)
+        val alerts = AlertsView(connected = true, maker = maker, batteryFree = true, approvalsSilent = silent)
         var goTo by mutableStateOf(if (goTool != null) Place.MORE else null)
         compose.setContent {
             ErpTheme(palette) {
                 AppFrame(
                     FrameState(palette, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, alerts = alerts, battery = BatteryAsk(app).step(alerts), attendance = attendance, updateNotice = updateNotice, update = desk),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, goTo = goTo, goTool = goTool, onWent = { goTo = null },
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {}, goTo = goTo, goTool = goTool, onWent = { goTo = null },
                 )
             }
         }
@@ -161,6 +161,15 @@ class UpdateCardTest {
         displaySettings(app).edit(commit = true) { putBoolean(BatteryAsk.ASKED, true) }
         cockpit(desk(), maker = Maker.XIAOMI)
         for (text in listOf("Open this app's settings", "Update now")) compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    }
+
+    /** P382: the alerts line takes the battery card's place, never the update's. */
+    @Test
+    fun theAlertsLineAndTheUpdateStandUnderEachOther() {
+        displaySettings(app).edit(commit = true) { putBoolean(BatteryAsk.ASKED, true) }
+        cockpit(desk(), maker = Maker.XIAOMI, silent = true)
+        for (text in listOf(RINGING_SILENT, "Update now")) compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        assertEquals(0, count("Open this app's settings"))
     }
 
     @Test

@@ -2452,6 +2452,7 @@ class ScreensTest {
         absent("It is in Inbox.")
         // My sent records hold the team's rejected entry only, as information (walk R8, R9, b125).
         place(Place.COCKPIT).performClick()
+        compose.waitUntil(30_000) { compose.onAllNodes(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() } // Cockpit reads its cards again
         reach(compose.onNode(hasText("Crew Attendance") and hasClickAction())).performClick()
         tap("My sent records")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }

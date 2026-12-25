@@ -1,7 +1,5 @@
 package com.example.erp.core
 
-import com.example.erp.core.platform.*
-
 /*
  * Face attendance: a name picked by the supervisor, and one's own check-in (the face SOP of 30 November 2026, step 8;
  * the MD's path table of 1 December 2026, session log entry 449). Plain rules, free of Android: the app's face rules

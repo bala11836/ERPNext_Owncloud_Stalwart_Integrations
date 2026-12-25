@@ -52,6 +52,41 @@ checksums.
 | `Seal.kt` | the safe's lock, already one small file with two functions, so it is the seam itself. The iPhone gets its own `Seal` with the same byte layout |
 | `WebAuthn.kt` | the sign-in key's bytes and the check of an Android key certificate. The bytes can be shared later; splitting the file is a sign-in change with its own review |
 
+## Where it stands
+
+Steps 1 to 6 are done. Of 85 rule files, 24 named no `java.*` class before and 81 do now; the other 4 are the files above
+that stay. By the stricter count (also no name of Kotlin's JVM half) it was 15 and is 52. Neither number says that a file
+compiles for the iPhone: step 7 does.
+
+Four places do not make the very same Java call as before. The answers are the same, and `PlatformTest` or the rules' own
+tests hold them:
+
+- `ReadBack` counts minutes with `Duration` instead of `ChronoUnit`. Its times have whole seconds, where both agree.
+- `FenceTimes` writes its time through `OffsetDateTime` instead of `ZonedDateTime`, as the outbox does.
+- Lower and upper case use Kotlin's own functions (Java's `Locale.ROOT`) where some calls said `Locale.ENGLISH`, and one
+  decimal number is written with `ENGLISH` where it said `ROOT`.
+- `PrivateNetwork.pinned` makes a new SHA-256 for each certificate instead of using one again.
+
+## For the security review
+
+These functions of the locked areas now call `platform` instead of Java directly. Each was a move of the call and nothing else, apart from the one SHA-256 per certificate named above:
+
+| Where | Functions | Now goes through |
+|:--|:--|:--|
+| `SignIn` | `secret`, `challenge`, `enc` (used by `form`), `same`, `checkReturn`, `serverTimeMs` | `base64Url`, `sha256`, `asciiBytes`, `formEncoded`, `formDecoded`, `sameBytes`, `parseOffsetTimeMs` |
+| `Signup` | `installId`, `invitation`, `instant`, `cueLifeMs` | `base64Url`, `formDecoded`, `parseInstant`, `millisBetween` |
+| `AuthFlow` | `executor`, `decode` | `formEncoded`, `fromBase64Url` |
+| `PrivateNetwork` | `pinOk`, `pinned` | `fromBase64`, `base64`, `sha256` |
+| `ChatConnect` | `ChatTrust.sha256`, `ChatSession.sealed` and `parse`, `query`, `same` | `sha256Hex`, `base64Url`, `fromBase64Url`, `formDecoded`, `sameBytes` |
+| `FacePhone` | `hkdf`, `open`, `bytes`, `aad`, `registerArgs`, `template` | `hkdfSha256`, `openAesGcm`, `fromBase64`, `base64`, `littleEndianFloats` |
+| `HeldFaces` | `encode`, `decode`, `word` | `putLittleEndian`, `littleEndianFloats` |
+| `Attendance` | `photoSha256`, `signed`, `signatureInput`, `signedFields`, `Cue.random` | `fromBase64`, `sha256Hex`, `base64Url`, `fromBase64Url` |
+| `SignedDecision` | `digest`, `signedAt`, `document`, `header` | `sha256Hex`, `isoWithOffset`, `base64Url` |
+| `BackgroundSend`, `BoundaryWalk`, `DrawnFence`, `NumberReceiver` | what each signs, and its Base64 | `base64Url`, `base64`, `fromBase64` |
+| `Spread` | its random numbers | `secureDoubles` |
+
+The safe (`Seal`), the sign-in key (`WebAuthn`), the QR route (`hybrid`) and the lock's rules (`Lock`) were not touched.
+
 ## What the plugin switch needs
 
 Step 7 cannot be done with today's versions. The table on
@@ -62,14 +97,16 @@ Step 7 cannot be done with today's versions. The table on
 | 2.2.0 to 2.2.10 | 7.6.3 to 8.14 | 7.3.1 to 8.10.0 | 16.3 |
 | 2.4.20 to 2.4.21 | 7.6.3 to 9.7.0 | 8.5.2 to 9.3.1 | 26.4 |
 | 2.5.0 | 8.14 to 9.8.1 | 8.8.2 to 9.4.1 | 27.0 |
-| **this repository: 2.2.10** | **9.9.2** | **9.2.1** | the Apple build computer's: 16.4 by default, 26.x also there |
+| **this repository: 2.2.10** | **9.9.2** | **9.2.1** | `macos-15`: 16.4 by default, up to 26.3 |
 
 - Kotlin 2.2.10's multiplatform plugin is listed for neither our Gradle nor our Android plugin, so Kotlin goes up first.
   That is a change to the Android app too: a full check and its own review. The Compose compiler plugin has the same version.
 - **No Kotlin version in the table is listed for Gradle 9.9.2.** The newest one stops at 9.8.1. So either Gradle goes back
   to 9.8.1 or lower, or the newest Kotlin is tried on 9.9.2 outside the table. The page does not say what happens outside it.
-- The Android plugin 9.2.1 fits Kotlin 2.4.20 and 2.5.0. Pick the Kotlin version together with an Xcode that the Apple
-  build computer has: 2.4.20 names Xcode 26.4, 2.5.0 names 27.0.
+- The Android plugin 9.2.1 fits Kotlin 2.4.20 and 2.5.0 only. They name Xcode 26.4 and 27.0, and the `macos-15` build
+  computer has none newer than 26.3 (its list, image 20261215:
+  <https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md>). So today no choice fits
+  every column. Whether these Kotlin versions build with Xcode 26.3 has to be tried on the build computer.
 - `gradle/verification-metadata.xml` needs checksums for the new Kotlin version, its multiplatform plugin and the
   Kotlin/Native compiler that the plugin downloads. Without them the build stops, as it should.
 - The switched-off iPhone job expects these tasks: `:core:compileKotlinIosArm64`, `:core:compileKotlinIosSimulatorArm64`

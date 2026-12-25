@@ -24,6 +24,16 @@ discussion that led to a decision is not repeated here.
 - **Where:** `tools/load_test_morning.py`, `custom_hr/load_test.py`, `custom_hr/load_test_map.py`; tests
   `test_load_accounts`, `test_load_test_morning`; SOP `docs/sop/load-test.md`. AI-assisted by Claude Code.
 
+### The phone app's compiler gets 3 GB of memory (follow-up of P312, 25 December 2026)
+
+- **Decided:** `kotlin.daemon.jvmargs=-Xmx3g` in `mobile-native/gradle.properties`.
+- **Why:** the Kotlin compiler runs in a process of its own and took Gradle's 2 GB. Main still builds with that. With the open
+  pull requests #471, #542, #554, #558, #563, #565 and the large-text repairs joined, the check on GitHub failed in
+  `compileDebugKotlin` with "GC overhead limit exceeded", before any test. So main would likely stop
+  building once they are in. With 3 GB the same joined app compiled and 3,043 tests ran; two failed for another reason.
+- **Costs:** a build machine needs up to 1 GB more during a build. Nothing changes in the app.
+- **Where:** `mobile-native/gradle.properties`; no manual step: every build reads it.
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

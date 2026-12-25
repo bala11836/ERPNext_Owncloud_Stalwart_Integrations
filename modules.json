@@ -120,6 +120,7 @@
         "erpnext_drive_integrations/__init__.py",
         "erpnext_drive_integrations/hooks.py",
         "erpnext_drive_integrations/bootstrap.py",
+        "erpnext_drive_integrations/settings_fill.py",
         "erpnext_drive_integrations/migration.py",
         "erpnext_drive_integrations/modules.txt",
         "erpnext_drive_integrations/patches.txt",
@@ -130,6 +131,7 @@
         "erpnext_drive_integrations/public/company-favicon*",
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
+        "tests/test_settings_fill.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"
@@ -137,6 +139,7 @@
       "depends_on": [],
       "tests": [
         "tests/test_hook_composition.py",
+        "tests/test_settings_fill.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"
@@ -576,8 +579,10 @@
         "erpnext_drive_integrations/www/admin_alerts.*",
         "erpnext_drive_integrations/public/app-logos/alerts.svg",
         "tools/send_alert.py",
+        "tools/alert_watch_host.py",
         "tests/admin_alerts/**",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -587,7 +592,8 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "upstream": [
         {

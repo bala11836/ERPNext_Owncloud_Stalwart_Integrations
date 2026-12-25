@@ -357,11 +357,25 @@ tap leads to a finished screen. This folder currently holds the foundation every
   counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
   is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
   only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
-  slim line without a number shows under the camera. The face voice plays on the media volume and only when the phone
-  is not set quiet: on silent, vibrate or media volume 0 it says nothing, and one line, never spoken, says "Sound is
-  off. Turn up the volume or switch off silent to hear the steps." P318 (owner and MD, 20 Dec): the calm hints and this
-  voice rule are for the self check-in only (a flag from its caller); registration, team marking, the new phone's step
-  and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  slim line without a number shows under the camera. The face voice plays at the media
+  volume, also on silent and vibrate (P381; until then it said nothing there), but there only the steps and hints: the
+  result is not spoken (owner, 25 Dec), and the page goes on to the server's answer as before; at media volume 0 it says nothing, the app
+  never raises the volume, and one line, never spoken, says "Sound is off. Turn up the media volume to hear the
+  steps." Other music gets quieter while the camera is open (`QuieterMusic`, Android's audio focus) and comes back when the
+  page closes, the camera fails or the app goes to the back. P318 (owner and MD, 20 Dec): the
+  calm hints and this voice rule are for the self check-in only (a flag from its caller); registration, team marking, the
+  new phone's step and the trial page keep their earlier look and voice. Cleanup row 3.79.
+  **The round scan and voice on every phone (P381, owner 24 Dec; `CheckInScan.kt`, `CheckInVoice.kt`):** a phone without
+  the face files shows the face trial's ring (`FaceGuide`) round the camera too: empty until a face came, a light running
+  round it before the step, the side to turn to filling with the turn `CueJudge` measures (`lean`, a picture only, never
+  judged on), its side green once the step is seen, the whole ring green while the photo is taken, never a tick (that
+  waits for the server's answer on the check-in page). Fifteen fixed sentences are spoken there: the three steps at once
+  and again after 8 s, the same three after "Once more.", and "Look at the camera." and the eight hints of `PhotoCheck`
+  once they have lasted 3 s. They are sounds in the app (`res/raw/check_in_*.ogg`, 213 kB together), made once by
+  `tools/make_check_in_sounds.py` with the voice Heart; a changed sentence fails a test until its sound is made again.
+  A frame still under way when the app goes to the back starts no sentence. At large text on a small phone the ring keeps
+  164 dp and Back stays whole; the words between them scroll. The judging, the photo and what is sent did not change. Not
+  tried on a real phone yet.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
@@ -477,6 +491,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app to send it."; no document, name or amount), once more when a network returns if there was none when the entry was made, and once for each one 2 hours before its window ends
   (`DecisionReminder`, SD19; also for a decision kept only after the app left; silent as the app leaves and at night, 21:00 to 07:00; its count follows the outbox, and a silent job takes a decision out of it when its window ends; when all ended: "1 decision ran out of time. Open the app to see if you must decide again."); the app still
   sends them only while open (SD10).
+- **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
+  resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
+  person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
+  boot; the page says "No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again." and has no
+  button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.noted`, also for a try after `busy`). Past them only `request_status` is asked (`OutboxStore.once`; a busy server again and again by itself, at most 5 minutes apart, or after the wait it names in `Retry-After`): made (or partly), not made, or could not be checked, naming
+  the change (`Pending.about`: screen only) with one button "Open" (`changeTool`; only "OK" after a block, as a worker without a desk account is in no list of people). A phone's clock that is ahead (`clock_ahead`) is never "too late": `RefusalCodes` hands on no code, so the server's own sentence is shown (`Sessions.tabletSaid` and `PrivateNetwork.refusal`, with fixed sentences of their own, look at the code and that reason first; the reason beside another code changes nothing, `SignedDecision.clockAhead`). "Not made" needs `Pending.unsent` (no
+  send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out
+  of `NO_LATE`. The entry outside the app (SD19) never counts them, and never says that they ran out of time.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -1198,10 +1220,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (P332: the server refuses them in a batch approval). "Approve these on their own page": outside every zone, checked
   out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
   end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
-  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but the server carries it out only
-  within `decision_signature_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry:
-  later it refuses it (`decision_too_old`) and the phone says "This approval could not be sent in time. Open it again and
-  decide again."; the answer per entry by its
+  entry's revision and decision and one request ID, kept and sent again by itself when its answer was lost or there was no signal (SD6), but only
+  within `decision_windows.signal_seconds` of the fingerprint (120 by default), not for hours like a decision on one entry
+  (`SignedDecision.NO_LATE`): after that the app only asks what became of it and says so; the answer per entry by its
   `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
   that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
   memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
@@ -1215,7 +1236,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   this worker. A worker decided on the own page, or perhaps decided (also one with no warning and never rejected in the
   sheet), who is still in the list while this sheet stays open is not approved by the step: that worker is decided alone again or rejected again,
   and a Reject chosen before no longer counts. After a clear refusal there nothing changed: the step shows its choice as before. While the phone still keeps this site's
-  whole step (sent, its answer lost), the page shows the same sentence and no button; when it ended, the list is read again. With large text or
+  whole step (sent, its answer lost), the page says "No answer yet. This must reach the company system within 2 minutes. ..." and has no button (right after sending "Back to the Inbox"); when it ended, the list is read again. With large text or
   on a low screen the headline and the button's bar scroll with the list, the bar after the last worker. The Rejects are in memory only: the app locking, leaving Inbox or
   the app being closed (by the phone too) closes the sheet and drops them. Opened again it starts with nothing rejected: a
   worker rejected before who has no warning shows "Will be approved", and nothing is sent without a new fingerprint question,

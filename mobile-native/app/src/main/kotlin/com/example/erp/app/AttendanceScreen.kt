@@ -284,7 +284,7 @@ internal const val OPEN_THIS_PHONE = "Open This phone"
  */
 @Composable
 private fun NoKeyHere(words: String, toPhone: (() -> Unit)?) {
-    RefusalNotice(words)
+    RefusalNotice(words, report = false) // P388: a state of this phone, shown at every opening
     if (toPhone != null) OutlineButton(OPEN_THIS_PHONE, toPhone)
 }
 
@@ -1112,7 +1112,7 @@ private fun OwnHome(
     val days = facts.days
     when {
         sites == null -> {
-            Status(StatusKind.BAD, "Your check-in sites could not be loaded.")
+            Status(StatusKind.BAD, "Your check-in sites could not be loaded.", report = true)
             OutlineButton("Refresh", onRefresh)
         }
         site == null -> Notice(
@@ -1151,7 +1151,7 @@ private fun OwnHome(
                 }
             } else if (days == null) {
                 // Without the person's days the app cannot tell whether they are checked in: it offers nothing.
-                Status(StatusKind.BAD, "Your attendance could not be loaded, so nothing can be recorded from here just now.")
+                Status(StatusKind.BAD, "Your attendance could not be loaded, so nothing can be recorded from here just now.", report = true)
                 OutlineButton("Refresh", onRefresh)
             } else {
                 val now = Attendance.ownNow(site, days, waiting)
